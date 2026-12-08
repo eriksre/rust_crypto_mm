@@ -1,0 +1,9 @@
+[package]
+name = "mm-pricing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mm-core.workspace = true
+serde.workspace = true

@@ -1,0 +1,450 @@
+# Public WebSocket Specifications & Live-Verified Schemas (18 Venues)
+
+> **Verification metadata**
+> - **Captured:** `2026-12-08T15:44Z–15:48Z` (`git HEAD`: `c86893e24ae07783c912bac0098810ac491fedf0`)
+> - **Probe vantage:** Local macOS host in **Sydney, NSW, Australia** (egress `AS13335 Cloudflare`, NOT AWS).
+> - **Reachability result:** **18 / 18 venues (19 endpoints) reachable live with real market-data frames** — **0 geo-blocks** from Australia on public WebSocket market data.
+> - **Rule for Wave 2 Rust parsers:** Every sample frame below is a verbatim raw capture (truncated at ~300 chars where long). Never invent fields; fail loudly or count+warn on schema drift per `AGENTS.md`.
+
+---
+
+## 1. Summary Matrix (Quick Reference for Multi-Connection Racing & O(1) Dedup)
+
+| # | Venue | Tier | Verified WS URL | Encoding | Keepalive | Symbol Format (BTC / ETH / SOL) | O(1) Dedup Key (Per Stream) | Timestamp Field & Unit | Local AU Status |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | **Binance Futures (USD-M)** | Leader | `wss://fstream.binance.com/public/stream` (BBO/Depth) & `/market/stream` (Trades/Mark) | Plain JSON | Server RFC6455 Ping (3m) -> Pong | `btcusdt` / `ethusdt` / `solusdt` (lowercase in URL) | BBO: `data.u` (u64); Depth: `data.u` (+`pu` chain); aggTrade: `data.a` (u64) | `T` (match), `E` (event) — **ms** | OK (split path!) |
+| 2 | **Binance Spot** | Leader | `wss://stream.binance.com:9443/stream?streams=...` | Plain JSON | Server RFC6455 Ping (20s) -> Pong | `btcusdt` / `ethusdt` / `solusdt` | BBO: `data.u`; Depth5: `data.lastUpdateId`; Trade: `data.t` | Trade: `T`/`E` — **ms** (BBO/Depth5 have NO ts!) | OK |
+| 3 | **Bybit Linear** | Leader | `wss://stream.bybit.com/v5/public/linear` | Plain JSON | Client `{"op":"ping"}` every 20s | `BTCUSDT` / `ETHUSDT` / `SOLUSDT` | OB: `(data.seq, data.u)`; Trade: `data[].seq` (or `i`); Ticker: `cs` | `cts` (engine), `ts` (push), Trade `T` — **ms** | OK |
+| 4 | **OKX Swap** | Leader | `wss://ws.okx.com/ws/v5/public` (**port 443**; 8443 retiring!) | Plain JSON | Client text `"ping"` -> `"pong"` (<30s) | `BTC-USDT-SWAP` / `ETH-USDT-SWAP` / `SOL-USDT-SWAP` | BBO/Books: `data[0].seqId` (u64); Trade: `data[].seqId` / `tradeId` | `data[].ts` (string) — **ms** | OK |
+| 5a | **Coinbase Exchange** | Leader | `wss://ws-feed.exchange.coinbase.com` | Plain JSON | RFC6455 Ping or `heartbeat` channel | `BTC-USD` / `ETH-USD` / `SOL-USD` | Ticker: `sequence` (u64); Match: `trade_id` (u64) + `sequence` | `time` — **ISO-8601 UTC (µs)** | OK |
+| 5b | **Coinbase Advanced** | Leader | `wss://advanced-trade-ws.coinbase.com` | Plain JSON | Subscribe `heartbeats` channel | `BTC-USD` / `ETH-USD` / `SOL-USD` | Per-conn `sequence_num` (NOT cross-conn!); Trade: `trade_id` (str->u64) | `timestamp` (**ISO-8601 ns**); trade `time` (**ISO-8601 µs**) | OK |
+| 6 | **Gate.io USDT Futures** | Tier-2 | `wss://fx-ws.gateio.ws/v4/ws/usdt` | Plain JSON | Client `futures.ping` JSON every 15s | `BTC_USDT` / `ETH_USDT` / `SOL_USDT` | BBO: `result.u`; Depth: `result.u` (`U`..`u`); Trade: `result[].id` | `result.t` / `time_ms` / `create_time_ms` — **ms** | OK |
+| 7 | **MEXC Futures** | Tier-2 | `wss://contract.mexc.com/edge` | Plain JSON | Client `{"method":"ping"}` every 15–20s | `BTC_USDT` / `ETH_USDT` / `SOL_USDT` | Depth: `data.version` (`begin`..`end`); Deal: `data[].i` (str->u64); Ticker: `ts` | `data.cts` / `data[].t` / `ts` — **ms** | OK |
+| 8 | **Bitget USDT Futures** | Tier-2 | `wss://ws.bitget.com/v2/ws/public` | Plain JSON | Client text `"ping"` -> `"pong"` (30s) | `BTCUSDT` / `ETHUSDT` / `SOLUSDT` (`USDT-FUTURES`) | Books1/5: `data[0].seq` (u64); Trade: `data[].tradeId` (str->u64) | `data[].ts` (str) / outer `ts` (u64) — **ms** | OK |
+| 9 | **KuCoin Futures** | Tier-2 | Dynamic via `POST /api/v1/bullet-public` (`wss://ws-api-futures.kucoin.com/?token=...`) | Plain JSON | Client `{"id":"...","type":"ping"}` every `pingInterval` (18s) | `XBTUSDTM` / `ETHUSDTM` / `SOLUSDTM` | TickerV2: `data.sequence` (`sn`); Depth5: `data.sequence`; Exec: `data.sequence` / `tradeId` | `data.ts` — **ns** (19 digits!); Depth5 `timestamp` — **ms** | OK |
+| 10 | **HTX Linear Swap** | Tier-2 | `wss://api.hbdm.com/linear-swap-ws` | **GZIP binary** | Server `{"ping":<ms>}` (gzipped) -> reply `{"pong":<ms>}` | `BTC-USDT` / `ETH-USDT` / `SOL-USDT` | BBO/Depth: `tick.mrid` (`version`, u64); Trade: `tick.data[].id` (u64) | `tick.ts` / outer `ts` — **ms** | OK |
+| 11 | **Kraken Futures** | Tier-2 | `wss://futures.kraken.com/ws/v1` | Plain JSON | RFC6455 Ping / `{"event":"subscribe","feed":"heartbeat"}` | `PF_XBTUSD` / `PF_ETHUSD` / `PF_SOLUSD` | Book: `seq` (u64); Trade: `seq` (u64) / `uid` | Book `timestamp`, Trade `time` — **ms** (`ticker_lite` has NO ts) | OK |
+| 12 | **BingX Perp Swap** | Tier-2 | `wss://open-api-swap.bingx.com/swap-market` | **GZIP binary** | Server gzipped `"Ping"` (or `{"ping":...}`) -> reply `"Pong"` | `BTC-USDT` / `ETH-USDT` / `SOL-USDT` | BBO: `data.u` (u64); Trade: `data[].t` (str->u64); Depth5: `ts` (no seq!) | BBO `T`/`E`, Trade `T`, Depth5 `ts` — **ms** | OK |
+| 13 | **Deribit** | Tier-2 | `wss://www.deribit.com/ws/api/v2` | Plain JSON | `public/set_heartbeat` + reply `public/test` on `test_request` | `BTC-PERPETUAL` / `ETH-PERPETUAL` / `SOL_USDC-PERPETUAL` | Book: `data.change_id` (u64); Trade: `data[].trade_seq` (u64); Quote: `data.timestamp` | `data.timestamp` — **ms** (RPC ack `usIn`/`usOut` — **µs**) | OK |
+| 14 | **Hyperliquid** | DEX | `wss://api.hyperliquid.xyz/ws` | Plain JSON | Client `{"method":"ping"}` -> `{"channel":"pong"}` (<60s) | `BTC` / `ETH` / `SOL` | Trade: `data[].tid` (u64); BBO/l2Book: `data.time` (u64, NO seq!) | `data.time` — **ms** | OK |
+| 15 | **Lighter** | DEX | `wss://mainnet.zklighter.elliot.ai/stream` | Plain JSON | Server `{"type":"ping"}` -> `{"type":"pong"}` + RFC6455 Ping | Numeric `market_id` via REST (`ETH=0`, `BTC=1`, `SOL=2`) | OB: `offset` (u64); Trade: `trade_id` (u64); Stats: `market_id` + hash/ts | OB `last_updated_at` — **µs** (16 digits!) | OK |
+| 16 | **dYdX v4** | DEX | `wss://indexer.dydx.trade/v4/ws` | Plain JSON | RFC6455 Ping/Pong (server ping ~30s) | `BTC-USD` / `ETH-USD` / `SOL-USD` | OB: NO cross-conn seq (`message_id` is per-conn!); Trade: `id` (hex str) | Trade `createdAt` — **ISO-8601 ms** (OB deltas have NO ts!) | OK |
+| 17 | **Paradex** | DEX | `wss://ws.api.prod.paradex.trade/v1?sbeSchemaId=1&sbeSchemaVersion=3` | **Hybrid: JSON-RPC ctrl + SBE binary data** | RFC6455 Ping/Pong | `BTC-USD-PERP` / `ETH-USD-PERP` / `SOL-USD-PERP` | SBE payload `seq_no` / `id` inside fixed binary block (8-byte SBE hdr) | SBE payload timestamp (**µs**); JSON-RPC `usIn`/`usOut` (**µs**) | OK (**SBE required!**) |
+| 18 | **Backpack** | DEX/CEX | `wss://ws.backpack.exchange` | Plain JSON | Server RFC6455 Ping (60s) -> Pong | `BTC_USDC_PERP` / `ETH_USDC_PERP` / `SOL_USDC_PERP` | BBO/Depth: `data.u` (u64, Depth has `U`..`u`); Trade: `data.t` (u64) | `T` (engine), `E` (event) — **µs** (16 digits!) | OK |
+
+---
+
+## 2. Critical Live Discoveries (Read Before Coding Wave 2!)
+
+1. **Binance USD-M Futures Split Stream Paths (`/public/stream` vs `/market/stream`):**
+   - Live probe proved that `wss://fstream.binance.com/stream?streams=btcusdt@aggTrade` and `wss://fstream.binance.com/public/stream?streams=btcusdt@aggTrade` return `HTTP 101` and then **silently deliver zero frames**.
+   - Orderbook & BBO (`@bookTicker`, `@depth5@100ms`, `@depth@100ms`) work on `wss://fstream.binance.com/public/stream?streams=...`.
+   - Trade & MarkPrice (`@aggTrade`, `@markPrice@1s`) **MUST** connect to `wss://fstream.binance.com/market/stream?streams=...`.
+   - **Action for Wave 2:** Split Binance Futures ingestion into two dedicated WS connections (or race pairs): one on `/public/stream` for book/BBO, one on `/market/stream` for aggTrade/markPrice.
+2. **OKX Port 8443 Deprecation:**
+   - Connecting to `wss://ws.okx.com:8443/ws/v5/public` returned:
+     `{"event":"notice","msg":"WebSocket port 8443 will be retired soon. Please migrate to port 443.","code":"64010","connId":"b5945dda"}`
+   - Verified `wss://ws.okx.com/ws/v5/public` (port 443) works cleanly with no notice and identical schemas. Migrate immediately.
+3. **Paradex Mandates SBE Binary Encoding on `/v1`:**
+   - Plain `wss://ws.api.prod.paradex.trade/v1` fails immediately with `HTTP 400 Bad Request`:
+     `{"code":40301,"error":"this endpoint requires SBE binary encoding; append ?sbeSchemaId=1&sbeSchemaVersion=3 to the connection URL..."}`
+   - Connecting with `?sbeSchemaId=1&sbeSchemaVersion=3` succeeds: subscription requests/acks are JSON-RPC 2.0 text frames, while market-data pushes are binary RFC6455 frames starting with an 8-byte little-endian SBE header `(blockLength=89, templateId=3, schemaId=1, version=3)`.
+4. **Multi-Connection WS Racing & O(1) Deduplication Rules:**
+   - **True exchange-wide monotonic sequence (safe for zero-allocation `last_seq: u64` cross-connection racing):** Binance Futures (`u`, `a`), Binance Spot (`u`, `lastUpdateId`, `t`), Bybit (`seq`, `cs`), OKX (`seqId`), Coinbase Exchange (`sequence`, `trade_id`), Gate.io (`u`, `id`), MEXC (`version`, `i`), Bitget (`seq`, `tradeId`), KuCoin (`sequence`, `sn`), HTX (`mrid`, `id`), Kraken Futures (`seq`), Deribit (`change_id`, `trade_seq`), Lighter (`offset`, `trade_id`), Backpack (`u`, `t`), BingX BBO/Trades (`u`, `t`).
+   - **Per-connection sequence only or timestamp-only (DO NOT dedup across connections using `sequence_num`/`message_id`!):**
+     - Coinbase Advanced `sequence_num` starts at `0` per connection -> dedup trades by `trade_id`, BBO/L2 by `(timestamp_ns, bbo_hash)` or prefer Coinbase Exchange `sequence`.
+     - dYdX v4 `message_id` starts at `0` per connection -> dedup trades by `id`, OB cannot race cleanly without snapshot-hash/version reconciliation.
+     - Hyperliquid `bbo` & `l2Book` have NO sequence number -> dedup across connections by `(time_ms, bid_px, bid_sz, ask_px, ask_sz)` (note: `trades` has global `tid`).
+     - BingX `depth5@100ms` has NO sequence number -> dedup by `ts` (ms) + level fingerprint.
+
+---
+
+## 3. Per-Venue Verified Protocol Specs & Raw Captured Frames
+
+### 3.1 Leaders
+
+#### 1. Binance Futures (USD-M)
+- **URLs (LIVE):**
+  - BBO & Depth: `wss://fstream.binance.com/public/stream?streams=btcusdt@bookTicker/btcusdt@depth5@100ms`
+  - Trades & MarkPrice: `wss://fstream.binance.com/market/stream?streams=btcusdt@aggTrade/btcusdt@markPrice@1s`
+- **Subscription:** URL query string (or JSON `{"method":"SUBSCRIBE","params":[...],"id":1}`).
+- **Keepalive:** Server sends RFC6455 Ping every ~3 min; must reply with RFC6455 Pong with identical payload within 10 min (24h max connection lifetime -> schedule graceful reconnect at 23h).
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** Lowercase concatenated (`btcusdt`, `ethusdt`, `solusdt`) in stream names; uppercase `BTCUSDT` in payload `s`.
+- **Dedup & Timestamps:** `bookTicker` -> `data.u` (`u64`); `depth5@100ms` / `depth@100ms` -> `data.u` (`pu` links to previous `u`); `aggTrade` -> `data.a` (`u64`). `T` = matching engine ms, `E` = event push ms.
+- **Captured Raw Frames:**
+  ```json
+  {"stream":"btcusdt@bookTicker","data":{"e":"bookTicker","u":12381782280885,"s":"BTCUSDT","ps":"BTCUSDT","b":"46592.00","B":"0.008","a":"46592.40","A":"1.393","T":1796744680073,"E":1796744680074,"st":1}}
+  ```
+  ```json
+  {"stream":"btcusdt@aggTrade","data":{"e":"aggTrade","E":1796744870227,"a":3611305061,"s":"BTCUSDT","p":"46688.70","q":"0.001","nq":"0.001","f":8481619961,"l":8481619961,"T":1796744870125,"m":true,"st":1}}
+  ```
+  ```json
+  {"stream":"btcusdt@depth5@100ms","data":{"e":"depthUpdate","E":1796744761587,"T":1796744761586,"s":"BTCUSDT","ps":"BTCUSDT","U":12381796650352,"u":12381796674673,"pu":12381796650091,"b":[["46661.20","3.730"],["46661.10","0.004"],...],"a":[...]}}
+  ```
+  ```json
+  {"stream":"btcusdt@markPrice@1s","data":{"e":"markPriceUpdate","E":1796744871000,"s":"BTCUSDT","p":"46688.70000000","ap":"46688.70000000","P":"46694.01864809","i":"46695.82304348","r":"-0.00004575","T":1796745600000,"st":1}}
+  ```
+
+#### 2. Binance Spot
+- **URL (LIVE):** `wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker/btcusdt@trade/btcusdt@depth5@100ms` (port `443` also supported).
+- **Subscription:** Combined URL query string or JSON `SUBSCRIBE`.
+- **Keepalive:** Server RFC6455 Ping every 20s; Pong required within 60s. 24h max lifetime.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `btcusdt` / `ethusdt` / `solusdt`.
+- **Dedup & Timestamps:** `bookTicker` -> `data.u` (**no exchange timestamp!** Stamp local monotonic clock on recv); `trade` -> `data.t` (`T`/`E` in **ms**); `depth5@100ms` -> `data.lastUpdateId` (**no timestamp!**).
+- **Captured Raw Frames:**
+  ```json
+  {"stream":"btcusdt@bookTicker","data":{"u":104902797093,"s":"BTCUSDT","b":"46614.53000000","B":"0.73767000","a":"46614.54000000","A":"0.69926000"}}
+  ```
+  ```json
+  {"stream":"btcusdt@trade","data":{"e":"trade","E":1796744761500,"s":"BTCUSDT","t":6998454291,"p":"46682.16000000","q":"0.00172000","T":1796744761499,"m":true,"M":true}}
+  ```
+  ```json
+  {"stream":"btcusdt@depth5@100ms","data":{"lastUpdateId":104902934492,"bids":[["46682.16000000","0.66836000"],["46681.67000000","0.00024000"],...],"asks":[["46682.17000000","0.36175000"],...]}}
+  ```
+
+#### 3. Bybit Linear (USDT Perp)
+- **URL (LIVE):** `wss://stream.bybit.com/v5/public/linear`
+- **Subscription:** `{"op":"subscribe","args":["orderbook.1.BTCUSDT","publicTrade.BTCUSDT","tickers.BTCUSDT"]}`
+- **Keepalive:** Client MUST send `{"op":"ping"}` every 20s; server responds `{"op":"pong",...}`.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTCUSDT` / `ETHUSDT` / `SOLUSDT`.
+- **Dedup & Timestamps:** Orderbook -> `data.seq` (cross-sequence across books/trades) and `data.u` (resets to 1 on server restart -> handle `u == 1` as resnapshot). Trades -> `data[].seq` (u64). Tickers -> `cs` (cross sequence, u64). Timestamps: `cts` = matching engine ms, `ts` = system push ms, Trade `T` = ms.
+- **Captured Raw Frames:**
+  ```json
+  {"topic":"orderbook.1.BTCUSDT","ts":1796744680246,"type":"snapshot","data":{"s":"BTCUSDT","b":[["46589.5","2.236"]],"a":[["46589.6","0.241"]],"u":61860861,"seq":866168356915},"cts":1796744680244}
+  ```
+  ```json
+  {"topic":"publicTrade.BTCUSDT","type":"snapshot","ts":1796744761687,"data":[{"T":1796744761685,"s":"BTCUSDT","S":"Sell","v":"0.051","p":"46664.80","L":"PlusTick","i":"b0158953-c6fc-57ab-9ac7-9f0ee1e47c9a","BT":false,"RPI":false,"seq":866169765643}]}
+  ```
+  ```json
+  {"topic":"tickers.BTCUSDT","type":"delta","data":{"symbol":"BTCUSDT","bid1Price":"46589.30","bid1Size":"3.000","ask1Price":"46589.40","ask1Size":"0.089"},"cs":866168341276,"ts":1796744679559}
+  ```
+
+#### 4. OKX Swap
+- **URL (LIVE):** `wss://ws.okx.com/ws/v5/public` (**use port 443**; port `8443` emits retirement notice `code: 64010`).
+- **Subscription:** `{"op":"subscribe","args":[{"channel":"bbo-tbt","instId":"BTC-USDT-SWAP"},{"channel":"trades","instId":"BTC-USDT-SWAP"},{"channel":"books5","instId":"BTC-USDT-SWAP"}]}`
+- **Keepalive:** Client sends plain text `"ping"` if idle <30s; server replies plain text `"pong"`.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTC-USDT-SWAP` / `ETH-USDT-SWAP` / `SOL-USDT-SWAP` (note: contract sizes are in contracts, e.g., BTC-USDT-SWAP = 0.01 BTC/contract — verify `ctVal` via REST `/api/v5/public/instruments?instType=SWAP`).
+- **Dedup & Timestamps:** `bbo-tbt`, `books5`, `trades` all share monotonic `seqId` (`u64`); `trades` also provides string `tradeId`. `ts` is a string in **ms**.
+- **Captured Raw Frames:**
+  ```json
+  {"arg":{"channel":"bbo-tbt","instId":"BTC-USDT-SWAP"},"data":[{"asks":[["46667.1","518.98","0","23"]],"bids":[["46667","340.96","0","12"]],"ts":"1796744761805","seqId":363475406089}]}
+  ```
+  ```json
+  {"arg":{"channel":"trades","instId":"BTC-USDT-SWAP"},"data":[{"instId":"BTC-USDT-SWAP","tradeId":"3251779172","px":"46599.9","sz":"25.53","side":"sell","ts":"1796744680117","count":"4","source":"0","seqId":363474715366}]}
+  ```
+  ```json
+  {"arg":{"channel":"books5","instId":"BTC-USDT-SWAP"},"data":[{"asks":[["46667.1","518.98","0","23"],["46667.2","0.02","0","2"],...],"bids":[["46667","340.96","0","12"],...],"ts":"1796744761805","seqId":363475406089}]}
+  ```
+
+#### 5a. Coinbase Exchange Spot (Recommended for Racing)
+- **URL (LIVE):** `wss://ws-feed.exchange.coinbase.com`
+- **Subscription:** `{"type":"subscribe","product_ids":["BTC-USD"],"channels":["ticker","matches"]}` (also supports `level2_batch` / `heartbeat`).
+- **Keepalive:** RFC6455 Ping/Pong or subscribe to `"heartbeat"` channel.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTC-USD` / `ETH-USD` / `SOL-USD`.
+- **Dedup & Timestamps:** Exchange-wide `sequence` (`u64`) on both `ticker` and `match`/`last_match`, plus `trade_id` (`u64`) on matches. `time` is ISO-8601 UTC with microsecond precision (`2026-12-08T15:44:40.811900Z`). Note: `ticker` fires on every match (includes updated `best_bid`/`best_ask`).
+- **Captured Raw Frames:**
+  ```json
+  {"type":"ticker","sequence":141463540194,"product_id":"BTC-USD","price":"46576.15","open_24h":"47605.8","volume_24h":"21472.97878123","low_24h":"46450","high_24h":"48279.12","volume_30d":"579321.59268215","best_bid":"46575.14","best_bid_size":"0.07274753","best_ask":"46576.15","best_ask_size":"0.00000001","side":"buy",...}
+  ```
+  ```json
+  {"type":"match","trade_id":1176264117,"maker_order_id":"021600d9-6708-423c-88f8-326c633af0e5","taker_order_id":"a262beeb-a98e-493d-8eb2-f10cb44b1b2c","side":"buy","size":"0.00015995","price":"46576.08","product_id":"BTC-USD","sequence":141463540522,"time":"2026-12-08T15:44:40.811900Z"}
+  ```
+
+#### 5b. Coinbase Advanced Trade Spot
+- **URL (LIVE):** `wss://advanced-trade-ws.coinbase.com`
+- **Subscription:** Separate message per channel: `{"type":"subscribe","product_ids":["BTC-USD"],"channel":"ticker"}` (`market_trades`, `level2`, `heartbeats`).
+- **Keepalive:** Subscribe to `"channel":"heartbeats"` to prevent idle disconnect (~60–90s).
+- **Compression:** Plain UTF-8 JSON.
+- **Dedup & Timestamps:** **Warning:** `sequence_num` is per-connection (starts at `0`), NOT global! Use `trade_id` (string->u64) for trade dedup; for BBO/L2 racing prefer `ws-feed.exchange.coinbase.com`. Outer `timestamp` is ISO-8601 **ns** (`2026-12-08T15:44:40.923485666Z`); trade `time` is ISO-8601 **µs**.
+- **Captured Raw Frames:**
+  ```json
+  {"channel":"ticker","timestamp":"2026-12-08T15:44:40.716202572Z","sequence_num":0,"events":[{"type":"snapshot","tickers":[{"type":"ticker","product_id":"BTC-USD","price":"46575.15","volume_24_h":"22173.26307196",...}]}]}
+  ```
+  ```json
+  {"channel":"market_trades","timestamp":"2026-12-08T15:44:40.923485666Z","sequence_num":4,"events":[{"type":"update","trades":[{"product_id":"BTC-USD","trade_id":"1176264121","price":"46575.54","size":"0.15998446","time":"2026-12-08T15:44:40.875044Z","side":"BUY"},...]}]}
+  ```
+
+---
+
+### 3.2 Tier-2 / Long-Tail CEX Perpetuals
+
+#### 6. Gate.io USDT Futures
+- **URL (LIVE):** `wss://fx-ws.gateio.ws/v4/ws/usdt`
+- **Subscription:**
+  - `{"time":<epoch_s>,"channel":"futures.book_ticker","event":"subscribe","payload":["BTC_USDT"]}`
+  - `{"time":<epoch_s>,"channel":"futures.trades","event":"subscribe","payload":["BTC_USDT"]}`
+  - `{"time":<epoch_s>,"channel":"futures.order_book_update","event":"subscribe","payload":["BTC_USDT","100ms","20"]}`
+- **Keepalive:** Client sends `{"time":<epoch_s>,"channel":"futures.ping"}` every 15s; server responds `channel: "futures.pong"`. Also expect occasional abrupt TCP resets without close handshake (known Gate quirk in `docs/next_prompt.md` — use dual-connection racing!).
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTC_USDT` / `ETH_USDT` / `SOL_USDT`. Note: sizes (`B`, `A`, `size`, `s`) are integer **contracts** (can be negative on `futures.trades` for sell-aggressor trades!).
+- **Dedup & Timestamps:** `book_ticker` -> `result.u` (`u64`); `order_book_update` -> `result.u` (`U`..`u` range); `trades` -> `result[].id` (`u64`). Timestamps: `result.t`, `time_ms`, `create_time_ms` — all **ms**.
+- **Captured Raw Frames:**
+  ```json
+  {"time":1796744680,"time_ms":1796744680204,"channel":"futures.book_ticker","event":"update","result":{"t":1796744680197,"u":139110277629,"s":"BTC_USDT","b":"46587.4","B":4140,"a":"46587.5","A":630}}
+  ```
+  ```json
+  {"time":1796744801,"time_ms":1796744801212,"channel":"futures.trades","event":"update","result":[{"id":929843811,"size":1,"create_time":1796744801,"create_time_ms":1796744801211,"price":"46606.3","contract":"BTC_USDT"}]}
+  ```
+  ```json
+  {"time":1796744680,"time_ms":1796744680226,"channel":"futures.order_book_update","event":"update","result":{"t":1796744680224,"U":139110276927,"u":139110277864,"s":"BTC_USDT","a":[{"p":"46587.5","s":630},{"p":"46587.6","s":1},...],...}}
+  ```
+
+#### 7. MEXC Futures
+- **URL (LIVE):** `wss://contract.mexc.com/edge`
+- **Subscription:**
+  - `{"method":"sub.ticker","param":{"symbol":"BTC_USDT"}}`
+  - `{"method":"sub.deal","param":{"symbol":"BTC_USDT"}}`
+  - `{"method":"sub.depth","param":{"symbol":"BTC_USDT"}}` (incremental; `sub.depth.full` with `limit` gives top-N snapshots)
+- **Keepalive:** Client MUST send `{"method":"ping"}` every 15–20s (disconnects after 60s without ping); server replies `{"channel":"pong","data":<ts>}`.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTC_USDT` / `ETH_USDT` / `SOL_USDT`. Note: prices/volumes are JSON **numbers** (not strings), and `asks`/`bids` tuples are `[price, contract_vol, order_count]`. In `push.deal`, `T: 1` = buy, `T: 2` = sell.
+- **Dedup & Timestamps:** `push.depth` -> `data.version` (`begin`..`end` u64); `push.deal` -> `data[].i` (string->u64); `push.ticker` -> `ts` (no explicit seq). Timestamps: `cts`, `t`, `ts` — **ms**.
+- **Captured Raw Frames:**
+  ```json
+  {"symbol":"BTC_USDT","data":{"cts":1796744680064,"asks":[[46686.2,5,1],[46689.4,0,0]],"bids":[[46503.2,1966799,2],[46270.6,0,0],[46594.2,49538,3]],"end":44691681071,"begin":44691681067,"version":44691681071},"channel":"push.depth","ts":1796744680073}
+  ```
+  ```json
+  {"symbol":"BTC_USDT","data":[{"p":46596.4,"v":49,"T":1,"O":3,"M":2,"t":1796744680075,"i":"17332579246","cts":"1796744680075"}],"channel":"push.deal","ts":1796744680075}
+  ```
+  ```json
+  {"symbol":"BTC_USDT","data":{"symbol":"BTC_USDT","lastPrice":46689.5,"riseFallRate":-0.0189,"fairPrice":46687.5,"indexPrice":46704.4,"volume24":827842640,"amount24":3926857665.89659,"maxBidPrice":51374.8,...},"channel":"push.ticker","ts":1796744870256}
+  ```
+
+#### 8. Bitget USDT Futures
+- **URL (LIVE):** `wss://ws.bitget.com/v2/ws/public`
+- **Subscription:** `{"op":"subscribe","args":[{"instType":"USDT-FUTURES","channel":"books1","instId":"BTCUSDT"},{"instType":"USDT-FUTURES","channel":"trade","instId":"BTCUSDT"},{"instType":"USDT-FUTURES","channel":"books5","instId":"BTCUSDT"}]}`
+- **Keepalive:** Client sends plain text `"ping"` every 30s; server replies `"pong"` (drops after 2 min without ping).
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTCUSDT` / `ETHUSDT` / `SOLUSDT` with `"instType":"USDT-FUTURES"`.
+- **Dedup & Timestamps:** `books1` / `books5` -> `data[0].seq` (`u64`); `trade` -> `data[].tradeId` (string->u64). `ts` (string inside `data[]`, integer at root) — **ms**. Note: `books1` pushes full `"action":"snapshot"` every tick (~15–30ms).
+- **Captured Raw Frames:**
+  ```json
+  {"action":"snapshot","arg":{"instType":"USDT-FUTURES","channel":"books1","instId":"BTCUSDT"},"data":[{"asks":[["46593.1","0.2233"]],"bids":[["46593","1.3484"]],"ts":"1796744680404","seq":1378542648655,"pseq":0}],"ts":1796744680404}
+  ```
+  ```json
+  {"action":"update","arg":{"instType":"USDT-FUTURES","channel":"trade","instId":"BTCUSDT"},"data":[{"ts":"1796744801274","price":"46607.5","size":"0.0002","side":"buy","tradeId":"1514222934966419456"}],"ts":1796744801274}
+  ```
+
+#### 9. KuCoin Futures
+- **Bootstrap REST (LIVE):** `POST https://api-futures.kucoin.com/api/v1/bullet-public` (empty body) -> returns:
+  `{"instanceServers":[{"endpoint":"wss://ws-api-futures.kucoin.com/","encrypt":true,"protocol":"websocket","pingInterval":18000,"pingTimeout":10000}],"token":"<dynamic>"}`
+- **WS URL:** `<endpoint>?token=<token>&connectId=<unique_id>` (wait for `{"id":"...","type":"welcome"}` before subscribing).
+- **Subscription:**
+  - `{"id":"1","type":"subscribe","topic":"/contractMarket/tickerV2:XBTUSDTM","response":true}`
+  - `{"id":"2","type":"subscribe","topic":"/contractMarket/execution:XBTUSDTM","response":true}`
+  - `{"id":"3","type":"subscribe","topic":"/contractMarket/level2Depth5:XBTUSDTM","response":true}`
+- **Keepalive:** Client MUST send `{"id":"<id>","type":"ping"}` every `pingInterval` (18s; server timeout 10s).
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `XBTUSDTM` (**NOT** `BTCUSDTM`!) / `ETHUSDTM` / `SOLUSDTM`.
+- **Dedup & Timestamps:** Monotonic `data.sequence` (also top-level `sn` on tickerV2/execution) (`u64`). **CRITICAL UNIT MIX:** `data.ts` is **nanoseconds** (19 digits, e.g. `1796744680327000000`), whereas `level2Depth5` also has `data.timestamp` & `sn` in **ms**!
+- **Captured Raw Frames:**
+  ```json
+  {"topic":"/contractMarket/tickerV2:XBTUSDTM","type":"message","subject":"tickerV2","sn":1751309938487,"data":{"symbol":"XBTUSDTM","sequence":1751309938487,"bestBidSize":92,"bestBidPrice":"46588.7","bestAskPrice":"46588.8","bestAskSize":159,"ts":1796744680327000000}}
+  ```
+  ```json
+  {"topic":"/contractMarket/execution:XBTUSDTM","type":"message","subject":"match","sn":1960773733300,"data":{"symbol":"XBTUSDTM","sequence":1960773733300,"side":"buy","size":1,"price":"46607.6","takerOrderId":"519806803215695878","makerOrderId":"519806798316896256","tradeId":"1960773733300","ts":1796744801433000000}}
+  ```
+  ```json
+  {"topic":"/contractMarket/level2Depth5:XBTUSDTM","type":"message","subject":"level2","sn":1796744680370,"data":{"sequence":1751309938509,"asks":[["46588.8",159],["46592",1],...],"bids":[["46588.7",92],["46583.2",20],...],"timestamp":1796744680370,"ts":1796744680370000000}}
+  ```
+
+#### 10. HTX Linear Swap (formerly Huobi)
+- **URL (LIVE):** `wss://api.hbdm.com/linear-swap-ws`
+- **Subscription:**
+  - `{"sub":"market.BTC-USDT.bbo","id":"id1"}`
+  - `{"sub":"market.BTC-USDT.trade.detail","id":"id2"}`
+  - `{"sub":"market.BTC-USDT.depth.step0","id":"id3"}`
+- **Keepalive:** Server pushes **GZIP-compressed** `{"ping":1796744685000}` every ~5s; client MUST reply plain JSON `{"pong":1796744685000}` immediately or connection drops.
+- **Compression:** **ALL server frames (including acks and pings) are RFC6455 Binary frames (opcode 0x2) compressed with GZIP (`0x1f 0x8b`).** Client sends plain text JSON.
+- **Symbols:** `BTC-USDT` / `ETH-USDT` / `SOL-USDT` (uppercase in topic). Prices/sizes are JSON numbers (`amount` = contracts, `quantity` = base coin).
+- **Dedup & Timestamps:** `bbo` & `depth.step0` -> `tick.mrid` (`tick.version`, `u64`); `trade.detail` -> `tick.data[].id` (`u64`). Timestamps `tick.ts` & outer `ts` — **ms**.
+- **Captured Raw Frames (post-gzip decompress):**
+  ```json
+  {"ch":"market.BTC-USDT.bbo","ts":1796744680244,"tick":{"mrid":100137180501023,"id":1796744680,"bid":[46589.7,1288],"ask":[46589.8,2630],"ts":1796744680241,"version":100137180501023,"ch":"market.BTC-USDT.bbo"}}
+  ```
+  ```json
+  {"ch":"market.BTC-USDT.trade.detail","ts":1796744680092,"tick":{"id":100137180500609,"ts":1796744680090,"data":[{"amount":52,"quantity":0.052,"trade_turnover":2422.6696,"ts":1796744680090,"id":1001371805006090000,"price":46589.8,"direction":"sell","is_rpi_trade":false}]}}
+  ```
+  ```json
+  {"ch":"market.BTC-USDT.depth.step0","ts":1796744680211,"tick":{"mrid":100137180500974,"id":1796744680,"bids":[[46589.7,239],[46588.3,113],...],"asks":[...]}}
+  ```
+
+#### 11. Kraken Futures
+- **URL (LIVE):** `wss://futures.kraken.com/ws/v1`
+- **Subscription:**
+  - `{"event":"subscribe","feed":"book","product_ids":["PF_XBTUSD"]}`
+  - `{"event":"subscribe","feed":"trade","product_ids":["PF_XBTUSD"]}`
+  - `{"event":"subscribe","feed":"ticker_lite","product_ids":["PF_XBTUSD"]}`
+- **Keepalive:** RFC6455 Ping/Pong + optional `{"event":"subscribe","feed":"heartbeat"}` (1s server heartbeats).
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `PF_XBTUSD` (**NOT** `PF_BTCUSD`!) / `PF_ETHUSD` / `PF_SOLUSD` (linear multi-collateral perps; `PI_XBTUSD` is inverse).
+- **Dedup & Timestamps:** `book` & `book_snapshot` -> monotonic `seq` (`u64`), `timestamp` (**ms**). `trade` & `trade_snapshot` -> `seq` (`u64`) + `uid` (UUID), `time` (**ms**). `ticker_lite` has **no** `seq` or `timestamp`. Note: initial `book_snapshot` is large (~88 KB for BTC); subsequent `book` deltas are tiny single-level frames (`~125 B`).
+- **Captured Raw Frames:**
+  ```json
+  {"feed":"book","product_id":"PF_XBTUSD","side":"sell","seq":875562132,"price":46602.0,"qty":0.4912,"timestamp":1796744680785}
+  ```
+  ```json
+  {"feed":"trade_snapshot","product_id":"PF_XBTUSD","trades":[{"product_id":"PF_XBTUSD","feed":"trade","uid":"c53b35f1-806b-4d95-b30f-bed4da059d3e","side":"buy","type":"fill","time":1796744679704,"qty":0.0322,"price":46585.0,"seq":2215713},...]}
+  ```
+  ```json
+  {"premium":0.0,"product_id":"PF_XBTUSD","feed":"ticker_lite","bid":46584.0,"ask":46589.0,"change":-2.06,"volume":9183.7573,"tag":"perpetual","pair":"XBT:USD","dtm":0,"maturityTime":0,"volumeQuote":435954235.8892}
+  ```
+
+#### 12. BingX Perpetual Swap
+- **URL (LIVE):** `wss://open-api-swap.bingx.com/swap-market`
+- **Subscription:**
+  - `{"id":"b1","reqType":"sub","dataType":"BTC-USDT@bookTicker"}`
+  - `{"id":"t1","reqType":"sub","dataType":"BTC-USDT@trade"}`
+  - `{"id":"d1","reqType":"sub","dataType":"BTC-USDT@depth5@100ms"}`
+- **Keepalive:** Server sends **GZIP-compressed** `"Ping"` (or JSON `{"ping":"<id>","time":"..."}`) every ~5s; client MUST reply plain text `"Pong"` (or `{"pong":"<id>","time":"..."}`).
+- **Compression:** **ALL server frames (acks, data, pings) are RFC6455 Binary frames compressed with GZIP (`0x1f 0x8b`).**
+- **Symbols:** `BTC-USDT` / `ETH-USDT` / `SOL-USDT`.
+- **Dedup & Timestamps:** `bookTicker` -> `data.u` (`u64`), `T` (match ms) / `E` (push ms); `trade` -> `data[].t` (string->u64), `T` (**ms**); `depth5@100ms` -> NO sequence field, use `ts` (**ms**).
+- **Captured Raw Frames (post-gzip decompress):**
+  ```json
+  {"code":0,"dataType":"BTC-USDT@bookTicker","data":{"e":"bookTicker","u":308878206,"E":1796744801392,"T":1796744801317,"s":"BTC-USDT","b":"46605.1","B":"11.7762","a":"46605.2","A":"29.7401"}}
+  ```
+  ```json
+  {"code":0,"dataType":"BTC-USDT@trade","data":[{"t":"776759968","q":"0.0002","p":"46593.4","T":1796744680343,"m":true,"s":"BTC-USDT"}]}
+  ```
+  ```json
+  {"code":0,"dataType":"BTC-USDT@depth5@100ms","ts":1796744680344,"data":{"bids":[["46593.4","18.6461"],["46593.1","0.0505"],...],"asks":[["46593.5","6.9321"],["46594.0","0.7028"],...]}}
+  ```
+
+#### 13. Deribit
+- **URL (LIVE):** `wss://www.deribit.com/ws/api/v2`
+- **Subscription (JSON-RPC 2.0):**
+  `{"jsonrpc":"2.0","id":1,"method":"public/subscribe","params":{"channels":["quote.BTC-PERPETUAL","trades.BTC-PERPETUAL.100ms","book.BTC-PERPETUAL.100ms"]}}` (use `.raw` instead of `.100ms` when authenticated for lowest latency).
+- **Keepalive:** Call `{"jsonrpc":"2.0","id":99,"method":"public/set_heartbeat","params":{"interval":30}}`; respond to server `{"method":"heartbeat","params":{"type":"test_request"}}` with `{"jsonrpc":"2.0","id":100,"method":"public/test","params":{}}`.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTC-PERPETUAL` / `ETH-PERPETUAL` (inverse USD) or `BTC_USDC-PERPETUAL` / `ETH_USDC-PERPETUAL` / `SOL_USDC-PERPETUAL` (linear USDC). Note: `amount` on `BTC-PERPETUAL` is USD notional (multiples of $10).
+- **Dedup & Timestamps:** `book` -> `data.change_id` (`u64`, with `prev_change_id` on `change` deltas); `trades` -> `data[].trade_seq` (`u64`); `quote` -> `data.timestamp` (**ms**, no explicit seq). All market timestamps are **ms** (RPC ack `usIn`/`usOut` are **µs**).
+- **Captured Raw Frames:**
+  ```json
+  {"jsonrpc":"2.0","method":"subscription","params":{"channel":"quote.BTC-PERPETUAL","data":{"timestamp":1796744680632,"instrument_name":"BTC-PERPETUAL","best_ask_price":46579.5,"best_bid_price":46575.5,"best_ask_amount":32080.0,"best_bid_amount":2370.0}}}
+  ```
+  ```json
+  {"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[{"timestamp":1796744680576,"price":46572.5,"direction":"buy","index_price":46571.7,"instrument_name":"BTC-PERPETUAL","trade_seq":336578817,"amount":200.0,"mark_price":46566.79,"tick_direction":2,"starbase_match_id":256083568680251392,...}]}}
+  ```
+  ```json
+  {"jsonrpc":"2.0","method":"subscription","params":{"channel":"book.BTC-PERPETUAL.100ms","data":{"timestamp":1796744680814,"type":"change","change_id":186498643807,"instrument_name":"BTC-PERPETUAL","bids":[["new",46575.5,2370.0],["change",46572.0,12430.0],...],...}}}
+  ```
+
+---
+
+### 3.3 DEX Perpetuals / Low-Fee Venues
+
+#### 14. Hyperliquid
+- **URL (LIVE):** `wss://api.hyperliquid.xyz/ws`
+- **Subscription:**
+  - `{"method":"subscribe","subscription":{"type":"bbo","coin":"BTC"}}`
+  - `{"method":"subscribe","subscription":{"type":"trades","coin":"BTC"}}`
+  - `{"method":"subscribe","subscription":{"type":"l2Book","coin":"BTC"}}`
+- **Keepalive:** Client MUST send `{"method":"ping"}` every <50s (server drops idle connections at 60s); replies `{"channel":"pong"}`.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** Bare ticker `BTC` / `ETH` / `SOL` (all USDC-settled perps). Note: in `trades`, `side: "A"` = Ask/Sell aggressor, `"B"` = Bid/Buy aggressor.
+- **Dedup & Timestamps:** `trades` -> `data[].tid` (`u64`); `bbo` & `l2Book` have **NO sequence number** — dedup across racing connections using `(data.time, bbo_levels_hash)`. `time` is **ms**. Note: `bbo` array is `[best_bid, best_ask]` (either element can be `null` if one-sided).
+- **Captured Raw Frames:**
+  ```json
+  {"channel":"bbo","data":{"coin":"BTC","time":1796744761429,"bbo":[{"px":"46668.0","sz":"18.39156","n":81},{"px":"46669.0","sz":"0.73936","n":4}]}}
+  ```
+  ```json
+  {"channel":"trades","data":[{"coin":"BTC","side":"A","px":"46588.0","sz":"0.01","time":1796744670502,"hash":"0x1bd6941f...","tid":527499684057770,"users":["0xf048...","0xc887..."]}]}
+  ```
+  ```json
+  {"channel":"l2Book","data":{"coin":"BTC","time":1796744679639,"levels":[[{"px":"46598.0","sz":"7.90586","n":30},{"px":"46597.0","sz":"3.44284","n":6},...],[...]]}}
+  ```
+
+#### 15. Lighter (zkLighter)
+- **URL (LIVE):** `wss://mainnet.zklighter.elliot.ai/stream`
+- **Bootstrap REST (LIVE):** `GET https://mainnet.zklighter.elliot.ai/api/v1/orderBooks` -> maps symbol to integer `market_id`. Live verified on `2026-12-08`: **`ETH = 0`, `BTC = 1`, `SOL = 2`**.
+- **Subscription:**
+  - `{"type":"subscribe","channel":"order_book/1"}`
+  - `{"type":"subscribe","channel":"trade/1"}`
+  - `{"type":"subscribe","channel":"market_stats/1"}`
+  *(Note: request uses `/` slash `"order_book/1"`, server responses use `:` colon `"order_book:1"`!)*
+- **Keepalive:** Server sends JSON `{"type":"ping"}` -> reply `{"type":"pong"}` (plus RFC6455 Pong).
+- **Compression:** Plain UTF-8 JSON. Note: initial `order_book:1` (~148 KB) and `trade:1` (~105 KB) snapshots are large — size WS frame buffer >= 1 MB!
+- **Dedup & Timestamps:** `order_book` -> `offset` (`u64`); `trade` -> `trade_id` (`u64`). **CRITICAL UNIT:** `order_book` `last_updated_at` is **microseconds** (16 digits, e.g. `1796744680202010`)!
+- **Captured Raw Frames:**
+  ```json
+  {"channel":"order_book:1","last_updated_at":1796744680251478,"offset":4717288,"order_book":{"code":0,"asks":[{"price":"46600.6","size":"0.24148"},{"price":"46600.8","size":"0.00074"},...],"bids":[...]}}
+  ```
+  ```json
+  {"channel":"market_stats:1","market_stats":{"symbol":"BTC","market_id":1,"index_price":"46604.2","mark_price":"46593.9","mid_price":"46600.6","best_ask_price":"46600.6","best_bid_price":"46600.5","open_interest":"96095483.476659",...}}
+  ```
+  ```json
+  {"channel":"trade:1","liquidation_trades":[{"trade_id":43040021293,"trade_id_str":"43040021293","tx_hash":"00000026a9bd...","type":"liquidation","market_id":1,"market_symbol":"BTC","market_kind":"perps","size":"0.07195","price":"46507.4",...}]}
+  ```
+
+#### 16. dYdX v4 (Indexer)
+- **URL (LIVE):** `wss://indexer.dydx.trade/v4/ws`
+- **Subscription:**
+  - `{"type":"subscribe","channel":"v4_orderbook","id":"BTC-USD"}`
+  - `{"type":"subscribe","channel":"v4_trades","id":"BTC-USD"}`
+  - `{"type":"subscribe","channel":"v4_markets"}`
+- **Keepalive:** Server RFC6455 Ping (~30s) -> Pong.
+- **Compression:** Plain UTF-8 JSON. Note: initial `v4_markets` (~166 KB) and `v4_trades` (~164 KB) snapshots are large.
+- **Symbols:** `BTC-USD` / `ETH-USD` / `SOL-USD`.
+- **Dedup & Timestamps:** **Warning:** `message_id` is per-connection (starts at `0`) and `v4_orderbook` `channel_data` deltas carry **NO timestamp and NO global sequence**! Snapshot uses object arrays `{"price":"...","size":"..."}`, while deltas use 2-element string arrays `["46492","0"]`! `v4_trades` has global `id` (hex string) and `createdAt` (ISO-8601 **ms**) + `createdAtHeight` (block height).
+- **Captured Raw Frames:**
+  ```json
+  {"type":"subscribed","connection_id":"2122cb81-...","message_id":1,"channel":"v4_orderbook","id":"BTC-USD","contents":{"bids":[{"price":"46550","size":"4.2028"},{"price":"46548","size":"4.2028"},...],"asks":[...]}}
+  ```
+  ```json
+  {"type":"channel_data","connection_id":"2122cb81-...","message_id":4,"id":"BTC-USD","channel":"v4_orderbook","version":"1.0.0","contents":{"bids":[["46492","0"]]}}
+  ```
+  ```json
+  {"type":"subscribed","connection_id":"2122cb81-...","message_id":2,"channel":"v4_trades","id":"BTC-USD","contents":{"trades":[{"id":"06fb09fd0000000200000002","side":"SELL","size":"0.0001","price":"46550","type":"LIMIT","createdAt":"2026-12-08T15:42:47.649Z","createdAtHeight":"117115389"},...]}}
+  ```
+
+#### 17. Paradex (SBE Binary Mandatory!)
+- **URL (LIVE):** `wss://ws.api.prod.paradex.trade/v1?sbeSchemaId=1&sbeSchemaVersion=3`
+  - **Reject proof (without query params):** `HTTP 400 Bad Request`: `{"code":40301,"error":"this endpoint requires SBE binary encoding; append ?sbeSchemaId=1&sbeSchemaVersion=3 to the connection URL. See https://docs.paradex.trade/ws/general-information/binary-encoding"}`
+- **Subscription (JSON-RPC 2.0 text frames):**
+  - `{"jsonrpc":"2.0","method":"subscribe","params":{"channel":"bbo.BTC-USD-PERP"},"id":1}`
+  - `{"jsonrpc":"2.0","method":"subscribe","params":{"channel":"trades.BTC-USD-PERP"},"id":2}`
+  - `{"jsonrpc":"2.0","method":"subscribe","params":{"channel":"order_book.BTC-USD-PERP.interactive@15@100ms"},"id":3}`
+- **Keepalive:** RFC6455 Ping/Pong.
+- **Compression / Encoding:** **Hybrid.** Control/ack frames are UTF-8 JSON-RPC 2.0 text; market-data frames are **uncompressed SBE (Simple Binary Encoding) little-endian binary frames** (opcode `0x2`). Wave 2 must fetch/embed Paradex's official SBE schema XML (`schemaId=1, version=3`) from `docs.paradex.trade` to generate zero-copy fixed-offset Rust decoders (`blockLength=89, templateId=3` observed for `order_book`!).
+- **Symbols:** `BTC-USD-PERP` / `ETH-USD-PERP` / `SOL-USD-PERP`.
+- **Captured Raw Frames:**
+  ```json
+  {"jsonrpc":"2.0","id":1,"result":{"channel":"bbo.BTC-USD-PERP"},"usIn":1796744761543123,"usDiff":90,"usOut":1796744761543213}
+  ```
+  ```text
+  [RFC6455 BINARY SBE len=1126] hdr(blockLength=89, templateId=3, schemaId=1, version=3)
+  hex[0..40]: 5900030001000300c829423d216206007a0538cf0100000000000000000000008000000000000000
+  ```
+
+#### 18. Backpack Exchange
+- **URL (LIVE):** `wss://ws.backpack.exchange`
+- **Subscription:** `{"method":"SUBSCRIBE","params":["bookTicker.BTC_USDC_PERP","trade.BTC_USDC_PERP","depth.BTC_USDC_PERP"]}` (no subscribe ack frame emitted — market data begins immediately!).
+- **Keepalive:** Server RFC6455 Ping every 60s -> Pong within 120s.
+- **Compression:** Plain UTF-8 JSON.
+- **Symbols:** `BTC_USDC_PERP` / `ETH_USDC_PERP` / `SOL_USDC_PERP` (Spot is `BTC_USDC`).
+- **Dedup & Timestamps:** `bookTicker` -> `data.u` (`u64`); `depth` -> `data.u` (`U`..`u` contiguous chain); `trade` -> `data.t` (`u64`). **CRITICAL UNIT:** `T` (engine) and `E` (event) are **microseconds** (16 digits, e.g., `1796744761692431`)!
+- **Captured Raw Frames:**
+  ```json
+  {"data":{"A":"0.00002","B":"2.23842","E":1796744761692431,"T":1796744761692023,"a":"46623.5","b":"46623.4","e":"bookTicker","s":"BTC_USDC_PERP","u":8760604131},"stream":"bookTicker.BTC_USDC_PERP"}
+  ```
+  ```json
+  {"data":{"E":1796744831850797,"T":1796744831843000,"a":"86275091348","b":"86275091197","e":"trade","m":true,"p":"1413.51","q":"0.0991","s":"ETH_USDC_PERP","t":60420864},"stream":"trade.ETH_USDC_PERP"}
+  ```
+  ```json
+  {"data":{"E":1796744680233173,"T":1796744680233011,"U":8760559696,"a":[["46562.2","0.00000"]],"b":[],"e":"depth","s":"BTC_USDC_PERP","u":8760559696},"stream":"depth.BTC_USDC_PERP"}
+  ```
+
+---
+
+## 4. Implementation Checklist for Wave 2 Parser Crate
+
+- Normalize **all timestamps to `i64` nanoseconds (UTC epoch)** at the parser boundary (`ms * 1_000_000`, `µs * 1_000`, `ns * 1`, ISO-8601 parsed to ns) alongside local `Instant` recv timestamp.
+- Never silently default missing timestamps (Binance Spot `bookTicker`, Kraken `ticker_lite`, dYdX OB deltas): emit `exchange_ts_ns: Option<i64> = None`.
+- Pre-allocate reusable gzip decompression buffer (`flate2`) for HTX and BingX so binary decompression does zero heap allocation per frame.
+- Support 2+ parallel WS connections per high-priority venue racing into a single SPSC/ring deduplicator keyed by `(VenueId, SymbolId, StreamKind) -> last_seq: u64` (drop if `seq <= last_seq`). For streams without global sequence (`Hyperliquid bbo/l2Book`, `BingX depth5`, `dYdX OB`), disable multi-conn racing or dedup on `(exchange_ts_ns, payload_hash)`.

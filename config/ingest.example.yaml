@@ -1,0 +1,23 @@
+# Example multi-venue ingestion & racing configuration
+# Run via: mm ingest --venues binance-futures,bybit-linear,okx-swap --symbols BTC-USDT,SOL-USDT --conns 2 --seconds 30
+
+symbols:
+  - BTC-USDT
+  - ETH-USDT
+  - SOL-USDT
+
+venues:
+  - binance-futures
+  - bybit-linear
+  - okx-swap
+
+racer:
+  connections_per_venue: 2
+  connect_timeout_ms: 5000
+  handshake_timeout_ms: 5000
+  tcp_nodelay: true
+  recv_buf_bytes: 1048576
+  send_buf_bytes: 262144
+  # Linux-only SO_BUSY_POLL (microseconds; ignored on macOS)
+  busy_poll_us: 50
+  event_channel_capacity: 16384

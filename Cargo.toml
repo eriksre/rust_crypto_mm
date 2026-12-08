@@ -1,163 +1,65 @@
-[package]
-name = "rust_test"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-
-[features]
-# Enable parsing and full-book managers by default; choose WS backend at run.
-default = ["parse_binance", "binance_book", "bitget_book", "ws_tungstenite"]
-
-# High-performance client options (enable one when you’re ready):
-ws_tungstenite = ["dep:tungstenite", "dep:url"]
-ws_fast = ["dep:fastwebsockets", "dep:hyper", "dep:hyper-util", "dep:tokio", "dep:bytes", "dep:http"]
-affinity = ["dep:libc"]
-parse_binance = ["dep:serde", "dep:serde_json"]
-parsing = ["dep:serde", "dep:serde_json"]
-binance_book = ["dep:reqwest", "dep:tokio", "dep:serde", "dep:serde_json", "parse_binance"]
-bitget_book = ["dep:serde", "dep:serde_json"]
-gate_exec = [
-    "dep:tokio",
-    "dep:reqwest",
-    "dep:serde",
-    "dep:serde_json",
-    "dep:serde_yaml",
-    "dep:hmac",
-    "dep:sha2",
-    "dep:async-trait",
-    "dep:clap",
-    "dep:futures-util",
-    "dep:tokio-tungstenite",
-    "dep:dotenvy",
-    "dep:libc",
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/ingest",
+    "crates/recorder",
+    "crates/replay",
+    "crates/risk",
+    "crates/metrics",
+    "crates/pricing",
+    "crates/execution",
+    "crates/cli",
 ]
 
-[dependencies.tungstenite]
-version = "0.21"
-optional = true
-default-features = false
-features = ["handshake", "rustls-tls-webpki-roots"]
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
 
-[dependencies.url]
-version = "2"
-optional = true
+[workspace.dependencies]
+# Internal crates (add mm-replay/mm-risk/mm-pricing/mm-execution here as downstream crates consume them)
+mm-core = { path = "crates/core" }
+mm-ingest = { path = "crates/ingest" }
+mm-recorder = { path = "crates/recorder" }
+mm-metrics = { path = "crates/metrics" }
 
-[dependencies.fastwebsockets]
-version = "0.6"
-optional = true
+# Async & networking (semver ranges — never exact pins)
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "handshake"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+socket2 = { version = "0.5", features = ["all"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+url = "2.5"
+flate2 = "1.0"
+async-trait = "0.1"
+libc = "0.2"
 
-[dependencies.hyper]
-version = "1"
-optional = true
+# Serialization & config
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+bincode = "1.3"
+zstd = "0.13"
 
-[dependencies.hyper-util]
-version = "0.1"
-optional = true
-features = ["client", "http1", "http2", "tokio"]
+# CLI, logging, errors, metrics
+clap = { version = "4.5", features = ["derive"] }
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+hdrhistogram = "7.5"
+parking_lot = "0.12"
 
-[dependencies.http]
-version = "1"
-optional = true
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
 
-[dependencies.tokio]
-version = "1"
-optional = true
-features = ["rt-multi-thread", "macros", "net", "time", "signal"]
-
-[dependencies.bytes]
-version = "1"
-optional = true
-
-[dependencies.libc]
-version = "0.2"
-optional = true
-
-[dependencies.serde]
-version = "1"
-optional = true
-features = ["derive"]
-
-[dependencies.serde_json]
-version = "1"
-optional = true
-
-[dependencies.reqwest]
-version = "0.11"
-optional = true
-default-features = false
-features = ["json", "rustls-tls"]
-
-[dependencies.async-trait]
-version = "0.1"
-optional = true
-
-[dependencies.hmac]
-version = "0.12"
-optional = true
-
-[dependencies.sha2]
-version = "0.10"
-optional = true
-
-[dependencies.serde_yaml]
-version = "0.9"
-optional = true
-
-[dependencies.anyhow]
-version = "1"
-
-[dependencies.libloading]
-version = "0.8"
-
-[dependencies.clap]
-version = "4"
-features = ["derive"]
-optional = true
-
-[dependencies.tokio-tungstenite]
-version = "0.21"
-optional = true
-features = ["rustls-tls-native-roots"]
-
-[dependencies.futures-util]
-version = "0.3"
-optional = true
-features = ["sink", "std"]
-
-[dependencies.dotenvy]
-version = "0.15"
-optional = true
-
-[dependencies.parking_lot]
-version = "0.12"
-
-[[bin]]
-name = "gate_cancel_text"
-path = "src/bin/gate_cancel_text.rs"
-required-features = ["gate_exec"]
-
-[[bin]]
-name = "gate_runner"
-path = "src/bin/gate_runner.rs"
-required-features = ["gate_exec"]
-
-[[bin]]
-name = "gate_test_buy"
-path = "src/bin/gate_test_buy.rs"
-required-features = ["gate_exec"]
-
-[[bin]]
-name = "gate_risk_probe"
-path = "src/bin/gate_risk_probe.rs"
-required-features = ["gate_exec"]
-
-[[bin]]
-name = "price_predictor"
-path = "src/bin/price_predictor.rs"
-required-features = ["gate_exec"]
-
-[[bin]]
-name = "lighter_position_watch"
-path = "src/bin/lighter_position_watch.rs"
-required-features = ["gate_exec"]
+[profile.bench]
+inherits = "release"
+debug = true
+strip = "none"

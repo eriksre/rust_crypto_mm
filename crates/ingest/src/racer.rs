@@ -1,0 +1,461 @@
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::Arc;
+use std::time::Duration;
+
+use flate2::read::GzDecoder;
+use futures_util::{SinkExt, StreamExt};
+use mm_core::{
+    EventTimings, FeedStatusKind, MarketEvent, MonotonicClock, NormalizedEvent, SymbolId,
+    SymbolRegistry, VenueId,
+};
+use parking_lot::Mutex;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{MissedTickBehavior, interval, sleep};
+use tokio_rustls::rustls::ClientConfig;
+use tokio_tungstenite::tungstenite::Message;
+use tracing::{debug, info, warn};
+
+use crate::adapter::{ParseOutcome, VenueAdapter};
+use crate::dedup::{DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStatsSnapshot};
+use crate::ws::{SocketConfig, connect_ws, default_tls_config};
+
+/// Configuration for [`MultiConnRacer`].
+#[derive(Debug, Clone)]
+pub struct RacerConfig {
+    /// Independent WS connections per venue URL (`1..=4`, default `2`).
+    pub conns_per_venue: u8,
+    pub socket: SocketConfig,
+    /// Bounded output channel capacity for deduplicated `NormalizedEvent`s.
+    pub event_channel_capacity: usize,
+    pub initial_reconnect_backoff: Duration,
+    pub max_reconnect_backoff: Duration,
+}
+
+impl Default for RacerConfig {
+    fn default() -> Self {
+        Self {
+            conns_per_venue: 2,
+            socket: SocketConfig::default(),
+            event_channel_capacity: 16_384,
+            initial_reconnect_backoff: Duration::from_millis(250),
+            max_reconnect_backoff: Duration::from_secs(10),
+        }
+    }
+}
+
+/// Handle to a running [`MultiConnRacer`], allowing telemetry snapshots and clean shutdown.
+pub struct RacerHandle {
+    shutdown_tx: watch::Sender<bool>,
+    dedup: Arc<Mutex<PacketDeduplicator>>,
+    conns_per_venue: u8,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+impl RacerHandle {
+    /// Returns a point-in-time snapshot of per-venue race & dedup statistics.
+    pub fn stats_snapshot(&self) -> HashMap<VenueId, RaceStatsSnapshot> {
+        self.dedup.lock().all_stats(self.conns_per_venue)
+    }
+
+    /// Signals all connection loops to shut down and awaits task completion.
+    pub async fn shutdown(self) -> HashMap<VenueId, RaceStatsSnapshot> {
+        let _ = self.shutdown_tx.send(true);
+        for task in self.tasks {
+            let _ = task.await;
+        }
+        self.dedup.lock().all_stats(self.conns_per_venue)
+    }
+}
+
+/// Spawns `N` (`1..=4`) independent TCP+TLS WebSocket connections per venue adapter,
+/// parses frames concurrently, stamps monotonic wire timestamps before parsing,
+/// deduplicates across connections in O(1), and forwards winners into a bounded channel.
+pub struct MultiConnRacer {
+    cfg: RacerConfig,
+    clock: MonotonicClock,
+    registry: Arc<SymbolRegistry>,
+    symbols: Vec<String>,
+    adapters: Vec<Arc<dyn VenueAdapter>>,
+}
+
+impl MultiConnRacer {
+    pub fn new(
+        cfg: RacerConfig,
+        clock: MonotonicClock,
+        registry: Arc<SymbolRegistry>,
+        symbols: Vec<String>,
+        adapters: Vec<Arc<dyn VenueAdapter>>,
+    ) -> Result<Self, String> {
+        if cfg.conns_per_venue == 0 || (cfg.conns_per_venue as usize) > MAX_CONNS {
+            return Err(format!(
+                "conns_per_venue must be in 1..={MAX_CONNS}, got {}",
+                cfg.conns_per_venue
+            ));
+        }
+        if cfg.event_channel_capacity == 0 {
+            return Err("event_channel_capacity must be > 0".to_string());
+        }
+        if symbols.is_empty() {
+            return Err("at least one symbol is required".to_string());
+        }
+        if adapters.is_empty() {
+            return Err("at least one venue adapter is required".to_string());
+        }
+        Ok(Self {
+            cfg,
+            clock,
+            registry,
+            symbols,
+            adapters,
+        })
+    }
+
+    /// Starts all connection tasks and returns the bounded event receiver + racer handle.
+    pub fn start(self) -> (mpsc::Receiver<NormalizedEvent>, RacerHandle) {
+        let (event_tx, event_rx) = mpsc::channel(self.cfg.event_channel_capacity);
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let dedup = Arc::new(Mutex::new(PacketDeduplicator::default()));
+        let tls_config = default_tls_config();
+
+        let mut tasks = Vec::new();
+        for adapter in self.adapters {
+            let venue = adapter.venue_id();
+            dedup.lock().ensure_venue(venue);
+            let urls = adapter.ws_urls(&self.symbols);
+            let sub_msgs = Arc::new(adapter.subscribe_messages(&self.symbols));
+
+            for (url_idx, url) in urls.into_iter().enumerate() {
+                for conn_id in 0..self.cfg.conns_per_venue {
+                    let task_cfg = ConnTaskParams {
+                        adapter: adapter.clone(),
+                        url: url.clone(),
+                        url_idx,
+                        conn_id,
+                        sub_msgs: sub_msgs.clone(),
+                        cfg: self.cfg.clone(),
+                        clock: self.clock,
+                        registry: self.registry.clone(),
+                        dedup: dedup.clone(),
+                        event_tx: event_tx.clone(),
+                        shutdown_rx: shutdown_rx.clone(),
+                        tls_config: tls_config.clone(),
+                    };
+                    tasks.push(tokio::spawn(run_connection_loop(task_cfg)));
+                }
+            }
+        }
+
+        let handle = RacerHandle {
+            shutdown_tx,
+            dedup,
+            conns_per_venue: self.cfg.conns_per_venue,
+            tasks,
+        };
+        (event_rx, handle)
+    }
+}
+
+struct ConnTaskParams {
+    adapter: Arc<dyn VenueAdapter>,
+    url: String,
+    url_idx: usize,
+    conn_id: u8,
+    sub_msgs: Arc<Vec<String>>,
+    cfg: RacerConfig,
+    clock: MonotonicClock,
+    registry: Arc<SymbolRegistry>,
+    dedup: Arc<Mutex<PacketDeduplicator>>,
+    event_tx: mpsc::Sender<NormalizedEvent>,
+    shutdown_rx: watch::Receiver<bool>,
+    tls_config: Arc<ClientConfig>,
+}
+
+async fn run_connection_loop(mut p: ConnTaskParams) {
+    let venue = p.adapter.venue_id();
+    let mut backoff = p.cfg.initial_reconnect_backoff;
+    let mut attempt: u32 = 0;
+    let mut parsed_buf: Vec<NormalizedEvent> = Vec::with_capacity(16);
+    let mut gunzip_buf: Vec<u8> = Vec::with_capacity(4096);
+    let mut last_parse_warn_mono_ns: u64 = 0;
+    let mut suppressed_parse_warns: u64 = 0;
+
+    loop {
+        if *p.shutdown_rx.borrow() {
+            return;
+        }
+        attempt = attempt.saturating_add(1);
+
+        let connect_fut = connect_ws(
+            &p.url,
+            &p.cfg.socket,
+            p.tls_config.clone(),
+            p.url_idx + p.conn_id as usize,
+        );
+        let ws = tokio::select! {
+            res = connect_fut => match res {
+                Ok(ws) => ws,
+                Err(err) => {
+                    warn!(
+                        venue = %venue,
+                        conn_id = p.conn_id,
+                        attempt,
+                        next_backoff_ms = backoff.as_millis() as u64,
+                        error = %err,
+                        "WS connect failed"
+                    );
+                    if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                        return;
+                    }
+                    backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+                    continue;
+                }
+            },
+            _ = p.shutdown_rx.changed() => {
+                if *p.shutdown_rx.borrow() {
+                    return;
+                }
+                continue;
+            }
+        };
+
+        let (mut sink, mut stream) = ws.split();
+        let mut sub_ok = true;
+        for msg in p.sub_msgs.iter() {
+            if let Err(err) = sink.send(Message::Text(msg.clone().into())).await {
+                warn!(
+                    venue = %venue,
+                    conn_id = p.conn_id,
+                    error = %err,
+                    "WS subscribe send failed"
+                );
+                sub_ok = false;
+                break;
+            }
+        }
+        if !sub_ok {
+            if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                return;
+            }
+            backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+            continue;
+        }
+
+        backoff = p.cfg.initial_reconnect_backoff;
+        attempt = 0;
+        info!(venue = %venue, conn_id = p.conn_id, "WS connected and subscribed");
+        emit_status(&p.event_tx, &p.clock, venue, p.conn_id, FeedStatusKind::Connected);
+
+        let hb_dur = p
+            .adapter
+            .heartbeat_interval()
+            .unwrap_or(Duration::from_secs(3600));
+        let mut hb = interval(hb_dur);
+        hb.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        hb.tick().await; // consume immediate first tick
+
+        loop {
+            tokio::select! {
+                biased;
+                _ = p.shutdown_rx.changed() => {
+                    if *p.shutdown_rx.borrow() {
+                        let _ = sink.send(Message::Close(None)).await;
+                        return;
+                    }
+                }
+                _ = hb.tick(), if p.adapter.heartbeat_interval().is_some() => {
+                    if let Some(ping) = p.adapter.ping_message() {
+                        if let Err(err) = sink.send(Message::Text(ping.into())).await {
+                            warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS heartbeat send failed");
+                            break;
+                        }
+                    }
+                }
+                maybe_msg = stream.next() => {
+                    // Stamp monotonic + calibrated wall clock IMMEDIATELY upon socket read, BEFORE parsing!
+                    let (wire_mono_ns, wire_wall_ns) = p.clock.now_pair();
+                    match maybe_msg {
+                        Some(Ok(Message::Text(text))) => {
+                            let raw = text.as_bytes();
+                            if let Some(pong) = p.adapter.pong_response(raw) {
+                                if let Err(err) = sink.send(Message::Text(pong.into())).await {
+                                    warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS text pong failed");
+                                    break;
+                                }
+                                p.dedup.lock().record_control_frame(venue);
+                                continue;
+                            }
+                            process_frame(
+                                raw,
+                                wire_mono_ns,
+                                wire_wall_ns,
+                                &p,
+                                &mut parsed_buf,
+                                &mut last_parse_warn_mono_ns,
+                                &mut suppressed_parse_warns,
+                            );
+                        }
+                        Some(Ok(Message::Binary(bin))) => {
+                            let slice: &[u8] = if p.adapter.needs_gzip_decompress() {
+                                gunzip_buf.clear();
+                                let mut decoder = GzDecoder::new(bin.as_ref());
+                                match decoder.read_to_end(&mut gunzip_buf) {
+                                    Ok(_) => &gunzip_buf,
+                                    Err(err) => {
+                                        p.dedup.lock().record_parse_error(venue);
+                                        warn!(venue = %venue, conn_id = p.conn_id, error = %err, "gzip decompression failed");
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                bin.as_ref()
+                            };
+
+                            if let Some(pong) = p.adapter.pong_response(slice) {
+                                if let Err(err) = sink.send(Message::Text(pong.into())).await {
+                                    warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS binary pong failed");
+                                    break;
+                                }
+                                p.dedup.lock().record_control_frame(venue);
+                                continue;
+                            }
+
+                            process_frame(
+                                slice,
+                                wire_mono_ns,
+                                wire_wall_ns,
+                                &p,
+                                &mut parsed_buf,
+                                &mut last_parse_warn_mono_ns,
+                                &mut suppressed_parse_warns,
+                            );
+                        }
+                        Some(Ok(Message::Ping(payload))) => {
+                            if let Err(err) = sink.send(Message::Pong(payload)).await {
+                                warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS pong send failed");
+                                break;
+                            }
+                        }
+                        Some(Ok(Message::Pong(_))) => {}
+                        Some(Ok(Message::Close(frame))) => {
+                            debug!(venue = %venue, conn_id = p.conn_id, frame = ?frame, "WS closed by remote");
+                            break;
+                        }
+                        Some(Ok(Message::Frame(_))) => {}
+                        Some(Err(err)) => {
+                            warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS stream error");
+                            break;
+                        }
+                        None => {
+                            debug!(venue = %venue, conn_id = p.conn_id, "WS stream ended");
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        emit_status(
+            &p.event_tx,
+            &p.clock,
+            venue,
+            p.conn_id,
+            FeedStatusKind::Disconnected,
+        );
+        if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+            return;
+        }
+        backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+    }
+}
+
+fn process_frame(
+    raw: &[u8],
+    wire_mono_ns: u64,
+    wire_wall_ns: i64,
+    p: &ConnTaskParams,
+    parsed_buf: &mut Vec<NormalizedEvent>,
+    last_parse_warn_mono_ns: &mut u64,
+    suppressed_parse_warns: &mut u64,
+) {
+    let venue = p.adapter.venue_id();
+    parsed_buf.clear();
+    let timings = EventTimings::from_wire(wire_mono_ns, wire_wall_ns, p.conn_id);
+
+    match p.adapter.parse_frame(raw, &p.registry, timings, parsed_buf) {
+        ParseOutcome::Events(_) => {
+            let parsed_mono_ns = p.clock.now_mono_ns();
+            for mut ev in parsed_buf.drain(..) {
+                ev.timings.parsed_mono_ns = parsed_mono_ns;
+                // Lock hold time is ~50-80ns; NEVER held across an `.await`.
+                let outcome = {
+                    let mut dedup = p.dedup.lock();
+                    dedup.check_and_record(&ev)
+                };
+                if let DedupOutcome::Accept { .. } = outcome {
+                    ev.timings.deduped_mono_ns = p.clock.now_mono_ns();
+                    if p.event_tx.try_send(ev).is_err() {
+                        p.dedup.lock().record_channel_drop(venue);
+                    }
+                }
+            }
+        }
+        ParseOutcome::Control => {
+            p.dedup.lock().record_control_frame(venue);
+        }
+        ParseOutcome::Error(reason) => {
+            p.dedup.lock().record_parse_error(venue);
+            // Rate-limit parse error warnings to at most once per second per connection.
+            if wire_mono_ns.saturating_sub(*last_parse_warn_mono_ns) >= 1_000_000_000 {
+                let snippet = String::from_utf8_lossy(&raw[..raw.len().min(200)]);
+                warn!(
+                    venue = %venue,
+                    conn_id = p.conn_id,
+                    reason = %reason,
+                    suppressed = *suppressed_parse_warns,
+                    snippet = %snippet,
+                    "WS frame parse error"
+                );
+                *last_parse_warn_mono_ns = wire_mono_ns;
+                *suppressed_parse_warns = 0;
+            } else {
+                *suppressed_parse_warns += 1;
+            }
+        }
+    }
+}
+
+fn emit_status(
+    tx: &mpsc::Sender<NormalizedEvent>,
+    clock: &MonotonicClock,
+    venue: VenueId,
+    conn_id: u8,
+    status: FeedStatusKind,
+) {
+    let (mono, wall) = clock.now_pair();
+    let mut timings = EventTimings::from_wire(mono, wall, conn_id);
+    timings.parsed_mono_ns = mono;
+    timings.deduped_mono_ns = mono;
+    let _ = tx.try_send(NormalizedEvent {
+        venue,
+        symbol: SymbolId(0),
+        seq: 0,
+        timings,
+        payload: MarketEvent::FeedStatus { conn_id, status },
+    });
+}
+
+async fn sleep_or_shutdown(dur: Duration, shutdown_rx: &mut watch::Receiver<bool>) -> bool {
+    tokio::select! {
+        _ = sleep(dur) => *shutdown_rx.borrow(),
+        _ = shutdown_rx.changed() => *shutdown_rx.borrow(),
+    }
+}
+
+fn next_backoff(current: Duration, max: Duration, conn_id: u8) -> Duration {
+    let doubled = current.saturating_mul(2).min(max);
+    // Deterministic small per-connection jitter so racing sockets don't reconnect in lockstep.
+    let jitter_ms = ((conn_id as u64 + 1) * 37) % 150;
+    (doubled + Duration::from_millis(jitter_ms)).min(max)
+}

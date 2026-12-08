@@ -1,21 +1,37 @@
+# Build artifacts
 /target
+Cargo.lock.bak
+
+# Environment & secrets
 .env
 .env.*
+*.env
+*.env.*
+/.env
+/.env.*
+
+# Python virtualenvs
 .venv
 venv/
 ENV/
 env/
-*.env
-*.env.*
-/*.env
-/.env.*
-/.venv
 
-# Large log files
-logs/*.csv
-logs/*copy*.csv
-
-
-
-#Ignore cursor AI rules
+# OS & editor files
+.DS_Store
 .cursor/rules/codacy.mdc
+
+# Logs, CSVs, recordings & binary market data
+logs/
+*.log
+*.csv
+*.mmtick
+*.mmtick.*
+*.parquet
+*.zst
+*.bin
+*.pcap
+*.pcapng
+plots/
+output/
+recordings/
+data/

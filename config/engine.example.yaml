@@ -1,0 +1,13 @@
+# Example engine / paper trading configuration (no secrets in config files)
+# Credentials must come strictly from environment variables.
+
+mode: paper
+venue: gate-futures
+symbol: SOL-USDT
+
+risk:
+  max_order_notional_usd: 500.0
+  max_position_notional_usd: 2000.0
+  max_daily_loss_usd: 250.0
+  max_orders_per_sec: 20
+  fat_finger_bps: 150.0
