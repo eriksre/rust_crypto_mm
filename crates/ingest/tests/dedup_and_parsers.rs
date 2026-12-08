@@ -186,3 +186,137 @@ fn reference_adapters_parse_valid_frames_and_reject_malformed_loudly() {
     ));
     assert!(out.is_empty(), "malformed trailing bytes must not leak events into out");
 }
+
+#[tokio::test]
+async fn racer_rejects_oversized_gzip_bomb_and_continues_processing_valid_frames() {
+    use std::io::Write;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use flate2::{Compression, write::GzEncoder};
+    use futures_util::{SinkExt, StreamExt};
+    use mm_core::MonotonicClock;
+    use mm_ingest::{MultiConnRacer, RacerConfig};
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite::Message;
+
+    fn gzip_bytes(data: &[u8]) -> Vec<u8> {
+        let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+        enc.write_all(data).unwrap();
+        enc.finish().unwrap()
+    }
+
+    struct MockGzipAdapter {
+        url: String,
+    }
+
+    impl VenueAdapter for MockGzipAdapter {
+        fn venue_id(&self) -> VenueId {
+            VenueId::HtxLinear
+        }
+
+        fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
+            vec![self.url.clone()]
+        }
+
+        fn subscribe_messages(&self, _symbols: &[String]) -> Vec<String> {
+            vec![r#"{"sub":"btc"}"#.to_string()]
+        }
+
+        fn needs_gzip_decompress(&self) -> bool {
+            true
+        }
+
+        fn parse_frame(
+            &self,
+            bytes: &[u8],
+            _registry: &SymbolRegistry,
+            timings: EventTimings,
+            out: &mut Vec<NormalizedEvent>,
+        ) -> ParseOutcome {
+            if bytes == b"VALID_BBO" {
+                out.push(NormalizedEvent {
+                    venue: VenueId::HtxLinear,
+                    symbol: SymbolId(0),
+                    seq: 1,
+                    timings,
+                    payload: MarketEvent::Bbo {
+                        bid_px: 100 * SCALE,
+                        bid_qty: SCALE,
+                        ask_px: 101 * SCALE,
+                        ask_qty: SCALE,
+                    },
+                });
+                ParseOutcome::Events(1)
+            } else {
+                ParseOutcome::Error("unexpected payload".to_string())
+            }
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let bomb_gz = gzip_bytes(&vec![0u8; 2 * 1024 * 1024]); // 2 MiB bomb (~2 KiB on wire)
+    let valid_gz = gzip_bytes(b"VALID_BBO");
+
+    let srv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        // Wait for subscribe message
+        let _ = ws.next().await;
+        // Send oversized gzip bomb first, then a valid gzipped frame
+        ws.send(Message::Binary(bomb_gz.into())).await.unwrap();
+        ws.send(Message::Binary(valid_gz.into())).await.unwrap();
+        // Keep socket open briefly until racer shuts down
+        while let Some(Ok(_)) = ws.next().await {}
+    });
+
+    let mut cfg = RacerConfig {
+        conns_per_venue: 1,
+        ..RacerConfig::default()
+    };
+    cfg.socket.max_frame_size = 4_096;
+
+    let adapter: Arc<dyn VenueAdapter> = Arc::new(MockGzipAdapter {
+        url: format!("ws://{addr}"),
+    });
+    let racer = MultiConnRacer::new(
+        cfg,
+        MonotonicClock::new(),
+        Arc::new(SymbolRegistry::with_defaults()),
+        vec!["BTC-USDT".to_string()],
+        vec![adapter],
+    )
+    .unwrap();
+
+    let (mut rx, handle) = racer.start();
+    let mut got_valid_bbo = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_millis(500), rx.recv()).await {
+            Ok(Some(ev)) if matches!(ev.payload, MarketEvent::Bbo { .. }) => {
+                assert_eq!(ev.venue, VenueId::HtxLinear);
+                assert_eq!(ev.seq, 1);
+                got_valid_bbo = true;
+                break;
+            }
+            Ok(Some(_)) => continue, // FeedStatus::Connected
+            _ => break,
+        }
+    }
+    assert!(
+        got_valid_bbo,
+        "valid gzipped frame after rejected bomb must still be delivered"
+    );
+
+    let stats = handle.shutdown().await;
+    srv.abort();
+    let htx_stats = stats
+        .get(&VenueId::HtxLinear)
+        .expect("htx stats present");
+    assert_eq!(
+        htx_stats.parse_errors, 1,
+        "oversized gzip bomb must be rejected and counted as a parse error"
+    );
+    assert_eq!(htx_stats.accepted, 1);
+}

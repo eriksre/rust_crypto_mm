@@ -3,11 +3,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mm_core::{
-    CancelRequest, ExecutionGateway, ExecutionReport, Fill, GatewayError, MarketEvent,
-    MonotonicClock, NormalizedEvent, OrderAck, OrderIntent, Price, Qty, RiskContext, RiskDecision,
-    RiskGuard, SymbolId, VenueId,
+    CancelRequest, ExecutionGateway, ExecutionReport, Fill, GatewayError, L2Book, MarketEvent,
+    MonotonicClock, NormalizedEvent, OrderAck, OrderIntent, Price, RiskGuard, SymbolId, VenueId,
 };
-use mm_risk::HardRiskGuard;
+use mm_risk::{DetailedRiskDecision, HardRiskGuard};
 use parking_lot::Mutex;
 use tracing::{error, warn};
 
@@ -17,6 +16,10 @@ use tracing::{error, warn};
 /// verification on `submit()`. Whenever a kill-switch trips (daily loss, dead-man's switch, or
 /// manual halt), the decorator automatically dispatches `cancel_all()` across all tracked
 /// `(VenueId, SymbolId)` instruments.
+///
+/// # Lock Ordering Invariant
+/// Whenever both mutexes are needed, `self.guard` MUST ALWAYS be acquired BEFORE `self.state`.
+/// Never acquire `self.guard` while holding `self.state`.
 pub struct RiskGuardedGateway<G, R = HardRiskGuard> {
     inner: G,
     guard: Arc<Mutex<R>>,
@@ -26,9 +29,7 @@ pub struct RiskGuardedGateway<G, R = HardRiskGuard> {
 
 #[derive(Default)]
 struct GuardedState {
-    reference_mids: HashMap<(VenueId, SymbolId), Price>,
-    positions: HashMap<(VenueId, SymbolId), Qty>,
-    daily_pnl_e8: i64,
+    books: HashMap<(VenueId, SymbolId), L2Book<10>>,
     active_instruments: HashSet<(VenueId, SymbolId)>,
     cancel_all_dispatched: bool,
 }
@@ -57,30 +58,10 @@ where
         self.state.lock().active_instruments.insert((venue, symbol));
     }
 
-    /// Updates cached reference mid used to build [`RiskContext`] on `submit()`.
-    pub fn update_reference_mid(&self, venue: VenueId, symbol: SymbolId, mid: Price) {
-        if mid.is_positive() {
-            let mut st = self.state.lock();
-            st.reference_mids.insert((venue, symbol), mid);
-            st.active_instruments.insert((venue, symbol));
-        }
-    }
-
-    /// Updates cached position used to build [`RiskContext`] on `submit()`.
-    pub fn update_position(&self, venue: VenueId, symbol: SymbolId, qty: Qty) {
-        let mut st = self.state.lock();
-        st.positions.insert((venue, symbol), qty);
-        st.active_instruments.insert((venue, symbol));
-    }
-
-    /// Updates cached daily PnL (`1e-8` quote units) used to build [`RiskContext`] on `submit()`.
-    pub fn update_daily_pnl_e8(&self, daily_pnl_e8: i64) {
-        self.state.lock().daily_pnl_e8 = daily_pnl_e8;
-    }
-
     /// Halts the risk guard and immediately dispatches `cancel_all()` across all tracked instruments.
     pub async fn halt_and_cancel_all(&self, reason: String) -> Result<(), GatewayError> {
         let instruments = {
+            // Lock order: self.guard -> self.state.
             let mut g = self.guard.lock();
             g.halt(reason);
             let mut st = self.state.lock();
@@ -119,42 +100,62 @@ impl<G> RiskGuardedGateway<G, HardRiskGuard>
 where
     G: ExecutionGateway,
 {
-    /// Feeds a normalized market event into both the cached context and `HardRiskGuard`'s
-    /// market-data staleness / mark-to-market ledger.
+    /// Anchors the dead-man's switch initial startup grace period on the underlying `HardRiskGuard`.
+    pub fn arm_dead_mans_switch(&self, startup_mono_ns: u64) {
+        self.guard.lock().arm_dead_mans_switch(startup_mono_ns);
+    }
+
+    /// Explicitly resets the underlying `HardRiskGuard` halt latch and clears the local
+    /// `cancel_all_dispatched` latch so future kill-switch trips will trigger `cancel_all` again.
+    pub fn operator_reset_halt(&self, operator_reason: &str, reset_daily_pnl_baseline: bool) {
+        // Lock order: self.guard -> self.state.
+        let mut g = self.guard.lock();
+        g.operator_reset_halt(operator_reason, reset_daily_pnl_baseline);
+        let mut st = self.state.lock();
+        st.cancel_all_dispatched = false;
+    }
+
+    /// Updates reference mid directly in `HardRiskGuard`'s ledger and tracks the instrument.
+    pub fn update_reference_mid(&self, venue: VenueId, symbol: SymbolId, mid: Price) {
+        if mid.is_positive() {
+            let now_ns = self.clock.now_mono_ns();
+            // Lock order: self.guard -> self.state.
+            let mut g = self.guard.lock();
+            g.record_market_data(venue, symbol, mid, now_ns);
+            let mut st = self.state.lock();
+            st.active_instruments.insert((venue, symbol));
+        }
+    }
+
+    /// Feeds a normalized market event into the local per-instrument `L2Book<10>` cache and
+    /// `HardRiskGuard`'s market-data staleness / mark-to-market ledger.
     pub fn on_market_event(&self, event: &NormalizedEvent) {
-        let mid_opt = extract_mid_price(&event.payload);
         let now_ns = if event.timings.wire_recv_mono_ns > 0 {
             event.timings.wire_recv_mono_ns
         } else {
             self.clock.now_mono_ns()
         };
 
+        // Lock order: self.guard -> self.state.
+        let mut g = self.guard.lock();
+        let mut st = self.state.lock();
+        let key = (event.venue, event.symbol);
+
+        let mid_opt = extract_mid_price(&mut st.books, key, event.seq, &event.payload);
         if let Some(mid) = mid_opt {
-            {
-                let mut g = self.guard.lock();
-                g.record_market_data(event.venue, event.symbol, mid, now_ns);
-            }
-            let mut st = self.state.lock();
-            st.reference_mids.insert((event.venue, event.symbol), mid);
-            st.active_instruments.insert((event.venue, event.symbol));
+            g.record_market_data(event.venue, event.symbol, mid, now_ns);
+            st.active_instruments.insert(key);
         } else {
-            let mut g = self.guard.lock();
             g.record_heartbeat(now_ns);
         }
     }
 
-    /// Feeds an executed fill into `HardRiskGuard`'s position & PnL ledger and synchronizes
-    /// cached risk context state.
+    /// Feeds an executed fill directly into `HardRiskGuard`'s position & PnL ledger.
     pub fn on_fill(&self, fill: &Fill) {
-        let (pos_qty, daily_pnl_e8) = {
-            let mut g = self.guard.lock();
-            g.on_fill(fill);
-            let ctx = g.risk_context_for(fill.venue, fill.symbol, self.clock.now_mono_ns());
-            (ctx.position_qty, ctx.daily_pnl_e8)
-        };
+        // Lock order: self.guard -> self.state.
+        let mut g = self.guard.lock();
+        g.on_fill(fill);
         let mut st = self.state.lock();
-        st.positions.insert((fill.venue, fill.symbol), pos_qty);
-        st.daily_pnl_e8 = daily_pnl_e8;
         st.active_instruments.insert((fill.venue, fill.symbol));
     }
 
@@ -162,6 +163,7 @@ where
     /// immediately dispatches `cancel_all()` across all tracked instruments.
     pub async fn check_dead_mans_switch(&self, now_mono_ns: u64) -> Result<bool, GatewayError> {
         let instruments = {
+            // Lock order: self.guard -> self.state.
             let mut g = self.guard.lock();
             if !g.check_dead_mans_switch(now_mono_ns) {
                 return Ok(false);
@@ -176,10 +178,9 @@ where
 }
 
 #[async_trait]
-impl<G, R> ExecutionGateway for RiskGuardedGateway<G, R>
+impl<G> ExecutionGateway for RiskGuardedGateway<G, HardRiskGuard>
 where
     G: ExecutionGateway,
-    R: RiskGuard + Send,
 {
     async fn submit(&self, intents: &[OrderIntent]) -> Result<Vec<OrderAck>, GatewayError> {
         if intents.is_empty() {
@@ -189,60 +190,42 @@ where
         let now_mono_ns = self.clock.now_mono_ns();
 
         // Scope both locks strictly before any `.await`.
+        // Strict lock order: self.guard -> self.state.
         let rejection_with_cancel: Option<(String, Option<Vec<(VenueId, SymbolId)>>)> = {
+            let mut g = self.guard.lock();
             let mut st = self.state.lock();
             for intent in intents {
                 st.active_instruments.insert((intent.venue, intent.symbol));
             }
-            let mut g = self.guard.lock();
             if !g.is_halted() {
                 st.cancel_all_dispatched = false;
             }
 
-            let mut outcome = None;
-            for intent in intents {
-                let key = (intent.venue, intent.symbol);
-                let position_qty = st.positions.get(&key).copied().unwrap_or(Qty::ZERO);
-                let reference_mid = st.reference_mids.get(&key).copied().unwrap_or(Price::ZERO);
-                let effective_now = if intent.created_mono_ns > now_mono_ns {
-                    intent.created_mono_ns
-                } else {
-                    now_mono_ns
-                };
-                let ctx = RiskContext {
-                    position_qty,
-                    reference_mid,
-                    daily_pnl_e8: st.daily_pnl_e8,
-                    now_mono_ns: effective_now,
-                };
-
-                let was_halted = g.is_halted();
-                match g.check_order(intent, &ctx) {
-                    RiskDecision::Allow => {}
-                    RiskDecision::Reject(violation) => {
-                        let now_halted = g.is_halted();
-                        let should_cancel_all =
-                            now_halted && (!was_halted || !st.cancel_all_dispatched);
-                        let cancel_targets = if should_cancel_all {
-                            st.cancel_all_dispatched = true;
-                            Some(st.active_instruments.iter().copied().collect::<Vec<_>>())
-                        } else {
-                            None
-                        };
-                        warn!(
-                            client_order_id = %intent.client_order_id,
-                            venue = %intent.venue,
-                            symbol = %intent.symbol,
-                            violation = %violation,
-                            trigger_cancel_all = should_cancel_all,
-                            "RiskGuardedGateway blocked order intent"
-                        );
-                        outcome = Some((violation.to_string(), cancel_targets));
-                        break;
-                    }
+            let was_halted = g.is_halted();
+            match g.check_batch(intents, now_mono_ns) {
+                DetailedRiskDecision::Allow => None,
+                DetailedRiskDecision::Reject {
+                    violation,
+                    requires_cancel_all,
+                } => {
+                    let now_halted = g.is_halted();
+                    let should_cancel_all = (now_halted || requires_cancel_all)
+                        && (!was_halted || !st.cancel_all_dispatched);
+                    let cancel_targets = if should_cancel_all {
+                        st.cancel_all_dispatched = true;
+                        Some(st.active_instruments.iter().copied().collect::<Vec<_>>())
+                    } else {
+                        None
+                    };
+                    warn!(
+                        batch_size = intents.len(),
+                        violation = %violation,
+                        trigger_cancel_all = should_cancel_all,
+                        "RiskGuardedGateway blocked order batch"
+                    );
+                    Some((violation.to_string(), cancel_targets))
                 }
             }
-            outcome
         };
 
         if let Some((reason, cancel_targets)) = rejection_with_cancel {
@@ -269,17 +252,41 @@ where
     }
 }
 
-fn extract_mid_price(payload: &MarketEvent) -> Option<Price> {
+fn extract_mid_price(
+    books: &mut HashMap<(VenueId, SymbolId), L2Book<10>>,
+    key: (VenueId, SymbolId),
+    seq: u64,
+    payload: &MarketEvent,
+) -> Option<Price> {
     match payload {
-        MarketEvent::Bbo { bid_px, ask_px, .. } if *bid_px > 0 && *ask_px > 0 => {
+        MarketEvent::Bbo {
+            bid_px, ask_px, ..
+        } if *bid_px > 0 && *ask_px > 0 && bid_px <= ask_px => {
             let mid = ((*bid_px as i128) + (*ask_px as i128)) / 2;
             Some(Price::from_raw(mid as i64))
         }
         MarketEvent::BookSnapshot { bids, asks } => {
-            let best_bid = bids.iter().filter(|l| l.qty > 0 && l.price > 0).map(|l| l.price).max()?;
-            let best_ask = asks.iter().filter(|l| l.qty > 0 && l.price > 0).map(|l| l.price).min()?;
-            let mid = ((best_bid as i128) + (best_ask as i128)) / 2;
-            Some(Price::from_raw(mid as i64))
+            let book = books.entry(key).or_default();
+            book.apply_snapshot(bids, asks, seq);
+            if !book.is_crossed() {
+                book.mid_e8().filter(|&m| m > 0).map(Price::from_raw)
+            } else {
+                None
+            }
+        }
+        MarketEvent::BookDelta {
+            side,
+            price,
+            qty,
+            is_last_in_batch,
+        } => {
+            let book = books.entry(key).or_default();
+            book.apply_delta(*side, *price, *qty, seq);
+            if *is_last_in_batch && !book.is_crossed() {
+                book.mid_e8().filter(|&m| m > 0).map(Price::from_raw)
+            } else {
+                None
+            }
         }
         MarketEvent::MarkFunding { mark_px, .. } if *mark_px > 0 => {
             Some(Price::from_raw(*mark_px))

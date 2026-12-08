@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use mm_core::{
-    ClientOrderId, ExecutionReport, MarketEvent, NormalizedEvent, OrderIntent, Price, Qty, SCALE,
-    Side, Strategy, SymbolId, TimeInForce, VenueId,
+    ClientOrderId, ExecutionReport, L2Book, MarketEvent, NormalizedEvent, OrderIntent, Price, Qty,
+    SCALE, Side, Strategy, SymbolId, TimeInForce, VenueId,
 };
 use mm_pricing::{FairValueConfig, FairValueEstimator, FeatureConfig, FeatureExtractor};
 use serde::{Deserialize, Serialize};
@@ -117,25 +117,45 @@ fn compute_order_qty(fixed_qty: Option<Qty>, order_notional_e8: i128, price_e8: 
     Some(Qty(raw.min(i64::MAX as i128) as i64))
 }
 
-fn extract_bbo(event: &NormalizedEvent) -> Option<(i64, i64)> {
-    match &event.payload {
-        MarketEvent::Bbo {
-            bid_px, ask_px, ..
-        } if *bid_px > 0 && *ask_px > 0 && bid_px <= ask_px => Some((*bid_px, *ask_px)),
-        MarketEvent::BookSnapshot { bids, asks } => {
-            let bid = bids
-                .iter()
-                .filter(|l| l.price > 0 && l.qty > 0)
-                .map(|l| l.price)
-                .max()?;
-            let ask = asks
-                .iter()
-                .filter(|l| l.price > 0 && l.qty > 0)
-                .map(|l| l.price)
-                .min()?;
-            (bid <= ask).then_some((bid, ask))
+/// Maintains per-`(VenueId, SymbolId)` L2 books so strategies continuously track BBO across
+/// `Bbo`, `BookSnapshot`, and `BookDelta` feeds (including delta-only venues like Lighter/Bybit).
+#[derive(Debug, Default)]
+struct BboBookCache {
+    books: BTreeMap<(VenueId, SymbolId), L2Book<10>>,
+}
+
+impl BboBookCache {
+    fn update(&mut self, event: &NormalizedEvent) -> Option<(i64, i64)> {
+        let key = (event.venue, event.symbol);
+        match &event.payload {
+            MarketEvent::Bbo {
+                bid_px, ask_px, ..
+            } if *bid_px > 0 && *ask_px > 0 && bid_px <= ask_px => Some((*bid_px, *ask_px)),
+            MarketEvent::BookSnapshot { bids, asks } => {
+                let book = self.books.entry(key).or_default();
+                book.apply_snapshot(bids, asks, event.seq);
+                if !book.is_crossed() {
+                    book.bbo().map(|(b, a)| (b.price, a.price))
+                } else {
+                    None
+                }
+            }
+            MarketEvent::BookDelta {
+                side,
+                price,
+                qty,
+                is_last_in_batch,
+            } => {
+                let book = self.books.entry(key).or_default();
+                book.apply_delta(*side, *price, *qty, event.seq);
+                if *is_last_in_batch && !book.is_crossed() {
+                    book.bbo().map(|(b, a)| (b.price, a.price))
+                } else {
+                    None
+                }
+            }
+            _ => None,
         }
-        _ => None,
     }
 }
 
@@ -204,6 +224,7 @@ pub struct CrossVenueLeadLagMaker {
     fv: FairValueEstimator,
     features: FeatureExtractor,
     bookkeeper: StrategyBookkeeper,
+    books: BboBookCache,
     target_bbo: Option<(i64, i64)>,
     active_bid: Option<ActiveQuote>,
     active_ask: Option<ActiveQuote>,
@@ -221,6 +242,7 @@ impl CrossVenueLeadLagMaker {
             fv,
             features,
             bookkeeper: StrategyBookkeeper::new(),
+            books: BboBookCache::default(),
             target_bbo: None,
             active_bid: None,
             active_ask: None,
@@ -248,7 +270,7 @@ impl Strategy for CrossVenueLeadLagMaker {
         self.last_mono_ns = self.last_mono_ns.max(mono_ns);
 
         if event.venue == self.cfg.target_venue
-            && let Some(bbo) = extract_bbo(event)
+            && let Some(bbo) = self.books.update(event)
         {
             self.target_bbo = Some(bbo);
         }
@@ -498,6 +520,7 @@ pub struct CrossVenueLeadLagTaker {
     fv: FairValueEstimator,
     features: FeatureExtractor,
     bookkeeper: StrategyBookkeeper,
+    books: BboBookCache,
     target_bbo: Option<(i64, i64)>,
     in_flight: Option<ClientOrderId>,
     last_entry_ns: u64,
@@ -513,6 +536,7 @@ impl CrossVenueLeadLagTaker {
             fv,
             features,
             bookkeeper: StrategyBookkeeper::new(),
+            books: BboBookCache::default(),
             target_bbo: None,
             in_flight: None,
             last_entry_ns: 0,
@@ -538,7 +562,7 @@ impl Strategy for CrossVenueLeadLagTaker {
         self.last_mono_ns = self.last_mono_ns.max(mono_ns);
 
         if event.venue == self.cfg.target_venue
-            && let Some(bbo) = extract_bbo(event)
+            && let Some(bbo) = self.books.update(event)
         {
             self.target_bbo = Some(bbo);
         }
@@ -722,6 +746,7 @@ pub struct MeanReversionFade {
     fv: FairValueEstimator,
     features: FeatureExtractor,
     bookkeeper: StrategyBookkeeper,
+    books: BboBookCache,
     target_bbo: Option<(i64, i64)>,
     in_flight: Option<ClientOrderId>,
     last_entry_ns: u64,
@@ -737,6 +762,7 @@ impl MeanReversionFade {
             fv,
             features,
             bookkeeper: StrategyBookkeeper::new(),
+            books: BboBookCache::default(),
             target_bbo: None,
             in_flight: None,
             last_entry_ns: 0,
@@ -762,7 +788,7 @@ impl Strategy for MeanReversionFade {
         self.last_mono_ns = self.last_mono_ns.max(mono_ns);
 
         if event.venue == self.cfg.target_venue
-            && let Some(bbo) = extract_bbo(event)
+            && let Some(bbo) = self.books.update(event)
         {
             self.target_bbo = Some(bbo);
         }

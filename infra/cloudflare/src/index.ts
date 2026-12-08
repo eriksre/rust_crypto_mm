@@ -97,6 +97,8 @@ const LIMITS = {
   MAX_KNOWLEDGE_LIMIT: 200,
   OVERVIEW_MARKOUT_LIMIT: 50,
   OVERVIEW_R2_LIMIT: 50,
+  R2_LIST_PAGE_SIZE: 1000,
+  OVERVIEW_R2_MAX_PAGES: 20,
 } as const;
 
 const BASE_SECURITY_HEADERS: Record<string, string> = {
@@ -190,8 +192,12 @@ async function authenticateRequest(request: Request, env: Env): Promise<Response
 async function readBoundedJson(request: Request, maxBytes: number): Promise<unknown> {
   const contentLengthHeader = request.headers.get("Content-Length");
   if (contentLengthHeader !== null) {
-    const parsedLength = Number(contentLengthHeader);
-    if (!Number.isFinite(parsedLength) || parsedLength < 0) {
+    const trimmedLength = contentLengthHeader.trim();
+    if (!/^\d+$/.test(trimmedLength)) {
+      throw new ValidationError("Invalid Content-Length header", 400);
+    }
+    const parsedLength = Number(trimmedLength);
+    if (!Number.isSafeInteger(parsedLength) || parsedLength < 0) {
       throw new ValidationError("Invalid Content-Length header", 400);
     }
     if (parsedLength > maxBytes) {
@@ -199,13 +205,56 @@ async function readBoundedJson(request: Request, maxBytes: number): Promise<unkn
     }
   }
 
-  const rawText = await request.text();
-  const actualBytes = new TextEncoder().encode(rawText).byteLength;
-  if (actualBytes > maxBytes) {
-    throw new ValidationError(`Request body exceeds ${maxBytes} bytes limit`, 413);
-  }
-  if (actualBytes === 0) {
+  if (request.body === null) {
     throw new ValidationError("Request body must not be empty", 400);
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value === undefined || value.byteLength === 0) {
+        continue;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel("Request body exceeds maximum allowed size").catch(() => {});
+        throw new ValidationError(`Request body exceeds ${maxBytes} bytes limit`, 413);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (totalBytes === 0) {
+    throw new ValidationError("Request body must not be empty", 400);
+  }
+
+  const firstChunk = chunks.length === 1 ? chunks[0] : undefined;
+  let combined: Uint8Array;
+  if (firstChunk !== undefined) {
+    combined = firstChunk;
+  } else {
+    combined = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  }
+
+  let rawText: string;
+  try {
+    rawText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(combined);
+  } catch {
+    throw new ValidationError("Request body must be valid UTF-8", 400);
   }
 
   try {
@@ -604,9 +653,75 @@ async function handlePostKnowledgeSync(request: Request, env: Env): Promise<Resp
   });
 }
 
+interface RecordingSummary {
+  key: string;
+  size_bytes: number;
+  uploaded_at: string;
+  etag: string;
+}
+
+/**
+ * Paginates R2 keys under `prefix` up to `maxPages` pages (1000 keys/page) while keeping
+ * only the newest `topN` objects by `uploaded` timestamp (tie-broken by key descending).
+ * Avoids R2's default ascending lexicographical listing returning only the oldest 50 segments.
+ */
+async function listNewestRecordings(
+  bucket: R2Bucket,
+  prefix: string,
+  topN: number,
+  maxPages: number
+): Promise<{ truncated: boolean; items: RecordingSummary[] }> {
+  let cursor: string | undefined;
+  let truncated = false;
+  let newest: Array<RecordingSummary & { uploadedMs: number }> = [];
+
+  for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+    const listOptions: R2ListOptions =
+      cursor !== undefined
+        ? { prefix, limit: LIMITS.R2_LIST_PAGE_SIZE, cursor }
+        : { prefix, limit: LIMITS.R2_LIST_PAGE_SIZE };
+    const page = await bucket.list(listOptions);
+
+    if (page.objects.length > 0) {
+      const merged = newest.concat(
+        page.objects.map((obj) => ({
+          key: obj.key,
+          size_bytes: obj.size,
+          uploaded_at: obj.uploaded.toISOString(),
+          etag: obj.etag,
+          uploadedMs: obj.uploaded.getTime(),
+        }))
+      );
+      merged.sort(
+        (a, b) =>
+          b.uploadedMs - a.uploadedMs || (b.key > a.key ? 1 : b.key < a.key ? -1 : 0)
+      );
+      newest = merged.slice(0, topN);
+    }
+
+    if (!page.truncated) {
+      truncated = false;
+      break;
+    }
+
+    truncated = true;
+    cursor = page.cursor;
+  }
+
+  return {
+    truncated,
+    items: newest.map(({ key, size_bytes, uploaded_at, etag }) => ({
+      key,
+      size_bytes,
+      uploaded_at,
+      etag,
+    })),
+  };
+}
+
 async function handleGetOverview(env: Env): Promise<Response> {
   // Run all independent D1 and R2 reads concurrently.
-  const [venuesResult, markoutsResult, riskResult, knowledgeCountsResult, r2List] =
+  const [venuesResult, markoutsResult, riskResult, knowledgeCountsResult, r2Recordings] =
     await Promise.all([
       env.DB.prepare(
         `SELECT host, venue, ts_ms, accepted, dups, dedup_pct, parse_errors,
@@ -636,10 +751,12 @@ async function handleGetOverview(env: Env): Promise<Response> {
          FROM knowledge_entries
          GROUP BY status`
       ).all(),
-      env.TICKS_BUCKET.list({
-        prefix: "ticks/",
-        limit: LIMITS.OVERVIEW_R2_LIMIT,
-      }),
+      listNewestRecordings(
+        env.TICKS_BUCKET,
+        "ticks/",
+        LIMITS.OVERVIEW_R2_LIMIT,
+        LIMITS.OVERVIEW_R2_MAX_PAGES
+      ),
     ]);
 
   const knowledgeCounts: Record<KnowledgeStatus, number> = {
@@ -653,15 +770,6 @@ async function handleGetOverview(env: Env): Promise<Response> {
       knowledgeCounts[row.status as KnowledgeStatus] = Number(row.count) || 0;
     }
   }
-
-  const recordings = r2List.objects
-    .map((obj) => ({
-      key: obj.key,
-      size_bytes: obj.size,
-      uploaded_at: obj.uploaded.toISOString(),
-      etag: obj.etag,
-    }))
-    .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
 
   const riskRows = (
     riskResult.results as Array<{
@@ -690,8 +798,8 @@ async function handleGetOverview(env: Env): Promise<Response> {
     risk: riskRows,
     knowledge_counts: knowledgeCounts,
     recordings: {
-      truncated: r2List.truncated,
-      items: recordings,
+      truncated: r2Recordings.truncated,
+      items: r2Recordings.items,
     },
   });
 }

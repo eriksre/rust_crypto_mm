@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ships finalized zstd .mmtick segments from /var/lib/mm/recordings/finalized to Cloudflare R2.
+# Ships finalized zstd .mmtick.zst segments from /var/lib/mm/recordings/finalized to Cloudflare R2.
 # Runs strictly on housekeeping core 0 (via mm-r2-shipper.service) so hot trading cores are untouched.
 # NEVER deletes tick segments on a timer — shipped files are moved locally to /var/lib/mm/recordings/shipped.
 
@@ -91,10 +91,13 @@ log "Starting R2 shipper loop (finalized=${FINALIZED_DIR}, bucket=${R2_BUCKET}, 
 
 while true; do
   shopt -s nullglob
-  files=("${FINALIZED_DIR}"/*.mmtick)
+  files=("${FINALIZED_DIR}"/*.mmtick.zst)
   shopt -u nullglob
 
   for f in "${files[@]}"; do
+    # Skip any in-progress temporary files (AsyncTickRecorder writes *.mmtick.zst.tmp before atomic rename).
+    [[ "$f" == *.tmp ]] && continue
+    [[ -f "$f" ]] || continue
     ship_one "$f"
   done
 

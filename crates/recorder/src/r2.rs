@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -17,6 +18,9 @@ use crate::reader::list_segment_paths;
 
 /// Default local manifest filename tracking shipped segments inside a recording directory.
 pub const DEFAULT_MANIFEST_FILENAME: &str = "uploaded.jsonl";
+
+/// Maximum recent uploaded and failed entries retained in memory by [`R2Shipper::run_watch_loop`].
+const MAX_WATCH_REPORT_ENTRIES: usize = 1_024;
 
 /// Pure-Rust AWS Signature Version 4 (SigV4) signing helpers for S3 / Cloudflare R2.
 pub mod sigv4 {
@@ -736,7 +740,15 @@ impl R2Shipper {
         );
 
         let etag = self
-            .put_with_retries(&request_url, &raw_path, &object_key, payload, &sha256_hex)
+            .put_with_retries(
+                segment_path,
+                &request_url,
+                &raw_path,
+                &object_key,
+                payload,
+                size_bytes,
+                &sha256_hex,
+            )
             .await?;
 
         let record = UploadedSegmentRecord {
@@ -751,18 +763,53 @@ impl R2Shipper {
         Ok(UploadOutcome::Uploaded(record))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn put_with_retries(
         &self,
+        segment_path: &Path,
         request_url: &str,
         raw_path: &str,
         object_key: &str,
-        payload: Vec<u8>,
+        initial_payload: Vec<u8>,
+        expected_size: u64,
         sha256_hex: &str,
     ) -> Result<Option<String>, R2Error> {
         let total_attempts = self.cfg.max_retries.saturating_add(1);
         let jitter_seed = sha256_hex.as_bytes().first().copied().unwrap_or(0) as u64;
+        // Move the initial buffer directly into attempt 0 (zero clone, 1x peak RAM); only re-read
+        // from local disk if a transient failure triggers a retry, freeing RAM during backoff.
+        let mut pending_payload = Some(initial_payload);
 
         for attempt in 0..total_attempts {
+            let attempt_payload = match pending_payload.take() {
+                Some(bytes) => bytes,
+                None => {
+                    let path_owned = segment_path.to_path_buf();
+                    let expected_sha = sha256_hex.to_string();
+                    tokio::task::spawn_blocking(move || -> Result<Vec<u8>, R2Error> {
+                        let bytes = std::fs::read(&path_owned)?;
+                        if bytes.len() as u64 != expected_size {
+                            return Err(R2Error::ManifestIo(format!(
+                                "segment '{}' size changed during retry (expected {} bytes, got {})",
+                                path_owned.display(),
+                                expected_size,
+                                bytes.len()
+                            )));
+                        }
+                        let digest = hex::encode(Sha256::digest(&bytes));
+                        if digest != expected_sha {
+                            return Err(R2Error::ManifestIo(format!(
+                                "segment '{}' sha256 changed during retry",
+                                path_owned.display()
+                            )));
+                        }
+                        Ok(bytes)
+                    })
+                    .await
+                    .map_err(|e| R2Error::ManifestIo(format!("retry read task failed: {e}")))??
+                }
+            };
+
             let unix_secs = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
@@ -793,7 +840,7 @@ impl R2Shipper {
                 .header("x-amz-date", &signed.amz_date)
                 .header("x-amz-content-sha256", &signed.payload_sha256)
                 .header("authorization", &signed.authorization)
-                .body(payload.clone())
+                .body(attempt_payload)
                 .send()
                 .await;
 
@@ -942,13 +989,11 @@ impl R2Shipper {
         poll_interval: Duration,
         mut shutdown_rx: watch::Receiver<bool>,
     ) -> Result<ShipReport, R2Error> {
-        let mut aggregate = ShipReport::default();
+        let mut aggregate = WatchAggregate::new(MAX_WATCH_REPORT_ENTRIES);
 
         loop {
             let batch = self.ship_dir_once(&dir).await?;
-            aggregate.uploaded.extend(batch.uploaded);
-            aggregate.skipped += batch.skipped;
-            aggregate.failed.extend(batch.failed);
+            aggregate.record_batch(batch);
 
             if *shutdown_rx.borrow() {
                 break;
@@ -960,16 +1005,14 @@ impl R2Shipper {
                     if changed.is_err() || *shutdown_rx.borrow() {
                         // One final sweep to capture segments finalized right at shutdown.
                         let final_batch = self.ship_dir_once(&dir).await?;
-                        aggregate.uploaded.extend(final_batch.uploaded);
-                        aggregate.skipped += final_batch.skipped;
-                        aggregate.failed.extend(final_batch.failed);
+                        aggregate.record_batch(final_batch);
                         break;
                     }
                 }
             }
         }
 
-        Ok(aggregate)
+        Ok(aggregate.into_report())
     }
 
     fn clone_handle(&self) -> Self {
@@ -992,5 +1035,150 @@ fn format_host_header(url: &Url) -> Result<String, R2Error> {
     match url.port() {
         Some(port) => Ok(format!("{host}:{port}")),
         None => Ok(host.to_string()),
+    }
+}
+
+/// Bounded accumulator for [`R2Shipper::run_watch_loop`] so long-running daemons never accumulate
+/// unbounded `uploaded` or duplicate `failed` history in RAM.
+struct WatchAggregate {
+    max_entries: usize,
+    uploaded: VecDeque<UploadedSegmentRecord>,
+    failed: VecDeque<(PathBuf, String)>,
+    skipped: usize,
+    total_uploaded: u64,
+    total_uploaded_bytes: u64,
+}
+
+impl WatchAggregate {
+    fn new(max_entries: usize) -> Self {
+        Self {
+            max_entries: max_entries.max(1),
+            uploaded: VecDeque::new(),
+            failed: VecDeque::new(),
+            skipped: 0,
+            total_uploaded: 0,
+            total_uploaded_bytes: 0,
+        }
+    }
+
+    fn record_batch(&mut self, batch: ShipReport) {
+        self.skipped = self.skipped.saturating_add(batch.skipped);
+
+        if !batch.uploaded.is_empty() || !batch.failed.is_empty() {
+            let batch_bytes: u64 = batch.uploaded.iter().map(|r| r.size_bytes).sum();
+            self.total_uploaded = self.total_uploaded.saturating_add(batch.uploaded.len() as u64);
+            self.total_uploaded_bytes = self.total_uploaded_bytes.saturating_add(batch_bytes);
+            tracing::info!(
+                operation = "r2_watch_batch",
+                batch_uploaded = batch.uploaded.len(),
+                batch_bytes,
+                batch_skipped = batch.skipped,
+                batch_failed = batch.failed.len(),
+                total_uploaded = self.total_uploaded,
+                total_uploaded_bytes = self.total_uploaded_bytes,
+                "R2 watch pass completed"
+            );
+        }
+
+        for rec in batch.uploaded {
+            // Clear any prior transient failure for a segment that has now uploaded cleanly.
+            let target_name = OsStr::new(&rec.filename);
+            self.failed
+                .retain(|(path, _)| path.file_name() != Some(target_name));
+
+            if self.uploaded.len() >= self.max_entries {
+                self.uploaded.pop_front();
+            }
+            self.uploaded.push_back(rec);
+        }
+
+        for (path, err) in batch.failed {
+            if let Some((_, existing_err)) = self.failed.iter_mut().find(|(p, _)| *p == path) {
+                *existing_err = err;
+            } else {
+                if self.failed.len() >= self.max_entries {
+                    self.failed.pop_front();
+                }
+                self.failed.push_back((path, err));
+            }
+        }
+    }
+
+    fn into_report(self) -> ShipReport {
+        ShipReport {
+            uploaded: self.uploaded.into_iter().collect(),
+            skipped: self.skipped,
+            failed: self.failed.into_iter().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{ShipReport, UploadedSegmentRecord, WatchAggregate};
+
+    fn fake_record(i: usize) -> UploadedSegmentRecord {
+        UploadedSegmentRecord {
+            filename: format!("seg_{i:06}.mmtick.zst"),
+            object_key: format!("ticks/seg_{i:06}.mmtick.zst"),
+            size_bytes: 1024,
+            sha256_hex: "0".repeat(64),
+            uploaded_wall_ns: i as i64,
+            etag: Some(format!("etag-{i}")),
+        }
+    }
+
+    #[test]
+    fn watch_aggregate_bounds_uploaded_and_dedups_and_clears_recovered_failures() {
+        let mut agg = WatchAggregate::new(4);
+
+        // Simulate 10 watch passes uploading 10 segments plus repeated transient failure on seg_000005.
+        for i in 0..10usize {
+            let mut batch = ShipReport::default();
+            if i < 5 {
+                batch.failed.push((
+                    PathBuf::from("/rec/seg_000005.mmtick.zst"),
+                    format!("attempt {i}: 503"),
+                ));
+            }
+            batch.uploaded.push(fake_record(i));
+            batch.skipped = i;
+            agg.record_batch(batch);
+        }
+
+        let report = agg.into_report();
+        // Retained uploaded entries capped at 4 most recent (6, 7, 8, 9).
+        assert_eq!(report.uploaded.len(), 4);
+        assert_eq!(report.uploaded[0].filename, "seg_000006.mmtick.zst");
+        assert_eq!(report.uploaded[3].filename, "seg_000009.mmtick.zst");
+        // seg_000005 succeeded on pass 5 so its prior transient failure must be cleared!
+        assert!(report.failed.is_empty());
+        assert_eq!(report.skipped, (0..10).sum::<usize>());
+    }
+
+    #[test]
+    fn watch_aggregate_bounds_distinct_permanent_failures() {
+        let mut agg = WatchAggregate::new(3);
+        for i in 0..8usize {
+            let mut batch = ShipReport::default();
+            batch.failed.push((
+                PathBuf::from(format!("/rec/bad_{i}.mmtick.zst")),
+                format!("err {i}"),
+            ));
+            // Also repeat an existing failing path — must update in-place without growing.
+            batch.failed.push((
+                PathBuf::from(format!("/rec/bad_{i}.mmtick.zst")),
+                format!("err {i} latest"),
+            ));
+            agg.record_batch(batch);
+        }
+
+        let report = agg.into_report();
+        assert_eq!(report.failed.len(), 3);
+        assert_eq!(report.failed[0].0, PathBuf::from("/rec/bad_5.mmtick.zst"));
+        assert_eq!(report.failed[2].0, PathBuf::from("/rec/bad_7.mmtick.zst"));
+        assert_eq!(report.failed[2].1, "err 7 latest");
     }
 }

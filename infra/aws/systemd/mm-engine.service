@@ -7,10 +7,11 @@ StartLimitIntervalSec=120
 StartLimitBurst=5
 
 [Service]
-# Switch to Type=notify once live engine emits sd_notify READY=1 / WATCHDOG=1 heartbeats.
+# Switch to Type=notify and uncomment WatchdogSec=15s once `mm` emits sd_notify READY=1 / WATCHDOG=1 heartbeats.
+# Keeping WatchdogSec enabled before sd_notify heartbeats are wired causes systemd to SIGABRT-kill mm-engine every 15s.
 Type=simple
 NotifyAccess=main
-WatchdogSec=15s
+# WatchdogSec=15s
 User=mm
 Group=mm
 WorkingDirectory=/var/lib/mm

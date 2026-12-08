@@ -22,6 +22,7 @@ use crate::dedup::{DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStatsSnapsho
 use crate::ws::{SocketConfig, connect_ws, default_tls_config};
 
 const WELCOME_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_RETAINED_GUNZIP_CAP: usize = 256 * 1024;
 
 /// Configuration for [`MultiConnRacer`].
 #[derive(Debug, Clone)]
@@ -424,14 +425,33 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                             );
                         }
                         Some(Ok(Message::Binary(bin))) => {
-                            let slice: &[u8] = if p.adapter.needs_gzip_decompress() {
-                                gunzip_buf.clear();
-                                let mut decoder = GzDecoder::new(bin.as_ref());
-                                match decoder.read_to_end(&mut gunzip_buf) {
-                                    Ok(_) => &gunzip_buf,
+                            let is_gzip = p.adapter.needs_gzip_decompress();
+                            let slice: &[u8] = if is_gzip {
+                                let max_bytes = p.cfg.socket.max_frame_size;
+                                match decompress_gzip_bounded(
+                                    bin.as_ref(),
+                                    &mut gunzip_buf,
+                                    max_bytes,
+                                ) {
+                                    Ok(()) => &gunzip_buf,
                                     Err(err) => {
                                         p.dedup.lock().record_parse_error(venue);
-                                        warn!(venue = %venue, conn_id = p.conn_id, error = %err, "gzip decompression failed");
+                                        if wire_mono_ns.saturating_sub(last_parse_warn_mono_ns)
+                                            >= 1_000_000_000
+                                        {
+                                            warn!(
+                                                venue = %venue,
+                                                conn_id = p.conn_id,
+                                                max_frame_size = max_bytes,
+                                                suppressed = suppressed_parse_warns,
+                                                error = %err,
+                                                "gzip decompression rejected"
+                                            );
+                                            last_parse_warn_mono_ns = wire_mono_ns;
+                                            suppressed_parse_warns = 0;
+                                        } else {
+                                            suppressed_parse_warns += 1;
+                                        }
                                         continue;
                                     }
                                 }
@@ -440,6 +460,9 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                             };
 
                             if let Some(pong) = p.adapter.pong_response(slice) {
+                                if is_gzip {
+                                    shrink_gunzip_buf(&mut gunzip_buf, p.cfg.socket.max_frame_size);
+                                }
                                 if let Err(err) = sink.send(Message::Text(pong.into())).await {
                                     warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS binary pong failed");
                                     break;
@@ -457,6 +480,9 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                                 &mut last_parse_warn_mono_ns,
                                 &mut suppressed_parse_warns,
                             );
+                            if is_gzip {
+                                shrink_gunzip_buf(&mut gunzip_buf, p.cfg.socket.max_frame_size);
+                            }
                         }
                         Some(Ok(Message::Ping(payload))) => {
                             if let Err(err) = sink.send(Message::Pong(payload)).await {
@@ -612,4 +638,105 @@ fn next_backoff(current: Duration, max: Duration, conn_id: u8) -> Duration {
     // Deterministic small per-connection jitter so racing sockets don't reconnect in lockstep.
     let jitter_ms = ((conn_id as u64 + 1) * 37) % 150;
     (doubled + Duration::from_millis(jitter_ms)).min(max)
+}
+
+#[derive(Debug)]
+enum GzipDecompressError {
+    Oversized { max_bytes: usize },
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for GzipDecompressError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Oversized { max_bytes } => {
+                write!(
+                    f,
+                    "decompressed gzip frame exceeds max_frame_size ({max_bytes} bytes)"
+                )
+            }
+            Self::Io(err) => write!(f, "gzip decompression failed: {err}"),
+        }
+    }
+}
+
+fn shrink_gunzip_buf(buf: &mut Vec<u8>, max_frame_size: usize) {
+    let retain_cap = max_frame_size.min(MAX_RETAINED_GUNZIP_CAP);
+    buf.clear();
+    if buf.capacity() > retain_cap {
+        buf.shrink_to(retain_cap);
+    }
+}
+
+fn decompress_gzip_bounded(
+    input: &[u8],
+    out: &mut Vec<u8>,
+    max_frame_size: usize,
+) -> Result<(), GzipDecompressError> {
+    out.clear();
+    let limit = (max_frame_size as u64).saturating_add(1);
+    let mut decoder = GzDecoder::new(input).take(limit);
+    if let Err(err) = decoder.read_to_end(out) {
+        shrink_gunzip_buf(out, max_frame_size);
+        return Err(GzipDecompressError::Io(err));
+    }
+    if out.len() > max_frame_size {
+        shrink_gunzip_buf(out, max_frame_size);
+        return Err(GzipDecompressError::Oversized {
+            max_bytes: max_frame_size,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use flate2::{Compression, write::GzEncoder};
+
+    use super::{
+        GzipDecompressError, MAX_RETAINED_GUNZIP_CAP, decompress_gzip_bounded, shrink_gunzip_buf,
+    };
+
+    fn gzip_bytes(data: &[u8]) -> Vec<u8> {
+        let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+        enc.write_all(data).unwrap();
+        enc.finish().unwrap()
+    }
+
+    #[test]
+    fn bounded_gzip_rejects_bomb_without_oom_and_shrinks_buffer() {
+        // 4 MiB of zeros compresses to ~4 KiB on the wire (1000x gzip bomb).
+        let bomb = gzip_bytes(&vec![0u8; 4 * 1024 * 1024]);
+        assert!(bomb.len() < 8_192, "expected high compression ratio");
+
+        let mut buf = Vec::with_capacity(1024);
+        let max_frame = 4_096;
+        let err = decompress_gzip_bounded(&bomb, &mut buf, max_frame)
+            .expect_err("oversized gzip bomb must be rejected");
+        assert!(matches!(
+            err,
+            GzipDecompressError::Oversized { max_bytes: 4_096 }
+        ));
+        assert!(buf.is_empty());
+        assert!(
+            buf.capacity() <= max_frame * 2,
+            "buffer capacity must stay bounded after rejecting bomb, got {}",
+            buf.capacity()
+        );
+
+        // Exact-limit valid payload succeeds, and oversized retention capacity shrinks cleanly.
+        let exact = vec![b'a'; max_frame];
+        let exact_gz = gzip_bytes(&exact);
+        decompress_gzip_bounded(&exact_gz, &mut buf, max_frame)
+            .expect("payload equal to max_frame_size must succeed");
+        assert_eq!(buf, exact);
+
+        let mut big = Vec::with_capacity(MAX_RETAINED_GUNZIP_CAP * 4);
+        big.extend_from_slice(&[1u8; 64]);
+        shrink_gunzip_buf(&mut big, 8 * 1024 * 1024);
+        assert!(big.is_empty());
+        assert!(big.capacity() <= MAX_RETAINED_GUNZIP_CAP);
+    }
 }

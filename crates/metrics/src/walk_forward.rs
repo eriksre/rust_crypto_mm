@@ -897,17 +897,25 @@ impl WalkForwardEvaluator {
             }
         }
 
-        let filter_eq = |start: i64, end: i64| -> Vec<EquityPoint> {
-            equity_curve
+        let filter_and_rebase_eq = |start: i64, end: i64| -> Vec<EquityPoint> {
+            let mut pts: Vec<EquityPoint> = equity_curve
                 .iter()
                 .copied()
                 .filter(|p| p.ts_ns >= start && p.ts_ns <= end)
-                .collect()
+                .collect();
+            pts.sort_by_key(|p| p.ts_ns);
+            if let Some(first) = pts.first().copied() {
+                let first_equity_e8 = first.equity_e8;
+                for pt in &mut pts {
+                    pt.equity_e8 = initial_equity_e8 + (pt.equity_e8 - first_equity_e8);
+                }
+            }
+            pts
         };
 
-        let train_eq = filter_eq(t_min, train_end);
-        let val_eq = filter_eq(val_start, val_end);
-        let holdout_eq = filter_eq(holdout_start, holdout_end);
+        let train_eq = filter_and_rebase_eq(t_min, train_end);
+        let val_eq = filter_and_rebase_eq(val_start, val_end);
+        let holdout_eq = filter_and_rebase_eq(holdout_start, holdout_end);
 
         let train_card = compute_scorecard(&train_trades, &train_eq, initial_equity_e8);
         let val_card = compute_scorecard(&val_trades, &val_eq, initial_equity_e8);

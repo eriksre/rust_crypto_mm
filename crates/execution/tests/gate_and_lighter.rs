@@ -631,6 +631,339 @@ async fn lighter_rest_nonce_and_position_reconciliation() {
     server.await.unwrap();
 }
 
+#[tokio::test]
+async fn lighter_cancel_all_bypasses_depleted_rate_limiter_and_chunks_over_burst() {
+    // REST server serves 25 active orders (exceeds burst_capacity=2 and chunk size=20).
+    let rest_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rest_addr = rest_listener.local_addr().unwrap();
+    let rest_server = tokio::spawn(async move {
+        let (mut sock, _) = rest_listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 4096];
+        let n = sock.read(&mut buf).await.unwrap();
+        let req = String::from_utf8_lossy(&buf[..n]);
+        assert!(req.contains("/api/v1/accountActiveOrders"));
+        let orders_json: Vec<String> = (1..=25)
+            .map(|i| {
+                format!(
+                    r#"{{"order_index":{},"client_order_index":{},"market_index":1,"price":"95000","remaining_base_amount":"0.01","is_ask":false}}"#,
+                    1000 + i,
+                    i
+                )
+            })
+            .collect();
+        let body = format!(r#"{{"orders":[{}]}}"#, orders_json.join(","));
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        sock.write_all(resp.as_bytes()).await.unwrap();
+    });
+
+    // WS server expects 2 chunked sendtxbatch frames: 20 cancels + 5 cancels = 25 total!
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ws_addr = ws_listener.local_addr().unwrap();
+    let ws_server = tokio::spawn(async move {
+        let (stream, _) = ws_listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.send(Message::Text(r#"{"type":"connected"}"#.into()))
+            .await
+            .unwrap();
+
+        let mut chunk_sizes = Vec::new();
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("jsonapi/sendtxbatch") {
+                let batch_id = extract_json_str_field(&txt, "id").unwrap();
+                let v: serde_json::Value = serde_json::from_str(&txt).unwrap();
+                let tx_types_str = v["data"]["tx_types"].as_str().unwrap();
+                let tx_types: Vec<u8> = serde_json::from_str(tx_types_str).unwrap();
+                assert!(tx_types.iter().all(|&t| t == LIGHTER_TX_TYPE_CANCEL_ORDER));
+                chunk_sizes.push(tx_types.len());
+                ws.send(Message::Text(format!(r#"{{"id":"{batch_id}","code":200}}"#).into()))
+                    .await
+                    .unwrap();
+                if chunk_sizes.len() == 2 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(chunk_sizes, vec![20, 5]);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    });
+
+    let cfg = LighterConfig {
+        rest_base_url: format!("http://{rest_addr}"),
+        ws_url: format!("ws://{ws_addr}"),
+        account_index: 7,
+        api_key_index: 1,
+        sendtx_burst_capacity: 2,
+        sendtx_refill_per_sec: 1,
+        ..LighterConfig::default()
+    };
+    let signer = Arc::new(MockLighterSigner {
+        calls: AtomicUsize::new(0),
+    });
+    let clock = MonotonicClock::new();
+    let gw = LighterExecutionGateway::new(cfg, signer.clone(), clock).unwrap();
+    let btc = SymbolId(0);
+    gw.register_market(
+        btc,
+        LighterMarketMeta {
+            market_index: 1,
+            price_decimals: 2,
+            size_decimals: 4,
+        },
+    );
+    gw.nonce_manager().sync_from_remote(50);
+    gw.connect().await.unwrap();
+
+    // Completely deplete AND penalize the rate limiter so normal submit/cancel would fail!
+    let now = clock.now_mono_ns();
+    assert!(gw.rate_limiter().try_acquire(2, now).is_ok());
+    gw.rate_limiter().penalize_quota(5_000_000_000, now);
+    assert!(gw.rate_limiter().try_acquire(1, now).is_err());
+
+    // Emergency cancel_all MUST still succeed across all 25 active orders in 2 chunks (20 + 5)!
+    gw.cancel_all(VenueId::Lighter, btc)
+        .await
+        .expect("emergency cancel_all must bypass SendTxRateLimiter");
+    assert_eq!(signer.calls.load(Ordering::SeqCst), 25);
+    assert_eq!(gw.nonce_manager().current(), Some(75));
+
+    rest_server.await.unwrap();
+    ws_server.await.unwrap();
+}
+
+#[tokio::test]
+async fn lighter_ws_timeout_marks_nonce_refresh_cleans_hashes_and_terminal_prunes_order_index() {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ws_addr = ws_listener.local_addr().unwrap();
+    let ws_server = tokio::spawn(async move {
+        let (stream, _) = ws_listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.send(Message::Text(r#"{"type":"connected"}"#.into()))
+            .await
+            .unwrap();
+
+        let mut batch_num = 0usize;
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("jsonapi/sendtxbatch") {
+                batch_num += 1;
+                let batch_id = extract_json_str_field(&txt, "id").unwrap();
+                if batch_num == 1 {
+                    // Confirm batch 1, send Confirmed (registers order_index), then AppError (terminal -> prunes!).
+                    ws.send(Message::Text(format!(r#"{{"id":"{batch_id}","code":200}}"#).into()))
+                        .await
+                        .unwrap();
+                    ws.send(Message::Text(
+                        r#"{"type":"update/account_tx","txs":[{"hash":"0xhash10","status":2,"executed_at":1700000001,"event_info":"{\"mo\":{\"i\":999,\"u\":1}}"}]}"#.into(),
+                    ))
+                    .await
+                    .unwrap();
+                } else if batch_num == 2 {
+                    // Confirm batch 2 and send AppError for cid=1 (reusing cid=1 to test pruning).
+                    ws.send(Message::Text(format!(r#"{{"id":"{batch_id}","code":200}}"#).into()))
+                        .await
+                        .unwrap();
+                    ws.send(Message::Text(
+                        r#"{"type":"update/account_tx","txs":[{"hash":"0xhash11","status":2,"executed_at":1700000002,"event_info":"{\"ae\":\"post only rejected\"}"}]}"#.into(),
+                    ))
+                    .await
+                    .unwrap();
+                } else if batch_num == 3 {
+                    // Intentionally NEVER reply to batch 3 so send_tx_batch_ws times out!
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    break;
+                }
+            }
+        }
+    });
+
+    let cfg = LighterConfig {
+        ws_url: format!("ws://{ws_addr}"),
+        account_index: 7,
+        api_key_index: 1,
+        sendtx_burst_capacity: 10,
+        sendtx_refill_per_sec: 10,
+        ws_request_timeout: Duration::from_millis(80),
+        ..LighterConfig::default()
+    };
+    let signer = Arc::new(MockLighterSigner {
+        calls: AtomicUsize::new(0),
+    });
+    let gw = LighterExecutionGateway::new(cfg, signer, MonotonicClock::new()).unwrap();
+    let btc = SymbolId(0);
+    gw.register_market(
+        btc,
+        LighterMarketMeta {
+            market_index: 1,
+            price_decimals: 2,
+            size_decimals: 4,
+        },
+    );
+    gw.nonce_manager().sync_from_remote(10);
+    gw.connect().await.unwrap();
+
+    let make_intent = |cid: u64| OrderIntent {
+        client_order_id: ClientOrderId(cid),
+        venue: VenueId::Lighter,
+        symbol: btc,
+        side: Side::Bid,
+        price: Price::from_raw(95_000 * SCALE),
+        qty: Qty::from_raw(SCALE / 100),
+        tif: TimeInForce::PostOnly,
+        reduce_only: false,
+        created_mono_ns: 1,
+    };
+
+    // Batch 1 confirmed -> order_index_by_cid tracks cid=1.
+    gw.submit(&[make_intent(1)]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(gw.tracked_order_index_count(), 1);
+    assert_eq!(gw.pending_tx_hash_count(), 0);
+
+    // Batch 2 gets terminal AppError -> push_report prunes cid=1 from order_index_by_cid!
+    gw.submit(&[make_intent(1)]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(
+        gw.tracked_order_index_count(),
+        0,
+        "terminal execution report must prune order_index_by_cid"
+    );
+
+    // Re-sync nonce after batch 2's AppError so batch 3 genuinely reaches WS and times out.
+    assert!(gw.nonce_manager().needs_refresh());
+    gw.nonce_manager().sync_from_remote(12);
+    assert!(!gw.nonce_manager().needs_refresh());
+
+    // Batch 3 times out after enqueueing -> must mark nonce refresh AND clean pending_tx_hashes!
+    let err = gw.submit(&[make_intent(2)]).await;
+    assert!(
+        matches!(err, Err(GatewayError::Timeout(_))),
+        "expected Timeout on silent batch 3, got {err:?}"
+    );
+    assert!(
+        gw.nonce_manager().needs_refresh(),
+        "timeout after enqueueing to WS must mark nonce_manager needs_refresh"
+    );
+    assert_eq!(
+        gw.pending_tx_hash_count(),
+        0,
+        "timeout must clean up pending_tx_hashes for the timed-out batch"
+    );
+
+    ws_server.await.unwrap();
+}
+
+#[tokio::test]
+async fn gate_fail_closed_truncated_batch_intra_batch_dedup_and_missing_contract_meta() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("futures.login") {
+                let req_id = extract_json_str_field(&txt, "req_id").unwrap();
+                ws.send(Message::Text(
+                    format!(
+                        r#"{{"request_id":"{req_id}","header":{{"status":"200"}},"data":{{"result":{{"uid":"424242"}}}}}}"#
+                    )
+                    .into(),
+                ))
+                .await
+                .unwrap();
+            } else if txt.contains("futures.usertrades") {
+                // Push a usertrade for ETH_USDT which has NO registered contract_meta!
+                ws.send(Message::Text(
+                    r#"{"channel":"futures.usertrades","event":"update","result":[{"order_id":"555","text":"t-99","contract":"ETH_USDT","size":10,"price":"3000","fee":"0.1","create_time_ms":1700000000000}]}"#.into(),
+                ))
+                .await
+                .unwrap();
+            } else if txt.contains("futures.order_batch_place") {
+                let req_id = extract_json_str_field(&txt, "req_id").unwrap();
+                // Truncated response: 2 orders submitted, ONLY 1 result item returned!
+                ws.send(Message::Text(
+                    format!(
+                        r#"{{"request_id":"{req_id}","header":{{"status":"200"}},"data":{{"result":[{{"id":9001,"text":"t-101","succeeded":true}}]}}}}"#
+                    )
+                    .into(),
+                ))
+                .await
+                .unwrap();
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    });
+
+    let cfg = GateConfig {
+        ws_url: format!("ws://{addr}"),
+        ..GateConfig::default()
+    };
+    let creds = GateCredentials::new("k".into(), "s".into(), None).unwrap();
+    let symbols = SymbolRegistry::with_defaults();
+    let btc = symbols.get("BTC-USDT").unwrap();
+    let gw = GateExecutionGateway::new(cfg, creds, symbols, MonotonicClock::new()).unwrap();
+    // Register ONLY BTC-USDT (leave ETH-USDT missing!).
+    gw.register_contract_meta(btc, SCALE / 1000);
+    gw.connect().await.unwrap();
+
+    // Wait briefly for the ETH_USDT usertrade frame to be processed.
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(
+        gw.missing_contract_meta_drops(),
+        1,
+        "missing contract_meta fill must increment drop counter instead of assuming 1.0"
+    );
+    assert!(
+        gw.poll_reports().await.unwrap().is_empty(),
+        "dropped fill with missing contract_meta must not emit a bogus ExecutionReport"
+    );
+
+    let make_order = |cid: u64| OrderIntent {
+        client_order_id: ClientOrderId(cid),
+        venue: VenueId::GateFutures,
+        symbol: btc,
+        side: Side::Bid,
+        price: Price::from_raw(95_000 * SCALE),
+        qty: Qty::from_raw(SCALE / 100),
+        tif: TimeInForce::PostOnly,
+        reduce_only: false,
+        created_mono_ns: 1,
+    };
+
+    // 1. Intra-batch duplicate CIDs MUST be rejected atomically without poisoning submitted_cids!
+    let dup_batch = gw.submit(&[make_order(101), make_order(101)]).await;
+    assert!(matches!(dup_batch, Err(GatewayError::Rejected(_))));
+    assert_eq!(gw.tracked_submitted_cid_count(), 0);
+
+    // 2. Submit valid batch of 2 orders (101, 102) -> server returns truncated 1-item result.
+    let acks = gw.submit(&[make_order(101), make_order(102)]).await.unwrap();
+    assert_eq!(acks.len(), 2);
+    assert_eq!(gw.tracked_submitted_cid_count(), 2);
+
+    let reports = gw.poll_reports().await.unwrap();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0].client_order_id, ClientOrderId(101));
+    assert_eq!(reports[0].status, OrderStatus::New);
+    assert_eq!(reports[1].client_order_id, ClientOrderId(102));
+    assert_eq!(
+        reports[1].status,
+        OrderStatus::Rejected,
+        "missing batch response element MUST fail closed as Rejected"
+    );
+    assert!(
+        reports[1]
+            .reject_reason
+            .as_deref()
+            .is_some_and(|r| r.contains("TRUNCATED_BATCH_RESPONSE"))
+    );
+
+    server.await.unwrap();
+}
+
 fn extract_json_str_field(json: &str, key: &str) -> Option<String> {
     let needle = format!(r#""{key}":""#);
     let start = json.find(&needle)? + needle.len();

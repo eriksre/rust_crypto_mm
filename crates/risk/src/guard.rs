@@ -178,6 +178,7 @@ pub struct HardRiskGuard {
     realized_fees_e8: i64,
     last_market_data_mono_ns: HashMap<PositionKey, u64>,
     last_heartbeat_mono_ns: Option<u64>,
+    startup_mono_ns: Option<u64>,
 }
 
 impl HardRiskGuard {
@@ -217,6 +218,7 @@ impl HardRiskGuard {
             realized_fees_e8: 0,
             last_market_data_mono_ns: HashMap::new(),
             last_heartbeat_mono_ns: None,
+            startup_mono_ns: None,
         }
     }
 
@@ -261,6 +263,18 @@ impl HardRiskGuard {
     }
 
     #[inline]
+    pub fn startup_mono_ns(&self) -> Option<u64> {
+        self.startup_mono_ns
+    }
+
+    /// Anchors the dead-man's switch initial liveness grace period to `startup_mono_ns`.
+    /// Until the first heartbeat arrives, `check_dead_mans_switch(now)` will only trip once
+    /// `now.saturating_sub(startup_mono_ns) > limits.heartbeat_timeout_ns`.
+    pub fn arm_dead_mans_switch(&mut self, startup_mono_ns: u64) {
+        self.startup_mono_ns = Some(startup_mono_ns);
+    }
+
+    #[inline]
     pub fn last_market_data_mono_ns(&self, venue: VenueId, symbol: SymbolId) -> Option<u64> {
         self.last_market_data_mono_ns
             .get(&PositionKey::new(venue, symbol))
@@ -295,23 +309,31 @@ impl HardRiskGuard {
         }
     }
 
-    /// Dead-man's switch check. Returns `true` (requiring immediate `cancel_all`) if no heartbeat
-    /// has ever been observed or if silence exceeds `limits.heartbeat_timeout_ns`.
-    /// When tripped, latches the guard halted.
+    /// Dead-man's switch check. Returns `true` (requiring immediate `cancel_all`) if silence
+    /// since the last heartbeat — or since `startup_mono_ns` before any heartbeat has arrived —
+    /// exceeds `limits.heartbeat_timeout_ns`. When tripped, latches the guard halted.
     pub fn check_dead_mans_switch(&mut self, now_mono_ns: u64) -> bool {
-        let Some(last_hb) = self.last_heartbeat_mono_ns else {
-            let reason = format!(
-                "dead-man's switch tripped: no heartbeat recorded before {now_mono_ns}ns"
-            );
-            self.latch_halt(reason);
-            return true;
+        let last_seen = match self.last_heartbeat_mono_ns.or(self.startup_mono_ns) {
+            Some(ts) => ts,
+            None => {
+                // Anchor startup grace period on first check if caller has not armed explicitly.
+                self.startup_mono_ns = Some(now_mono_ns);
+                return false;
+            }
         };
-        let silent_ns = now_mono_ns.saturating_sub(last_hb);
+        let silent_ns = now_mono_ns.saturating_sub(last_seen);
         if silent_ns > self.limits.heartbeat_timeout_ns {
-            let reason = format!(
-                "dead-man's switch tripped: heartbeat silent for {silent_ns}ns > {}ns",
-                self.limits.heartbeat_timeout_ns
-            );
+            let reason = if self.last_heartbeat_mono_ns.is_some() {
+                format!(
+                    "dead-man's switch tripped: heartbeat silent for {silent_ns}ns > {}ns",
+                    self.limits.heartbeat_timeout_ns
+                )
+            } else {
+                format!(
+                    "dead-man's switch tripped: no heartbeat within {silent_ns}ns > {}ns of startup",
+                    self.limits.heartbeat_timeout_ns
+                )
+            };
             self.latch_halt(reason);
             return true;
         }
@@ -357,221 +379,467 @@ impl HardRiskGuard {
         }
     }
 
-    /// Evaluates every hard pre-trade invariant in fixed-point integer arithmetic (`i64`/`i128`).
+    /// Evaluates every hard pre-trade invariant in fixed-point integer arithmetic (`i64`/`i128`)
+    /// for a single order intent.
     pub fn check_order_detailed(
         &mut self,
         intent: &OrderIntent,
         ctx: &RiskContext,
     ) -> DetailedRiskDecision {
-        // 0. Basic sanity: price and qty must be strictly positive.
-        if !intent.price.is_positive() || !intent.qty.is_positive() {
+        self.check_batch_detailed(std::slice::from_ref(intent), std::slice::from_ref(ctx))
+    }
+
+    /// Evaluates a batch of order intents atomically using contexts derived directly from this
+    /// guard's internal ledger at `now_mono_ns`.
+    pub fn check_batch(
+        &mut self,
+        intents: &[OrderIntent],
+        now_mono_ns: u64,
+    ) -> DetailedRiskDecision {
+        let ctxs: Vec<RiskContext> = intents
+            .iter()
+            .map(|intent| {
+                let effective_now = intent.created_mono_ns.max(now_mono_ns);
+                self.risk_context_for(intent.venue, intent.symbol, effective_now)
+            })
+            .collect();
+        self.check_batch_detailed(intents, &ctxs)
+    }
+
+    /// Evaluates a batch of order intents atomically under cumulative exposure accounting.
+    ///
+    /// Cumulative pending same-side quantities are tracked across all intents in the batch so
+    /// a batch of `N` smaller orders cannot bypass per-symbol or portfolio gross/net notional caps,
+    /// while normal two-sided quoting (`[Bid, Ask]`) remains permitted within caps.
+    ///
+    /// If ANY intent fails, the entire batch is rejected and no rate-limit timestamps are committed
+    /// (any triggered kill-switch halt remains permanently latched).
+    pub fn check_batch_detailed(
+        &mut self,
+        intents: &[OrderIntent],
+        ctxs: &[RiskContext],
+    ) -> DetailedRiskDecision {
+        if intents.is_empty() {
+            return DetailedRiskDecision::Allow;
+        }
+        if intents.len() != ctxs.len() {
             return DetailedRiskDecision::Reject {
                 violation: DetailedRiskViolation::InvalidOrder {
-                    price: intent.price,
-                    qty: intent.qty,
+                    price: Price::ZERO,
+                    qty: Qty::ZERO,
                 },
                 requires_cancel_all: self.cancel_all_required,
             };
         }
 
-        let key = PositionKey::new(intent.venue, intent.symbol);
-        let current_instrument_pos = self.effective_instrument_pos_e8(key, ctx);
-        let signed_delta = match intent.side {
-            Side::Bid => intent.qty.raw() as i128,
-            Side::Ask => -(intent.qty.raw() as i128),
-        };
-        let projected_instrument_pos = current_instrument_pos.saturating_add(signed_delta);
-        let reduces_instrument_pos_without_flip = current_instrument_pos != 0
-            && projected_instrument_pos.abs() < current_instrument_pos.abs()
-            && (projected_instrument_pos == 0
-                || projected_instrument_pos.signum() == current_instrument_pos.signum());
+        let mut pending_buys: HashMap<PositionKey, i128> = HashMap::new();
+        let mut pending_sells: HashMap<PositionKey, i128> = HashMap::new();
+        let mut ctx_base_pos: HashMap<PositionKey, i128> = HashMap::new();
+        let mut ref_mids: HashMap<PositionKey, i128> = HashMap::new();
+        let mut accepted_ts: Vec<u64> = Vec::with_capacity(intents.len());
 
-        // 1. Halt latch check (manual halt, daily loss latch, or dead-man's switch).
-        if let Some(reason) = &self.halted_reason {
-            let allow_unwind = self.limits.halt_policy == HaltPolicy::AllowReduceOnly
-                && intent.reduce_only
-                && reduces_instrument_pos_without_flip;
-            if !allow_unwind {
+        for (intent, ctx) in intents.iter().zip(ctxs.iter()) {
+            // 0. Basic sanity: price and qty must be strictly positive.
+            if !intent.price.is_positive() || !intent.qty.is_positive() {
                 return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::Halted(reason.clone()),
-                    requires_cancel_all: true,
-                };
-            }
-        }
-
-        // 2. Dead-man's switch check (if any heartbeat was ever recorded, verify it has not timed out).
-        if let Some(last_hb) = self.last_heartbeat_mono_ns {
-            let silent_ns = ctx.now_mono_ns.saturating_sub(last_hb);
-            if silent_ns > self.limits.heartbeat_timeout_ns {
-                let reason = format!(
-                    "dead-man's switch tripped: heartbeat silent for {silent_ns}ns > {}ns",
-                    self.limits.heartbeat_timeout_ns
-                );
-                self.latch_halt(reason);
-                return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::DeadMansSwitchTripped {
-                        silent_ns,
-                        timeout_ns: self.limits.heartbeat_timeout_ns,
+                    violation: DetailedRiskViolation::InvalidOrder {
+                        price: intent.price,
+                        qty: intent.qty,
                     },
-                    requires_cancel_all: true,
+                    requires_cancel_all: self.cancel_all_required,
                 };
             }
-        }
 
-        // 3. Daily realized + unrealized loss kill-switch (permanently latches halted on breach).
-        let ledger_daily_pnl = self
-            .ledger_daily_pnl_e8()
-            .clamp(i64::MIN as i128, i64::MAX as i128) as i64;
-        let effective_daily_pnl = ctx.daily_pnl_e8.min(ledger_daily_pnl);
-        if effective_daily_pnl < -self.limits.max_daily_loss_e8 {
-            let loss_e8 = effective_daily_pnl.saturating_neg();
-            if !self.daily_loss_latched {
-                self.daily_loss_latched = true;
-                self.latch_halt(format!(
-                    "daily loss {loss_e8} exceeded limit {}",
-                    self.limits.max_daily_loss_e8
-                ));
+            let key = PositionKey::new(intent.venue, intent.symbol);
+            let base_pos = *ctx_base_pos
+                .entry(key)
+                .or_insert_with(|| self.effective_instrument_pos_e8(key, ctx));
+            let prev_buy = pending_buys.get(&key).copied().unwrap_or(0);
+            let prev_sell = pending_sells.get(&key).copied().unwrap_or(0);
+            let prev_same_side = match intent.side {
+                Side::Bid => prev_buy,
+                Side::Ask => -prev_sell,
+            };
+            let current_instrument_pos = base_pos.saturating_add(prev_same_side);
+            let signed_delta = match intent.side {
+                Side::Bid => intent.qty.raw() as i128,
+                Side::Ask => -(intent.qty.raw() as i128),
+            };
+            let projected_instrument_pos = current_instrument_pos.saturating_add(signed_delta);
+            let reduces_instrument_pos_without_flip =
+                reduces_without_sign_flip(current_instrument_pos, projected_instrument_pos);
+
+            // 1. Halt latch check (manual halt, daily loss latch, or dead-man's switch).
+            if let Some(reason) = &self.halted_reason {
+                let allow_unwind = self.limits.halt_policy == HaltPolicy::AllowReduceOnly
+                    && intent.reduce_only
+                    && reduces_instrument_pos_without_flip;
+                if !allow_unwind {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::Halted(reason.clone()),
+                        requires_cancel_all: true,
+                    };
+                }
             }
-            let allow_unwind = self.limits.halt_policy == HaltPolicy::AllowReduceOnly
-                && intent.reduce_only
-                && reduces_instrument_pos_without_flip;
-            if !allow_unwind {
+
+            // 2. Dead-man's switch check (if heartbeat or startup anchor exists, verify not timed out).
+            if let Some(last_seen) = self.last_heartbeat_mono_ns.or(self.startup_mono_ns) {
+                let silent_ns = ctx.now_mono_ns.saturating_sub(last_seen);
+                if silent_ns > self.limits.heartbeat_timeout_ns {
+                    let reason = format!(
+                        "dead-man's switch tripped: heartbeat silent for {silent_ns}ns > {}ns",
+                        self.limits.heartbeat_timeout_ns
+                    );
+                    self.latch_halt(reason);
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::DeadMansSwitchTripped {
+                            silent_ns,
+                            timeout_ns: self.limits.heartbeat_timeout_ns,
+                        },
+                        requires_cancel_all: true,
+                    };
+                }
+            }
+
+            // 3. Daily realized + unrealized loss kill-switch (permanently latches halted on breach).
+            let ledger_daily_pnl = self
+                .ledger_daily_pnl_e8()
+                .clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+            let effective_daily_pnl = ctx.daily_pnl_e8.min(ledger_daily_pnl);
+            if effective_daily_pnl < -self.limits.max_daily_loss_e8 {
+                let loss_e8 = effective_daily_pnl.saturating_neg();
+                if !self.daily_loss_latched {
+                    self.daily_loss_latched = true;
+                    self.latch_halt(format!(
+                        "daily loss {loss_e8} exceeded limit {}",
+                        self.limits.max_daily_loss_e8
+                    ));
+                }
+                let allow_unwind = self.limits.halt_policy == HaltPolicy::AllowReduceOnly
+                    && intent.reduce_only
+                    && reduces_instrument_pos_without_flip;
+                if !allow_unwind {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::DailyLossKillSwitch {
+                            loss_e8,
+                            max_loss_e8: self.limits.max_daily_loss_e8,
+                        },
+                        requires_cancel_all: true,
+                    };
+                }
+            }
+
+            // 4. Fat-finger price collar + reference mid freshness check (fail closed).
+            if !ctx.reference_mid.is_positive() {
                 return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::DailyLossKillSwitch {
-                        loss_e8,
-                        max_loss_e8: self.limits.max_daily_loss_e8,
-                    },
-                    requires_cancel_all: true,
+                    violation: DetailedRiskViolation::MissingReferencePrice,
+                    requires_cancel_all: false,
                 };
             }
-        }
-
-        // 4. Fat-finger price collar + reference mid freshness check (fail closed).
-        if !ctx.reference_mid.is_positive() {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::MissingReferencePrice,
-                requires_cancel_all: false,
+            let Some(last_md_ts) = self.last_market_data_mono_ns.get(&key).copied() else {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::MissingReferencePrice,
+                    requires_cancel_all: false,
+                };
             };
-        }
-        let Some(last_md_ts) = self.last_market_data_mono_ns.get(&key).copied() else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::MissingReferencePrice,
-                requires_cancel_all: false,
-            };
-        };
-        let md_age_ns = ctx.now_mono_ns.saturating_sub(last_md_ts);
-        if md_age_ns > self.limits.max_market_data_age_ns {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::StaleMarketData {
-                    age_ns: md_age_ns,
-                    max_age_ns: self.limits.max_market_data_age_ns,
-                },
-                requires_cancel_all: false,
-            };
-        }
-
-        let ref_mid_i128 = ctx.reference_mid.raw() as i128;
-        let price_diff = (intent.price.raw() as i128 - ref_mid_i128).abs();
-        let Some(lhs_bps) = price_diff.checked_mul(BPS_DENOM) else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: intent.price,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-        let Some(rhs_bps) = (self.limits.max_price_deviation_bps as i128).checked_mul(ref_mid_i128)
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: intent.price,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-        if lhs_bps > rhs_bps {
-            // Ceiling division so reported deviation_bps is strictly > max_price_deviation_bps.
-            let dev_bps = lhs_bps
-                .saturating_add(ref_mid_i128 - 1)
-                .checked_div(ref_mid_i128)
-                .unwrap_or(i128::MAX)
-                .min(i64::MAX as i128) as i64;
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::FatFinger {
-                    order_price: intent.price,
-                    reference_mid: ctx.reference_mid,
-                    deviation_bps: dev_bps,
-                    max_bps: self.limits.max_price_deviation_bps,
-                },
-                requires_cancel_all: false,
-            };
-        }
-
-        // 5. Per-order notional cap (exact i128 without overflow).
-        let Some(order_notional_e8) = checked_notional_e8(intent.qty.raw() as i128, intent.price.raw() as i128)
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: intent.price,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-        if order_notional_e8 > self.limits.max_order_notional_e8 {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::MaxOrderNotionalExceeded {
-                    notional_e8: order_notional_e8,
-                    max_e8: self.limits.max_order_notional_e8,
-                },
-                requires_cancel_all: false,
-            };
-        }
-
-        // 6. Per-symbol net position cap (allows strictly risk-reducing orders even at/over cap).
-        let mut other_venues_symbol_qty = 0i128;
-        for (pos_key, state) in self.ledger.positions() {
-            if pos_key.symbol == intent.symbol && pos_key.venue != intent.venue {
-                other_venues_symbol_qty = other_venues_symbol_qty.saturating_add(state.qty_e8);
+            let md_age_ns = ctx.now_mono_ns.saturating_sub(last_md_ts);
+            if md_age_ns > self.limits.max_market_data_age_ns {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::StaleMarketData {
+                        age_ns: md_age_ns,
+                        max_age_ns: self.limits.max_market_data_age_ns,
+                    },
+                    requires_cancel_all: false,
+                };
             }
-        }
-        let current_symbol_net_qty = other_venues_symbol_qty.saturating_add(current_instrument_pos);
-        let projected_symbol_net_qty = current_symbol_net_qty.saturating_add(signed_delta);
-        let reduces_symbol_net = projected_symbol_net_qty.abs() < current_symbol_net_qty.abs();
 
-        if !reduces_symbol_net {
-            let Some(projected_symbol_notional) =
-                checked_notional_e8(projected_symbol_net_qty, ref_mid_i128)
+            let ref_mid_i128 = ctx.reference_mid.raw() as i128;
+            ref_mids.insert(key, ref_mid_i128);
+
+            let price_diff = (intent.price.raw() as i128 - ref_mid_i128).abs();
+            let Some(lhs_bps) = price_diff.checked_mul(BPS_DENOM) else {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::ArithmeticOverflow {
+                        price: intent.price,
+                        qty: intent.qty,
+                    },
+                    requires_cancel_all: false,
+                };
+            };
+            let Some(rhs_bps) =
+                (self.limits.max_price_deviation_bps as i128).checked_mul(ref_mid_i128)
             else {
                 return DetailedRiskDecision::Reject {
                     violation: DetailedRiskViolation::ArithmeticOverflow {
-                        price: ctx.reference_mid,
+                        price: intent.price,
                         qty: intent.qty,
                     },
                     requires_cancel_all: false,
                 };
             };
-            if projected_symbol_notional > self.limits.max_symbol_position_notional_e8 {
+            if lhs_bps > rhs_bps {
+                // Ceiling division so reported deviation_bps is strictly > max_price_deviation_bps.
+                let dev_bps = lhs_bps
+                    .saturating_add(ref_mid_i128 - 1)
+                    .checked_div(ref_mid_i128)
+                    .unwrap_or(i128::MAX)
+                    .min(i64::MAX as i128) as i64;
                 return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::MaxSymbolPositionNotionalExceeded {
-                        projected_e8: projected_symbol_notional,
-                        max_e8: self.limits.max_symbol_position_notional_e8,
+                    violation: DetailedRiskViolation::FatFinger {
+                        order_price: intent.price,
+                        reference_mid: ctx.reference_mid,
+                        deviation_bps: dev_bps,
+                        max_bps: self.limits.max_price_deviation_bps,
                     },
                     requires_cancel_all: false,
                 };
             }
-        }
 
-        // 7. Portfolio-wide gross AND net notional caps across all venues & symbols.
-        let mut other_gross = 0i128;
-        let mut other_signed_net = 0i128;
-        for (pos_key, state) in self.ledger.positions() {
-            if pos_key == key {
-                continue;
+            // 5. Per-order notional cap (exact i128 without overflow).
+            let Some(order_notional_e8) =
+                checked_notional_e8(intent.qty.raw() as i128, intent.price.raw() as i128)
+            else {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::ArithmeticOverflow {
+                        price: intent.price,
+                        qty: intent.qty,
+                    },
+                    requires_cancel_all: false,
+                };
+            };
+            if order_notional_e8 > self.limits.max_order_notional_e8 {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::MaxOrderNotionalExceeded {
+                        notional_e8: order_notional_e8,
+                        max_e8: self.limits.max_order_notional_e8,
+                    },
+                    requires_cancel_all: false,
+                };
             }
-            let Some(signed_n) = state.signed_notional_e8() else {
+
+            // Collect union of all keys across ledger and pending batch state.
+            let mut all_keys: Vec<PositionKey> = Vec::with_capacity(
+                self.ledger.positions().count() + ctx_base_pos.len() + 1,
+            );
+            for (pos_key, _) in self.ledger.positions() {
+                all_keys.push(pos_key);
+            }
+            for &pos_key in ctx_base_pos.keys() {
+                if !all_keys.contains(&pos_key) {
+                    all_keys.push(pos_key);
+                }
+            }
+            if !all_keys.contains(&key) {
+                all_keys.push(key);
+            }
+
+            // 6. Cumulative per-symbol net position cap (allows strictly risk-reducing orders
+            //    without sign-flip even when already at/over cap).
+            let mut other_venues_symbol_qty = 0i128;
+            for &pos_key in &all_keys {
+                if pos_key.symbol == intent.symbol && pos_key.venue != intent.venue {
+                    let b = ctx_base_pos.get(&pos_key).copied().unwrap_or_else(|| {
+                        self.ledger
+                            .position(pos_key.venue, pos_key.symbol)
+                            .map_or(0, |s| s.qty_e8)
+                    });
+                    let pend = match intent.side {
+                        Side::Bid => pending_buys.get(&pos_key).copied().unwrap_or(0),
+                        Side::Ask => -pending_sells.get(&pos_key).copied().unwrap_or(0),
+                    };
+                    other_venues_symbol_qty = other_venues_symbol_qty
+                        .saturating_add(b)
+                        .saturating_add(pend);
+                }
+            }
+            let current_symbol_net_qty =
+                other_venues_symbol_qty.saturating_add(current_instrument_pos);
+            let projected_symbol_net_qty = current_symbol_net_qty.saturating_add(signed_delta);
+            let reduces_symbol_net =
+                reduces_without_sign_flip(current_symbol_net_qty, projected_symbol_net_qty);
+
+            if !reduces_symbol_net {
+                let Some(projected_symbol_notional) =
+                    checked_notional_e8(projected_symbol_net_qty, ref_mid_i128)
+                else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                if projected_symbol_notional > self.limits.max_symbol_position_notional_e8 {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::MaxSymbolPositionNotionalExceeded {
+                            projected_e8: projected_symbol_notional,
+                            max_e8: self.limits.max_symbol_position_notional_e8,
+                        },
+                        requires_cancel_all: false,
+                    };
+                }
+            }
+
+            // 7. Cumulative portfolio-wide gross AND net notional caps across all venues & symbols
+            //    (requiring strict reduction without sign flip whenever over cap).
+            let (next_buy_for_key, next_sell_for_key) = match intent.side {
+                Side::Bid => {
+                    let Some(nb) = prev_buy.checked_add(intent.qty.raw() as i128) else {
+                        return DetailedRiskDecision::Reject {
+                            violation: DetailedRiskViolation::ArithmeticOverflow {
+                                price: ctx.reference_mid,
+                                qty: intent.qty,
+                            },
+                            requires_cancel_all: false,
+                        };
+                    };
+                    (nb, prev_sell)
+                }
+                Side::Ask => {
+                    let Some(ns) = prev_sell.checked_add(intent.qty.raw() as i128) else {
+                        return DetailedRiskDecision::Reject {
+                            violation: DetailedRiskViolation::ArithmeticOverflow {
+                                price: ctx.reference_mid,
+                                qty: intent.qty,
+                            },
+                            requires_cancel_all: false,
+                        };
+                    };
+                    (prev_buy, ns)
+                }
+            };
+
+            let mut cur_gross = 0i128;
+            let mut proj_gross = 0i128;
+            let mut cur_signed_net = 0i128;
+            let mut proj_signed_net = 0i128;
+
+            for &pos_key in &all_keys {
+                let b = ctx_base_pos.get(&pos_key).copied().unwrap_or_else(|| {
+                    self.ledger
+                        .position(pos_key.venue, pos_key.symbol)
+                        .map_or(0, |s| s.qty_e8)
+                });
+                let px = ref_mids.get(&pos_key).copied().unwrap_or_else(|| {
+                    self.ledger.position(pos_key.venue, pos_key.symbol).map_or(0, |s| {
+                        if s.mark_price_e8 > 0 {
+                            s.mark_price_e8
+                        } else {
+                            s.avg_entry_price_e8
+                        }
+                    })
+                });
+                let k_buy_before = pending_buys.get(&pos_key).copied().unwrap_or(0);
+                let k_sell_before = pending_sells.get(&pos_key).copied().unwrap_or(0);
+                let (k_buy_after, k_sell_after) = if pos_key == key {
+                    (next_buy_for_key, next_sell_for_key)
+                } else {
+                    (k_buy_before, k_sell_before)
+                };
+
+                let Some(g_before) =
+                    instrument_worst_gross_e8(b, k_buy_before, k_sell_before, px)
+                else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                let Some(g_after) = instrument_worst_gross_e8(b, k_buy_after, k_sell_after, px)
+                else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                let Some(ng_before) = cur_gross.checked_add(g_before) else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                let Some(ng_after) = proj_gross.checked_add(g_after) else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                cur_gross = ng_before;
+                proj_gross = ng_after;
+
+                let signed_qty_before = match intent.side {
+                    Side::Bid => b.checked_add(k_buy_before),
+                    Side::Ask => b.checked_sub(k_sell_before),
+                };
+                let signed_qty_after = match intent.side {
+                    Side::Bid => b.checked_add(k_buy_after),
+                    Side::Ask => b.checked_sub(k_sell_after),
+                };
+                let (Some(sq_b), Some(sq_a)) = (signed_qty_before, signed_qty_after) else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                let (Some(sn_b), Some(sn_a)) = (
+                    checked_signed_notional_e8(sq_b, px),
+                    checked_signed_notional_e8(sq_a, px),
+                ) else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                let (Some(next_cur_sn), Some(next_proj_sn)) = (
+                    cur_signed_net.checked_add(sn_b),
+                    proj_signed_net.checked_add(sn_a),
+                ) else {
+                    return DetailedRiskDecision::Reject {
+                        violation: DetailedRiskViolation::ArithmeticOverflow {
+                            price: ctx.reference_mid,
+                            qty: intent.qty,
+                        },
+                        requires_cancel_all: false,
+                    };
+                };
+                cur_signed_net = next_cur_sn;
+                proj_signed_net = next_proj_sn;
+            }
+
+            let reduces_gross_without_flip =
+                proj_gross < cur_gross && reduces_instrument_pos_without_flip;
+            if proj_gross > self.limits.max_portfolio_gross_notional_e8
+                && !reduces_gross_without_flip
+            {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::MaxPortfolioGrossNotionalExceeded {
+                        projected_e8: proj_gross,
+                        max_e8: self.limits.max_portfolio_gross_notional_e8,
+                    },
+                    requires_cancel_all: false,
+                };
+            }
+
+            let Some(proj_net) = proj_signed_net.checked_abs() else {
                 return DetailedRiskDecision::Reject {
                     violation: DetailedRiskViolation::ArithmeticOverflow {
                         price: ctx.reference_mid,
@@ -580,143 +848,54 @@ impl HardRiskGuard {
                     requires_cancel_all: false,
                 };
             };
-            let Some(abs_n) = signed_n.checked_abs() else {
+            let reduces_net_without_flip =
+                reduces_without_sign_flip(cur_signed_net, proj_signed_net);
+            if proj_net > self.limits.max_portfolio_net_notional_e8 && !reduces_net_without_flip {
                 return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::ArithmeticOverflow {
-                        price: ctx.reference_mid,
-                        qty: intent.qty,
+                    violation: DetailedRiskViolation::MaxPortfolioNetNotionalExceeded {
+                        projected_e8: proj_net,
+                        max_e8: self.limits.max_portfolio_net_notional_e8,
                     },
                     requires_cancel_all: false,
                 };
-            };
-            let Some(next_gross) = other_gross.checked_add(abs_n) else {
+            }
+
+            // 8. Sliding-window monotonic order rate limiter (deferred commit until full batch passes).
+            let cutoff = ctx.now_mono_ns.saturating_sub(self.limits.rate_window_ns);
+            let existing_in_window = self
+                .recent_order_ts_ns
+                .iter()
+                .filter(|&&ts| ts > cutoff)
+                .count();
+            let pending_in_window = accepted_ts.iter().filter(|&&ts| ts > cutoff).count();
+            let in_window = (existing_in_window + pending_in_window) as u32;
+            if in_window >= self.limits.max_orders_per_window {
                 return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::ArithmeticOverflow {
-                        price: ctx.reference_mid,
-                        qty: intent.qty,
+                    violation: DetailedRiskViolation::MaxOrderRateExceeded {
+                        orders_in_window: in_window,
+                        max_per_window: self.limits.max_orders_per_window,
+                        window_ns: self.limits.rate_window_ns,
                     },
                     requires_cancel_all: false,
                 };
-            };
-            let Some(next_signed) = other_signed_net.checked_add(signed_n) else {
-                return DetailedRiskDecision::Reject {
-                    violation: DetailedRiskViolation::ArithmeticOverflow {
-                        price: ctx.reference_mid,
-                        qty: intent.qty,
-                    },
-                    requires_cancel_all: false,
-                };
-            };
-            other_gross = next_gross;
-            other_signed_net = next_signed;
+            }
+            accepted_ts.push(ctx.now_mono_ns);
+
+            match intent.side {
+                Side::Bid => {
+                    pending_buys.insert(key, next_buy_for_key);
+                }
+                Side::Ask => {
+                    pending_sells.insert(key, next_sell_for_key);
+                }
+            }
         }
 
-        let Some(cur_inst_signed) = checked_signed_notional_e8(current_instrument_pos, ref_mid_i128)
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: ctx.reference_mid,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-        let Some(proj_inst_signed) =
-            checked_signed_notional_e8(projected_instrument_pos, ref_mid_i128)
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: ctx.reference_mid,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-
-        let Some(cur_gross) = cur_inst_signed
-            .checked_abs()
-            .and_then(|a| other_gross.checked_add(a))
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: ctx.reference_mid,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-        let Some(proj_gross) = proj_inst_signed
-            .checked_abs()
-            .and_then(|a| other_gross.checked_add(a))
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: ctx.reference_mid,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-
-        if proj_gross > self.limits.max_portfolio_gross_notional_e8 && proj_gross >= cur_gross {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::MaxPortfolioGrossNotionalExceeded {
-                    projected_e8: proj_gross,
-                    max_e8: self.limits.max_portfolio_gross_notional_e8,
-                },
-                requires_cancel_all: false,
-            };
+        // All intents in batch passed every invariant: commit rate-limit timestamps atomically.
+        for ts in accepted_ts {
+            self.prune_order_window(ts);
+            self.recent_order_ts_ns.push_back(ts);
         }
-
-        let Some(cur_net) = other_signed_net
-            .checked_add(cur_inst_signed)
-            .and_then(i128::checked_abs)
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: ctx.reference_mid,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-        let Some(proj_net) = other_signed_net
-            .checked_add(proj_inst_signed)
-            .and_then(i128::checked_abs)
-        else {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::ArithmeticOverflow {
-                    price: ctx.reference_mid,
-                    qty: intent.qty,
-                },
-                requires_cancel_all: false,
-            };
-        };
-
-        if proj_net > self.limits.max_portfolio_net_notional_e8 && proj_net >= cur_net {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::MaxPortfolioNetNotionalExceeded {
-                    projected_e8: proj_net,
-                    max_e8: self.limits.max_portfolio_net_notional_e8,
-                },
-                requires_cancel_all: false,
-            };
-        }
-
-        // 8. Sliding-window monotonic order rate limiter.
-        self.prune_order_window(ctx.now_mono_ns);
-        let in_window = self.recent_order_ts_ns.len() as u32;
-        if in_window >= self.limits.max_orders_per_window {
-            return DetailedRiskDecision::Reject {
-                violation: DetailedRiskViolation::MaxOrderRateExceeded {
-                    orders_in_window: in_window,
-                    max_per_window: self.limits.max_orders_per_window,
-                    window_ns: self.limits.rate_window_ns,
-                },
-                requires_cancel_all: false,
-            };
-        }
-        self.recent_order_ts_ns.push_back(ctx.now_mono_ns);
 
         DetailedRiskDecision::Allow
     }
@@ -771,6 +950,36 @@ impl RiskGuard for HardRiskGuard {
 
     fn halt(&mut self, reason: String) {
         self.latch_halt(reason);
+    }
+}
+
+/// Returns `true` iff `projected` strictly reduces magnitude toward zero without flipping sign.
+#[inline]
+fn reduces_without_sign_flip(current: i128, projected: i128) -> bool {
+    current != 0
+        && projected.unsigned_abs() < current.unsigned_abs()
+        && (projected == 0 || projected.signum() == current.signum())
+}
+
+#[inline]
+fn instrument_worst_gross_e8(
+    base_qty: i128,
+    buy_qty: i128,
+    sell_qty: i128,
+    px_e8: i128,
+) -> Option<i128> {
+    if px_e8 <= 0 {
+        return Some(0);
+    }
+    match (buy_qty > 0, sell_qty > 0) {
+        (false, false) => checked_notional_e8(base_qty, px_e8),
+        (true, false) => checked_notional_e8(base_qty.checked_add(buy_qty)?, px_e8),
+        (false, true) => checked_notional_e8(base_qty.checked_sub(sell_qty)?, px_e8),
+        (true, true) => {
+            let long_n = checked_notional_e8(base_qty.checked_add(buy_qty)?, px_e8)?;
+            let short_n = checked_notional_e8(base_qty.checked_sub(sell_qty)?, px_e8)?;
+            Some(long_n.max(short_n))
+        }
     }
 }
 

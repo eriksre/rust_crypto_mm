@@ -347,12 +347,27 @@ fn fat_finger_collar_and_stale_or_missing_market_data_fail_closed() {
 }
 
 #[test]
-fn dead_mans_switch_trips_on_silence_and_latches_halted() {
+fn dead_mans_switch_respects_startup_grace_period_and_trips_after_timeout() {
     let mut guard = HardRiskGuard::try_new(limits_baseline()).unwrap();
 
-    // Never heartbeated -> trips immediately (fail-closed)
-    assert!(guard.check_dead_mans_switch(SEC_NS));
+    // Arm startup at t = 1s (5s heartbeat_timeout_ns -> grace period through t = 6s).
+    guard.arm_dead_mans_switch(SEC_NS);
+    assert!(!guard.check_dead_mans_switch(2 * SEC_NS));
+    assert!(!guard.check_dead_mans_switch(6 * SEC_NS));
+    assert!(!guard.is_halted());
+
+    // 1ns past startup grace period with no heartbeat -> trips and latches halted.
+    assert!(guard.check_dead_mans_switch(6 * SEC_NS + 1));
     assert!(guard.is_halted());
+    assert!(guard.requires_cancel_all());
+
+    // Also verify lazy startup anchor when arm_dead_mans_switch was not called explicitly.
+    let mut lazy_guard = HardRiskGuard::try_new(limits_baseline()).unwrap();
+    assert!(!lazy_guard.check_dead_mans_switch(SEC_NS));
+    assert!(!lazy_guard.check_dead_mans_switch(6 * SEC_NS));
+    assert!(!lazy_guard.is_halted());
+    assert!(lazy_guard.check_dead_mans_switch(6 * SEC_NS + 1));
+    assert!(lazy_guard.is_halted());
 
     // Reset and record heartbeat at t = 10s
     guard.operator_reset_halt("test-reset", false);
@@ -367,6 +382,185 @@ fn dead_mans_switch_trips_on_silence_and_latches_halted() {
     assert!(guard.check_dead_mans_switch(15 * SEC_NS + 1));
     assert!(guard.is_halted());
     assert!(guard.requires_cancel_all());
+}
+
+#[test]
+fn batch_check_blocks_cumulative_notional_bypass_and_allows_two_sided_quotes() {
+    let mut limits = limits_baseline();
+    limits.max_orders_per_window = 50;
+    limits.max_order_notional_e8 = 500 * SCALE as i128;
+    limits.max_symbol_position_notional_e8 = 1_000 * SCALE as i128;
+    limits.max_portfolio_gross_notional_e8 = 1_500 * SCALE as i128;
+    limits.max_portfolio_net_notional_e8 = 1_000 * SCALE as i128;
+
+    let mut guard = HardRiskGuard::try_new(limits).unwrap();
+    let v = VenueId::GateFutures;
+    let btc = SymbolId(0);
+    let eth = SymbolId(1);
+    let t = 5 * SEC_NS;
+    guard.record_market_data(v, btc, Price::from_raw(100 * SCALE), t);
+    guard.record_market_data(v, eth, Price::from_raw(100 * SCALE), t);
+
+    // 1. 10 x $500 BUY orders in one batch MUST be blocked by $1,000 symbol cap!
+    let ten_buys: Vec<OrderIntent> = (1..=10)
+        .map(|cid| {
+            let mut o = intent(v, btc, Side::Bid, 100 * SCALE, 5 * SCALE, false);
+            o.client_order_id = ClientOrderId(cid);
+            o.created_mono_ns = t;
+            o
+        })
+        .collect();
+    assert!(matches!(
+        guard.check_batch(&ten_buys, t),
+        DetailedRiskDecision::Reject {
+            violation: DetailedRiskViolation::MaxSymbolPositionNotionalExceeded { .. },
+            requires_cancel_all: false,
+        }
+    ));
+
+    // 2. Portfolio net cap: 3 x $500 BUY orders across BTC + ETH ($1,500 net > $1,000 net cap) blocked!
+    let cross_sym_net_batch = vec![
+        intent(v, btc, Side::Bid, 100 * SCALE, 5 * SCALE, false),
+        intent(v, btc, Side::Bid, 100 * SCALE, 5 * SCALE, false),
+        intent(v, eth, Side::Bid, 100 * SCALE, 5 * SCALE, false),
+    ];
+    assert!(matches!(
+        guard.check_batch(&cross_sym_net_batch, t),
+        DetailedRiskDecision::Reject {
+            violation: DetailedRiskViolation::MaxPortfolioNetNotionalExceeded { .. },
+            requires_cancel_all: false,
+        }
+    ));
+
+    // 3. Portfolio gross cap: Buy $1,000 BTC + Sell $1,000 ETH -> net $0, gross $2,000 > $1,500 blocked!
+    let cross_sym_gross_batch = vec![
+        intent(v, btc, Side::Bid, 100 * SCALE, 5 * SCALE, false),
+        intent(v, btc, Side::Bid, 100 * SCALE, 5 * SCALE, false),
+        intent(v, eth, Side::Ask, 100 * SCALE, 5 * SCALE, false),
+        intent(v, eth, Side::Ask, 100 * SCALE, 5 * SCALE, false),
+    ];
+    assert!(matches!(
+        guard.check_batch(&cross_sym_gross_batch, t),
+        DetailedRiskDecision::Reject {
+            violation: DetailedRiskViolation::MaxPortfolioGrossNotionalExceeded { .. },
+            requires_cancel_all: false,
+        }
+    ));
+
+    // 4. Normal 2-sided quoting [Buy $500 BTC, Sell $500 BTC] IS allowed within $1,000 cap!
+    let two_sided = vec![
+        intent(v, btc, Side::Bid, 100 * SCALE, 5 * SCALE, false),
+        intent(v, btc, Side::Ask, 100 * SCALE, 5 * SCALE, false),
+    ];
+    assert_eq!(guard.check_batch(&two_sided, t), DetailedRiskDecision::Allow);
+}
+
+#[test]
+fn risk_reducing_exemption_blocks_sign_flip_across_symbol_gross_and_net_caps() {
+    let v = VenueId::GateFutures;
+    let btc = SymbolId(0);
+    let eth = SymbolId(1);
+    let t = 5 * SEC_NS;
+
+    // Case A: Symbol net cap breached (+100 units @ $2 ref_mid = +$200 vs $80 cap).
+    // A single sell of 190 units @ $0.40 ($76 order notional <= $80 max_order_notional)
+    // would flip +100 -> -90 (-$180 notional, smaller magnitude than $200, opposite sign) -> MUST REJECT!
+    let mut guard_sym = HardRiskGuard::try_new(RiskLimits {
+        max_orders_per_window: 20,
+        max_order_notional_e8: 80 * SCALE as i128,
+        max_symbol_position_notional_e8: 80 * SCALE as i128,
+        max_portfolio_gross_notional_e8: 500 * SCALE as i128,
+        max_portfolio_net_notional_e8: 500 * SCALE as i128,
+        max_price_deviation_bps: 9_000,
+        ..limits_baseline()
+    })
+    .unwrap();
+    guard_sym.record_market_data(v, btc, Price::from_raw(2 * SCALE), t);
+    guard_sym.on_fill(&fill(v, btc, Side::Bid, 2 * SCALE, 100 * SCALE, 0));
+
+    let flip_190 = intent(v, btc, Side::Ask, 40_000_000, 190 * SCALE, false);
+    assert!(matches!(
+        guard_sym.check_order_detailed(&flip_190, &guard_sym.risk_context_for(v, btc, t)),
+        DetailedRiskDecision::Reject {
+            violation: DetailedRiskViolation::MaxSymbolPositionNotionalExceeded { .. },
+            ..
+        }
+    ));
+    // Strictly reducing +100 -> +90 (same sign) or +100 -> 0 (flat) IS allowed.
+    let reduce_10 = intent(v, btc, Side::Ask, 2 * SCALE, 10 * SCALE, true);
+    assert_eq!(
+        guard_sym.check_order_detailed(&reduce_10, &guard_sym.risk_context_for(v, btc, t)),
+        DetailedRiskDecision::Allow
+    );
+    let flatten_100 = intent(v, btc, Side::Ask, 40_000_000, 100 * SCALE, true);
+    assert_eq!(
+        guard_sym.check_order_detailed(&flatten_100, &guard_sym.risk_context_for(v, btc, t)),
+        DetailedRiskDecision::Allow
+    );
+
+    // Case B: Portfolio gross cap breached (BTC +50 @ $2 = $100 + ETH +50 @ $2 = $100 -> $200 gross > $150 cap).
+    // Selling 90 BTC @ $1.00 ($90 order <= $150) flips BTC +50 -> -40 (-$80 <= $150 symbol cap),
+    // reducing gross $200 -> $180 (> $150 cap) via a sign flip on BTC -> MUST REJECT!
+    let mut guard_gross = HardRiskGuard::try_new(RiskLimits {
+        max_orders_per_window: 20,
+        max_order_notional_e8: 150 * SCALE as i128,
+        max_symbol_position_notional_e8: 150 * SCALE as i128,
+        max_portfolio_gross_notional_e8: 150 * SCALE as i128,
+        max_portfolio_net_notional_e8: 150 * SCALE as i128,
+        max_price_deviation_bps: 9_000,
+        ..limits_baseline()
+    })
+    .unwrap();
+    guard_gross.record_market_data(v, btc, Price::from_raw(2 * SCALE), t);
+    guard_gross.record_market_data(v, eth, Price::from_raw(2 * SCALE), t);
+    guard_gross.on_fill(&fill(v, btc, Side::Bid, 2 * SCALE, 50 * SCALE, 0));
+    guard_gross.on_fill(&fill(v, eth, Side::Bid, 2 * SCALE, 50 * SCALE, 0));
+
+    // Selling 90 BTC @ $1.00 ($90 order <= $150) flips BTC +50 -> -40 (-$80 <= $150 symbol cap),
+    // portfolio gross drops $200 -> $180 (still > $150 gross cap!) via a sign flip on BTC -> MUST REJECT!
+    let flip_btc_90 = intent(v, btc, Side::Ask, SCALE, 90 * SCALE, false);
+    assert!(matches!(
+        guard_gross.check_order_detailed(&flip_btc_90, &guard_gross.risk_context_for(v, btc, t)),
+        DetailedRiskDecision::Reject {
+            violation: DetailedRiskViolation::MaxPortfolioGrossNotionalExceeded { .. },
+            ..
+        }
+    ));
+    // Reducing BTC +50 -> +40 (same sign) shrinks gross $200 -> $180 without sign flip -> ALLOWED!
+    assert_eq!(
+        guard_gross.check_order_detailed(&reduce_10, &guard_gross.risk_context_for(v, btc, t)),
+        DetailedRiskDecision::Allow
+    );
+
+    // Case C: Portfolio net cap breached (BTC +$100, ETH $0 -> net +$100 vs $80 net cap; gross cap $500).
+    // Selling $190 ETH leaves gross = $290 (<= $500), flips portfolio net from +$100 to -$90 (> $80 cap) -> MUST REJECT!
+    let mut guard_net = HardRiskGuard::try_new(RiskLimits {
+        max_orders_per_window: 20,
+        max_order_notional_e8: 200 * SCALE as i128,
+        max_symbol_position_notional_e8: 500 * SCALE as i128,
+        max_portfolio_gross_notional_e8: 500 * SCALE as i128,
+        max_portfolio_net_notional_e8: 80 * SCALE as i128,
+        ..limits_baseline()
+    })
+    .unwrap();
+    guard_net.record_market_data(v, btc, Price::from_raw(SCALE), t);
+    guard_net.record_market_data(v, eth, Price::from_raw(SCALE), t);
+    guard_net.on_fill(&fill(v, btc, Side::Bid, SCALE, 100 * SCALE, 0));
+
+    let flip_eth_190 = intent(v, eth, Side::Ask, SCALE, 190 * SCALE, false);
+    assert!(matches!(
+        guard_net.check_order_detailed(&flip_eth_190, &guard_net.risk_context_for(v, eth, t)),
+        DetailedRiskDecision::Reject {
+            violation: DetailedRiskViolation::MaxPortfolioNetNotionalExceeded { .. },
+            ..
+        }
+    ));
+    // Selling $10 ETH reduces portfolio net from +$100 to +$90 (same sign) -> ALLOWED!
+    let reduce_eth_10 = intent(v, eth, Side::Ask, SCALE, 10 * SCALE, false);
+    assert_eq!(
+        guard_net.check_order_detailed(&reduce_eth_10, &guard_net.risk_context_for(v, eth, t)),
+        DetailedRiskDecision::Allow
+    );
 }
 
 #[test]

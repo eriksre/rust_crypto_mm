@@ -68,7 +68,6 @@ fi
 
 install -d -m 0750 -o mm -g mm \
   /var/lib/mm/recordings \
-  /var/lib/mm/recordings/active \
   /var/lib/mm/recordings/finalized \
   /var/lib/mm/recordings/shipped \
   /var/lib/mm/state \
@@ -129,6 +128,7 @@ RUST_LOG=info
 MM_VENUES=binance-futures,bybit-linear,okx-swap,gate-futures
 MM_SYMBOLS=BTC-USDT,ETH-USDT,SOL-USDT
 MM_CONNS=2
+MM_SEGMENT_MB=64
 MM_SEGMENT_SECONDS=3600
 MM_ZSTD_LEVEL=3
 EOF

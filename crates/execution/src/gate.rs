@@ -9,7 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, Mac};
 use mm_core::{
     CancelRequest, ClientOrderId, ExchangeOrderId, ExecutionGateway, ExecutionReport, GatewayError,
-    MonotonicClock, OrderAck, OrderIntent, OrderStatus, Price, Qty, SCALE, Side, SymbolId,
+    MonotonicClock, OrderAck, OrderIntent, OrderStatus, Price, Qty, Side, SymbolId,
     SymbolRegistry, TimeInForce, VenueId, parse_fixed_e8,
 };
 use parking_lot::Mutex;
@@ -643,13 +643,17 @@ pub fn is_gate_post_only_reject(label: Option<&str>) -> bool {
 // GateExecutionGateway
 // ============================================================================
 
+const MAX_TRACKED_SUBMITTED_CIDS: usize = 10_000;
+
 struct GateSharedState {
     outbound_tx: Option<mpsc::Sender<String>>,
     pending_reqs: HashMap<String, oneshot::Sender<GateWsIncomingFrame>>,
     reports: VecDeque<ExecutionReport>,
     submitted_cids: HashSet<ClientOrderId>,
+    submitted_cids_fifo: VecDeque<ClientOrderId>,
     contract_meta: HashMap<SymbolId, GateContractMeta>,
     resolved_uid: Option<String>,
+    missing_contract_meta_drops: u64,
 }
 
 /// Asynchronous Gate.io USDT Perpetual Futures execution gateway.
@@ -690,8 +694,10 @@ impl GateExecutionGateway {
                 pending_reqs: HashMap::new(),
                 reports: VecDeque::with_capacity(256),
                 submitted_cids: HashSet::new(),
+                submitted_cids_fifo: VecDeque::new(),
                 contract_meta: HashMap::new(),
                 resolved_uid: initial_uid,
+                missing_contract_meta_drops: 0,
             })),
         })
     }
@@ -705,12 +711,29 @@ impl GateExecutionGateway {
             .insert(symbol, GateContractMeta { quanto_multiplier_e8 });
     }
 
+    /// Number of incoming `futures.usertrades` fills dropped because `contract_meta` was missing.
+    pub fn missing_contract_meta_drops(&self) -> u64 {
+        self.state.lock().missing_contract_meta_drops
+    }
+
+    /// Number of `ClientOrderId` entries currently retained in the bounded deduplication set.
+    pub fn tracked_submitted_cid_count(&self) -> usize {
+        self.state.lock().submitted_cids.len()
+    }
+
     /// Converts an [`OrderIntent`] into a typed [`GateOrderParam`] using registered contract meta.
     pub fn build_order_param(&self, intent: &OrderIntent) -> Result<GateOrderParam, GatewayError> {
-        let contract = symbol_to_gate_contract(&self.symbols, intent.symbol)?;
-        let quanto_e8 = self
-            .state
-            .lock()
+        let st = self.state.lock();
+        Self::build_order_param_locked(&self.symbols, &st, intent)
+    }
+
+    fn build_order_param_locked(
+        symbols: &SymbolRegistry,
+        st: &GateSharedState,
+        intent: &OrderIntent,
+    ) -> Result<GateOrderParam, GatewayError> {
+        let contract = symbol_to_gate_contract(symbols, intent.symbol)?;
+        let quanto_e8 = st
             .contract_meta
             .get(&intent.symbol)
             .map(|m| m.quanto_multiplier_e8)
@@ -895,10 +918,20 @@ impl GateExecutionGateway {
                 else {
                     continue;
                 };
-                let quanto_e8 = st
-                    .contract_meta
-                    .get(&symbol)
-                    .map_or(SCALE, |m| m.quanto_multiplier_e8);
+                let Some(meta) = st.contract_meta.get(&symbol) else {
+                    st.missing_contract_meta_drops =
+                        st.missing_contract_meta_drops.saturating_add(1);
+                    error!(
+                        client_order_id = %cid,
+                        symbol = %symbol,
+                        contract = ?trade.contract,
+                        order_id = ?trade.order_id,
+                        dropped_count = st.missing_contract_meta_drops,
+                        "dropping Gate futures.usertrades fill: missing contract_meta (quanto_multiplier); refusing to assume 1.0"
+                    );
+                    continue;
+                };
+                let quanto_e8 = meta.quanto_multiplier_e8;
                 let contracts = trade.size.unwrap_or(0).abs();
                 let filled_qty = Qty::from_raw(contracts.saturating_mul(quanto_e8));
                 let avg_fill_price = trade
@@ -1151,30 +1184,40 @@ impl ExecutionGateway for GateExecutionGateway {
             return Ok(Vec::new());
         }
 
-        // Build typed params and check client_order_id dedup before sending.
+        // Atomically check historical + intra-batch client_order_id dedup, build order params,
+        // and record submitted CIDs into the bounded dedup set under a single lock acquisition.
         // Never blind-retry non-idempotent order submission!
-        let mut params = Vec::with_capacity(intents.len());
-        {
-            let st = self.state.lock();
+        let params = {
+            let mut st = self.state.lock();
+            let mut batch_seen = HashSet::with_capacity(intents.len());
             for intent in intents {
-                if st.submitted_cids.contains(&intent.client_order_id) {
+                if st.submitted_cids.contains(&intent.client_order_id)
+                    || !batch_seen.insert(intent.client_order_id)
+                {
                     return Err(GatewayError::Rejected(format!(
                         "duplicate client_order_id {} already submitted to Gate",
                         intent.client_order_id
                     )));
                 }
             }
-        }
-        for intent in intents {
-            params.push(self.build_order_param(intent)?);
-        }
-
-        {
-            let mut st = self.state.lock();
+            let mut built = Vec::with_capacity(intents.len());
             for intent in intents {
-                st.submitted_cids.insert(intent.client_order_id);
+                built.push(Self::build_order_param_locked(&self.symbols, &st, intent)?);
             }
-        }
+            for intent in intents {
+                if st.submitted_cids.insert(intent.client_order_id) {
+                    st.submitted_cids_fifo.push_back(intent.client_order_id);
+                    while st.submitted_cids.len() > MAX_TRACKED_SUBMITTED_CIDS {
+                        if let Some(oldest) = st.submitted_cids_fifo.pop_front() {
+                            st.submitted_cids.remove(&oldest);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            built
+        };
 
         let req_id = self.next_req_id("submit");
         let payload = build_gate_order_batch_payload(
@@ -1200,57 +1243,96 @@ impl ExecutionGateway for GateExecutionGateway {
         let mut acks = Vec::with_capacity(intents.len());
         let mut st = self.state.lock();
         for (idx, intent) in intents.iter().enumerate() {
-            let item = results.get(idx);
-            let succeeded = item.and_then(|r| r.succeeded).unwrap_or(true);
-            let label = item.and_then(|r| r.label.as_deref());
-            let eid = item
-                .and_then(|r| r.id)
-                .map(|id| ExchangeOrderId(id.to_string()));
+            match results.get(idx) {
+                None => {
+                    // Fail closed on truncated batch responses instead of assuming success.
+                    let reason = format!(
+                        "TRUNCATED_BATCH_RESPONSE: missing Gate result at index {idx} (expected {}, got {})",
+                        intents.len(),
+                        results.len()
+                    );
+                    error!(
+                        client_order_id = %intent.client_order_id,
+                        symbol = %intent.symbol,
+                        index = idx,
+                        expected = intents.len(),
+                        actual = results.len(),
+                        "Gate order_batch_place response truncated; failing closed as Rejected"
+                    );
+                    push_report(
+                        &mut st,
+                        ExecutionReport {
+                            client_order_id: intent.client_order_id,
+                            exchange_order_id: None,
+                            venue: VenueId::GateFutures,
+                            symbol: intent.symbol,
+                            status: OrderStatus::Rejected,
+                            filled_qty: Qty::ZERO,
+                            avg_fill_price: None,
+                            fee_e8: 0,
+                            reject_reason: Some(reason),
+                            ts_wall_ns: wall_ns,
+                        },
+                    );
+                    acks.push(OrderAck {
+                        client_order_id: intent.client_order_id,
+                        exchange_order_id: None,
+                        ack_mono_ns,
+                    });
+                }
+                Some(item) => {
+                    let label = item.label.as_deref();
+                    let succeeded = item
+                        .succeeded
+                        .unwrap_or_else(|| label.is_none() && item.id.is_some());
+                    let eid = item.id.map(|id| ExchangeOrderId(id.to_string()));
 
-            if !succeeded || is_gate_post_only_reject(label) {
-                let reason = format!(
-                    "{}: {}",
-                    label.unwrap_or("ORDER_REJECTED"),
-                    item.and_then(|r| r.message.as_deref()).unwrap_or("")
-                );
-                push_report(
-                    &mut st,
-                    ExecutionReport {
+                    if !succeeded || is_gate_post_only_reject(label) {
+                        let reason = format!(
+                            "{}: {}",
+                            label.unwrap_or("ORDER_REJECTED"),
+                            item.message.as_deref().unwrap_or("")
+                        );
+                        push_report(
+                            &mut st,
+                            ExecutionReport {
+                                client_order_id: intent.client_order_id,
+                                exchange_order_id: eid.clone(),
+                                venue: VenueId::GateFutures,
+                                symbol: intent.symbol,
+                                status: OrderStatus::Rejected,
+                                filled_qty: Qty::ZERO,
+                                avg_fill_price: None,
+                                fee_e8: 0,
+                                reject_reason: Some(reason),
+                                ts_wall_ns: wall_ns,
+                            },
+                        );
+                    } else {
+                        push_report(
+                            &mut st,
+                            ExecutionReport {
+                                client_order_id: intent.client_order_id,
+                                exchange_order_id: eid.clone(),
+                                venue: VenueId::GateFutures,
+                                symbol: intent.symbol,
+                                status: OrderStatus::New,
+                                filled_qty: Qty::ZERO,
+                                avg_fill_price: None,
+                                fee_e8: 0,
+                                reject_reason: None,
+                                ts_wall_ns: wall_ns,
+                            },
+                        );
+                    }
+
+                    acks.push(OrderAck {
                         client_order_id: intent.client_order_id,
-                        exchange_order_id: eid.clone(),
-                        venue: VenueId::GateFutures,
-                        symbol: intent.symbol,
-                        status: OrderStatus::Rejected,
-                        filled_qty: Qty::ZERO,
-                        avg_fill_price: None,
-                        fee_e8: 0,
-                        reject_reason: Some(reason),
-                        ts_wall_ns: wall_ns,
-                    },
-                );
-            } else {
-                push_report(
-                    &mut st,
-                    ExecutionReport {
-                        client_order_id: intent.client_order_id,
-                        exchange_order_id: eid.clone(),
-                        venue: VenueId::GateFutures,
-                        symbol: intent.symbol,
-                        status: OrderStatus::New,
-                        filled_qty: Qty::ZERO,
-                        avg_fill_price: None,
-                        fee_e8: 0,
-                        reject_reason: None,
-                        ts_wall_ns: wall_ns,
-                    },
-                );
+                        exchange_order_id: eid,
+                        ack_mono_ns,
+                    });
+                }
             }
-
-            acks.push(OrderAck {
-                client_order_id: intent.client_order_id,
-                exchange_order_id: eid,
-                ack_mono_ns,
-            });
         }
 
         Ok(acks)

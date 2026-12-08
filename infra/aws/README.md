@@ -14,7 +14,7 @@ Architecture and pricing tradeoffs are documented in [`docs/aws_linux_topology.m
   - Burstable (`t*`) and flex (`*-flex`) types are **rejected by Terraform variable validation** to prevent CPU credit throttling and tail-latency spikes.
 - **Automatic Architecture AMI Lookup:** Canonical's official Ubuntu 24.04 LTS (`noble`) `gp3` AMI is resolved automatically for `x86_64` (`c7a`/`c7i`) or `arm64` (`c7g`).
 - **Zero-SSH Security Posture:** Security Group has **zero inbound rules** (no port 22, no SSH keypair). All interactive shells and binary deployments run strictly over **AWS Systems Manager (SSM) Session Manager** with IMDSv2 enforced (`http_tokens = "required"`).
-- **Dedicated Encrypted Tick Volume (Zero TTL):** Separate `150 GiB` `gp3` volume (`3000 IOPS`, `250 MB/s`) mounted at `/var/lib/mm` for zstd `.mmtick` segments before R2 shipping. Nothing is auto-deleted on a timer.
+- **Dedicated Encrypted Tick Volume (Zero TTL):** Separate `150 GiB` `gp3` volume (`3000 IOPS`, `250 MB/s`) mounted at `/var/lib/mm` for zstd `.mmtick.zst` segments before R2 shipping. Nothing is auto-deleted on a timer.
 - **Core Isolation & NIC Tuning (`tune_linux.sh`):**
   - Locks `chrony` onto AWS Time Sync (`169.254.169.123` + `/dev/ptp0` PHC if present).
   - Configures persistent `/etc/sysctl.d/99-mm-low-latency.conf` (`busy_poll=50`, `busy_read=50`, 16 MiB socket buffers, BBR + `fq`, `swappiness=1`).

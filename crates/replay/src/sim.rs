@@ -941,6 +941,9 @@ impl SimExchange {
     }
 
     /// Submits a cancel request subject to the venue's cancel token bucket and cancel latency.
+    ///
+    /// When rate-limited, increments `stats.cancels_rejected_rate_limit` without emitting a
+    /// terminal `OrderStatus::Rejected` report so the resting order stays tracked and retriable.
     pub fn submit_cancel(
         &mut self,
         cancel: CancelRequest,
@@ -948,24 +951,9 @@ impl SimExchange {
         now_wall_ns: i64,
     ) -> SimOutputs {
         self.stats.cancels_submitted += 1;
-        let mut out = SimOutputs::default();
+        let out = SimOutputs::default();
         if !self.consume_cancel_token(cancel.venue, now_mono_ns) {
             self.stats.cancels_rejected_rate_limit += 1;
-            out.reports.push(ExecutionReport {
-                client_order_id: cancel.client_order_id,
-                exchange_order_id: None,
-                venue: cancel.venue,
-                symbol: cancel.symbol,
-                status: OrderStatus::Rejected,
-                filled_qty: Qty::ZERO,
-                avg_fill_price: None,
-                fee_e8: 0,
-                reject_reason: Some(format!(
-                    "cancel rate limit exceeded on venue {}",
-                    cancel.venue
-                )),
-                ts_wall_ns: now_wall_ns,
-            });
             return out;
         }
 
@@ -1392,10 +1380,11 @@ impl SimExchange {
             return;
         }
 
-        eligible.sort_by(|a, b| match (a.1, b.1) {
-            (Side::Bid, Side::Bid) => b.2.cmp(&a.2).then_with(|| a.3.cmp(&b.3)),
-            (Side::Ask, Side::Ask) => a.2.cmp(&b.2).then_with(|| a.3.cmp(&b.3)),
-            _ => a.3.cmp(&b.3),
+        eligible.sort_by(|a, b| {
+            a.1.as_u8().cmp(&b.1.as_u8()).then_with(|| match a.1 {
+                Side::Bid => b.2.cmp(&a.2).then_with(|| a.3.cmp(&b.3)),
+                Side::Ask => a.2.cmp(&b.2).then_with(|| a.3.cmp(&b.3)),
+            })
         });
 
         let mut remaining_vol = avail_qty;

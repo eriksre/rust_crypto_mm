@@ -149,6 +149,9 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         .map_err(|e| anyhow::anyhow!(e))?;
     let (mut rx, racer_handle) = racer.start();
 
+    // Anchor dead-man's switch grace period to loop start so WS handshakes do not trip t=1s halt.
+    guarded.arm_dead_mans_switch(clock.now_mono_ns());
+
     let started_at = Instant::now();
     let mut events_processed: u64 = 0;
     let mut intents_submitted: u64 = 0;

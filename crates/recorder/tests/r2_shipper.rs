@@ -511,3 +511,112 @@ async fn r2_shipper_does_not_retry_permanent_403_and_preserves_local_file() {
     server_handle.abort();
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn r2_watch_loop_deduplicates_repeated_failures_and_clears_on_recovery() {
+    let dir = unique_test_dir("watch_bounded");
+    let seg = dir.join("ticks_watch_01.mmtick.zst");
+    write_test_segment(&seg, 7);
+
+    // Server returns permanent 403 across multiple watch polls so we verify failed entries
+    // are deduplicated per path rather than growing unboundedly on every tick.
+    let (endpoint, _captured, attempts, server_handle) = spawn_mock_r2_server(0, Some(403)).await;
+
+    let cfg = R2Config {
+        account_id: "testacct".to_string(),
+        access_key_id: "KEY".to_string(),
+        secret_access_key: "SECRET".to_string(),
+        bucket: "mm-ticks".to_string(),
+        prefix: "live".to_string(),
+        region: "auto".to_string(),
+        endpoint_override: Some(endpoint),
+        connect_timeout: Duration::from_secs(5),
+        request_timeout: Duration::from_secs(10),
+        max_retries: 0,
+        retry_base_delay: Duration::from_millis(5),
+        max_concurrent_uploads: 1,
+        max_upload_bytes: 16 * 1024 * 1024,
+    };
+
+    let shipper = R2Shipper::for_dir(cfg, &dir).expect("create shipper");
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let dir_for_loop = dir.clone();
+    let loop_task = tokio::spawn(async move {
+        shipper
+            .run_watch_loop(dir_for_loop, Duration::from_millis(25), shutdown_rx)
+            .await
+    });
+
+    // Wait until at least 4 poll sweeps have occurred.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while attempts.load(Ordering::SeqCst) < 4 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    let _ = shutdown_tx.send(true);
+    let report = loop_task.await.unwrap().expect("watch loop returns cleanly");
+
+    assert!(
+        attempts.load(Ordering::SeqCst) >= 4,
+        "expected >=4 poll attempts, got {}",
+        attempts.load(Ordering::SeqCst)
+    );
+    assert_eq!(
+        report.failed.len(),
+        1,
+        "repeated failures for the same segment must be deduplicated, not appended unboundedly: {:?}",
+        report.failed
+    );
+    assert_eq!(report.failed[0].0, seg);
+
+    server_handle.abort();
+    let _ = fs::remove_dir_all(&dir);
+
+    // Part 2: transient failures across watch polls are cleared once a subsequent poll succeeds.
+    let dir2 = unique_test_dir("watch_recover");
+    let seg2 = dir2.join("ticks_watch_02.mmtick.zst");
+    write_test_segment(&seg2, 8);
+
+    let (endpoint2, _captured2, attempts2, server_handle2) = spawn_mock_r2_server(2, None).await;
+    let cfg2 = R2Config {
+        account_id: "testacct".to_string(),
+        access_key_id: "KEY".to_string(),
+        secret_access_key: "SECRET".to_string(),
+        bucket: "mm-ticks".to_string(),
+        prefix: "live".to_string(),
+        region: "auto".to_string(),
+        endpoint_override: Some(endpoint2),
+        connect_timeout: Duration::from_secs(5),
+        request_timeout: Duration::from_secs(10),
+        max_retries: 0,
+        retry_base_delay: Duration::from_millis(5),
+        max_concurrent_uploads: 1,
+        max_upload_bytes: 16 * 1024 * 1024,
+    };
+    let shipper2 = R2Shipper::for_dir(cfg2, &dir2).expect("create shipper 2");
+    let (shutdown_tx2, shutdown_rx2) = tokio::sync::watch::channel(false);
+    let dir2_for_loop = dir2.clone();
+    let loop_task2 = tokio::spawn(async move {
+        shipper2
+            .run_watch_loop(dir2_for_loop, Duration::from_millis(25), shutdown_rx2)
+            .await
+    });
+
+    let deadline2 = tokio::time::Instant::now() + Duration::from_secs(5);
+    while attempts2.load(Ordering::SeqCst) < 3 && tokio::time::Instant::now() < deadline2 {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    // Give the 3rd attempt a moment to commit to the manifest before signaling shutdown.
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    let _ = shutdown_tx2.send(true);
+    let report2 = loop_task2.await.unwrap().expect("watch loop 2 returns cleanly");
+
+    assert_eq!(report2.uploaded.len(), 1);
+    assert!(
+        report2.failed.is_empty(),
+        "transient failures must be cleared once segment succeeds, got {:?}",
+        report2.failed
+    );
+
+    server_handle2.abort();
+    let _ = fs::remove_dir_all(&dir2);
+}

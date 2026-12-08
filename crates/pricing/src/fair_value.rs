@@ -1,4 +1,4 @@
-use mm_core::{MarketEvent, NormalizedEvent, Price, SCALE_F64, VenueId};
+use mm_core::{L2Book, MarketEvent, NormalizedEvent, Price, SCALE_F64, VenueId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -165,6 +165,8 @@ pub struct VenueBookState {
     /// Decayed short-horizon price return in bps used as the lead-lag feature.
     pub recent_return_bps: f64,
     pub recent_return_mono_ns: u64,
+    /// Stack-allocated top-10 L2 order book for `BookSnapshot` + `BookDelta` feeds (zero heap allocation).
+    pub book: L2Book<10>,
 }
 
 /// Fast inline `2^x` for `x <= 0.0` using exact integer-exponent bit construction + degree-10
@@ -172,6 +174,9 @@ pub struct VenueBookState {
 /// zero C-ABI calls or register spills on the hot path).
 #[inline(always)]
 fn fast_exp2_neg(x: f64) -> f64 {
+    if x.is_nan() {
+        return 0.0;
+    }
     if x >= 0.0 {
         return 1.0;
     }
@@ -212,6 +217,29 @@ fn decay_half_life(dt_ns: u64, inv_neg_halflife_ns: f64) -> f64 {
 }
 
 impl VenueBookState {
+    #[inline]
+    const fn empty(venue: VenueId) -> Self {
+        Self {
+            venue,
+            bid_px_e8: 0,
+            bid_qty_e8: 0,
+            ask_px_e8: 0,
+            ask_qty_e8: 0,
+            mid_px_e8: 0,
+            microprice_f64: 0.0,
+            last_trade_px_e8: None,
+            last_trade_mono_ns: 0,
+            exchange_ts_ns: 0,
+            wire_recv_mono_ns: 0,
+            bias_bps: 0.0,
+            bias_initialized: false,
+            bias_last_mono_ns: 0,
+            recent_return_bps: 0.0,
+            recent_return_mono_ns: 0,
+            book: L2Book::new(),
+        }
+    }
+
     #[inline]
     fn has_valid_book(&self) -> bool {
         self.bid_px_e8 > 0
@@ -404,16 +432,54 @@ impl FairValueEstimator {
                     && step_ret.abs() <= self.config.max_bias_bps;
             }
             MarketEvent::BookSnapshot { bids, asks } => {
-                let best_bid = bids
-                    .iter()
-                    .filter(|l| l.price > 0 && l.qty > 0)
-                    .max_by_key(|l| l.price);
-                let best_ask = asks
-                    .iter()
-                    .filter(|l| l.price > 0 && l.qty > 0)
-                    .min_by_key(|l| l.price);
-                match (best_bid, best_ask) {
-                    (Some(b), Some(a)) => {
+                let mut book = L2Book::<10>::new();
+                book.apply_snapshot(bids, asks, event.seq);
+                match book.bbo() {
+                    Some((b, a)) => {
+                        let Some(step_ret) = self.ingest_bbo(
+                            event.venue,
+                            b.price,
+                            b.qty,
+                            a.price,
+                            a.qty,
+                            exchange_ts_ns,
+                            now_ns,
+                        ) else {
+                            return self.estimate_at(now_ns);
+                        };
+                        if let Some(st) = &mut self.venues[event.venue.as_u8() as usize] {
+                            st.book = book;
+                        }
+                        moved_leader = event.venue != self.config.target_venue
+                            && step_ret.abs() > 1e-6
+                            && step_ret.abs() <= self.config.max_bias_bps;
+                    }
+                    None => {
+                        self.rejected_events += 1;
+                        return self.estimate_at(now_ns);
+                    }
+                }
+            }
+            MarketEvent::BookDelta {
+                side,
+                price,
+                qty,
+                is_last_in_batch,
+            } => {
+                if *price <= 0 || *qty < 0 {
+                    self.rejected_events += 1;
+                    return self.estimate_at(now_ns);
+                }
+                let idx = event.venue.as_u8() as usize;
+                let st = self.venues[idx]
+                    .get_or_insert_with(|| VenueBookState::empty(event.venue));
+                st.book.apply_delta(*side, *price, *qty, event.seq);
+                if *is_last_in_batch {
+                    if st.book.is_crossed() {
+                        self.rejected_events += 1;
+                        return self.estimate_at(now_ns);
+                    }
+                    if let Some((b, a)) = st.book.bbo() {
                         let Some(step_ret) = self.ingest_bbo(
                             event.venue,
                             b.price,
@@ -429,10 +495,6 @@ impl FairValueEstimator {
                             && step_ret.abs() > 1e-6
                             && step_ret.abs() <= self.config.max_bias_bps;
                     }
-                    _ => {
-                        self.rejected_events += 1;
-                        return self.estimate_at(now_ns);
-                    }
                 }
             }
             MarketEvent::Trade { price, qty, .. } => {
@@ -446,9 +508,7 @@ impl FairValueEstimator {
                     st.last_trade_mono_ns = now_ns;
                 }
             }
-            MarketEvent::BookDelta { .. }
-            | MarketEvent::MarkFunding { .. }
-            | MarketEvent::FeedStatus { .. } => {}
+            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
         }
 
         if self.config.lead_lag_horizon_ms.is_some() {
@@ -519,20 +579,14 @@ impl FairValueEstimator {
 
         let idx = venue.as_u8() as usize;
 
-        let (prev_mid_f64, prev_ret_bps, prev_ret_ns, prev_trade_px, prev_trade_ns, prev_bias, prev_bias_init, prev_bias_ns) =
-            match self.venues[idx] {
-                Some(s) => (
-                    (s.mid_px_e8 as f64) / SCALE_F64,
-                    s.recent_return_bps,
-                    s.recent_return_mono_ns,
-                    s.last_trade_px_e8,
-                    s.last_trade_mono_ns,
-                    s.bias_bps,
-                    s.bias_initialized,
-                    s.bias_last_mono_ns,
-                ),
-                None => (0.0, 0.0, 0, None, 0, 0.0, false, 0),
-            };
+        let (prev_mid_f64, prev_ret_bps, prev_ret_ns) = match self.venues[idx].as_ref() {
+            Some(s) if s.mid_px_e8 > 0 => (
+                (s.mid_px_e8 as f64) / SCALE_F64,
+                s.recent_return_bps,
+                s.recent_return_mono_ns,
+            ),
+            _ => (0.0, 0.0, 0),
+        };
 
         let new_mid_f64 = (mid_px_e8 as f64) / SCALE_F64;
         let raw_step_ret = if prev_mid_f64 > 0.0 {
@@ -561,30 +615,23 @@ impl FairValueEstimator {
             0.0
         };
 
-        let state = VenueBookState {
-            venue,
-            bid_px_e8: bid_px,
-            bid_qty_e8: bid_qty,
-            ask_px_e8: ask_px,
-            ask_qty_e8: ask_qty,
-            mid_px_e8,
-            microprice_f64,
-            last_trade_px_e8: prev_trade_px,
-            last_trade_mono_ns: prev_trade_ns,
-            exchange_ts_ns,
-            wire_recv_mono_ns: now_ns,
-            bias_bps: if venue == self.config.target_venue {
-                0.0
-            } else {
-                prev_bias
-            },
-            bias_initialized: venue == self.config.target_venue || prev_bias_init,
-            bias_last_mono_ns: prev_bias_ns,
-            recent_return_bps,
-            recent_return_mono_ns: now_ns,
-        };
-        self.half_spreads_bps[idx] = state.half_spread_bps();
-        self.venues[idx] = Some(state);
+        let st = self.venues[idx].get_or_insert_with(|| VenueBookState::empty(venue));
+        st.venue = venue;
+        st.bid_px_e8 = bid_px;
+        st.bid_qty_e8 = bid_qty;
+        st.ask_px_e8 = ask_px;
+        st.ask_qty_e8 = ask_qty;
+        st.mid_px_e8 = mid_px_e8;
+        st.microprice_f64 = microprice_f64;
+        st.exchange_ts_ns = exchange_ts_ns;
+        st.wire_recv_mono_ns = now_ns;
+        if venue == self.config.target_venue {
+            st.bias_bps = 0.0;
+            st.bias_initialized = true;
+        }
+        st.recent_return_bps = recent_return_bps;
+        st.recent_return_mono_ns = now_ns;
+        self.half_spreads_bps[idx] = st.half_spread_bps();
         self.active_venue_mask |= 1u32 << idx;
 
         if venue != self.config.target_venue && self.config.lead_lag_horizon_ms.is_some() {
@@ -608,11 +655,14 @@ impl FairValueEstimator {
         while mask != 0 {
             let idx = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            if let Some(st) = self.venues[idx]
-                && st.has_valid_book()
-                && now_ns.saturating_sub(st.wire_recv_mono_ns) <= max_age_ns
+            if let Some(venue) = self.venues[idx]
+                .as_ref()
+                .filter(|st| {
+                    st.has_valid_book() && now_ns.saturating_sub(st.wire_recv_mono_ns) <= max_age_ns
+                })
+                .map(|st| st.venue)
             {
-                self.update_venue_bias(st.venue, now_ns);
+                self.update_venue_bias(venue, now_ns);
             }
         }
     }
@@ -623,13 +673,15 @@ impl FairValueEstimator {
         }
         let max_age_ns = self.max_age_ns;
         let target_idx = self.config.target_venue.as_u8() as usize;
-        let Some(target) = self.venues[target_idx] else {
+        let Some(target_microprice) = self.venues[target_idx]
+            .as_ref()
+            .filter(|t| {
+                t.has_valid_book() && now_ns.saturating_sub(t.wire_recv_mono_ns) <= max_age_ns
+            })
+            .map(|t| t.microprice_f64)
+        else {
             return;
         };
-        if !target.has_valid_book() || now_ns.saturating_sub(target.wire_recv_mono_ns) > max_age_ns
-        {
-            return;
-        }
 
         let venue_idx = venue.as_u8() as usize;
         let Some(st) = &mut self.venues[venue_idx] else {
@@ -639,8 +691,7 @@ impl FairValueEstimator {
             return;
         }
 
-        let obs_bias_bps = ((st.microprice_f64 - target.microprice_f64) / target.microprice_f64)
-            * 10_000.0;
+        let obs_bias_bps = ((st.microprice_f64 - target_microprice) / target_microprice) * 10_000.0;
         if !obs_bias_bps.is_finite() {
             return;
         }
@@ -683,7 +734,12 @@ impl FairValueEstimator {
         let max_stale_train_ns = horizon_ns.saturating_mul(4);
         let max_age_ns = self.config.max_age_ms.saturating_mul(1_000_000);
 
-        let target = self.venues[self.config.target_venue.as_u8() as usize];
+        let target_microprice = self.venues[self.config.target_venue.as_u8() as usize]
+            .as_ref()
+            .filter(|tgt| {
+                tgt.has_valid_book() && now_ns.saturating_sub(tgt.wire_recv_mono_ns) <= max_age_ns
+            })
+            .map(|tgt| tgt.microprice_f64);
 
         while self.pending_len > 0 {
             let front = self.pending[self.pending_head];
@@ -697,20 +753,17 @@ impl FairValueEstimator {
             if elapsed > max_stale_train_ns {
                 continue;
             }
-            let Some(tgt) = target else {
+            let Some(tgt_micro) = target_microprice else {
                 continue;
             };
-            if !tgt.has_valid_book()
-                || now_ns.saturating_sub(tgt.wire_recv_mono_ns) > max_age_ns
-                || front.consensus_px_f64 <= 0.0
-            {
+            if front.consensus_px_f64 <= 0.0 {
                 continue;
             }
 
             // Predict realized target move relative to the consensus price at snapshot time
             // to avoid double-counting moves already reflected in the multi-venue consensus.
-            let y_bps = ((tgt.microprice_f64 - front.consensus_px_f64) / front.consensus_px_f64)
-                * 10_000.0;
+            let y_bps =
+                ((tgt_micro - front.consensus_px_f64) / front.consensus_px_f64) * 10_000.0;
             if y_bps.is_finite() && y_bps.abs() <= 200.0 && front.active_dims > 0 {
                 self.lead_lag_ols
                     .update_active(&front.x, y_bps, front.active_dims);
@@ -773,7 +826,7 @@ impl FairValueEstimator {
             let Some(v) = self.leader_venues[slot] else {
                 continue;
             };
-            let Some(st) = self.venues[v.as_u8() as usize] else {
+            let Some(st) = self.venues[v.as_u8() as usize].as_ref() else {
                 continue;
             };
             if !st.has_valid_book() || now_ns.saturating_sub(st.wire_recv_mono_ns) > max_age_ns {
@@ -815,7 +868,7 @@ impl FairValueEstimator {
         while mask != 0 {
             let idx = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            let Some(st) = self.venues[idx] else {
+            let Some(st) = self.venues[idx].as_ref() else {
                 continue;
             };
             if !st.has_valid_book() {
@@ -867,6 +920,7 @@ impl FairValueEstimator {
 
         // Step 3: Weighted mean of MAD inliers (falls back to weighted median if all gated).
         let target_state = self.venues[self.config.target_venue.as_u8() as usize]
+            .as_ref()
             .filter(|s| s.has_valid_book() && now_mono_ns.saturating_sub(s.wire_recv_mono_ns) <= max_age_ns);
 
         let mut inlier_w_sum = 0.0_f64;
@@ -1015,11 +1069,11 @@ fn weighted_median_samples(items: &mut [FreshSample]) -> Option<f64> {
     let mut cum = 0.0;
     for i in 0..n {
         cum += items[i].weight;
-        if cum > half {
-            return Some(items[i].adj_px);
-        }
         if (cum - half).abs() <= tol && i + 1 < n {
             return Some(0.5 * (items[i].adj_px + items[i + 1].adj_px));
+        }
+        if cum > half {
+            return Some(items[i].adj_px);
         }
     }
     Some(items[n - 1].adj_px)
@@ -1050,11 +1104,11 @@ fn weighted_median_pairs(items: &mut [(f64, f64)]) -> Option<f64> {
     let mut cum = 0.0;
     for i in 0..n {
         cum += items[i].1;
-        if cum > half {
-            return Some(items[i].0);
-        }
         if (cum - half).abs() <= tol && i + 1 < n {
             return Some(0.5 * (items[i].0 + items[i + 1].0));
+        }
+        if cum > half {
+            return Some(items[i].0);
         }
     }
     Some(items[n - 1].0)
@@ -1062,12 +1116,16 @@ fn weighted_median_pairs(items: &mut [(f64, f64)]) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::fast_exp2_neg;
+    use super::{FreshSample, fast_exp2_neg, weighted_median_pairs, weighted_median_samples};
+    use mm_core::VenueId;
 
     #[test]
     fn fast_exp2_neg_matches_libm_within_1e_12() {
         assert_eq!(fast_exp2_neg(0.0), 1.0);
         assert_eq!(fast_exp2_neg(-1500.0), 0.0);
+        assert_eq!(fast_exp2_neg(f64::NEG_INFINITY), 0.0);
+        assert_eq!(fast_exp2_neg(f64::INFINITY), 1.0);
+        assert_eq!(fast_exp2_neg(f64::NAN), 0.0);
         for i in 1..=2000 {
             let x = -(i as f64) * 0.05; // -0.05 .. -100.0
             let approx = fast_exp2_neg(x);
@@ -1078,5 +1136,50 @@ mod tests {
                 "x={x}: approx={approx:e}, exact={exact:e}, rel_err={rel_err:e}"
             );
         }
+    }
+
+    #[test]
+    fn weighted_median_exact_ties_average_even_under_ieee754_rounding() {
+        // 0.1 + 0.2 = 0.30000000000000004 > 0.30000000000000000 = 0.5 * (0.1 + 0.2 + 0.3),
+        // which previously hit `cum > half` before `(cum - half).abs() <= tol`.
+        let mut pairs = [(10.0, 0.1), (20.0, 0.2), (30.0, 0.3)];
+        let med_pair = weighted_median_pairs(&mut pairs).expect("pair median");
+        assert!(
+            (med_pair - 25.0).abs() < 1e-12,
+            "exact tie in weighted_median_pairs must average 20.0 and 30.0, got {med_pair}"
+        );
+
+        // Also test an exact power-of-two tie: [100 (w=1), 200 (w=1)].
+        let mut equal_pairs = [(100.0, 1.0), (200.0, 1.0)];
+        assert_eq!(weighted_median_pairs(&mut equal_pairs), Some(150.0));
+
+        let mut samples = [
+            FreshSample {
+                venue: VenueId::BinanceFutures,
+                adj_px: 10.0,
+                weight: 0.1,
+                half_spread_bps: 1.0,
+                dev_bps: 0.0,
+            },
+            FreshSample {
+                venue: VenueId::BybitLinear,
+                adj_px: 20.0,
+                weight: 0.2,
+                half_spread_bps: 1.0,
+                dev_bps: 0.0,
+            },
+            FreshSample {
+                venue: VenueId::GateFutures,
+                adj_px: 30.0,
+                weight: 0.3,
+                half_spread_bps: 1.0,
+                dev_bps: 0.0,
+            },
+        ];
+        let med_sample = weighted_median_samples(&mut samples).expect("sample median");
+        assert!(
+            (med_sample - 25.0).abs() < 1e-12,
+            "exact tie in weighted_median_samples must average 20.0 and 30.0, got {med_sample}"
+        );
     }
 }

@@ -39,6 +39,8 @@ const LIGHTER_GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 const LIGHTER_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
 const LIGHTER_AUTH_TOKEN_TTL_SECS: i64 = 600;
 const MAX_PENDING_REPORTS: usize = 4096;
+const MAX_TRACKED_ORDER_INDICES: usize = 10_000;
+const LIGHTER_MAX_CANCEL_BATCH_SIZE: usize = 20;
 const WS_OUTBOUND_QUEUE_CAP: usize = 512;
 const FFI_QUEUE_CAP: usize = 128;
 const TOKEN_SCALE_NS: u128 = 1_000_000_000;
@@ -257,7 +259,7 @@ enum SignerCmd {
 /// Safe async wrapper around `libs/lighter/signer-*.{dylib,so}` isolating all cgo/FFI calls on a
 /// dedicated OS worker thread so Tokio runtime threads are never blocked.
 pub struct LighterNativeSigner {
-    tx: std_mpsc::SyncSender<SignerCmd>,
+    tx: mpsc::Sender<SignerCmd>,
     account_index: i64,
     api_key_index: i32,
 }
@@ -291,7 +293,7 @@ impl LighterNativeSigner {
             ));
         }
 
-        let (cmd_tx, cmd_rx) = std_mpsc::sync_channel::<SignerCmd>(FFI_QUEUE_CAP);
+        let (cmd_tx, cmd_rx) = mpsc::channel::<SignerCmd>(FFI_QUEUE_CAP);
         let (init_tx, init_rx) = std_mpsc::sync_channel::<Result<(), GatewayError>>(1);
 
         std::thread::Builder::new()
@@ -332,7 +334,7 @@ impl LighterNativeSigner {
         api_key_index: i32,
         account_index: i64,
         init_tx: std_mpsc::SyncSender<Result<(), GatewayError>>,
-        cmd_rx: std_mpsc::Receiver<SignerCmd>,
+        mut cmd_rx: mpsc::Receiver<SignerCmd>,
     ) {
         // SAFETY: Library path was magic-validated and exports the documented lighter-go C ABI.
         let lib = match unsafe { Library::new(&lib_path) } {
@@ -405,7 +407,7 @@ impl LighterNativeSigner {
         // Detect V1 ABI vs legacy V0 ABI.
         let use_v1 = unsafe { lib.get::<FnSwitchApiKey>(b"SwitchApiKey\0").is_err() };
 
-        while let Ok(cmd) = cmd_rx.recv() {
+        while let Some(cmd) = cmd_rx.blocking_recv() {
             match cmd {
                 SignerCmd::CreateOrder { req, reply } => {
                     let res = unsafe {
@@ -448,6 +450,7 @@ impl LighterSigner for LighterNativeSigner {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(SignerCmd::CreateOrder { req, reply })
+            .await
             .map_err(|_| GatewayError::Internal("Lighter signer thread disconnected".into()))?;
         rx.await
             .map_err(|_| GatewayError::Internal("Lighter signer reply dropped".into()))?
@@ -460,6 +463,7 @@ impl LighterSigner for LighterNativeSigner {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(SignerCmd::CancelOrder { req, reply })
+            .await
             .map_err(|_| GatewayError::Internal("Lighter signer thread disconnected".into()))?;
         rx.await
             .map_err(|_| GatewayError::Internal("Lighter signer reply dropped".into()))?
@@ -472,6 +476,7 @@ impl LighterSigner for LighterNativeSigner {
                 deadline_unix_secs,
                 reply,
             })
+            .await
             .map_err(|_| GatewayError::Internal("Lighter signer thread disconnected".into()))?;
         rx.await
             .map_err(|_| GatewayError::Internal("Lighter signer reply dropped".into()))?
@@ -1316,7 +1321,9 @@ struct LighterSharedState {
     outbound_tx: Option<mpsc::Sender<String>>,
     pending_batches: HashMap<String, PendingBatchMeta>,
     pending_tx_hashes: HashMap<String, (ClientOrderId, SymbolId)>,
-    order_index_by_cid: HashMap<ClientOrderId, i64>,
+    order_index_by_cid: HashMap<ClientOrderId, (i64, u64)>,
+    order_index_fifo: VecDeque<(ClientOrderId, u64)>,
+    order_index_seq: u64,
     markets: HashMap<SymbolId, LighterMarketMeta>,
     reports: VecDeque<ExecutionReport>,
 }
@@ -1363,6 +1370,8 @@ impl LighterExecutionGateway {
                 pending_batches: HashMap::new(),
                 pending_tx_hashes: HashMap::new(),
                 order_index_by_cid: HashMap::new(),
+                order_index_fifo: VecDeque::new(),
+                order_index_seq: 0,
                 markets: HashMap::new(),
                 reports: VecDeque::with_capacity(256),
             })),
@@ -1380,6 +1389,14 @@ impl LighterExecutionGateway {
 
     pub fn rate_limiter(&self) -> Arc<SendTxRateLimiter> {
         Arc::clone(&self.rate_limiter)
+    }
+
+    pub fn tracked_order_index_count(&self) -> usize {
+        self.state.lock().order_index_by_cid.len()
+    }
+
+    pub fn pending_tx_hash_count(&self) -> usize {
+        self.state.lock().pending_tx_hashes.len()
     }
 
     fn next_batch_id(&self) -> String {
@@ -1599,7 +1616,7 @@ impl LighterExecutionGateway {
                             .map(|(c, _)| c)
                             .or_else(|| client_order_index.map(|u| ClientOrderId(u as u64)));
                         if let (Some(c), Some(oi)) = (cid, exchange_order_index) {
-                            st.order_index_by_cid.insert(c, oi);
+                            insert_order_index(&mut st, c, oi);
                         }
                         if let Some((c, sym)) = mapped {
                             push_report(
@@ -1677,19 +1694,56 @@ impl LighterExecutionGateway {
         };
 
         if let Err(err) = outbound.send(wire).await {
-            self.state.lock().pending_batches.remove(&batch_id);
+            let mut st = self.state.lock();
+            st.pending_batches.remove(&batch_id);
+            for (hash, _, _) in tx_tracking {
+                if !hash.is_empty() {
+                    st.pending_tx_hashes.remove(hash);
+                }
+            }
             return Err(GatewayError::Connection(format!(
                 "failed to enqueue Lighter sendtxbatch {batch_id}: {err}"
             )));
         }
 
         match tokio::time::timeout(self.config.ws_request_timeout, reply_rx).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(GatewayError::Connection(format!(
-                "Lighter WS closed awaiting batch {batch_id}"
-            ))),
+            Ok(Ok(res)) => {
+                if res.is_err() {
+                    let mut st = self.state.lock();
+                    for (hash, _, _) in tx_tracking {
+                        if !hash.is_empty() {
+                            st.pending_tx_hashes.remove(hash);
+                        }
+                    }
+                }
+                res
+            }
+            Ok(Err(_)) => {
+                {
+                    let mut st = self.state.lock();
+                    st.pending_batches.remove(&batch_id);
+                    for (hash, _, _) in tx_tracking {
+                        if !hash.is_empty() {
+                            st.pending_tx_hashes.remove(hash);
+                        }
+                    }
+                }
+                self.nonce_manager.mark_needs_refresh();
+                Err(GatewayError::Connection(format!(
+                    "Lighter WS closed awaiting batch {batch_id}"
+                )))
+            }
             Err(_) => {
-                self.state.lock().pending_batches.remove(&batch_id);
+                {
+                    let mut st = self.state.lock();
+                    st.pending_batches.remove(&batch_id);
+                    for (hash, _, _) in tx_tracking {
+                        if !hash.is_empty() {
+                            st.pending_tx_hashes.remove(hash);
+                        }
+                    }
+                }
+                self.nonce_manager.mark_needs_refresh();
                 Err(GatewayError::Timeout(format!(
                     "Lighter sendtxbatch {batch_id} timed out after {:?}",
                     self.config.ws_request_timeout
@@ -1735,8 +1789,11 @@ impl LighterExecutionGateway {
             let mut st = self.state.lock();
             for ord in &resp.orders {
                 if ord.client_order_index > 0 {
-                    st.order_index_by_cid
-                        .insert(ClientOrderId(ord.client_order_index as u64), ord.order_index);
+                    insert_order_index(
+                        &mut st,
+                        ClientOrderId(ord.client_order_index as u64),
+                        ord.order_index,
+                    );
                 }
             }
         }
@@ -1857,6 +1914,40 @@ impl LighterExecutionGateway {
         Err(last_err
             .unwrap_or_else(|| GatewayError::Internal("Lighter REST retry exhausted".into())))
     }
+
+    /// Signs and dispatches resolved cancel tuples in exchange-safe chunks of at most
+    /// [`LIGHTER_MAX_CANCEL_BATCH_SIZE`], committing nonces per confirmed chunk.
+    async fn send_resolved_cancels(
+        &self,
+        resolved: &[(u8, i64, ClientOrderId, SymbolId)],
+    ) -> Result<(), GatewayError> {
+        for chunk in resolved.chunks(LIGHTER_MAX_CANCEL_BATCH_SIZE) {
+            let lease = self.nonce_manager.acquire_batch(chunk.len()).await?;
+            let mut signed_txs = Vec::with_capacity(chunk.len());
+            let mut tracking = Vec::with_capacity(chunk.len());
+
+            for (&(market_index, cancel_index, cid, sym), &nonce) in
+                chunk.iter().zip(lease.nonces().iter())
+            {
+                let signed = self
+                    .signer
+                    .sign_cancel_order(LighterCancelOrderSignReq {
+                        market_index,
+                        cancel_index,
+                        nonce,
+                    })
+                    .await?;
+                tracking.push((signed.tx_hash.clone(), cid, sym));
+                signed_txs.push(signed);
+            }
+
+            let batch_id = self.next_batch_id();
+            let msg = build_sendtxbatch_msg(batch_id.clone(), &signed_txs)?;
+            self.send_tx_batch_ws(batch_id, &msg, &tracking).await?;
+            lease.commit();
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -1972,40 +2063,17 @@ impl ExecutionGateway for LighterExecutionGateway {
                     let cancel_idx = st
                         .order_index_by_cid
                         .get(&c.client_order_id)
-                        .copied()
+                        .map(|&(oi, _)| oi)
                         .unwrap_or(c.client_order_id.0 as i64);
                     Ok((meta.market_index, cancel_idx, c.client_order_id, c.symbol))
                 })
                 .collect::<Result<_, GatewayError>>()?
         };
 
-        let lease = self.nonce_manager.acquire_batch(resolved.len()).await?;
-        let mut signed_txs = Vec::with_capacity(resolved.len());
-        let mut tracking = Vec::with_capacity(resolved.len());
-
-        for (&(market_index, cancel_index, cid, sym), &nonce) in
-            resolved.iter().zip(lease.nonces().iter())
-        {
-            let signed = self
-                .signer
-                .sign_cancel_order(LighterCancelOrderSignReq {
-                    market_index,
-                    cancel_index,
-                    nonce,
-                })
-                .await?;
-            tracking.push((signed.tx_hash.clone(), cid, sym));
-            signed_txs.push(signed);
-        }
-
-        let batch_id = self.next_batch_id();
-        let msg = build_sendtxbatch_msg(batch_id.clone(), &signed_txs)?;
-        self.send_tx_batch_ws(batch_id, &msg, &tracking).await?;
-        lease.commit();
-        Ok(())
+        self.send_resolved_cancels(&resolved).await
     }
 
-    async fn cancel_all(&self, venue: VenueId, symbol: SymbolId) -> Result<(), GatewayError> {
+    async fn cancel_all(&self, _venue: VenueId, symbol: SymbolId) -> Result<(), GatewayError> {
         let market_id = {
             let st = self.state.lock();
             st.markets
@@ -2021,19 +2089,20 @@ impl ExecutionGateway for LighterExecutionGateway {
         if active.is_empty() {
             return Ok(());
         }
-        let cancels: Vec<CancelRequest> = active
+        // Emergency kill-switch cancel_all intentionally bypasses SendTxRateLimiter and chunks
+        // into exchange-safe batches so risk halts always clear resting orders.
+        let resolved: Vec<(u8, i64, ClientOrderId, SymbolId)> = active
             .into_iter()
-            .map(|o| CancelRequest {
-                client_order_id: ClientOrderId(if o.client_order_index > 0 {
+            .map(|o| {
+                let cid = ClientOrderId(if o.client_order_index > 0 {
                     o.client_order_index as u64
                 } else {
                     o.order_index as u64
-                }),
-                venue,
-                symbol,
+                });
+                (market_id, o.order_index, cid, symbol)
             })
             .collect();
-        self.cancel(&cancels).await
+        self.send_resolved_cancels(&resolved).await
     }
 
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
@@ -2042,7 +2111,38 @@ impl ExecutionGateway for LighterExecutionGateway {
     }
 }
 
+fn insert_order_index(state: &mut LighterSharedState, cid: ClientOrderId, order_index: i64) {
+    state.order_index_seq = state.order_index_seq.wrapping_add(1);
+    let seq = state.order_index_seq;
+    state.order_index_by_cid.insert(cid, (order_index, seq));
+    state.order_index_fifo.push_back((cid, seq));
+    while state.order_index_by_cid.len() > MAX_TRACKED_ORDER_INDICES {
+        if let Some((oldest_cid, oldest_seq)) = state.order_index_fifo.pop_front() {
+            if state
+                .order_index_by_cid
+                .get(&oldest_cid)
+                .is_some_and(|&(_, s)| s == oldest_seq)
+            {
+                state.order_index_by_cid.remove(&oldest_cid);
+            }
+        } else {
+            break;
+        }
+    }
+    if state.order_index_fifo.len() > MAX_TRACKED_ORDER_INDICES * 2 {
+        state.order_index_fifo.retain(|&(id, s)| {
+            state
+                .order_index_by_cid
+                .get(&id)
+                .is_some_and(|&(_, cur_s)| cur_s == s)
+        });
+    }
+}
+
 fn push_report(state: &mut LighterSharedState, report: ExecutionReport) {
+    if report.status.is_terminal() {
+        state.order_index_by_cid.remove(&report.client_order_id);
+    }
     if state.reports.len() >= MAX_PENDING_REPORTS {
         state.reports.pop_front();
     }

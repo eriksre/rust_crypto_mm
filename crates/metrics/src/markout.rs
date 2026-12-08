@@ -354,7 +354,7 @@ impl PositionLedger {
                 self.open_cost_e16 = 0;
                 c
             } else {
-                let c = (self.open_cost_e16 * closed_qty) / old_abs;
+                let c = mul_div_i128(self.open_cost_e16, closed_qty, old_abs);
                 self.open_cost_e16 -= c;
                 c
             };
@@ -409,6 +409,53 @@ impl PositionLedger {
         };
         pnl_e16 / SCALE_I128
     }
+}
+
+/// Computes exact `trunc((a * b) / denom)` for `b >= 0, denom > 0` without intermediate overflow
+/// when `a` is `1e-16`-scaled cost basis and `b` is `1e-8`-scaled quantity on high-unit-count tokens.
+#[inline]
+fn mul_div_i128(a: i128, b: i128, denom: i128) -> i128 {
+    debug_assert!(b >= 0 && denom > 0);
+    let neg = a < 0;
+    let mag = mul_div_u128(a.unsigned_abs(), b as u128, denom as u128);
+    let signed = i128::try_from(mag).unwrap_or(i128::MAX);
+    if neg { -signed } else { signed }
+}
+
+/// Exact `floor((a * b) / d)` for unsigned 128-bit integers without intermediate overflow.
+#[inline]
+fn mul_div_u128(a: u128, b: u128, d: u128) -> u128 {
+    debug_assert!(d > 0);
+    let q = a / d;
+    let r = a % d;
+    let base = q.saturating_mul(b);
+    if r == 0 || b == 0 {
+        return base;
+    }
+    if let Some(prod) = r.checked_mul(b) {
+        return base.saturating_add(prod / d);
+    }
+    // Exact 256-bit remainder reduction: compute floor((r * b) / d) with r < d and zero overflow.
+    let mut acc_q = 0u128;
+    let mut acc_r = 0u128;
+    for shift in (0..128).rev() {
+        acc_q <<= 1;
+        if acc_r >= d - acc_r {
+            acc_q += 1;
+            acc_r -= d - acc_r;
+        } else {
+            acc_r <<= 1;
+        }
+        if ((b >> shift) & 1) != 0 {
+            if acc_r >= d - r {
+                acc_q += 1;
+                acc_r -= d - r;
+            } else {
+                acc_r += r;
+            }
+        }
+    }
+    base.saturating_add(acc_q)
 }
 
 #[derive(Debug, Clone)]

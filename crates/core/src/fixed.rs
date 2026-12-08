@@ -305,8 +305,6 @@ fn parse_fixed_e8_wide(bytes: &[u8]) -> Option<i64> {
                         round_up = true;
                     }
                     frac_digits += 1;
-                } else {
-                    frac_digits += 1;
                 }
             }
             b'.' => {
@@ -332,7 +330,7 @@ fn parse_fixed_e8_wide(bytes: &[u8]) -> Option<i64> {
         return parse_fixed_e8_scientific(bytes, negative, e_pos);
     }
 
-    let scaled_frac = frac_part * (POW10_U64[FRAC_DIGITS - frac_digits] as i128);
+    let scaled_frac = frac_part * (POW10_U64[FRAC_DIGITS.saturating_sub(frac_digits)] as i128);
     let mut total = int_part
         .checked_mul(SCALE_I128)?
         .checked_add(scaled_frac)?;

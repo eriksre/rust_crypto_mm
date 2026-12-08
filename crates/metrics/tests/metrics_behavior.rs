@@ -971,3 +971,182 @@ fn markout_engine_consumes_normalized_book_snapshot_and_delta_events() {
     assert_eq!(rep.by_symbol.len(), 1);
     assert_eq!(rep.by_symbol[0].symbol, sym);
 }
+
+#[test]
+fn markout_position_ledger_partial_close_of_100b_meme_tokens_never_overflows() {
+    let venue = VenueId::GateFutures;
+    let sym = SymbolId(7);
+    let mut engine = MarkoutEngine::new(MarkoutConfig {
+        horizons_ms: vec![1_000],
+        ..MarkoutConfig::default()
+    });
+    let t0 = 1_700_000_000 * NS_PER_SEC;
+
+    // 100 billion meme tokens accumulated across two fills (Qty::raw is i64, max ~92.2B per fill).
+    // Fill 1: Buy 60B @ $0.00010001 (10_001 e-8)
+    // Fill 2: Buy 40B @ $0.00010006 (10_006 e-8)
+    // Exact weighted average entry price = $0.00010003 (10_003 e-8), open_cost_e16 = 1.0003e23.
+    let q_60b = Qty::from_raw(60_000_000_000_i64 * SCALE);
+    let q_40b = Qty::from_raw(40_000_000_000_i64 * SCALE);
+    let q_close = Qty::from_raw(33_333_333_333_i64 * SCALE);
+
+    engine.on_mid_update(venue, sym, t0, Price::from_raw(10_003));
+    engine.record_fill(make_fill(
+        1,
+        (venue, sym),
+        Side::Bid,
+        Price::from_raw(10_001),
+        q_60b,
+        0,
+        t0,
+    ));
+    engine.record_fill(make_fill(
+        2,
+        (venue, sym),
+        Side::Bid,
+        Price::from_raw(10_006),
+        q_40b,
+        0,
+        t0 + NS_PER_SEC,
+    ));
+
+    // Partial close 33,333,333,333 tokens @ $0.00010013 (+10 e-8/token).
+    // Naive `(open_cost_e16 * closed_qty) / old_abs` computes ~3.33e41 > i128::MAX (~1.70e38) and panics.
+    engine.record_fill(make_fill(
+        3,
+        (venue, sym),
+        Side::Ask,
+        Price::from_raw(10_013),
+        q_close,
+        0,
+        t0 + 2 * NS_PER_SEC,
+    ));
+
+    let rep = engine.report();
+    // Exact realized PnL: 33_333_333_333 * (10_013 - 10_003) = 333_333_333_330 e-8 ($3,333.33333330).
+    assert_eq!(rep.realized_trading_pnl_e8, 333_333_333_330_i128);
+    assert_eq!(rep.positions.len(), 1);
+    assert_eq!(
+        rep.positions[0].position_qty_e8,
+        (100_000_000_000_i128 - 33_333_333_333_i128) * (SCALE as i128)
+    );
+    assert_eq!(rep.positions[0].avg_entry_price_e8, 10_003);
+
+    // Also exercise the 256-bit remainder fallback (`r * closed_qty > u128::MAX`) with >2 trillion
+    // tokens and a non-divisible average cost basis.
+    let mut huge_engine = MarkoutEngine::new(MarkoutConfig {
+        horizons_ms: vec![1_000],
+        ..MarkoutConfig::default()
+    });
+    let q_50b = Qty::from_raw(50_000_000_000_i64 * SCALE);
+    huge_engine.on_mid_update(venue, sym, t0, Price::from_raw(10_000));
+    // 41 fills of 50B = 2.05 trillion tokens (2.05e20 e-8); first 20 @ 10_001, next 21 @ 10_002
+    // so open_cost_e16 % old_abs != 0 and r * closed_qty exceeds i128::MAX.
+    for i in 0..41u64 {
+        let px_raw = if i < 20 { 10_001 } else { 10_002 };
+        huge_engine.record_fill(make_fill(
+            100 + i,
+            (venue, sym),
+            Side::Bid,
+            Price::from_raw(px_raw),
+            q_50b,
+            0,
+            t0 + (i as i64) * NS_PER_MS,
+        ));
+    }
+    // Partial close 80B tokens @ 10_012 -> profit is between +10 and +11 e-8 per token.
+    let q_80b = Qty::from_raw(80_000_000_000_i64 * SCALE);
+    huge_engine.record_fill(make_fill(
+        200,
+        (venue, sym),
+        Side::Ask,
+        Price::from_raw(10_012),
+        q_80b,
+        0,
+        t0 + NS_PER_SEC,
+    ));
+    let huge_rep = huge_engine.report();
+    // Exact avg cost = (20*10001 + 21*10002)/41 = 10001 + 21/41.
+    // Exact closed cost = 80B * (10001 + 21/41) = 80B*10001 + floor(80B*21/41).
+    // Realized PnL = 80B*10012 - closed_cost = 80B*11 - floor(80B*21/41).
+    let expected_extra = (80_000_000_000_i128 * 21) / 41;
+    let expected_pnl = 80_000_000_000_i128 * 11 - expected_extra;
+    assert!(
+        (huge_rep.realized_trading_pnl_e8 - expected_pnl).abs() <= 1,
+        "expected exact 256-bit partial close PnL {expected_pnl}, got {}",
+        huge_rep.realized_trading_pnl_e8
+    );
+}
+
+#[test]
+fn walk_forward_rebases_split_equity_so_train_drawdown_never_contaminates_holdout() {
+    let venue = VenueId::BinanceFutures;
+    let sym = SymbolId(0);
+    let initial_equity_e8 = 100_000 * (SCALE as i128);
+    let base_ts = 1_700_000_000 * NS_PER_SEC;
+
+    // 100 time points spaced 60s apart (total span = 5,940s):
+    // - Train (0..60): severe drawdown from $100,000 down to $70,000 (-30%).
+    // - Val (60..80): flat at $70,000 then modest rise to $74,000.
+    // - Holdout (80..100): strictly monotonic rise from $74,000 to $84,000 (still below $100,000!).
+    let mut equity_curve = Vec::with_capacity(100);
+    let mut trades = Vec::with_capacity(100);
+    for i in 0..100usize {
+        let ts = base_ts + (i as i64) * 60 * NS_PER_SEC;
+        let eq_dollars: i128 = if i < 60 {
+            100_000 - (i as i128) * 500 // 100,000 -> 70,500
+        } else if i < 80 {
+            70_000 + ((i - 60) as i128) * 200 // 70,000 -> 73,800
+        } else {
+            74_000 + ((i - 80) as i128) * 500 // 74,000 -> 83,500 (strictly rising)
+        };
+        equity_curve.push(EquityPoint {
+            ts_ns: ts,
+            equity_e8: eq_dollars * (SCALE as i128),
+        });
+
+        let pnl_dollars: i128 = if i < 60 { -500 } else if i < 80 { 200 } else { 500 };
+        trades.push(TradeRecord {
+            entry_ts_ns: ts,
+            exit_ts_ns: ts + 10 * NS_PER_SEC,
+            venue,
+            symbol: sym,
+            side: Side::Bid,
+            notional_e8: 10_000 * (SCALE as i128),
+            gross_pnl_e8: pnl_dollars * (SCALE as i128),
+            fee_e8: 0,
+            fill_count: 2,
+        });
+    }
+
+    let cfg = WalkForwardConfig {
+        train_ratio: 0.60,
+        val_ratio: 0.20,
+        holdout_ratio: 0.20,
+        purge_gap_ns: 120 * NS_PER_SEC,
+        stress: StressConfig::no_stress(),
+    };
+    let eval = WalkForwardEvaluator::new(cfg).expect("valid config");
+    let report = eval
+        .evaluate_trades_with_equity(&trades, &equity_curve, initial_equity_e8)
+        .expect("evaluate walk-forward");
+
+    assert!(
+        report.train.scorecard.max_drawdown_pct >= 25.0,
+        "train split must record its own drawdown, got {}%",
+        report.train.scorecard.max_drawdown_pct
+    );
+    assert_eq!(
+        report.holdout.scorecard.max_drawdown_e8, 0,
+        "monotonic rising holdout must have 0 max drawdown e8"
+    );
+    assert!(
+        report.holdout.scorecard.max_drawdown_pct.abs() < 1e-12,
+        "train drawdown must not contaminate monotonic holdout max_drawdown_pct, got {}%",
+        report.holdout.scorecard.max_drawdown_pct
+    );
+    assert_eq!(
+        report.val.scorecard.max_drawdown_e8, 0,
+        "monotonic rising val must also have 0 max drawdown e8"
+    );
+}

@@ -1,5 +1,5 @@
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, Price, SCALE, SymbolId, VenueId,
+    BookLevel, EventTimings, MarketEvent, NormalizedEvent, Price, SCALE, Side, SymbolId, VenueId,
 };
 use mm_pricing::{FairValueConfig, FairValueError, FairValueEstimator};
 
@@ -302,4 +302,217 @@ fn rejects_invalid_config_and_malformed_quotes_without_nan() {
     };
     assert!(fv.on_event(&crossed).is_none());
     assert_eq!(fv.rejected_events(), 1);
+}
+
+#[test]
+fn book_snapshot_and_book_delta_venues_stay_fresh_and_move_fair_value() {
+    let mut cfg = FairValueConfig::for_target(VenueId::BybitLinear);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.max_age_ms = 2_000;
+    cfg.min_fresh_venues = 2;
+
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+    let t0 = 10_000 * MS_NS;
+
+    // Venue 1 (BybitLinear, target): snapshot at 100.00 (bid=99.95/99.90, ask=100.05/100.10)
+    let bybit_snap = NormalizedEvent {
+        venue: VenueId::BybitLinear,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings::from_wire(t0, t0 as i64, 0),
+        payload: MarketEvent::BookSnapshot {
+            bids: vec![
+                BookLevel::new(px(99.95), SCALE),
+                BookLevel::new(px(99.90), 2 * SCALE),
+            ],
+            asks: vec![
+                BookLevel::new(px(100.05), SCALE),
+                BookLevel::new(px(100.10), 2 * SCALE),
+            ],
+        },
+    };
+    assert!(fv.on_event(&bybit_snap).is_none()); // only 1 venue so far
+
+    // Venue 2 (Lighter, delta-only after snapshot): snapshot at 100.00
+    let lighter_snap = NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings::from_wire(t0 + MS_NS, (t0 + MS_NS) as i64, 0),
+        payload: MarketEvent::BookSnapshot {
+            bids: vec![BookLevel::new(px(99.95), SCALE)],
+            asks: vec![BookLevel::new(px(100.05), SCALE)],
+        },
+    };
+    let est0 = fv.on_event(&lighter_snap).expect("2 fresh snapshot venues");
+    assert_eq!(est0.fresh_venue_count, 2);
+    assert!((est0.fair_mid_e8 as f64 / SCALE as f64 - 100.00).abs() < 1e-4);
+
+    // Venue 3 (Paradex): delta-only startup (no snapshot at all!)
+    let p_bid = NormalizedEvent {
+        venue: VenueId::Paradex,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings::from_wire(t0 + 2 * MS_NS, (t0 + 2 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Bid,
+            price: px(99.95),
+            qty: SCALE,
+            is_last_in_batch: false,
+        },
+    };
+    let p_ask = NormalizedEvent {
+        venue: VenueId::Paradex,
+        symbol: SymbolId(0),
+        seq: 2,
+        timings: EventTimings::from_wire(t0 + 2 * MS_NS, (t0 + 2 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Ask,
+            price: px(100.05),
+            qty: SCALE,
+            is_last_in_batch: true,
+        },
+    };
+    fv.on_event(&p_bid);
+    let est_p = fv.on_event(&p_ask).expect("3rd delta-only venue active");
+    assert_eq!(est_p.fresh_venue_count, 3);
+
+    // Deleting Bybit's top ask (100.05) promotes level-2 ask (100.10) inside L2Book<10>.
+    let promote_ask = NormalizedEvent {
+        venue: VenueId::BybitLinear,
+        symbol: SymbolId(0),
+        seq: 2,
+        timings: EventTimings::from_wire(t0 + 5 * MS_NS, (t0 + 5 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Ask,
+            price: px(100.05),
+            qty: 0,
+            is_last_in_batch: true,
+        },
+    };
+    fv.on_event(&promote_ask);
+    assert_eq!(
+        fv.venue_state(VenueId::BybitLinear).unwrap().ask_px_e8,
+        px(100.10),
+        "removing best ask must promote depth-2 ask from L2Book<10>"
+    );
+    // Restore Bybit best ask to 100.05 and clear depth-2 100.10 before the synchronized sweep.
+    fv.on_event(&NormalizedEvent {
+        venue: VenueId::BybitLinear,
+        symbol: SymbolId(0),
+        seq: 3,
+        timings: EventTimings::from_wire(t0 + 6 * MS_NS, (t0 + 6 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Ask,
+            price: px(100.10),
+            qty: 0,
+            is_last_in_batch: false,
+        },
+    });
+    fv.on_event(&NormalizedEvent {
+        venue: VenueId::BybitLinear,
+        symbol: SymbolId(0),
+        seq: 4,
+        timings: EventTimings::from_wire(t0 + 6 * MS_NS, (t0 + 6 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Ask,
+            price: px(100.05),
+            qty: SCALE,
+            is_last_in_batch: true,
+        },
+    });
+
+    // Advance 5_000ms (> 2.5x max_age_ms) while refreshing ALL three venues strictly via BookDelta!
+    // Alternate update order across steps so no single venue artificially leads every 1s gap.
+    let mut t = t0;
+    for step in 1..=5u64 {
+        t += 1_000 * MS_NS;
+        let new_bid = 99.95 + 0.10 * step as f64;
+        let new_ask = 100.05 + 0.10 * step as f64;
+        let prev_ask = 100.05 + 0.10 * (step - 1) as f64;
+
+        let order = if step % 2 == 1 {
+            [VenueId::Lighter, VenueId::Paradex, VenueId::BybitLinear]
+        } else {
+            [VenueId::BybitLinear, VenueId::Lighter, VenueId::Paradex]
+        };
+
+        for (v_idx, venue) in order.into_iter().enumerate() {
+            let tv = t + (v_idx as u64) * MS_NS;
+            // Intermediate delta removes old ask (is_last_in_batch = false)
+            let rm_ask = NormalizedEvent {
+                venue,
+                symbol: SymbolId(0),
+                seq: step * 10 + 1,
+                timings: EventTimings::from_wire(tv, tv as i64, 0),
+                payload: MarketEvent::BookDelta {
+                    side: Side::Ask,
+                    price: px(prev_ask),
+                    qty: 0,
+                    is_last_in_batch: false,
+                },
+            };
+            // Add new ask (is_last_in_batch = false)
+            let add_ask = NormalizedEvent {
+                venue,
+                symbol: SymbolId(0),
+                seq: step * 10 + 2,
+                timings: EventTimings::from_wire(tv, tv as i64, 0),
+                payload: MarketEvent::BookDelta {
+                    side: Side::Ask,
+                    price: px(new_ask),
+                    qty: SCALE,
+                    is_last_in_batch: false,
+                },
+            };
+            // Add new better bid (is_last_in_batch = true)
+            let add_bid = NormalizedEvent {
+                venue,
+                symbol: SymbolId(0),
+                seq: step * 10 + 3,
+                timings: EventTimings::from_wire(tv, tv as i64, 0),
+                payload: MarketEvent::BookDelta {
+                    side: Side::Bid,
+                    price: px(new_bid),
+                    qty: SCALE,
+                    is_last_in_batch: true,
+                },
+            };
+            fv.on_event(&rm_ask);
+            fv.on_event(&add_ask);
+            fv.on_event(&add_bid);
+        }
+    }
+
+    let est_moved = fv
+        .estimate_at(t + 100 * MS_NS)
+        .expect("delta-only venues must stay fresh past max_age_ms");
+    assert_eq!(est_moved.fresh_venue_count, 3);
+    let fair_mid = est_moved.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        (fair_mid - 100.50).abs() < 0.01,
+        "BookDelta updates must move fair value to ~100.50, got {fair_mid}"
+    );
+
+    // Crossed BookDelta batch (bid >= ask) on is_last_in_batch must be rejected without poisoning state.
+    let prev_rejected = fv.rejected_events();
+    let cross_delta = NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: SymbolId(0),
+        seq: 999,
+        timings: EventTimings::from_wire(t + 200 * MS_NS, (t + 200 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Bid,
+            price: px(101.00), // crosses ask at 100.55
+            qty: SCALE,
+            is_last_in_batch: true,
+        },
+    };
+    let est_after_cross = fv.on_event(&cross_delta).expect("other venues stay valid");
+    assert_eq!(fv.rejected_events(), prev_rejected + 1);
+    let fair_after_cross = est_after_cross.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        (fair_after_cross - 100.50).abs() < 0.01,
+        "crossed delta must not pull fair value, got {fair_after_cross}"
+    );
 }

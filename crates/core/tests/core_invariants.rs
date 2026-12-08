@@ -43,6 +43,57 @@ fn fixed_point_parser_handles_standard_and_edge_cases() {
 }
 
 #[test]
+fn fixed_point_wide_decimals_with_over_8_frac_digits_do_not_underflow_or_misround() {
+    // 10-digit integer + 9 fractional digits (fast path)
+    assert_eq!(
+        parse_fixed_e8(b"9223372036.000000001"),
+        Some(922_337_203_600_000_000)
+    );
+    assert_eq!(
+        parse_fixed_e8(b"-9223372036.000000001"),
+        Some(-922_337_203_600_000_000)
+    );
+    assert_eq!(
+        parse_fixed_e8(b"9223372036.999999999"),
+        Some(922_337_203_700_000_000)
+    );
+    assert_eq!(
+        parse_fixed_e8(b"-9223372036.999999999"),
+        Some(-922_337_203_700_000_000)
+    );
+
+    // 11-digit integer > FAST_INT_LIMIT * 10 + 9 (forces parse_fixed_e8_wide with >=9 frac digits)
+    assert_eq!(
+        parse_fixed_e8(b"92233720360.000000001"),
+        Some(9_223_372_036_000_000_000)
+    );
+    assert_eq!(
+        parse_fixed_e8(b"-92233720360.000000001"),
+        Some(-9_223_372_036_000_000_000)
+    );
+    assert_eq!(
+        parse_fixed_e8(b"92233720360.999999999"),
+        Some(9_223_372_036_100_000_000)
+    );
+    assert_eq!(
+        parse_fixed_e8(b"-92233720360.999999999"),
+        Some(-9_223_372_036_100_000_000)
+    );
+    // Many fractional digits (>12) on wide path
+    assert_eq!(
+        parse_fixed_e8(b"92233720360.12345678912345"),
+        Some(9_223_372_036_012_345_679)
+    );
+
+    // Exact i64::MAX / i64::MIN rounding boundaries on wide path
+    assert_eq!(parse_fixed_e8(b"92233720368.547758074"), Some(i64::MAX));
+    assert_eq!(parse_fixed_e8(b"92233720368.547758075"), None);
+    assert_eq!(parse_fixed_e8(b"-92233720368.547758075"), Some(i64::MIN));
+    assert_eq!(parse_fixed_e8(b"-92233720368.547758084"), Some(i64::MIN));
+    assert_eq!(parse_fixed_e8(b"-92233720368.547758085"), None);
+}
+
+#[test]
 fn fixed_point_display_and_notional_are_exact() {
     let px = Price::from_str_fast("100000.25").unwrap();
     let qty = Qty::from_str_fast("0.02").unwrap();

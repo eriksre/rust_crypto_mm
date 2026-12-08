@@ -2,16 +2,17 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mm_core::{
-    ClientOrderId, EventTimings, ExecutionReport, FeeSchedule, MarketEvent, NormalizedEvent,
-    OrderIntent, OrderStatus, Price, Qty, SCALE, Side, Strategy, SymbolId, TickSink, TimeInForce,
-    VenueId,
+    CancelRequest, ClientOrderId, EventTimings, ExecutionReport, FeeSchedule, MarketEvent,
+    NormalizedEvent, OrderIntent, OrderStatus, Price, Qty, SCALE, Side, Strategy, SymbolId,
+    TickSink, TimeInForce, VenueId,
 };
 use mm_metrics::{MarkoutConfig, PromotionVerdict, StressConfig, WalkForwardConfig};
 use mm_recorder::{ArchiveHeader, FORMAT_VERSION_V1, TickWriter};
 use mm_replay::{
     CrossVenueLeadLagMaker, CrossVenueLeadLagTaker, FillModel, LatencyModel, LeadLagMakerConfig,
     LeadLagTakerConfig, MeanReversionFade, MeanReversionFadeConfig, RateLimitConfig, ReplayConfig,
-    ReplayEngine, ReplayError, StrategyFactory, VenueRateLimit, calculate_fee_e8,
+    ReplayEngine, ReplayError, SimConfig, SimExchange, StrategyFactory, VenueRateLimit,
+    calculate_fee_e8,
 };
 use mm_risk::RiskLimits;
 
@@ -1143,5 +1144,309 @@ fn fixed_point_fees_and_post_only_cross_rejection_behave_accurately() {
         .expect("post-only reject replay");
     assert_eq!(rep.fills.len(), 0);
     assert_eq!(rep.stats.sim.orders_rejected_post_only, 1);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Regression tests for F5 (BookDelta strategies), F6 (comparator), F11 (cancel rate limit)
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+fn book_delta_event(
+    venue: VenueId,
+    symbol: SymbolId,
+    seq: u64,
+    mono_ns: u64,
+    side: Side,
+    price: f64,
+    size: f64,
+    is_last_in_batch: bool,
+) -> NormalizedEvent {
+    let wall_ns = ORIGIN_WALL_NS + mono_ns as i64;
+    NormalizedEvent {
+        venue,
+        symbol,
+        seq,
+        timings: EventTimings {
+            exchange_ts_ns: wall_ns,
+            wire_recv_mono_ns: mono_ns,
+            wire_recv_wall_ns: wall_ns,
+            parsed_mono_ns: mono_ns + 1_000,
+            deduped_mono_ns: mono_ns + 2_000,
+            winner_conn_id: 0,
+        },
+        payload: MarketEvent::BookDelta {
+            side,
+            price: px(price),
+            qty: qty(size),
+            is_last_in_batch,
+        },
+    }
+}
+
+#[test]
+fn strategies_refresh_target_bbo_from_book_delta_only_venues() {
+    let sym = SymbolId(0);
+    let target = VenueId::Lighter;
+
+    // 1. CrossVenueLeadLagMaker: target sends ONLY BookDelta events; leader sends BBO.
+    let mut maker = CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(target, sym));
+    let mut intents = Vec::new();
+    maker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    maker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    // Target BookDelta batch builds BBO = (99.98, 100.02)
+    maker.on_event(
+        &book_delta_event(target, sym, 3, 12 * MS, Side::Bid, 99.98, 10.0, false),
+        &mut intents,
+    );
+    assert!(
+        intents.is_empty(),
+        "intermediate BookDelta (is_last_in_batch=false) must not emit quotes"
+    );
+    maker.on_event(
+        &book_delta_event(target, sym, 4, 13 * MS, Side::Ask, 100.02, 10.0, true),
+        &mut intents,
+    );
+    assert!(
+        intents.iter().any(|i| i.side == Side::Bid) && intents.iter().any(|i| i.side == Side::Ask),
+        "LeadLagMaker must quote both sides once BookDelta establishes target_bbo, got {intents:?}"
+    );
+
+    // 2. CrossVenueLeadLagTaker: aligned at 100.00 via BookDelta on target, then leaders jump to 100.25.
+    let mut taker_cfg = LeadLagTakerConfig::for_target(target, sym);
+    taker_cfg.entry_threshold_bps = 5.0;
+    let mut taker = CrossVenueLeadLagTaker::new(taker_cfg);
+    let mut taker_intents = Vec::new();
+    // Aligned baseline across leaders + delta-only target at 100.00.
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut taker_intents,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut taker_intents,
+    );
+    taker.on_event(
+        &book_delta_event(target, sym, 3, 12 * MS, Side::Bid, 99.98, 10.0, false),
+        &mut taker_intents,
+    );
+    taker.on_event(
+        &book_delta_event(target, sym, 4, 13 * MS, Side::Ask, 100.02, 10.0, true),
+        &mut taker_intents,
+    );
+    assert!(taker_intents.is_empty());
+    // Leaders jump +25 bps to 100.25 while delta-only target sits at 99.98/100.02.
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 5, 20 * MS, 100.24, 20.0, 100.26, 20.0),
+        &mut taker_intents,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 6, 21 * MS, 100.24, 20.0, 100.26, 20.0),
+        &mut taker_intents,
+    );
+    assert!(
+        taker_intents
+            .iter()
+            .any(|i| i.side == Side::Bid && i.tif == TimeInForce::Ioc),
+        "LeadLagTaker must fire IOC buy against stale BookDelta target_bbo, got {taker_intents:?}"
+    );
+
+    // 3. MeanReversionFade: fair stays at 100.00 while delta-only target spikes to 100.50/100.52 via BookDelta.
+    let mut fade_cfg = MeanReversionFadeConfig::for_target(target, sym);
+    fade_cfg.entry_bps = 10.0;
+    let mut fade = MeanReversionFade::new(fade_cfg);
+    let mut fade_intents = Vec::new();
+    fade.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut fade_intents,
+    );
+    fade.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut fade_intents,
+    );
+    // Initial BookDelta at 100.00, then BookDelta removes old ask and moves BBO up to 100.50/100.52.
+    fade.on_event(
+        &book_delta_event(target, sym, 3, 12 * MS, Side::Bid, 99.99, 10.0, false),
+        &mut fade_intents,
+    );
+    fade.on_event(
+        &book_delta_event(target, sym, 4, 13 * MS, Side::Ask, 100.01, 10.0, true),
+        &mut fade_intents,
+    );
+    assert!(fade_intents.is_empty());
+    fade.on_event(
+        &book_delta_event(target, sym, 5, 30 * MS, Side::Ask, 100.01, 0.0, false),
+        &mut fade_intents,
+    );
+    fade.on_event(
+        &book_delta_event(target, sym, 6, 31 * MS, Side::Ask, 100.52, 10.0, false),
+        &mut fade_intents,
+    );
+    fade.on_event(
+        &book_delta_event(target, sym, 7, 32 * MS, Side::Bid, 100.50, 10.0, true),
+        &mut fade_intents,
+    );
+    assert!(
+        fade_intents
+            .iter()
+            .any(|i| i.side == Side::Ask && i.tif == TimeInForce::Ioc),
+        "MeanReversionFade must refresh target_bbo from BookDelta and fade the upward spike"
+    );
+}
+
+#[test]
+fn match_resting_against_trade_comparator_is_strict_total_order_across_bids_and_asks() {
+    let sym = SymbolId(0);
+    let venue = VenueId::GateFutures;
+    let risk_limits = RiskLimits {
+        max_price_deviation_bps: 1_500, // 15% band so 95, 101, 105 all pass around 100 mid
+        max_order_notional_e8: 10_000 * SCALE as i128,
+        max_symbol_position_notional_e8: 50_000 * SCALE as i128,
+        max_portfolio_gross_notional_e8: 50_000 * SCALE as i128,
+        max_portfolio_net_notional_e8: 50_000 * SCALE as i128,
+        ..RiskLimits::default()
+    };
+
+    let mut sim = SimExchange::try_new(SimConfig {
+        fill_model: FillModel::Pessimistic,
+        queue_capture_ratio: 1.0,
+        latency: LatencyModel::fixed(MS, MS),
+        risk_limits,
+        ..SimConfig::default()
+    })
+    .unwrap();
+
+    // Wide book (90 / 110 -> mid 100) so all 3 PostOnly orders rest without crossing.
+    sim.on_market_event(&bbo_event(venue, sym, 1, 10 * MS, 90.0, 50.0, 110.0, 50.0));
+
+    let make_resting = |cid: u64, side: Side, price_f: f64, t_ns: u64| OrderIntent {
+        client_order_id: ClientOrderId(cid),
+        venue,
+        symbol: sym,
+        side,
+        price: Price(px(price_f)),
+        qty: Qty(qty(1.0)),
+        tif: TimeInForce::PostOnly,
+        reduce_only: false,
+        created_mono_ns: t_ns,
+    };
+
+    // Place exact cycle-inducing triple: (Bid, 101, seq=1), (Ask, 95, seq=2), (Bid, 105, seq=3).
+    sim.submit_order(make_resting(1, Side::Bid, 101.0, 10 * MS), 10 * MS, ORIGIN_WALL_NS + (10 * MS) as i64);
+    sim.submit_order(make_resting(2, Side::Ask, 95.0, 10 * MS), 10 * MS, ORIGIN_WALL_NS + (10 * MS) as i64);
+    sim.submit_order(make_resting(3, Side::Bid, 105.0, 10 * MS), 10 * MS, ORIGIN_WALL_NS + (10 * MS) as i64);
+
+    // Advance past 1ms submit latency so all 3 orders rest on the book.
+    sim.advance_to(15 * MS, ORIGIN_WALL_NS + (15 * MS) as i64);
+    assert_eq!(sim.active_order_count(), 3);
+
+    // Trade at 100.0 strictly trades through Bid@105, Bid@101, AND Ask@95 simultaneously!
+    let out = sim.on_market_event(&trade_event(venue, sym, 2, 20 * MS, 100.0, 10.0, Side::Bid));
+    let filled_cids: Vec<ClientOrderId> = out.fills.iter().map(|f| f.client_order_id).collect();
+    assert_eq!(
+        filled_cids,
+        vec![ClientOrderId(3), ClientOrderId(1), ClientOrderId(2)],
+        "must fill bids highest-price-first (105, 101) then asks (95) with strict total ordering"
+    );
+}
+
+#[test]
+fn cancel_rate_limit_leaves_resting_order_live_without_terminal_rejected_report() {
+    let sym = SymbolId(0);
+    let venue = VenueId::GateFutures;
+    let mut sim = SimExchange::try_new(SimConfig {
+        fill_model: FillModel::Pessimistic,
+        latency: LatencyModel::fixed(MS, MS),
+        rate_limit: RateLimitConfig::uniform(VenueRateLimit {
+            orders_per_sec: 10.0,
+            order_burst: 10,
+            cancels_per_sec: 1.0,
+            cancel_burst: 1, // Only 1 cancel token available at t0!
+        }),
+        ..SimConfig::default()
+    })
+    .unwrap();
+
+    sim.on_market_event(&bbo_event(venue, sym, 1, 10 * MS, 99.95, 20.0, 100.05, 20.0));
+
+    // Rest two passive bids (cid=1 and cid=2).
+    for cid in [1u64, 2u64] {
+        sim.submit_order(
+            OrderIntent {
+                client_order_id: ClientOrderId(cid),
+                venue,
+                symbol: sym,
+                side: Side::Bid,
+                price: Price(px(99.90)),
+                qty: Qty(qty(1.0)),
+                tif: TimeInForce::PostOnly,
+                reduce_only: false,
+                created_mono_ns: 10 * MS,
+            },
+            10 * MS,
+            ORIGIN_WALL_NS + (10 * MS) as i64,
+        );
+    }
+    sim.advance_to(15 * MS, ORIGIN_WALL_NS + (15 * MS) as i64);
+    assert_eq!(sim.active_order_count(), 2);
+
+    // 1st cancel consumes the single token and queues cancel for cid=1.
+    let out1 = sim.submit_cancel(
+        CancelRequest {
+            client_order_id: ClientOrderId(1),
+            venue,
+            symbol: sym,
+        },
+        20 * MS,
+        ORIGIN_WALL_NS + (20 * MS) as i64,
+    );
+    assert!(out1.reports.is_empty());
+
+    // 2nd cancel at the same instant is rate-limited: MUST NOT emit terminal OrderStatus::Rejected!
+    let out2 = sim.submit_cancel(
+        CancelRequest {
+            client_order_id: ClientOrderId(2),
+            venue,
+            symbol: sym,
+        },
+        20 * MS,
+        ORIGIN_WALL_NS + (20 * MS) as i64,
+    );
+    assert_eq!(sim.stats().cancels_rejected_rate_limit, 1);
+    assert!(
+        out2.reports.is_empty(),
+        "rate-limited cancel must NOT emit terminal Rejected report (causes zombie orders), got {:?}",
+        out2.reports
+    );
+
+    // Advance past cancel latency: cid=1 is canceled, cid=2 remains live!
+    let adv1 = sim.advance_to(25 * MS, ORIGIN_WALL_NS + (25 * MS) as i64);
+    assert_eq!(adv1.reports.len(), 1);
+    assert_eq!(adv1.reports[0].client_order_id, ClientOrderId(1));
+    assert_eq!(adv1.reports[0].status, OrderStatus::Canceled);
+    assert_eq!(sim.active_order_count(), 1);
+
+    // After 1s token refill, retrying cancel for cid=2 succeeds cleanly.
+    let retry_t = 1_100 * MS;
+    let out_retry = sim.submit_cancel(
+        CancelRequest {
+            client_order_id: ClientOrderId(2),
+            venue,
+            symbol: sym,
+        },
+        retry_t,
+        ORIGIN_WALL_NS + retry_t as i64,
+    );
+    assert!(out_retry.reports.is_empty());
+    let adv2 = sim.advance_to(retry_t + 5 * MS, ORIGIN_WALL_NS + (retry_t + 5 * MS) as i64);
+    assert_eq!(adv2.reports.len(), 1);
+    assert_eq!(adv2.reports[0].client_order_id, ClientOrderId(2));
+    assert_eq!(adv2.reports[0].status, OrderStatus::Canceled);
+    assert_eq!(sim.active_order_count(), 0);
 }
 
