@@ -1,0 +1,40 @@
+# Copy to terraform.tfvars (gitignored) before running `terraform plan` / `terraform apply`.
+# Primary recommendation from docs/aws_linux_topology.md:
+#   - ap-northeast-1 (Tokyo): <3ms AWS-internal peering to Binance, Gate.io, Backpack.
+#   - Phase 1 (On-Demand, $188.6/mo): c7a.xlarge (4 physical 3.7 GHz AMD cores, NO SMT).
+#   - Phase 2 (1-Yr Savings Plan, $175.1/mo): c7g.2xlarge (8 physical ARM64 Graviton3 cores, 16 GiB RAM, NO SMT).
+#   - Budget x86 alternative ($164.0/mo OD): c7i.xlarge (4 vCPU = 2 Intel cores x 2 SMT).
+
+aws_region    = "ap-northeast-1"
+name_prefix   = "mm-tokyo"
+instance_type = "c7a.xlarge"
+# instance_type = "c7g.2xlarge"
+# instance_type = "c7i.xlarge"
+
+# Dedicated minimal single-AZ public VPC (no NAT gateway cost).
+# Set create_vpc = false to launch in your account's default VPC instead.
+create_vpc  = true
+vpc_cidr    = "10.42.0.0/16"
+subnet_cidr = "10.42.1.0/24"
+
+# Dedicated encrypted gp3 volume mounted at /var/lib/mm for zstd .mmtick segments.
+root_volume_size_gb         = 30
+data_volume_size_gb         = 150
+data_volume_iops            = 3000
+data_volume_throughput_mbps = 250
+
+# Reserve core 0 for OS, NIC IRQs, and R2 shipper; isolate cores 1..(nproc-1) for Rust hot path.
+# On an 8-core c7g.2xlarge, you may optionally set housekeeping_cores = "0-1".
+housekeeping_cores = "0"
+
+# Set true if an exchange API requires a static whitelisted IPv4 address (~$3.65/mo).
+associate_eip = false
+
+# Optional least-privilege IAM grants (leave empty when deploying via Cloudflare R2 + /etc/mm/*.env).
+allowed_s3_bucket_arns = []
+allowed_secrets_arns   = []
+
+tags = {
+  Environment = "prod"
+  Owner       = "eriks"
+}

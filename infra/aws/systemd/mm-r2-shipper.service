@@ -1,0 +1,38 @@
+[Unit]
+Description=rust_crypto_mm Cloudflare R2 Tick Segment Shipper (Housekeeping Core 0)
+Documentation=https://github.com/eriksreinfelds/rust_crypto_mm
+After=network-online.target mm-nic-tune.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mm
+Group=mm
+WorkingDirectory=/var/lib/mm
+EnvironmentFile=/etc/mm/r2-shipper.env
+
+# Strictly pinned to housekeeping core 0 with low CPU & disk I/O priority so hot cores are never disturbed
+CPUAffinity=0
+Nice=10
+IOSchedulingClass=idle
+LimitNOFILE=65536
+
+ExecStart=/opt/mm/scripts/ship_r2.sh
+
+Restart=always
+RestartSec=10s
+TimeoutStopSec=30s
+
+# Filesystem & privilege hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mm/recordings
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mm-r2-shipper
+
+[Install]
+WantedBy=multi-user.target

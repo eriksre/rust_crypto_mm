@@ -1,0 +1,16 @@
+[Unit]
+Description=Apply ENA NIC IRQ pinning and interrupt coalescing tuning on boot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/mm/cpu-layout.env
+ExecStart=/opt/mm/scripts/tune_linux.sh --nic-only
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mm-nic-tune
+
+[Install]
+WantedBy=multi-user.target

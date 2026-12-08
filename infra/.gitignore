@@ -1,0 +1,19 @@
+# Terraform local state & caches (never commit)
+aws/.terraform/
+aws/.terraform.lock.hcl
+aws/*.tfstate
+aws/*.tfstate.*
+aws/terraform.tfvars
+aws/*.tfvars.json
+aws/crash.log
+aws/crash.*.log
+aws/override.tf
+aws/override.tf.json
+
+# Cloudflare local config, state & build caches
+cloudflare/wrangler.toml
+cloudflare/wrangler.jsonc
+cloudflare/.wrangler/
+cloudflare/node_modules/
+cloudflare/dist/
+cloudflare/.dev.vars

@@ -12,7 +12,7 @@ use mm_core::{
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{MissedTickBehavior, interval, sleep};
+use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use tokio_rustls::rustls::ClientConfig;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
@@ -20,6 +20,8 @@ use tracing::{debug, info, warn};
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::dedup::{DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStatsSnapshot};
 use crate::ws::{SocketConfig, connect_ws, default_tls_config};
+
+const WELCOME_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Configuration for [`MultiConnRacer`].
 #[derive(Debug, Clone)]
@@ -48,7 +50,8 @@ impl Default for RacerConfig {
 /// Handle to a running [`MultiConnRacer`], allowing telemetry snapshots and clean shutdown.
 pub struct RacerHandle {
     shutdown_tx: watch::Sender<bool>,
-    dedup: Arc<Mutex<PacketDeduplicator>>,
+    /// Per-venue sharded deduplicators: zero cross-venue lock contention.
+    venue_dedups: HashMap<VenueId, Arc<Mutex<PacketDeduplicator>>>,
     conns_per_venue: u8,
     tasks: Vec<JoinHandle<()>>,
 }
@@ -56,7 +59,13 @@ pub struct RacerHandle {
 impl RacerHandle {
     /// Returns a point-in-time snapshot of per-venue race & dedup statistics.
     pub fn stats_snapshot(&self) -> HashMap<VenueId, RaceStatsSnapshot> {
-        self.dedup.lock().all_stats(self.conns_per_venue)
+        let mut out = HashMap::with_capacity(self.venue_dedups.len());
+        for (&venue, dedup) in &self.venue_dedups {
+            if let Some(snap) = dedup.lock().stats_for(venue, self.conns_per_venue) {
+                out.insert(venue, snap);
+            }
+        }
+        out
     }
 
     /// Signals all connection loops to shut down and awaits task completion.
@@ -65,13 +74,19 @@ impl RacerHandle {
         for task in self.tasks {
             let _ = task.await;
         }
-        self.dedup.lock().all_stats(self.conns_per_venue)
+        let mut out = HashMap::with_capacity(self.venue_dedups.len());
+        for (&venue, dedup) in &self.venue_dedups {
+            if let Some(snap) = dedup.lock().stats_for(venue, self.conns_per_venue) {
+                out.insert(venue, snap);
+            }
+        }
+        out
     }
 }
 
 /// Spawns `N` (`1..=4`) independent TCP+TLS WebSocket connections per venue adapter,
 /// parses frames concurrently, stamps monotonic wire timestamps before parsing,
-/// deduplicates across connections in O(1), and forwards winners into a bounded channel.
+/// deduplicates across connections per venue in O(1), and forwards winners into a bounded channel.
 pub struct MultiConnRacer {
     cfg: RacerConfig,
     clock: MonotonicClock,
@@ -116,28 +131,40 @@ impl MultiConnRacer {
     pub fn start(self) -> (mpsc::Receiver<NormalizedEvent>, RacerHandle) {
         let (event_tx, event_rx) = mpsc::channel(self.cfg.event_channel_capacity);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let dedup = Arc::new(Mutex::new(PacketDeduplicator::default()));
         let tls_config = default_tls_config();
+        let symbols = Arc::new(self.symbols);
 
+        let mut venue_dedups: HashMap<VenueId, Arc<Mutex<PacketDeduplicator>>> =
+            HashMap::with_capacity(self.adapters.len());
         let mut tasks = Vec::new();
+
         for adapter in self.adapters {
             let venue = adapter.venue_id();
-            dedup.lock().ensure_venue(venue);
-            let urls = adapter.ws_urls(&self.symbols);
-            let sub_msgs = Arc::new(adapter.subscribe_messages(&self.symbols));
+            let venue_dedup = venue_dedups
+                .entry(venue)
+                .or_insert_with(|| {
+                    let mut d = PacketDeduplicator::default();
+                    d.ensure_venue(venue);
+                    Arc::new(Mutex::new(d))
+                })
+                .clone();
 
-            for (url_idx, url) in urls.into_iter().enumerate() {
+            // Each URL returned by `ws_urls` forms one racing group of `conns_per_venue` sockets.
+            // Dynamic-URL adapters (e.g. KuCoin) return 1 placeholder URL (or empty -> 1 group)
+            // and resolve the live endpoint inside `resolve_connection_plan`.
+            let url_count = adapter.ws_urls(&symbols).len().max(1);
+
+            for url_idx in 0..url_count {
                 for conn_id in 0..self.cfg.conns_per_venue {
                     let task_cfg = ConnTaskParams {
                         adapter: adapter.clone(),
-                        url: url.clone(),
+                        symbols: symbols.clone(),
                         url_idx,
                         conn_id,
-                        sub_msgs: sub_msgs.clone(),
                         cfg: self.cfg.clone(),
                         clock: self.clock,
                         registry: self.registry.clone(),
-                        dedup: dedup.clone(),
+                        dedup: venue_dedup.clone(),
                         event_tx: event_tx.clone(),
                         shutdown_rx: shutdown_rx.clone(),
                         tls_config: tls_config.clone(),
@@ -149,7 +176,7 @@ impl MultiConnRacer {
 
         let handle = RacerHandle {
             shutdown_tx,
-            dedup,
+            venue_dedups,
             conns_per_venue: self.cfg.conns_per_venue,
             tasks,
         };
@@ -159,13 +186,13 @@ impl MultiConnRacer {
 
 struct ConnTaskParams {
     adapter: Arc<dyn VenueAdapter>,
-    url: String,
+    symbols: Arc<Vec<String>>,
     url_idx: usize,
     conn_id: u8,
-    sub_msgs: Arc<Vec<String>>,
     cfg: RacerConfig,
     clock: MonotonicClock,
     registry: Arc<SymbolRegistry>,
+    /// Per-venue sharded deduplicator (only contended by this venue's racing sockets).
     dedup: Arc<Mutex<PacketDeduplicator>>,
     event_tx: mpsc::Sender<NormalizedEvent>,
     shutdown_rx: watch::Receiver<bool>,
@@ -187,8 +214,50 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
         }
         attempt = attempt.saturating_add(1);
 
+        let plan = tokio::select! {
+            res = p.adapter.resolve_connection_plan(&p.symbols) => match res {
+                Ok(plan) => plan,
+                Err(err) => {
+                    warn!(
+                        venue = %venue,
+                        conn_id = p.conn_id,
+                        attempt,
+                        next_backoff_ms = backoff.as_millis() as u64,
+                        error = %err,
+                        "WS connection plan resolution failed"
+                    );
+                    if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                        return;
+                    }
+                    backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+                    continue;
+                }
+            },
+            _ = p.shutdown_rx.changed() => {
+                if *p.shutdown_rx.borrow() {
+                    return;
+                }
+                continue;
+            }
+        };
+
+        let Some(url) = plan.urls.get(p.url_idx) else {
+            warn!(
+                venue = %venue,
+                conn_id = p.conn_id,
+                url_idx = p.url_idx,
+                url_count = plan.urls.len(),
+                "resolved connection plan missing url_idx"
+            );
+            if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                return;
+            }
+            backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+            continue;
+        };
+
         let connect_fut = connect_ws(
-            &p.url,
+            url,
             &p.cfg.socket,
             p.tls_config.clone(),
             p.url_idx + p.conn_id as usize,
@@ -221,8 +290,66 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
         };
 
         let (mut sink, mut stream) = ws.split();
+
+        // Optional welcome handshake (e.g. KuCoin sends `{"type":"welcome"}` before subscriptions).
+        if p.adapter.wait_for_welcome_before_subscribe() {
+            let welcome_res = tokio::select! {
+                res = timeout(WELCOME_TIMEOUT, async {
+                    while let Some(msg) = stream.next().await {
+                        match msg {
+                            Ok(Message::Text(text)) => {
+                                let pair = p.clock.now_pair();
+                                return Ok((text, pair));
+                            }
+                            Ok(Message::Ping(payload)) => {
+                                let _ = sink.send(Message::Pong(payload)).await;
+                            }
+                            Ok(Message::Pong(_)) => {}
+                            Ok(Message::Close(_)) => return Err("closed before welcome".to_string()),
+                            Ok(_) => {}
+                            Err(err) => return Err(format!("stream error before welcome: {err}")),
+                        }
+                    }
+                    Err("EOF before welcome".to_string())
+                }) => match res {
+                    Ok(Ok(frame)) => Some(frame),
+                    Ok(Err(reason)) => {
+                        warn!(venue = %venue, conn_id = p.conn_id, reason = %reason, "WS welcome failed");
+                        None
+                    }
+                    Err(_) => {
+                        warn!(venue = %venue, conn_id = p.conn_id, "WS welcome timed out");
+                        None
+                    }
+                },
+                _ = p.shutdown_rx.changed() => {
+                    if *p.shutdown_rx.borrow() {
+                        let _ = sink.send(Message::Close(None)).await;
+                        return;
+                    }
+                    None
+                }
+            };
+            let Some((text, (wire_mono_ns, wire_wall_ns))) = welcome_res else {
+                if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                    return;
+                }
+                backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+                continue;
+            };
+            process_frame(
+                text.as_bytes(),
+                wire_mono_ns,
+                wire_wall_ns,
+                &p,
+                &mut parsed_buf,
+                &mut last_parse_warn_mono_ns,
+                &mut suppressed_parse_warns,
+            );
+        }
+
         let mut sub_ok = true;
-        for msg in p.sub_msgs.iter() {
+        for msg in &plan.subscribe_messages {
             if let Err(err) = sink.send(Message::Text(msg.clone().into())).await {
                 warn!(
                     venue = %venue,
@@ -247,9 +374,9 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
         info!(venue = %venue, conn_id = p.conn_id, "WS connected and subscribed");
         emit_status(&p.event_tx, &p.clock, venue, p.conn_id, FeedStatusKind::Connected);
 
-        let hb_dur = p
-            .adapter
-            .heartbeat_interval()
+        let hb_enabled = plan.heartbeat_interval.is_some() && plan.ping_message.is_some();
+        let hb_dur = plan
+            .heartbeat_interval
             .unwrap_or(Duration::from_secs(3600));
         let mut hb = interval(hb_dur);
         hb.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -264,9 +391,9 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                         return;
                     }
                 }
-                _ = hb.tick(), if p.adapter.heartbeat_interval().is_some() => {
-                    if let Some(ping) = p.adapter.ping_message() {
-                        if let Err(err) = sink.send(Message::Text(ping.into())).await {
+                _ = hb.tick(), if hb_enabled => {
+                    if let Some(ref ping) = plan.ping_message {
+                        if let Err(err) = sink.send(Message::Text(ping.clone().into())).await {
                             warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS heartbeat send failed");
                             break;
                         }
@@ -388,7 +515,7 @@ fn process_frame(
             let parsed_mono_ns = p.clock.now_mono_ns();
             for mut ev in parsed_buf.drain(..) {
                 ev.timings.parsed_mono_ns = parsed_mono_ns;
-                // Lock hold time is ~50-80ns; NEVER held across an `.await`.
+                // Lock is sharded per-venue and held for ~50-80ns; NEVER held across an `.await`.
                 let outcome = {
                     let mut dedup = p.dedup.lock();
                     dedup.check_and_record(&ev)

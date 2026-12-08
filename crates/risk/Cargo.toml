@@ -7,3 +7,6 @@ license.workspace = true
 [dependencies]
 mm-core.workspace = true
 serde.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

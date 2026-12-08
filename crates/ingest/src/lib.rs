@@ -4,7 +4,7 @@ pub mod racer;
 pub mod venues;
 pub mod ws;
 
-pub use adapter::{ParseOutcome, VenueAdapter};
+pub use adapter::{ConnectionPlan, ParseOutcome, VenueAdapter};
 pub use dedup::{
     DedupKey, DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStats, RaceStatsSnapshot,
 };

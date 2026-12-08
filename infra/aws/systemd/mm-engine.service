@@ -1,0 +1,53 @@
+[Unit]
+Description=rust_crypto_mm Low-Latency Trading Engine
+Documentation=https://github.com/eriksreinfelds/rust_crypto_mm
+After=network-online.target chrony.service mm-nic-tune.service
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+# Switch to Type=notify once live engine emits sd_notify READY=1 / WATCHDOG=1 heartbeats.
+Type=simple
+NotifyAccess=main
+WatchdogSec=15s
+User=mm
+Group=mm
+WorkingDirectory=/var/lib/mm
+EnvironmentFile=/etc/mm/engine.env
+
+# Pin engine to isolated hot cores (cores 2-3 on 4-core c7a.xlarge; override to 2-7 on 8-core c7g.2xlarge)
+CPUAffinity=2 3
+Nice=-15
+
+# Optional real-time FIFO scheduling (enable after verifying core isolation & bounded CPU usage):
+# CPUSchedulingPolicy=fifo
+# CPUSchedulingPriority=50
+# AmbientCapabilities=CAP_SYS_NICE
+
+LimitNOFILE=1048576
+LimitMEMLOCK=infinity
+OOMScoreAdjust=-500
+
+# LD_LIBRARY_PATH allows loading /opt/mm/lib/signer-{amd64,arm64}.so for Lighter signing
+Environment=LD_LIBRARY_PATH=/opt/mm/lib
+ExecStart=/usr/bin/env bash -euo pipefail -c 'exec /opt/mm/bin/mm ${MM_ENGINE_ARGS:?MM_ENGINE_ARGS required in /etc/mm/engine.env}'
+
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+KillSignal=SIGINT
+
+# Filesystem & privilege hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mm
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mm-engine
+
+[Install]
+WantedBy=multi-user.target

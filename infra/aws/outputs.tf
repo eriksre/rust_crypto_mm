@@ -1,0 +1,54 @@
+output "instance_id" {
+  description = "EC2 instance ID of the trading & recording host."
+  value       = aws_instance.mm.id
+}
+
+output "instance_type" {
+  description = "Provisioned EC2 instance type."
+  value       = aws_instance.mm.instance_type
+}
+
+output "architecture" {
+  description = "Detected CPU architecture (x86_64 or arm64)."
+  value       = local.ec2_arch
+}
+
+output "availability_zone" {
+  description = "Availability zone where the host and data EBS volume reside."
+  value       = aws_instance.mm.availability_zone
+}
+
+output "ami_id" {
+  description = "Resolved official Ubuntu 24.04 LTS AMI ID."
+  value       = data.aws_ami.ubuntu_2404.id
+}
+
+output "private_ip" {
+  description = "Private VPC IPv4 address of the host."
+  value       = aws_instance.mm.private_ip
+}
+
+output "public_ip" {
+  description = "Public IPv4 address (EIP if associate_eip = true, else ephemeral public IP)."
+  value       = var.associate_eip ? aws_eip.mm[0].public_ip : aws_instance.mm.public_ip
+}
+
+output "data_volume_id" {
+  description = "Encrypted gp3 EBS volume ID mounted at /var/lib/mm."
+  value       = aws_ebs_volume.mm_data.id
+}
+
+output "security_group_id" {
+  description = "Zero-ingress security group ID attached to the host."
+  value       = aws_security_group.mm.id
+}
+
+output "iam_role_arn" {
+  description = "Least-privilege IAM role ARN attached to the EC2 instance profile."
+  value       = aws_iam_role.mm.arn
+}
+
+output "ssm_start_session_command" {
+  description = "Ready-to-run SSM Session Manager command (no SSH keys or inbound ports required)."
+  value       = "TMPDIR=/tmp aws ssm start-session --target ${aws_instance.mm.id} --region ${var.aws_region}"
+}

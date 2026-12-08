@@ -1,0 +1,53 @@
+[Unit]
+Description=rust_crypto_mm Multi-Venue Zstd Tick Recorder
+Documentation=https://github.com/eriksreinfelds/rust_crypto_mm
+After=network-online.target chrony.service mm-nic-tune.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mm
+Group=mm
+WorkingDirectory=/var/lib/mm
+EnvironmentFile=/etc/mm/recorder.env
+
+# Pin recorder onto dedicated isolated core 1 (adjust via `systemctl edit` on 8-core c7g.2xlarge)
+CPUAffinity=1
+Nice=-10
+LimitNOFILE=1048576
+LimitMEMLOCK=infinity
+OOMScoreAdjust=-200
+
+# Write active segment into recordings/active and atomically promote to recordings/finalized on clean rotation
+ExecStartPre=/usr/bin/install -d -m 0750 /var/lib/mm/recordings/active /var/lib/mm/recordings/finalized /var/lib/mm/recordings/shipped
+ExecStart=/usr/bin/env bash -euo pipefail -c '\
+  ts="$(date -u +%%Y%%m%%dT%%H%%M%%SZ)"; \
+  active="/var/lib/mm/recordings/active/mm-${ts}.mmtick"; \
+  final="/var/lib/mm/recordings/finalized/mm-${ts}.mmtick"; \
+  /opt/mm/bin/mm record \
+    --venues "${MM_VENUES:?MM_VENUES required}" \
+    --symbols "${MM_SYMBOLS:?MM_SYMBOLS required}" \
+    --conns "${MM_CONNS:-2}" \
+    --seconds "${MM_SEGMENT_SECONDS:-3600}" \
+    --zstd-level "${MM_ZSTD_LEVEL:-3}" \
+    --output "${active}"; \
+  mv -f "${active}" "${final}"'
+
+Restart=always
+RestartSec=2s
+TimeoutStopSec=15s
+KillSignal=SIGINT
+
+# Filesystem & privilege hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mm
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mm-recorder
+
+[Install]
+WantedBy=multi-user.target

@@ -8,7 +8,7 @@ use serde_json::value::RawValue;
 
 use crate::adapter::{ParseOutcome, VenueAdapter};
 
-const OKX_PUBLIC_WS: &str = "wss://ws.okx.com:8443/ws/v5/public";
+const OKX_PUBLIC_WS: &str = "wss://ws.okx.com/ws/v5/public";
 
 /// OKX v5 Perpetual Swap adapter (`bbo-tbt` + `trades`).
 pub struct OkxSwapAdapter;

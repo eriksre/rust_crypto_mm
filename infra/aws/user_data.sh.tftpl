@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Cloud-init bootstrap for rust_crypto_mm EC2 Linux host (Ubuntu 24.04 LTS, x86_64 & arm64).
+# Rendered by Terraform; idempotent on re-run.
+
+set -euo pipefail
+
+exec > >(tee -a /var/log/mm-bootstrap.log) 2>&1
+
+log() {
+  printf '[mm-bootstrap] %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
+}
+
+log "Starting rust_crypto_mm host bootstrap (arch=$(uname -m), kernel=$(uname -r))"
+
+export DEBIAN_FRONTEND=noninteractive
+
+# 1. Create dedicated non-login system user `mm`
+if ! id -u mm >/dev/null 2>&1; then
+  log "Creating system user 'mm'"
+  useradd --system --user-group --home-dir /var/lib/mm --create-home --shell /usr/sbin/nologin mm
+fi
+
+install -d -m 0755 /opt/mm/bin /opt/mm/lib /opt/mm/scripts /opt/mm/releases
+install -d -m 0750 -o root -g mm /etc/mm
+install -d -m 0750 -o mm -g mm /var/lib/mm
+
+# 2. Wait for attached gp3 EBS data volume, format ext4 ONLY if blank, and mount at /var/lib/mm
+DATA_VOL_BY_ID="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${data_volume_id_clean}"
+DATA_DEV=""
+
+log "Waiting for dedicated EBS data volume ($${DATA_VOL_BY_ID})..."
+for _ in $(seq 1 60); do
+  if [[ -b "$${DATA_VOL_BY_ID}" ]]; then
+    DATA_DEV="$(readlink -f "$${DATA_VOL_BY_ID}")"
+    break
+  fi
+  sleep 3
+done
+
+if [[ -z "$${DATA_DEV}" ]]; then
+  # Fallback: find first unmounted non-root NVMe disk if by-id symlink is absent
+  ROOT_DISK="$(lsblk -no pkname "$(findmnt -n -o SOURCE /)" 2>/dev/null || true)"
+  DATA_DEV="$(lsblk -dpno NAME,TYPE | awk -v root="/dev/$${ROOT_DISK}" '$2=="disk" && $1!=root {print $1; exit}')"
+fi
+
+if [[ -z "$${DATA_DEV}" || ! -b "$${DATA_DEV}" ]]; then
+  log "ERROR: Dedicated EBS data volume not found after 180s"
+  exit 1
+fi
+
+log "Resolved data volume device: $${DATA_DEV}"
+
+if ! blkid "$${DATA_DEV}" >/dev/null 2>&1; then
+  log "Formatting blank data volume $${DATA_DEV} as ext4 (label=mm-data)"
+  mkfs.ext4 -F -L mm-data "$${DATA_DEV}"
+else
+  log "Existing filesystem detected on $${DATA_DEV}; preserving data"
+fi
+
+DATA_UUID="$(blkid -s UUID -o value "$${DATA_DEV}")"
+if ! grep -q "UUID=$${DATA_UUID}" /etc/fstab; then
+  echo "UUID=$${DATA_UUID} /var/lib/mm ext4 defaults,noatime,nodiratime,nofail 0 2" >> /etc/fstab
+fi
+
+if ! mountpoint -q /var/lib/mm; then
+  mount /var/lib/mm
+fi
+
+install -d -m 0750 -o mm -g mm \
+  /var/lib/mm/recordings \
+  /var/lib/mm/recordings/active \
+  /var/lib/mm/recordings/finalized \
+  /var/lib/mm/recordings/shipped \
+  /var/lib/mm/state \
+  /var/lib/mm/logs
+
+chown mm:mm /var/lib/mm
+
+# 3. Install runtime & low-latency observability packages
+log "Installing runtime packages"
+apt-get update -y
+apt-get install -y --no-install-recommends \
+  chrony \
+  ethtool \
+  linux-tools-aws \
+  linux-tools-common \
+  sysstat \
+  numactl \
+  jq \
+  zstd \
+  curl \
+  unzip \
+  ca-certificates
+
+# Install exact kernel linux-tools if published for running kernel (best-effort)
+apt-get install -y --no-install-recommends "linux-tools-$(uname -r)" || \
+  log "WARN: linux-tools-$(uname -r) not available in apt yet; linux-tools-aws installed"
+
+# Ensure AWS CLI v2 is available for R2 tick shipping & artifact pulls
+if ! command -v aws >/dev/null 2>&1; then
+  log "Installing AWS CLI v2"
+  AWS_ARCH="$(uname -m)"
+  TMP_AWS_DIR="$(mktemp -d)"
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$${AWS_ARCH}.zip" -o "$${TMP_AWS_DIR}/awscliv2.zip"
+  unzip -q "$${TMP_AWS_DIR}/awscliv2.zip" -d "$${TMP_AWS_DIR}"
+  "$${TMP_AWS_DIR}/aws/install" --update
+  rm -rf "$${TMP_AWS_DIR}"
+fi
+
+# 4. Write tuning & shipper scripts and systemd unit files
+log "Installing /opt/mm/scripts and systemd service units"
+printf '%s' '${tune_linux_b64}' | base64 -d > /opt/mm/scripts/tune_linux.sh
+chmod 0755 /opt/mm/scripts/tune_linux.sh
+
+printf '%s' '${ship_r2_b64}' | base64 -d > /opt/mm/scripts/ship_r2.sh
+chmod 0755 /opt/mm/scripts/ship_r2.sh
+
+printf '%s' '${recorder_service_b64}' | base64 -d > /etc/systemd/system/mm-recorder.service
+printf '%s' '${shipper_service_b64}'  | base64 -d > /etc/systemd/system/mm-r2-shipper.service
+printf '%s' '${engine_service_b64}'   | base64 -d > /etc/systemd/system/mm-engine.service
+printf '%s' '${nic_tune_service_b64}' | base64 -d > /etc/systemd/system/mm-nic-tune.service
+chmod 0644 /etc/systemd/system/mm-*.service
+
+# 5. Create starter /etc/mm/*.env templates (0640 root:mm, zero secrets, never overwrite existing)
+if [[ ! -f /etc/mm/recorder.env ]]; then
+  cat > /etc/mm/recorder.env <<'EOF'
+# Multi-venue tick recorder configuration (consumed by mm-recorder.service)
+RUST_LOG=info
+MM_VENUES=binance-futures,bybit-linear,okx-swap,gate-futures
+MM_SYMBOLS=BTC-USDT,ETH-USDT,SOL-USDT
+MM_CONNS=2
+MM_SEGMENT_SECONDS=3600
+MM_ZSTD_LEVEL=3
+EOF
+  chown root:mm /etc/mm/recorder.env
+  chmod 0640 /etc/mm/recorder.env
+fi
+
+if [[ ! -f /etc/mm/r2-shipper.env ]]; then
+  cat > /etc/mm/r2-shipper.env <<'EOF'
+# Populate Cloudflare R2 credentials before enabling mm-r2-shipper.service
+# R2_BUCKET=mm-ticks
+# R2_ENDPOINT_URL=https://<cloudflare-account-id>.r2.cloudflarestorage.com
+# R2_ACCESS_KEY_ID=<set-at-runtime>
+# R2_SECRET_ACCESS_KEY=<set-at-runtime>
+R2_PREFIX=ticks
+MM_SHIP_POLL_SEC=15
+EOF
+  chown root:mm /etc/mm/r2-shipper.env
+  chmod 0640 /etc/mm/r2-shipper.env
+fi
+
+if [[ ! -f /etc/mm/engine.env ]]; then
+  cat > /etc/mm/engine.env <<'EOF'
+# Trading engine arguments & runtime secrets (populate before enabling mm-engine.service)
+RUST_LOG=info
+MM_ENGINE_ARGS=ingest --venues binance-futures,bybit-linear,okx-swap --symbols BTC-USDT,SOL-USDT --conns 2 --seconds 0
+EOF
+  chown root:mm /etc/mm/engine.env
+  chmod 0640 /etc/mm/engine.env
+fi
+
+# 6. Enable persistent NIC tuning on boot & apply full low-latency host tuning
+systemctl daemon-reload
+systemctl enable mm-nic-tune.service
+
+log "Running tune_linux.sh (housekeeping_cores=${housekeeping_cores})"
+/opt/mm/scripts/tune_linux.sh --housekeeping-cores "${housekeeping_cores}"
+
+# Ensure SSM agent is active (pre-installed via snap on Ubuntu 24.04 AWS AMIs)
+if systemctl list-unit-files snap.amazon-ssm-agent.amazon-ssm-agent.service >/dev/null 2>&1; then
+  systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service || true
+elif systemctl list-unit-files amazon-ssm-agent.service >/dev/null 2>&1; then
+  systemctl enable --now amazon-ssm-agent.service || true
+fi
+
+AUTO_REBOOT="${auto_reboot}"
+if [[ -f /var/run/mm-reboot-required && "$${AUTO_REBOOT}" == "true" ]]; then
+  log "GRUB isolation flags applied — rebooting in 5s to activate isolcpus/nohz_full"
+  rm -f /var/run/mm-reboot-required
+  (sleep 5 && systemctl reboot) &
+else
+  log "Bootstrap complete"
+fi

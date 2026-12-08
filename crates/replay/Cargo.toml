@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 mm-core.workspace = true
+mm-metrics.workspace = true
+mm-pricing.workspace = true
 mm-recorder.workspace = true
+mm-risk.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true

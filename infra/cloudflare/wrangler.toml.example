@@ -1,0 +1,22 @@
+# Copy to wrangler.toml (gitignored) and fill in your real D1 database_id before deploying.
+# NEVER commit secrets (MM_API_TOKEN) or real account credentials to this file.
+# Set MM_API_TOKEN strictly via Worker secrets (`cf workers secrets put` / `wrangler secret put`).
+
+name = "mm-control-plane"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mm-telemetry"
+database_id = "<REPLACE_WITH_D1_DATABASE_ID>"
+migrations_dir = "migrations"
+
+# Zero lifecycle/TTL auto-deletion rules on mm-ticks: keep recorded .mmtick archives permanently.
+[[r2_buckets]]
+binding = "TICKS_BUCKET"
+bucket_name = "mm-ticks"

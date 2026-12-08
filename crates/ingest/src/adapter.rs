@@ -13,15 +13,29 @@ pub enum ParseOutcome {
     Error(String),
 }
 
+/// Connection parameters resolved before each WebSocket connect or reconnect attempt.
+#[derive(Debug, Clone)]
+pub struct ConnectionPlan {
+    pub urls: Vec<String>,
+    pub subscribe_messages: Vec<String>,
+    pub heartbeat_interval: Option<Duration>,
+    pub ping_message: Option<String>,
+}
+
 /// Extension seam for adding new exchange market-data feeds in Wave 2+.
 ///
 /// Implementations live in `crates/ingest/src/venues/<venue>.rs` and are registered
 /// in `crates/ingest/src/venues/mod.rs`.
+#[async_trait::async_trait]
 pub trait VenueAdapter: Send + Sync {
     /// Venue identifier emitted on all normalized events.
     fn venue_id(&self) -> VenueId;
 
     /// One or more WebSocket URLs to connect for the given canonical symbols (e.g. `["BTC-USDT"]`).
+    ///
+    /// For venues whose endpoints are resolved dynamically via REST (e.g. KuCoin bullet-public),
+    /// return a placeholder slice of the desired connection-group cardinality (usually 1) and
+    /// override [`resolve_connection_plan`](Self::resolve_connection_plan).
     fn ws_urls(&self, symbols: &[String]) -> Vec<String>;
 
     /// JSON/text subscription frames sent immediately after WS handshake.
@@ -42,9 +56,26 @@ pub trait VenueAdapter: Send + Sync {
         false
     }
 
+    /// True if the racer should wait for an initial server welcome frame (e.g. KuCoin `welcome`)
+    /// before sending subscription messages.
+    fn wait_for_welcome_before_subscribe(&self) -> bool {
+        false
+    }
+
     /// Optional application-level pong message when a server sends a text/JSON ping.
     fn pong_response(&self, _frame: &[u8]) -> Option<String> {
         None
+    }
+
+    /// Resolves URLs, subscription messages, and heartbeat settings asynchronously before
+    /// each connect/reconnect attempt (supports dynamic REST token/market discovery).
+    async fn resolve_connection_plan(&self, symbols: &[String]) -> anyhow::Result<ConnectionPlan> {
+        Ok(ConnectionPlan {
+            urls: self.ws_urls(symbols),
+            subscribe_messages: self.subscribe_messages(symbols),
+            heartbeat_interval: self.heartbeat_interval(),
+            ping_message: self.ping_message(),
+        })
     }
 
     /// Parses one raw (already decompressed) WS frame into `out`.

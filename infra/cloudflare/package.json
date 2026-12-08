@@ -1,0 +1,19 @@
+{
+  "name": "mm-control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + D1 + R2 telemetry and epistemic knowledge base control plane for rust_crypto_mm",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "d1:migrate:local": "wrangler d1 migrations apply mm-telemetry --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply mm-telemetry --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.7.0",
+    "wrangler": "^4.0.0"
+  }
+}
