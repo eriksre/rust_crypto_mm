@@ -1,13 +1,33 @@
-# Example engine / paper trading configuration (no secrets in config files)
-# Credentials must come strictly from environment variables.
+# Example shadow / replay / live engine configuration.
+# No secrets belong in config files — exchange API keys and signers come strictly from env vars.
+#
+# Shadow-live example:
+#   mm shadow --venues all --target-venue gate-futures --symbol BTC-USDT \
+#     --strategy lead-lag-maker --conns 2 --seconds 60 --risk-config config/risk.example.yaml
+#
+# Deterministic replay + 4-scenario stress suite example:
+#   mm replay --input ./recordings --venue gate-futures --symbol BTC-USDT \
+#     --strategy lead-lag-maker --fill-model pessimistic --submit-ms 15 --cancel-ms 15 \
+#     --risk-config config/risk.example.yaml --stress
 
-mode: paper
-venue: gate-futures
-symbol: SOL-USDT
+mode: shadow # shadow | replay | live
 
-risk:
-  max_order_notional_usd: 500.0
-  max_position_notional_usd: 2000.0
-  max_daily_loss_usd: 250.0
-  max_orders_per_sec: 20
-  fat_finger_bps: 150.0
+target_venue: gate-futures
+symbol: BTC-USDT
+strategy: lead-lag-maker # lead-lag-maker | lead-lag-taker | mean-reversion-fade
+
+feeds:
+  venues:
+    - all
+  connections_per_venue: 2
+
+execution:
+  # Default conservative passive fill model for replay (`pessimistic` or `touch`)
+  fill_model: pessimistic
+  submit_latency_ms: 15
+  cancel_latency_ms: 15
+  # Native Lighter signer library path override (or set LD_LIBRARY_PATH=/opt/mm/lib)
+  # lighter_signer_lib: libs/lighter/signer-amd64.so
+
+# Hard pre-trade & runtime risk guard configuration (`mm_risk::RiskLimits`)
+risk_config: config/risk.example.yaml

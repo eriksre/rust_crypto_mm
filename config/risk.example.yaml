@@ -1,0 +1,45 @@
+# Hard pre-trade & runtime risk limits (`mm_risk::RiskLimits` YAML schema)
+#
+# All monetary/notional caps are exact fixed-point integers at 1e-8 scale (SCALE = 100_000_000).
+#   $1.00 = 100_000_000
+#   $500  = 50_000_000_000
+# All durations are monotonic nanoseconds (1s = 1_000_000_000).
+#
+# Usage:
+#   mm replay --input ./recordings --venue gate-futures --symbol BTC-USDT \
+#     --strategy lead-lag-maker --risk-config config/risk.example.yaml --stress
+#   mm shadow --venues all --target-venue gate-futures --symbol BTC-USDT \
+#     --strategy lead-lag-maker --risk-config config/risk.example.yaml --seconds 60
+#
+# No secrets belong in config files; exchange & R2 credentials come strictly from env vars.
+
+# Maximum single-order notional ($500.00 in 1e-8 quote units)
+max_order_notional_e8: 50000000000
+
+# Maximum absolute per-symbol net position notional ($2,000.00 in 1e-8 quote units)
+max_symbol_position_notional_e8: 200000000000
+
+# Maximum portfolio-wide gross notional across all venues & symbols ($10,000.00)
+max_portfolio_gross_notional_e8: 1000000000000
+
+# Maximum portfolio-wide net notional across all venues & symbols ($5,000.00)
+max_portfolio_net_notional_e8: 500000000000
+
+# Maximum daily loss before permanent kill-switch latch ($250.00 in 1e-8 quote units)
+max_daily_loss_e8: 25000000000
+
+# Sliding-window order submission rate cap (20 orders per 1 second)
+max_orders_per_window: 20
+rate_window_ns: 1000000000
+
+# Fat-finger collar: max order deviation from reference mid in integer basis points (1.50%)
+max_price_deviation_bps: 150
+
+# Reject orders if reference market data for the instrument is older than 5 seconds
+max_market_data_age_ns: 5000000000
+
+# Dead-man's switch: halt & cancel_all if no market/heartbeat activity for 10 seconds
+heartbeat_timeout_ns: 10000000000
+
+# Behavior while halted: `reject_all` (fail-closed default) or `allow_reduce_only`
+halt_policy: reject_all

@@ -25,3 +25,10 @@ tracing.workspace = true
 hdrhistogram.workspace = true
 parking_lot.workspace = true
 libc.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "ingest_hotpath"
+harness = false

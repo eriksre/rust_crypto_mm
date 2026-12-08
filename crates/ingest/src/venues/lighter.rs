@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::adapter::{ConnectionPlan, ParseOutcome, VenueAdapter};
+use crate::venues::json_fast::{FastJsonErr, JsonCursor, parse_ascii_u64};
 use crate::venues::{canonical_base, resolve_usd_or_base_symbol};
 
 const LIGHTER_WS_URL: &str = "wss://mainnet.zklighter.elliot.ai/stream";
@@ -19,6 +20,57 @@ const LIGHTER_ORDER_BOOKS_URL: &str = "https://mainnet.zklighter.elliot.ai/api/v
 /// multi-level `update/order_book` batches retain exact monotonic cross-connection sequence dedup
 /// without intra-frame collisions or hash-ring eviction on large batches.
 const LIGHTER_OFFSET_STRIDE: u64 = 4096;
+
+/// Direct-indexed market table for O(1) zero-hash `market_id` resolution on the hot path.
+struct LighterMarkets {
+    fast: Vec<Option<Box<str>>>,
+    overflow: HashMap<u32, String>,
+}
+
+impl LighterMarkets {
+    fn new() -> Self {
+        Self {
+            fast: Vec::new(),
+            overflow: HashMap::new(),
+        }
+    }
+
+    fn insert(&mut self, market_id: u32, canonical: String) {
+        let idx = market_id as usize;
+        if idx < 1024 {
+            if idx >= self.fast.len() {
+                self.fast.resize(idx + 1, None);
+            }
+            self.fast[idx] = Some(canonical.into_boxed_str());
+        } else {
+            self.overflow.insert(market_id, canonical);
+        }
+    }
+
+    #[inline]
+    fn get(&self, market_id: u32) -> Option<&str> {
+        let idx = market_id as usize;
+        if idx < self.fast.len() {
+            self.fast[idx].as_deref()
+        } else {
+            self.overflow.get(&market_id).map(String::as_str)
+        }
+    }
+
+    fn find_id_case_insensitive(&self, sym: &str) -> Option<u32> {
+        for (idx, slot) in self.fast.iter().enumerate() {
+            if let Some(s) = slot.as_deref()
+                && s.eq_ignore_ascii_case(sym)
+            {
+                return Some(idx as u32);
+            }
+        }
+        self.overflow
+            .iter()
+            .find(|(_, v)| v.eq_ignore_ascii_case(sym))
+            .map(|(&id, _)| id)
+    }
+}
 
 /// Lighter (zkLighter) DEX Perpetuals adapter (`order_book/{id}` + `trade/{id}`).
 ///
@@ -32,7 +84,7 @@ const LIGHTER_OFFSET_STRIDE: u64 = 4096;
 pub struct LighterAdapter {
     http: reqwest::Client,
     /// Dynamic `market_id -> canonical symbol` mapping populated by `resolve_connection_plan`.
-    markets: RwLock<HashMap<u32, String>>,
+    markets: RwLock<LighterMarkets>,
 }
 
 impl Default for LighterAdapter {
@@ -51,7 +103,7 @@ impl LighterAdapter {
             .expect("reqwest client build");
         Self {
             http,
-            markets: RwLock::new(HashMap::new()),
+            markets: RwLock::new(LighterMarkets::new()),
         }
     }
 
@@ -101,10 +153,14 @@ impl LighterAdapter {
     }
 
     /// Zero-allocation lookup of `market_id` against the cached catalog + `SymbolRegistry`.
+    #[inline]
     fn resolve_market_id(&self, registry: &SymbolRegistry, market_id: u32) -> Option<SymbolId> {
         let guard = self.markets.read();
-        let sym = guard.get(&market_id)?;
-        resolve_usd_or_base_symbol(registry, sym)
+        let sym = guard.get(market_id)?;
+        // Canonical symbols stored by `apply_order_books_catalog` hit `by_venue` directly.
+        registry
+            .resolve_venue_symbol(sym)
+            .or_else(|| resolve_usd_or_base_symbol(registry, sym))
     }
 
     fn subscribe_messages_for_ids(resolved: &[(u32, String)]) -> Vec<String> {
@@ -229,10 +285,7 @@ impl VenueAdapter for LighterAdapter {
         let guard = self.markets.read();
         let mut resolved = Vec::new();
         for sym in symbols {
-            if let Some((&id, _)) = guard
-                .iter()
-                .find(|(_, v)| v.eq_ignore_ascii_case(sym))
-            {
+            if let Some(id) = guard.find_id_case_insensitive(sym) {
                 resolved.push((id, sym.clone()));
             }
         }
@@ -247,10 +300,10 @@ impl VenueAdapter for LighterAdapter {
                 #[serde(borrow, rename = "type")]
                 msg_type: Option<&'a str>,
             }
-            if let Ok(p) = serde_json::from_slice::<PingOnly<'_>>(frame) {
-                if p.msg_type == Some("ping") {
-                    return Some(r#"{"type":"pong"}"#.to_string());
-                }
+            if let Ok(p) = serde_json::from_slice::<PingOnly<'_>>(frame)
+                && p.msg_type == Some("ping")
+            {
+                return Some(r#"{"type":"pong"}"#.to_string());
             }
         }
         None
@@ -287,15 +340,252 @@ impl VenueAdapter for LighterAdapter {
         timings: EventTimings,
         out: &mut Vec<NormalizedEvent>,
     ) -> ParseOutcome {
+        let start_len = out.len();
+        match self.parse_order_book_delta_fast(bytes, registry, timings, out) {
+            Ok(outcome) => outcome,
+            Err(FastJsonErr::NeedsFallback | FastJsonErr::Syntax) => {
+                out.truncate(start_len);
+                self.parse_frame_serde(bytes, registry, timings, out)
+            }
+        }
+    }
+}
+
+impl LighterAdapter {
+    /// Zero-allocation single-pass fast path for `update/order_book` delta frames.
+    /// Streams `bids` and `asks` directly into `out` without allocating intermediate `Vec`s.
+    #[inline]
+    fn parse_order_book_delta_fast(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> Result<ParseOutcome, FastJsonErr> {
+        let mut cur = JsonCursor::new(bytes);
+        let mut is_delta_type = false;
+        let mut symbol_opt: Option<SymbolId> = None;
+        let mut env_offset: Option<u64> = None;
+        let mut ob_offset: Option<u64> = None;
+        let mut last_updated_at: Option<i64> = None;
+        let mut timestamp: Option<i64> = None;
+        let mut saw_ob = false;
+        let mut early_err: Option<ParseOutcome> = None;
+        let start_len = out.len();
+
+        cur.read_object(|key, c| match key {
+            b"type" => {
+                let t = c.read_raw_str()?;
+                if t != b"update/order_book" {
+                    return Err(FastJsonErr::NeedsFallback);
+                }
+                is_delta_type = true;
+                Ok(())
+            }
+            b"error" => {
+                if !c.try_read_null() {
+                    return Err(FastJsonErr::NeedsFallback);
+                }
+                Ok(())
+            }
+            b"channel" => {
+                let ch = c.read_raw_str()?;
+                let Some(id_bytes) = ch.strip_prefix(b"order_book:") else {
+                    return Err(FastJsonErr::NeedsFallback);
+                };
+                let Some(market_id) = parse_ascii_u64(id_bytes).and_then(|v| u32::try_from(v).ok())
+                else {
+                    return Err(FastJsonErr::NeedsFallback);
+                };
+                match self.resolve_market_id(registry, market_id) {
+                    Some(sym) => symbol_opt = Some(sym),
+                    None => {
+                        early_err = Some(ParseOutcome::Error(format!(
+                            "unmapped lighter market_id {market_id} on '{}'",
+                            String::from_utf8_lossy(ch)
+                        )));
+                    }
+                }
+                Ok(())
+            }
+            b"offset" => {
+                env_offset = Some(c.read_u64()?);
+                Ok(())
+            }
+            b"last_updated_at" => {
+                last_updated_at = Some(c.read_i64()?);
+                Ok(())
+            }
+            b"timestamp" => {
+                timestamp = Some(c.read_i64()?);
+                Ok(())
+            }
+            b"order_book" => {
+                if !is_delta_type || early_err.is_some() {
+                    if early_err.is_some() {
+                        return c.skip_value();
+                    }
+                    return Err(FastJsonErr::NeedsFallback);
+                }
+                let Some(symbol) = symbol_opt else {
+                    return Err(FastJsonErr::NeedsFallback);
+                };
+                saw_ob = true;
+
+                c.read_object(|ok, oc| match ok {
+                    b"offset" => {
+                        ob_offset = Some(oc.read_u64()?);
+                        Ok(())
+                    }
+                    b"bids" => oc.read_array(|lc| {
+                        let mut px_b: Option<&[u8]> = None;
+                        let mut sz_b: Option<&[u8]> = None;
+                        lc.read_object(|lk, lcur| match lk {
+                            b"price" => {
+                                px_b = Some(lcur.read_raw_str()?);
+                                Ok(())
+                            }
+                            b"size" => {
+                                sz_b = Some(lcur.read_raw_str()?);
+                                Ok(())
+                            }
+                            _ => lcur.skip_value(),
+                        })?;
+                        if early_err.is_some() {
+                            return Ok(());
+                        }
+                        let (Some(pb), Some(sb)) = (px_b, sz_b) else {
+                            return Err(FastJsonErr::NeedsFallback);
+                        };
+                        let (Some(price), Some(qty)) = (parse_fixed_e8(pb), parse_fixed_e8(sb))
+                        else {
+                            early_err = Some(ParseOutcome::Error(format!(
+                                "invalid lighter delta bid price={} size={}",
+                                String::from_utf8_lossy(pb),
+                                String::from_utf8_lossy(sb),
+                            )));
+                            return Ok(());
+                        };
+                        out.push(NormalizedEvent {
+                            venue: VenueId::Lighter,
+                            symbol,
+                            seq: 0,
+                            timings,
+                            payload: MarketEvent::BookDelta {
+                                side: Side::Bid,
+                                price,
+                                qty,
+                                is_last_in_batch: false,
+                            },
+                        });
+                        Ok(())
+                    }),
+                    b"asks" => oc.read_array(|lc| {
+                        let mut px_b: Option<&[u8]> = None;
+                        let mut sz_b: Option<&[u8]> = None;
+                        lc.read_object(|lk, lcur| match lk {
+                            b"price" => {
+                                px_b = Some(lcur.read_raw_str()?);
+                                Ok(())
+                            }
+                            b"size" => {
+                                sz_b = Some(lcur.read_raw_str()?);
+                                Ok(())
+                            }
+                            _ => lcur.skip_value(),
+                        })?;
+                        if early_err.is_some() {
+                            return Ok(());
+                        }
+                        let (Some(pb), Some(sb)) = (px_b, sz_b) else {
+                            return Err(FastJsonErr::NeedsFallback);
+                        };
+                        let (Some(price), Some(qty)) = (parse_fixed_e8(pb), parse_fixed_e8(sb))
+                        else {
+                            early_err = Some(ParseOutcome::Error(format!(
+                                "invalid lighter delta ask price={} size={}",
+                                String::from_utf8_lossy(pb),
+                                String::from_utf8_lossy(sb),
+                            )));
+                            return Ok(());
+                        };
+                        out.push(NormalizedEvent {
+                            venue: VenueId::Lighter,
+                            symbol,
+                            seq: 0,
+                            timings,
+                            payload: MarketEvent::BookDelta {
+                                side: Side::Ask,
+                                price,
+                                qty,
+                                is_last_in_batch: false,
+                            },
+                        });
+                        Ok(())
+                    }),
+                    _ => oc.skip_value(),
+                })
+            }
+            _ => c.skip_value(),
+        })?;
+
+        cur.expect_eof()?;
+        if let Some(err) = early_err {
+            out.truncate(start_len);
+            return Ok(err);
+        }
+        if !is_delta_type || !saw_ob {
+            return Err(FastJsonErr::NeedsFallback);
+        }
+
+        let total = out.len() - start_len;
+        if total == 0 {
+            return Ok(ParseOutcome::Control);
+        }
+
+        let seq = env_offset.or(ob_offset).unwrap_or(0);
+        let ts_ns = last_updated_at
+            .or(timestamp)
+            .map(normalize_lighter_ts_ns)
+            .unwrap_or(0);
+        let base_seq = if seq > 0 && (total as u64) < LIGHTER_OFFSET_STRIDE {
+            seq.checked_mul(LIGHTER_OFFSET_STRIDE)
+        } else {
+            None
+        };
+
+        let slice = &mut out[start_len..];
+        for (i, ev) in slice.iter_mut().enumerate() {
+            ev.timings.exchange_ts_ns = ts_ns;
+            ev.seq = base_seq.map_or(0, |b| b + (i as u64) + 1);
+        }
+        if let Some(last) = slice.last_mut()
+            && let MarketEvent::BookDelta {
+                is_last_in_batch, ..
+            } = &mut last.payload
+        {
+            *is_last_in_batch = true;
+        }
+        Ok(ParseOutcome::Events(total))
+    }
+
+    #[cold]
+    fn parse_frame_serde(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
         let env: LighterEnvelope<'_> = match serde_json::from_slice(bytes) {
             Ok(e) => e,
             Err(err) => return ParseOutcome::Error(format!("lighter envelope: {err}")),
         };
 
-        if let Some(err_raw) = env.error {
-            if err_raw.get() != "null" {
-                return ParseOutcome::Error(format!("lighter error: {}", err_raw.get()));
-            }
+        if let Some(err_raw) = env.error
+            && err_raw.get() != "null"
+        {
+            return ParseOutcome::Error(format!("lighter error: {}", err_raw.get()));
         }
 
         if matches!(env.msg_type, Some("connected" | "pong" | "ping" | "unsubscribed")) {
@@ -376,9 +666,6 @@ impl VenueAdapter for LighterAdapter {
             if total == 0 {
                 return ParseOutcome::Control;
             }
-            // Encode `(offset, level_idx)` into a strictly monotonic `u64` sequence so every level
-            // in a multi-level `update/order_book` batch deduplicates across racing connections in
-            // O(1) without intra-frame collisions or hash-ring eviction on large batches.
             let base_seq = if seq > 0 && (total as u64) < LIGHTER_OFFSET_STRIDE {
                 seq.checked_mul(LIGHTER_OFFSET_STRIDE)
             } else {

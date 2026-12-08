@@ -1,0 +1,211 @@
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use clap::Args;
+use mm_core::{MarketEvent, MonotonicClock, VenueId};
+use mm_ingest::{MultiConnRacer, RacerConfig};
+
+use crate::common::{
+    build_symbol_registry, resolve_venues_and_adapters, shutdown_signal, validate_conns,
+};
+
+#[derive(Args, Debug)]
+pub struct IngestArgs {
+    /// Venues or presets: `all`, `leaders`, `long-tail`, or comma-separated venue names.
+    #[arg(long, value_delimiter = ',', required = true)]
+    pub venues: Vec<String>,
+
+    /// Comma-separated canonical symbols (e.g. BTC-USDT,ETH-USDT,SOL-USDT).
+    #[arg(long, value_delimiter = ',', required = true)]
+    pub symbols: Vec<String>,
+
+    /// Independent WS connections raced per venue (`1..=4`).
+    #[arg(long, default_value_t = 2)]
+    pub conns: u8,
+
+    /// Duration in seconds to run (`0` = run until Ctrl-C / SIGTERM).
+    #[arg(long, default_value_t = 15)]
+    pub seconds: u64,
+}
+
+pub async fn run(args: IngestArgs) -> Result<()> {
+    validate_conns(args.conns)?;
+    let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
+    let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
+
+    let clock = MonotonicClock::new();
+    let cfg = RacerConfig {
+        conns_per_venue: args.conns,
+        ..RacerConfig::default()
+    };
+
+    println!(
+        "Starting multi-venue ingest: venues={} [{}] symbols=[{}] conns/venue={} duration={}",
+        venues.len(),
+        venues
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
+        canonical_symbols.join(","),
+        args.conns,
+        if args.seconds == 0 {
+            "until-signal".to_string()
+        } else {
+            format!("{}s", args.seconds)
+        }
+    );
+
+    let racer = MultiConnRacer::new(cfg, clock, registry, canonical_symbols, adapters)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let (mut rx, handle) = racer.start();
+
+    let mut per_venue_bbo: HashMap<VenueId, u64> = HashMap::new();
+    let mut per_venue_book: HashMap<VenueId, u64> = HashMap::new();
+    let mut per_venue_trades: HashMap<VenueId, u64> = HashMap::new();
+    let mut total_events: u64 = 0;
+    let started_at = Instant::now();
+
+    let mut status_tick = tokio::time::interval(Duration::from_secs(5));
+    status_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    status_tick.tick().await; // consume immediate tick
+
+    let run_deadline = if args.seconds > 0 {
+        Some(tokio::time::sleep(Duration::from_secs(args.seconds)))
+    } else {
+        None
+    };
+    tokio::pin!(run_deadline);
+
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+
+    loop {
+        tokio::select! {
+            sig = &mut shutdown => {
+                println!("Received {sig}, shutting down ingest...");
+                break;
+            }
+            _ = async {
+                if let Some(ref mut d) = run_deadline.as_mut().as_pin_mut() {
+                    d.await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                break;
+            }
+            _ = status_tick.tick() => {
+                let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
+                let active_venues = per_venue_bbo.len().max(per_venue_book.len()).max(per_venue_trades.len());
+                println!(
+                    "[ingest {:>5.1}s] events={} ({:.0}/s) active_venues={}/{}",
+                    elapsed,
+                    total_events,
+                    total_events as f64 / elapsed,
+                    active_venues,
+                    venues.len()
+                );
+            }
+            maybe_ev = rx.recv() => {
+                let Some(ev) = maybe_ev else {
+                    break;
+                };
+                total_events += 1;
+                count_event(&ev.venue, &ev.payload, &mut per_venue_bbo, &mut per_venue_book, &mut per_venue_trades);
+            }
+        }
+    }
+
+    let final_stats = handle.shutdown().await;
+    while let Ok(ev) = rx.try_recv() {
+        total_events += 1;
+        count_event(
+            &ev.venue,
+            &ev.payload,
+            &mut per_venue_bbo,
+            &mut per_venue_book,
+            &mut per_venue_trades,
+        );
+    }
+
+    let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
+    println!();
+    println!(
+        "Ingest Summary: elapsed={:.2}s total_events={} ({:.1}/s)",
+        elapsed_s,
+        total_events,
+        total_events as f64 / elapsed_s
+    );
+    println!(
+        "{:<16} {:>8} {:>8} {:>8} {:>8} {:>7} {:>6} {:>16} {:>26} {:>10}",
+        "VENUE",
+        "ACCEPTED",
+        "BBO/BK",
+        "TRADES",
+        "DUPS",
+        "DEDUP%",
+        "P_ERR",
+        "CONN_WINS",
+        "SAVED p50/p95/p99 (us)",
+        "PARSE p50"
+    );
+    println!("{}", "-".repeat(126));
+
+    for venue in &venues {
+        let Some(s) = final_stats.get(venue) else {
+            continue;
+        };
+        let bbo_bk = per_venue_bbo.get(venue).copied().unwrap_or(0)
+            + per_venue_book.get(venue).copied().unwrap_or(0);
+        let trades = per_venue_trades.get(venue).copied().unwrap_or(0);
+        let wins_str = s
+            .conn_wins
+            .iter()
+            .enumerate()
+            .map(|(i, w)| format!("c{i}:{w}"))
+            .collect::<Vec<_>>()
+            .join("/");
+        let saved_str = if s.saved_samples > 0 {
+            format!(
+                "{:.1}/{:.1}/{:.1}",
+                s.saved_p50_us, s.saved_p95_us, s.saved_p99_us
+            )
+        } else {
+            "-".to_string()
+        };
+        println!(
+            "{:<16} {:>8} {:>8} {:>8} {:>8} {:>6.1}% {:>6} {:>16} {:>26} {:>8.1}us",
+            venue.as_str(),
+            s.accepted,
+            bbo_bk,
+            trades,
+            s.duplicates_dropped,
+            s.dedup_ratio * 100.0,
+            s.parse_errors,
+            wins_str,
+            saved_str,
+            s.parse_p50_us
+        );
+    }
+
+    Ok(())
+}
+
+fn count_event(
+    venue: &VenueId,
+    payload: &MarketEvent,
+    bbo: &mut HashMap<VenueId, u64>,
+    book: &mut HashMap<VenueId, u64>,
+    trades: &mut HashMap<VenueId, u64>,
+) {
+    match payload {
+        MarketEvent::Bbo { .. } => *bbo.entry(*venue).or_default() += 1,
+        MarketEvent::BookSnapshot { .. } | MarketEvent::BookDelta { .. } => {
+            *book.entry(*venue).or_default() += 1;
+        }
+        MarketEvent::Trade { .. } => *trades.entry(*venue).or_default() += 1,
+        MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+    }
+}

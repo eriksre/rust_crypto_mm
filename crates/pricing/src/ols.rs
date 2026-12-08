@@ -17,13 +17,15 @@ pub enum OlsError {
     ZeroRecomputeInterval,
 }
 
-/// Solves `A * beta = b` for symmetric positive-definite `A` via lower-triangular Cholesky (`A = L L^T`).
+/// Solves `(A + ridge * I) * beta = b` for symmetric positive-definite `A` via lower-triangular
+/// Cholesky (`A + ridge * I = L L^T`).
 ///
-/// Stack-allocated, zero heap allocations. Returns `None` if `A` is not numerically positive definite
-/// or if any computed coefficient is non-finite.
+/// Stack-allocated, zero heap allocations. Precomputes `1 / L[i][i]` once per row so all
+/// off-diagonal factorizations and triangular substitutions use `fmul` instead of `fdiv`.
 #[inline]
-fn cholesky_solve<const P: usize>(a: &[[f64; P]; P], b: &[f64; P]) -> Option<[f64; P]> {
+fn cholesky_solve<const P: usize>(a: &[[f64; P]; P], ridge: f64, b: &[f64; P]) -> Option<[f64; P]> {
     let mut l = [[0.0_f64; P]; P];
+    let mut inv_diag = [0.0_f64; P];
 
     for i in 0..P {
         for j in 0..i {
@@ -31,17 +33,19 @@ fn cholesky_solve<const P: usize>(a: &[[f64; P]; P], b: &[f64; P]) -> Option<[f6
             for k in 0..j {
                 sum -= l[i][k] * l[j][k];
             }
-            l[i][j] = sum / l[j][j];
+            l[i][j] = sum * inv_diag[j];
         }
 
-        let mut diag = a[i][i];
+        let mut diag = a[i][i] + ridge;
         for &lik in &l[i][..i] {
             diag -= lik * lik;
         }
         if !diag.is_finite() || diag <= 1e-24 {
             return None;
         }
-        l[i][i] = diag.sqrt();
+        let lii = diag.sqrt();
+        l[i][i] = lii;
+        inv_diag[i] = 1.0 / lii;
     }
 
     // Forward substitution: L z = b
@@ -51,7 +55,7 @@ fn cholesky_solve<const P: usize>(a: &[[f64; P]; P], b: &[f64; P]) -> Option<[f6
         for k in 0..i {
             sum -= l[i][k] * z[k];
         }
-        let val = sum / l[i][i];
+        let val = sum * inv_diag[i];
         if !val.is_finite() {
             return None;
         }
@@ -65,7 +69,7 @@ fn cholesky_solve<const P: usize>(a: &[[f64; P]; P], b: &[f64; P]) -> Option<[f6
         for k in (i + 1)..P {
             sum -= l[k][i] * beta[k];
         }
-        let val = sum / l[i][i];
+        let val = sum * inv_diag[i];
         if !val.is_finite() {
             return None;
         }
@@ -206,13 +210,7 @@ impl<const P: usize> IncrementalOls<P> {
         if self.n == 0 {
             return None;
         }
-        let mut a = self.xtx;
-        if self.ridge > 0.0 {
-            for (i, row) in a.iter_mut().enumerate() {
-                row[i] += self.ridge;
-            }
-        }
-        cholesky_solve(&a, &self.xty)
+        cholesky_solve(&self.xtx, self.ridge, &self.xty)
     }
 
     /// Returns fitted regression coefficients, or zeros if underdetermined/singular.
@@ -403,47 +401,58 @@ impl<const P: usize> RollingOls<P> {
 
         if self.len == self.window {
             let old = self.buf[self.head];
+            self.buf[self.head] = Sample { x: *x, y };
+            // Single fused pass over X'X and X'y when evicting and inserting simultaneously.
             for i in 0..P {
+                let xi = x[i];
                 let oxi = old.x[i];
-                self.xty[i] -= oxi * old.y;
-                self.xtx[i][i] -= oxi * oxi;
+                self.xty[i] += xi * y - oxi * old.y;
+                self.xtx[i][i] += xi * xi - oxi * oxi;
                 for j in (i + 1)..P {
-                    let prod = oxi * old.x[j];
-                    self.xtx[i][j] -= prod;
-                    self.xtx[j][i] -= prod;
+                    let delta = xi * x[j] - oxi * old.x[j];
+                    self.xtx[i][j] += delta;
+                    self.xtx[j][i] += delta;
                 }
             }
-            self.yty -= old.y * old.y;
-            self.sum_y -= old.y;
+            self.yty += y * y - old.y * old.y;
+            self.sum_y += y - old.y;
         } else {
+            self.buf[self.head] = Sample { x: *x, y };
             self.len += 1;
-        }
-
-        self.buf[self.head] = Sample { x: *x, y };
-        self.head = (self.head + 1) % self.window;
-
-        for i in 0..P {
-            let xi = x[i];
-            self.xty[i] += xi * y;
-            self.xtx[i][i] += xi * xi;
-            for j in (i + 1)..P {
-                let prod = xi * x[j];
-                self.xtx[i][j] += prod;
-                self.xtx[j][i] += prod;
+            for i in 0..P {
+                let xi = x[i];
+                self.xty[i] += xi * y;
+                self.xtx[i][i] += xi * xi;
+                for j in (i + 1)..P {
+                    let prod = xi * x[j];
+                    self.xtx[i][j] += prod;
+                    self.xtx[j][i] += prod;
+                }
             }
+            self.yty += y * y;
+            self.sum_y += y;
         }
-        self.yty += y * y;
-        self.sum_y += y;
+
+        self.head += 1;
+        if self.head == self.window {
+            self.head = 0;
+        }
 
         self.total_updates += 1;
         self.updates_since_recompute += 1;
 
-        let needs_guard_recompute = self.updates_since_recompute >= self.recompute_interval
-            || !self.yty.is_finite()
-            || self.yty < 0.0
-            || (0..P).any(|i| !self.xtx[i][i].is_finite() || self.xtx[i][i] < 0.0);
+        let mut diag_ok = self.yty.is_finite() && self.yty >= 0.0;
+        if diag_ok {
+            for (i, row) in self.xtx.iter().enumerate() {
+                let d = row[i];
+                if !d.is_finite() || d < 0.0 {
+                    diag_ok = false;
+                    break;
+                }
+            }
+        }
 
-        if needs_guard_recompute {
+        if self.updates_since_recompute >= self.recompute_interval || !diag_ok {
             self.recompute_exact();
         }
 
@@ -487,13 +496,7 @@ impl<const P: usize> RollingOls<P> {
         if self.len == 0 {
             return None;
         }
-        let mut a = self.xtx;
-        if self.ridge > 0.0 {
-            for (i, row) in a.iter_mut().enumerate() {
-                row[i] += self.ridge;
-            }
-        }
-        cholesky_solve(&a, &self.xty)
+        cholesky_solve(&self.xtx, self.ridge, &self.xty)
     }
 
     #[inline]
@@ -595,6 +598,7 @@ pub struct RankOneForgettingOls<const P: usize> {
     p_inv: [[f64; P]; P],
     beta: [f64; P],
     forgetting_factor: f64,
+    inv_lambda: f64,
     initial_ridge: f64,
     max_p_diag: f64,
     n: u64,
@@ -636,6 +640,7 @@ impl<const P: usize> RankOneForgettingOls<P> {
             p_inv,
             beta: [0.0; P],
             forgetting_factor,
+            inv_lambda: 1.0 / forgetting_factor,
             initial_ridge,
             max_p_diag,
             n: 0,
@@ -696,7 +701,24 @@ impl<const P: usize> RankOneForgettingOls<P> {
     /// Rejects non-finite inputs without mutating state and returns `false`.
     #[inline]
     pub fn update(&mut self, x: &[f64; P], y: f64) -> bool {
-        self.update_active(x, y, P)
+        if !y.is_finite() || !all_finite(x) {
+            self.rejected_samples += 1;
+            return false;
+        }
+        self.active_dof = P;
+
+        if self.apply_rank1_full(x, y) {
+            return true;
+        }
+
+        // Guard tripped (windup or loss of positive-definiteness): reset cleanly and retry once.
+        self.trigger_guard_reset();
+        if self.apply_rank1_full(x, y) {
+            true
+        } else {
+            self.reset_p_inv_only();
+            false
+        }
     }
 
     /// Applies one Sherman-Morrison rank-1 RLS update restricted to the leading `active_dims`
@@ -705,6 +727,9 @@ impl<const P: usize> RankOneForgettingOls<P> {
     #[inline]
     pub fn update_active(&mut self, x: &[f64; P], y: f64, active_dims: usize) -> bool {
         let dims = active_dims.min(P);
+        if dims == P {
+            return self.update(x, y);
+        }
         if dims == 0 || !y.is_finite() || x[..dims].iter().any(|v| !v.is_finite()) {
             self.rejected_samples += 1;
             return false;
@@ -717,32 +742,45 @@ impl<const P: usize> RankOneForgettingOls<P> {
 
         // Guard tripped (windup or loss of positive-definiteness): reset cleanly and retry once.
         self.trigger_guard_reset();
-        self.apply_rank1_step(x, y, dims)
+        if self.apply_rank1_step(x, y, dims) {
+            true
+        } else {
+            self.reset_p_inv_only();
+            false
+        }
     }
 
-    #[inline]
-    fn apply_rank1_step(&mut self, x: &[f64; P], y: f64, dims: usize) -> bool {
-        let lambda = self.forgetting_factor;
-        let inv_lambda = 1.0 / lambda;
+    #[cold]
+    fn reset_p_inv_only(&mut self) {
+        let init_diag = 1.0 / self.initial_ridge;
+        self.p_inv = [[0.0; P]; P];
+        for (i, row) in self.p_inv.iter_mut().enumerate() {
+            row[i] = init_diag;
+        }
+    }
 
-        // p_vec = P_{t-1} * x
+    /// Compile-time constant-dimension `P` rank-1 Sherman-Morrison update (in-place `p_inv`,
+    /// zero matrix copies, full SIMD unrolling, branchless off-diagonal finiteness barrier).
+    #[inline]
+    fn apply_rank1_full(&mut self, x: &[f64; P], y: f64) -> bool {
+        let lambda = self.forgetting_factor;
+        let inv_lambda = self.inv_lambda;
+
+        // p_vec = P_{t-1} * x, quad = x' P_{t-1} x, y_hat = beta' x
         let mut p_vec = [0.0_f64; P];
-        for i in 0..dims {
+        let mut quad = 0.0_f64;
+        let mut y_hat = 0.0_f64;
+        for i in 0..P {
+            let row = &self.p_inv[i];
             let mut acc = 0.0_f64;
-            for j in 0..dims {
-                acc += self.p_inv[i][j] * x[j];
-            }
-            if !acc.is_finite() {
-                return false;
+            for j in 0..P {
+                acc += row[j] * x[j];
             }
             p_vec[i] = acc;
+            quad += x[i] * acc;
+            y_hat += self.beta[i] * x[i];
         }
 
-        // quad = x' P_{t-1} x
-        let mut quad = 0.0_f64;
-        for i in 0..dims {
-            quad += x[i] * p_vec[i];
-        }
         if !quad.is_finite() || quad < -1e-12 {
             return false;
         }
@@ -754,51 +792,140 @@ impl<const P: usize> RankOneForgettingOls<P> {
         }
         let inv_denom = 1.0 / denom;
 
-        // Prediction and a-priori error.
-        let mut y_hat = 0.0_f64;
-        for i in 0..dims {
-            y_hat += self.beta[i] * x[i];
-        }
         let err = y - y_hat;
         if !err.is_finite() {
             return false;
         }
 
-        // Gain vector k = p_vec / (lambda + x' P x) and candidate beta update.
-        let mut gain = [0.0_f64; P];
-        let mut new_beta = self.beta;
-        for i in 0..dims {
-            let ki = p_vec[i] * inv_denom;
-            let bi = self.beta[i] + ki * err;
-            if !ki.is_finite() || !bi.is_finite() {
-                return false;
-            }
-            gain[i] = ki;
+        // Gain vector `k = p_vec / denom` and candidate `beta` update.
+        let mut scaled_k = [0.0_f64; P];
+        let mut new_beta = [0.0_f64; P];
+        let k_scale = inv_denom * inv_lambda;
+        let err_scale = inv_denom * err;
+        let mut beta_ok = true;
+        for i in 0..P {
+            let pi = p_vec[i];
+            let bi = self.beta[i] + pi * err_scale;
+            scaled_k[i] = pi * k_scale;
             new_beta[i] = bi;
+            beta_ok &= bi.is_finite();
+        }
+        if !beta_ok {
+            return false;
         }
 
-        // Candidate P_t = (1 / lambda) * (P_{t-1} - k p_vec') with exact symmetry enforcement.
-        let mut new_p = self.p_inv;
-        for i in 0..dims {
-            let diag = (self.p_inv[i][i] - gain[i] * p_vec[i]) * inv_lambda;
-            if !diag.is_finite() || diag <= 0.0 || diag > self.max_p_diag {
+        // In-place P_t = (1/lambda) * P_{t-1} - scaled_k * p_vec' with exact symmetry enforcement.
+        // Caller resets `p_inv` if this returns `false`, so no 512-byte shadow copy is needed.
+        let max_p_diag = self.max_p_diag;
+        let mut off_ok = true;
+        for i in 0..P {
+            let ski = scaled_k[i];
+            let diag = self.p_inv[i][i] * inv_lambda - ski * p_vec[i];
+            if !diag.is_finite() || diag <= 0.0 || diag > max_p_diag {
                 return false;
             }
-            new_p[i][i] = diag;
+            self.p_inv[i][i] = diag;
 
             for j in 0..i {
-                let off = (self.p_inv[i][j] - gain[i] * p_vec[j]) * inv_lambda;
-                if !off.is_finite() {
-                    return false;
-                }
-                new_p[i][j] = off;
-                new_p[j][i] = off;
+                let off = self.p_inv[i][j] * inv_lambda - ski * p_vec[j];
+                off_ok &= off.is_finite();
+                self.p_inv[i][j] = off;
+                self.p_inv[j][i] = off;
             }
         }
+        if !off_ok {
+            return false;
+        }
 
-        // Commit state atomically once all numerical guards pass.
         self.beta = new_beta;
-        self.p_inv = new_p;
+
+        // Exponentially weighted Welford SST and exact recursive SSE.
+        let prev_mean = self.mean_y;
+        self.w_sum = lambda * self.w_sum + 1.0;
+        let delta = y - prev_mean;
+        self.mean_y = prev_mean + delta / self.w_sum;
+        self.sst = (lambda * self.sst + delta * (y - self.mean_y)).max(0.0);
+        let step_sse = (lambda * inv_denom) * err * err;
+        self.sse = (lambda * self.sse + step_sse).max(0.0);
+        self.n += 1;
+
+        true
+    }
+
+    #[inline]
+    fn apply_rank1_step(&mut self, x: &[f64; P], y: f64, dims: usize) -> bool {
+        let lambda = self.forgetting_factor;
+        let inv_lambda = self.inv_lambda;
+
+        // p_vec = P_{t-1} * x
+        let mut p_vec = [0.0_f64; P];
+        let mut quad = 0.0_f64;
+        let mut y_hat = 0.0_f64;
+        for i in 0..dims {
+            let row = &self.p_inv[i];
+            let mut acc = 0.0_f64;
+            for j in 0..dims {
+                acc += row[j] * x[j];
+            }
+            p_vec[i] = acc;
+            quad += x[i] * acc;
+            y_hat += self.beta[i] * x[i];
+        }
+
+        if !quad.is_finite() || quad < -1e-12 {
+            return false;
+        }
+        let quad = quad.max(0.0);
+
+        let denom = lambda + quad;
+        if !denom.is_finite() || denom <= 1e-15 {
+            return false;
+        }
+        let inv_denom = 1.0 / denom;
+
+        let err = y - y_hat;
+        if !err.is_finite() {
+            return false;
+        }
+
+        let mut scaled_k = [0.0_f64; P];
+        let mut new_beta = self.beta;
+        let k_scale = inv_denom * inv_lambda;
+        let err_scale = inv_denom * err;
+        let mut beta_ok = true;
+        for i in 0..dims {
+            let pi = p_vec[i];
+            let bi = self.beta[i] + pi * err_scale;
+            scaled_k[i] = pi * k_scale;
+            new_beta[i] = bi;
+            beta_ok &= bi.is_finite();
+        }
+        if !beta_ok {
+            return false;
+        }
+
+        let max_p_diag = self.max_p_diag;
+        let mut off_ok = true;
+        for i in 0..dims {
+            let ski = scaled_k[i];
+            let diag = self.p_inv[i][i] * inv_lambda - ski * p_vec[i];
+            if !diag.is_finite() || diag <= 0.0 || diag > max_p_diag {
+                return false;
+            }
+            self.p_inv[i][i] = diag;
+
+            for j in 0..i {
+                let off = self.p_inv[i][j] * inv_lambda - ski * p_vec[j];
+                off_ok &= off.is_finite();
+                self.p_inv[i][j] = off;
+                self.p_inv[j][i] = off;
+            }
+        }
+        if !off_ok {
+            return false;
+        }
+
+        self.beta = new_beta;
 
         // Exponentially weighted Welford SST and exact recursive SSE.
         let prev_mean = self.mean_y;

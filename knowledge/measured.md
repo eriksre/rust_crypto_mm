@@ -99,3 +99,56 @@
   - Hard 30s WS reconnect sleeps caused prolonged feed blindness on Gate.io abrupt TCP resets.
   - Lighter `sendtx` quota blocks order-spamming passive MM loops (`dabeda5`).
 - **Implication:** Wave 1A/2 architecture must eliminate blocking mutexes on the hot path, use typed zero-copy/minimal parsing, enforce `TCP_NODELAY`, use fast dual-WS racing reconnects, and design strategies around rate-limited execution budgets.
+
+### M-009: Wave 4C Hot-Path Criterion Microbenchmarks (BEFORE vs AFTER Allocation & Optimization Blitz)
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-08
+- **Git SHA:** Base `2caf0c94bcc7f788cbe52cd405af2674a6d2d8f2` (Wave 4C working tree)
+- **Hardware / Toolchain:** Apple M5 Pro (18 cores, 48 GiB RAM, macOS ARM64), `rustc 1.100.1`, `criterion 0.5.1` (`[profile.bench]`: `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`).
+- **Command:**
+  ```bash
+  cargo bench -p mm-core --bench core_hotpath -- --warm-up-time 1 --measurement-time 2 --sample-size 50 --noplot --baseline before && \
+  cargo bench -p mm-ingest --bench ingest_hotpath -- --warm-up-time 1 --measurement-time 2 --sample-size 50 --noplot --baseline before && \
+  cargo bench -p mm-pricing --bench pricing_hotpath -- --warm-up-time 1 --measurement-time 2 --sample-size 50 --noplot --baseline before
+  ```
+- **Dataset:** Real captured public exchange frames from [`docs/venue_ws_specs.md`](../docs/venue_ws_specs.md), 10-level BTC orderbooks, warm 8-venue `FairValueEstimator`, and warm 8-feature RLS/RollingOLS states.
+- **Sample Size (N):** 33 benchmarks × 50 Criterion samples each (1s warmup, 2s measurement per benchmark); all 33 improvements statistically significant at `p < 0.05`.
+- **Finding (median `ns/iter`, BEFORE vs AFTER):**
+
+  | Crate | Benchmark | BEFORE (ns/iter) | AFTER (ns/iter) | Speedup | Delta |
+  |---|---|---:|---:|---:|---:|
+  | `mm-core` | `parse_fixed_e8/typical_97423_50` | 8.85 | 3.15 | **2.81x** | -64.9% |
+  | `mm-core` | `parse_fixed_e8/small_0_00012345` | 7.25 | 3.54 | **2.05x** | -50.8% |
+  | `mm-core` | `parse_fixed_e8/scientific_1_5e_minus_5` | 8.90 | 3.41 | **2.61x** | -61.5% |
+  | `mm-core` | `l2_book_10/apply_snapshot` | 72.13 | 12.51 | **5.76x** | -81.4% |
+  | `mm-core` | `l2_book_10/apply_delta_update_top` | 2.27 | 1.91 | **1.19x** | -15.8% |
+  | `mm-core` | `l2_book_10/apply_delta_update_mid` | 3.08 | 2.61 | **1.18x** | -18.1% |
+  | `mm-core` | `l2_book_10/apply_delta_update_deep` | 5.09 | 4.23 | **1.20x** | -14.4% |
+  | `mm-core` | `l2_book_10/apply_delta_insert_delete_top` | 9.13 | 8.31 | **1.10x** | -8.1% |
+  | `mm-core` | `l2_book_10/apply_delta_insert_delete_mid` | 6.45 | 5.98 | **1.08x** | -8.1% |
+  | `mm-core` | `l2_book_10/apply_delta_insert_delete_deep` | 7.19 | 6.47 | **1.11x** | -8.7% |
+  | `mm-core` | `symbol_registry/resolve_canonical_BTC-USDT` | 7.82 | 2.96 | **2.65x** | -62.0% |
+  | `mm-core` | `symbol_registry/resolve_compact_BTCUSDT` | 16.84 | 3.78 | **4.45x** | -76.9% |
+  | `mm-core` | `symbol_registry/resolve_lowercase_btcusdt` | 30.88 | 3.77 | **8.20x** | -87.7% |
+  | `mm-core` | `symbol_registry/resolve_underscore_BTC_USDT` | 32.96 | 2.97 | **11.08x** | -90.5% |
+  | `mm-core` | `symbol_registry/resolve_suffixed_BTC-USDT-SWAP` | 29.43 | 3.15 | **9.35x** | -89.3% |
+  | `mm-ingest` | `packet_dedup/fresh_monotonic_seq` | 47.41 | 5.86 | **8.09x** | -87.6% |
+  | `mm-ingest` | `packet_dedup/duplicate_seq` | 28.32 | 6.60 | **4.29x** | -76.7% |
+  | `mm-ingest` | `packet_dedup/fresh_hash_seq_zero` | 59.44 | 6.07 | **9.79x** | -89.8% |
+  | `mm-ingest` | `packet_dedup/duplicate_hash_seq_zero` | 39.26 | 7.17 | **5.47x** | -83.1% |
+  | `mm-ingest` | `venue_parse_frame/binance_futures_bookTicker` | 507.49 | 113.71 | **4.46x** | -77.5% |
+  | `mm-ingest` | `venue_parse_frame/binance_futures_aggTrade` | 491.05 | 112.64 | **4.36x** | -77.0% |
+  | `mm-ingest` | `venue_parse_frame/bybit_linear_orderbook_1` | 450.00 | 160.16 | **2.81x** | -64.3% |
+  | `mm-ingest` | `venue_parse_frame/okx_swap_bbo_tbt` | 558.92 | 118.97 | **4.70x** | -78.5% |
+  | `mm-ingest` | `venue_parse_frame/gate_futures_book_ticker` | 428.69 | 112.02 | **3.83x** | -73.8% |
+  | `mm-ingest` | `venue_parse_frame/lighter_update_order_book` | 469.26 | 188.08 | **2.50x** | -62.3% |
+  | `mm-ingest` | `venue_parse_frame/paradex_sbe_bbo_event` | 63.45 | 20.20 | **3.14x** | -67.8% |
+  | `mm-ingest` | `venue_parse_frame/paradex_sbe_book_event` | 80.23 | 35.04 | **2.29x** | -56.7% |
+  | `mm-pricing` | `rank_one_forgetting_ols_8/update_and_predict` | 51.81 | 44.72 | **1.16x** | -13.9% |
+  | `mm-pricing` | `rank_one_forgetting_ols_8/predict_only` | 1.72 | 1.68 | **1.02x** | -2.7% |
+  | `mm-pricing` | `rolling_ols_8/update_and_betas` | 157.58 | 141.30 | **1.12x** | -10.7% |
+  | `mm-pricing` | `rolling_ols_8/betas_only` | 131.50 | 125.77 | **1.05x** | -4.6% |
+  | `mm-pricing` | `fair_value_8_venues/estimate_at` | 131.54 | 115.70 | **1.14x** | -11.1% |
+  | `mm-pricing` | `fair_value_8_venues/on_event_leader` | 174.69 | 135.60 | **1.29x** | -22.5% |
+
+- **Implication:** End-to-end hot-path compute per tick (JSON parse ~115 ns + O(1) dedup ~6 ns + 8-venue fair-value update ~136 ns) now executes in **~257 ns (~0.26 µs)** — over **3,800x below** the historical 1 ms p90 bottleneck (`M-008`), with SBE binary venues (Paradex) at **~20 ns** parse latency.

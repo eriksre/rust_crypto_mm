@@ -108,21 +108,55 @@ impl<const DEPTH: usize> L2Book<DEPTH> {
     /// Replaces the entire book from an arbitrary slice of bid/ask levels.
     /// Zero/negative quantities are dropped; duplicate prices keep the latest entry;
     /// bids are sorted descending and asks ascending, truncated to `DEPTH`.
+    #[inline]
     pub fn apply_snapshot(&mut self, bids: &[BookLevel], asks: &[BookLevel], seq: u64) {
         self.bid_len = 0;
         self.ask_len = 0;
         self.last_seq = seq;
 
-        for lvl in bids {
-            if lvl.qty > 0 && lvl.price > 0 {
-                Self::upsert_level::<true>(&mut self.bids, &mut self.bid_len, lvl.price, lvl.qty);
+        Self::load_side_snapshot::<true>(&mut self.bids, &mut self.bid_len, bids);
+        Self::load_side_snapshot::<false>(&mut self.asks, &mut self.ask_len, asks);
+    }
+
+    /// O(N) fast path for exchange snapshots that arrive already sorted (the common case),
+    /// seamlessly falling back to `upsert_level` for unsorted or duplicate entries.
+    #[inline]
+    fn load_side_snapshot<const DESC: bool>(
+        levels: &mut [BookLevel; DEPTH],
+        len: &mut usize,
+        input: &[BookLevel],
+    ) {
+        if DEPTH == 0 {
+            return;
+        }
+        let mut cur_len = 0usize;
+        for lvl in input {
+            if lvl.qty <= 0 || lvl.price <= 0 {
+                continue;
+            }
+            if cur_len == 0 {
+                levels[0] = *lvl;
+                cur_len = 1;
+                continue;
+            }
+            let tail_px = levels[cur_len - 1].price;
+            let strictly_worse = if DESC {
+                lvl.price < tail_px
+            } else {
+                lvl.price > tail_px
+            };
+            if strictly_worse {
+                if cur_len < DEPTH {
+                    levels[cur_len] = *lvl;
+                    cur_len += 1;
+                }
+                // When already full and strictly worse than the tail, the level is truncated.
+            } else {
+                // Out-of-order or duplicate price: preserve exact upsert semantics.
+                Self::upsert_level::<DESC>(levels, &mut cur_len, lvl.price, lvl.qty);
             }
         }
-        for lvl in asks {
-            if lvl.qty > 0 && lvl.price > 0 {
-                Self::upsert_level::<false>(&mut self.asks, &mut self.ask_len, lvl.price, lvl.qty);
-            }
-        }
+        *len = cur_len;
     }
 
     /// Applies an incremental level update in O(DEPTH) time with zero allocations.
@@ -179,11 +213,10 @@ impl<const DEPTH: usize> L2Book<DEPTH> {
         }
         let cur_len = *len;
         let mut insert_at = cur_len;
-
-        for i in 0..cur_len {
-            let p = levels[i].price;
+        for (i, lvl) in levels.iter_mut().enumerate().take(cur_len) {
+            let p = lvl.price;
             if p == price {
-                levels[i].qty = qty;
+                lvl.qty = qty;
                 return;
             }
             let comes_before = if DESC { price > p } else { price < p };

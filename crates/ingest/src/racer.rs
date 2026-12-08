@@ -392,11 +392,11 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                     }
                 }
                 _ = hb.tick(), if hb_enabled => {
-                    if let Some(ref ping) = plan.ping_message {
-                        if let Err(err) = sink.send(Message::Text(ping.clone().into())).await {
-                            warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS heartbeat send failed");
-                            break;
-                        }
+                    if let Some(ref ping) = plan.ping_message
+                        && let Err(err) = sink.send(Message::Text(ping.clone().into())).await
+                    {
+                        warn!(venue = %venue, conn_id = p.conn_id, error = %err, "WS heartbeat send failed");
+                        break;
                     }
                 }
                 maybe_msg = stream.next() => {
@@ -513,17 +513,44 @@ fn process_frame(
     match p.adapter.parse_frame(raw, &p.registry, timings, parsed_buf) {
         ParseOutcome::Events(_) => {
             let parsed_mono_ns = p.clock.now_mono_ns();
-            for mut ev in parsed_buf.drain(..) {
+            // Fast path for single-event frames (99% of BBO/trade updates) and batched lock
+            // acquisition for multi-event frames (Lighter/MEXC/Gate deltas): acquire the
+            // per-venue dedup mutex once per frame and never hold it across `try_send`.
+            if parsed_buf.len() == 1 {
+                let mut ev = parsed_buf.pop().expect("len == 1");
                 ev.timings.parsed_mono_ns = parsed_mono_ns;
-                // Lock is sharded per-venue and held for ~50-80ns; NEVER held across an `.await`.
-                let outcome = {
+                let accepted = {
                     let mut dedup = p.dedup.lock();
-                    dedup.check_and_record(&ev)
+                    matches!(dedup.check_and_record(&ev), DedupOutcome::Accept { .. })
                 };
-                if let DedupOutcome::Accept { .. } = outcome {
+                if accepted {
                     ev.timings.deduped_mono_ns = p.clock.now_mono_ns();
                     if p.event_tx.try_send(ev).is_err() {
                         p.dedup.lock().record_channel_drop(venue);
+                    }
+                }
+            } else if !parsed_buf.is_empty() {
+                {
+                    let mut dedup = p.dedup.lock();
+                    parsed_buf.retain_mut(|ev| {
+                        ev.timings.parsed_mono_ns = parsed_mono_ns;
+                        matches!(dedup.check_and_record(ev), DedupOutcome::Accept { .. })
+                    });
+                }
+                if !parsed_buf.is_empty() {
+                    let deduped_mono_ns = p.clock.now_mono_ns();
+                    let mut dropped = 0u64;
+                    for mut ev in parsed_buf.drain(..) {
+                        ev.timings.deduped_mono_ns = deduped_mono_ns;
+                        if p.event_tx.try_send(ev).is_err() {
+                            dropped += 1;
+                        }
+                    }
+                    if dropped > 0 {
+                        let mut dedup = p.dedup.lock();
+                        for _ in 0..dropped {
+                            dedup.record_channel_drop(venue);
+                        }
                     }
                 }
             }

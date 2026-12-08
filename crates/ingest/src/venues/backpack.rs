@@ -139,10 +139,10 @@ impl VenueAdapter for BackpackAdapter {
             Err(err) => return ParseOutcome::Error(format!("backpack envelope: {err}")),
         };
 
-        if let Some(err_raw) = env.error {
-            if err_raw.get() != "null" {
-                return ParseOutcome::Error(format!("backpack error: {}", err_raw.get()));
-            }
+        if let Some(err_raw) = env.error
+            && err_raw.get() != "null"
+        {
+            return ParseOutcome::Error(format!("backpack error: {}", err_raw.get()));
         }
 
         let Some(stream) = env.stream else {

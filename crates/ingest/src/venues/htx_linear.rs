@@ -101,10 +101,11 @@ impl VenueAdapter for HtxLinearAdapter {
     }
 
     fn pong_response(&self, frame: &[u8]) -> Option<String> {
-        if frame.len() < 64 && frame.starts_with(b"{\"ping\"") {
-            if let Ok(p) = serde_json::from_slice::<HtxPing>(frame) {
-                return Some(format!(r#"{{"pong":{}}}"#, p.ping));
-            }
+        if frame.len() < 64
+            && frame.starts_with(b"{\"ping\"")
+            && let Ok(p) = serde_json::from_slice::<HtxPing>(frame)
+        {
+            return Some(format!(r#"{{"pong":{}}}"#, p.ping));
         }
         None
     }

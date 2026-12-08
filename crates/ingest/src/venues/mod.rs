@@ -10,6 +10,7 @@ pub mod dydx_v4;
 pub mod gate_futures;
 pub mod htx_linear;
 pub mod hyperliquid;
+pub(crate) mod json_fast;
 pub mod kraken_futures;
 pub mod kucoin_futures;
 pub mod lighter;
@@ -95,7 +96,9 @@ pub(crate) fn canonical_base(sym: &str) -> &str {
 /// or `BASE-USDT`.
 #[inline]
 pub(crate) fn resolve_usd_or_base_symbol(registry: &SymbolRegistry, raw: &str) -> Option<SymbolId> {
-    if let Some(id) = registry.resolve_venue_symbol(raw) {
+    // Fast 1-lookup path for symbols already matching any pre-populated canonical/venue alias
+    // (e.g. "BTC-USD-PERP" if "BTC-USD" is registered, or "BTC-USDT" directly).
+    if let Some(id) = registry.resolve_exact_alias(raw) {
         return Some(id);
     }
 
@@ -117,26 +120,25 @@ pub(crate) fn resolve_usd_or_base_symbol(registry: &SymbolRegistry, raw: &str) -
         .or_else(|| no_suffix.strip_suffix("_USD"))
         .unwrap_or(no_suffix);
 
-    if base.is_empty() || base.len() > 24 {
-        return None;
-    }
-
-    let mut buf = [0u8; 32];
-    for (i, b) in base.bytes().enumerate() {
-        buf[i] = b.to_ascii_uppercase();
-    }
     let blen = base.len();
+    if blen > 0 && blen <= 24 {
+        let mut buf = [0u8; 32];
+        for (i, b) in base.bytes().enumerate() {
+            buf[i] = b.to_ascii_uppercase();
+        }
 
-    for quote in [b"USDT".as_slice(), b"USD".as_slice(), b"USDC".as_slice()] {
-        let total = blen + quote.len();
-        buf[blen..total].copy_from_slice(quote);
-        if let Ok(candidate) = std::str::from_utf8(&buf[..total]) {
-            if let Some(id) = registry.resolve_venue_symbol(candidate) {
+        for quote in [b"USDT".as_slice(), b"USD".as_slice(), b"USDC".as_slice()] {
+            let total = blen + quote.len();
+            buf[blen..total].copy_from_slice(quote);
+            if let Ok(candidate) = std::str::from_utf8(&buf[..total])
+                && let Some(id) = registry.resolve_exact_alias(candidate)
+            {
                 return Some(id);
             }
         }
     }
-    None
+
+    registry.resolve_venue_symbol(raw)
 }
 
 /// Zero-allocation ISO-8601 UTC timestamp parser returning nanoseconds since Unix epoch.

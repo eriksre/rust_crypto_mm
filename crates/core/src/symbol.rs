@@ -1,8 +1,71 @@
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::{BuildHasher, Hasher};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// Fast non-cryptographic word-at-a-time FxHasher for trusted internal symbol/stream maps.
+#[derive(Debug, Clone, Copy, Default)]
+struct FxBuildHasher;
+
+struct FxHasher {
+    hash: u64,
+}
+
+impl FxHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline]
+    fn add(&mut self, v: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ v).wrapping_mul(Self::K);
+    }
+}
+
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let word = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            self.add(word);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let word = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64;
+            self.add(word);
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let word = u16::from_ne_bytes([bytes[0], bytes[1]]) as u64;
+            self.add(word);
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            self.add(b as u64);
+        }
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
+
+impl BuildHasher for FxBuildHasher {
+    type Hasher = FxHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> FxHasher {
+        FxHasher { hash: 0 }
+    }
+}
 
 /// Compact zero-alloc identifier for a canonical trading pair (e.g. `"BTC-USDT"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
@@ -35,8 +98,10 @@ pub enum SymbolError {
 #[derive(Debug, Clone)]
 pub struct SymbolRegistry {
     names: Vec<String>,
-    by_canonical: HashMap<String, SymbolId>,
-    by_compact: HashMap<String, SymbolId>,
+    by_canonical: HashMap<Box<[u8]>, SymbolId, FxBuildHasher>,
+    by_compact: HashMap<Box<[u8]>, SymbolId, FxBuildHasher>,
+    /// Single-lookup hot table pre-populated with exact canonical + standard venue encodings.
+    by_venue: HashMap<Box<[u8]>, SymbolId, FxBuildHasher>,
 }
 
 impl Default for SymbolRegistry {
@@ -58,8 +123,9 @@ impl SymbolRegistry {
     pub fn new() -> Self {
         Self {
             names: Vec::new(),
-            by_canonical: HashMap::new(),
-            by_compact: HashMap::new(),
+            by_canonical: HashMap::with_hasher(FxBuildHasher),
+            by_compact: HashMap::with_hasher(FxBuildHasher),
+            by_venue: HashMap::with_hasher(FxBuildHasher),
         }
     }
 
@@ -95,12 +161,10 @@ impl SymbolRegistry {
             return Err(SymbolError::InvalidFormat(raw.to_string()));
         }
 
-        let canonical = format!(
-            "{}-{}",
-            base.to_ascii_uppercase(),
-            quote.to_ascii_uppercase()
-        );
-        if let Some(&id) = self.by_canonical.get(&canonical) {
+        let base_up = base.to_ascii_uppercase();
+        let quote_up = quote.to_ascii_uppercase();
+        let canonical = format!("{base_up}-{quote_up}");
+        if let Some(&id) = self.by_canonical.get(canonical.as_bytes()) {
             return Ok(id);
         }
 
@@ -109,32 +173,59 @@ impl SymbolRegistry {
             return Err(SymbolError::CapacityExceeded);
         }
         let id = SymbolId(next_idx as u16);
-        let compact = format!("{}{}", base.to_ascii_uppercase(), quote.to_ascii_uppercase());
+        let compact = format!("{base_up}{quote_up}");
+        let compact_lower = compact.to_ascii_lowercase();
+        let underscore = format!("{base_up}_{quote_up}");
+        let swap = format!("{canonical}-SWAP");
+        let perp = format!("{canonical}-PERP");
+        let underscore_perp = format!("{underscore}_PERP");
 
         self.names.push(canonical.clone());
-        self.by_canonical.insert(canonical, id);
-        self.by_compact.insert(compact, id);
+        self.by_canonical
+            .insert(canonical.as_bytes().into(), id);
+        self.by_compact.insert(compact.as_bytes().into(), id);
+
+        for alias in [
+            canonical.as_bytes(),
+            compact.as_bytes(),
+            compact_lower.as_bytes(),
+            underscore.as_bytes(),
+            swap.as_bytes(),
+            perp.as_bytes(),
+            underscore_perp.as_bytes(),
+        ] {
+            self.by_venue.insert(alias.into(), id);
+        }
         Ok(id)
     }
 
     /// Looks up by exact canonical uppercase name (e.g. `"BTC-USDT"`). Zero allocation.
     #[inline]
     pub fn get(&self, canonical: &str) -> Option<SymbolId> {
-        self.by_canonical.get(canonical).copied()
+        self.by_canonical.get(canonical.as_bytes()).copied()
+    }
+
+    /// Single-lookup fast path against pre-populated canonical and standard venue aliases
+    /// (`"BTC-USDT"`, `"BTCUSDT"`, `"btcusdt"`, `"BTC_USDT"`, `"BTC-USDT-SWAP"`, `"BTC-USDT-PERP"`,
+    /// `"BTC_USDT_PERP"`). Zero allocation.
+    #[inline]
+    pub fn resolve_exact_alias(&self, raw: &str) -> Option<SymbolId> {
+        self.by_venue.get(raw.as_bytes()).copied()
     }
 
     /// Zero-allocation case-insensitive lookup for compact symbols like `"BTCUSDT"` or `"btcusdt"`,
     /// or underscore/hyphen delimited symbols like `"BTC_USDT"`, `"BTC-USDT-SWAP"`, `"BTC-USDT-PERP"`.
     #[inline]
     pub fn resolve_venue_symbol(&self, raw: &str) -> Option<SymbolId> {
-        // Fast path: exact canonical or exact compact uppercase.
-        if let Some(&id) = self.by_canonical.get(raw) {
+        // Single-lookup fast path covering canonical, compact upper/lower, underscore, -SWAP, -PERP.
+        if let Some(&id) = self.by_venue.get(raw.as_bytes()) {
             return Some(id);
         }
-        if let Some(&id) = self.by_compact.get(raw) {
-            return Some(id);
-        }
+        self.resolve_venue_symbol_slow(raw)
+    }
 
+    #[cold]
+    fn resolve_venue_symbol_slow(&self, raw: &str) -> Option<SymbolId> {
         // Strip common perp suffixes before normalizing into a small stack buffer.
         let stripped = raw
             .strip_suffix("-SWAP")
@@ -156,9 +247,7 @@ impl SymbolRegistry {
             buf[len] = b.to_ascii_uppercase();
             len += 1;
         }
-        // Safe because all bytes are ASCII uppercase or digits copied from valid UTF-8.
-        let key = std::str::from_utf8(&buf[..len]).ok()?;
-        self.by_compact.get(key).copied()
+        self.by_compact.get(&buf[..len]).copied()
     }
 
     /// Returns the canonical `"BASE-QUOTE"` string for a `SymbolId`.

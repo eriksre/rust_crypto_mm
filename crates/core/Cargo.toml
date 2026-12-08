@@ -8,3 +8,10 @@ license.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "core_hotpath"
+harness = false

@@ -9,6 +9,42 @@ pub const SCALE_F64: f64 = 100_000_000.0;
 const SCALE_I128: i128 = 100_000_000;
 const FRAC_DIGITS: usize = 8;
 
+const POW10_U64: [u64; 19] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+    10_000_000_000_000_000,
+    100_000_000_000_000_000,
+    1_000_000_000_000_000_000,
+];
+
+const POW10_I128: [i128; 39] = {
+    let mut table = [1i128; 39];
+    let mut i = 1;
+    while i < 39 {
+        table[i] = table[i - 1] * 10;
+        i += 1;
+    }
+    table
+};
+
+/// Maximum integer prefix before multiplying by 10 so that
+/// `(int_part * 10 + 9) * 1e8 + 1e8 <= i64::MAX`.
+const FAST_INT_LIMIT: u64 = 9_223_372_035;
+
 /// Zero-allocation fast ASCII decimal parser producing fixed-point `i64` at `1e-8` scale.
 ///
 /// Supports optional leading sign (`+`/`-`), integer and fractional digits, and optional
@@ -16,10 +52,219 @@ const FRAC_DIGITS: usize = 8;
 /// whitespace, `NaN`, `inf`, malformed decimals, and out-of-range `i64` overflows.
 #[inline]
 pub fn parse_fixed_e8(bytes: &[u8]) -> Option<i64> {
-    if bytes.is_empty() {
+    let len = bytes.len();
+    if len == 0 {
         return None;
     }
 
+    let mut idx = 0usize;
+    let first = bytes[0];
+    let negative = if first == b'-' {
+        idx = 1;
+        true
+    } else if first == b'+' {
+        idx = 1;
+        false
+    } else {
+        false
+    };
+
+    if idx >= len {
+        return None;
+    }
+
+    let mut saw_digit = false;
+    let mut int_part: u64 = 0;
+
+    // 1. Parse integer digits in u64 (no i128 math for all values up to ~92 billion).
+    while idx < len {
+        let b = bytes[idx];
+        let d = b.wrapping_sub(b'0');
+        if d <= 9 {
+            saw_digit = true;
+            if int_part <= FAST_INT_LIMIT {
+                int_part = int_part * 10 + d as u64;
+                idx += 1;
+            } else {
+                return parse_fixed_e8_wide(bytes);
+            }
+        } else if b == b'.' {
+            idx += 1;
+            // 2. Parse fractional digits directly in u64.
+            let mut frac_part: u64 = 0;
+            let mut frac_digits: usize = 0;
+            while idx < len && frac_digits < FRAC_DIGITS {
+                let fb = bytes[idx];
+                let fd = fb.wrapping_sub(b'0');
+                if fd <= 9 {
+                    saw_digit = true;
+                    frac_part = frac_part * 10 + fd as u64;
+                    frac_digits += 1;
+                    idx += 1;
+                } else if fb == b'e' || fb == b'E' {
+                    if !saw_digit {
+                        return None;
+                    }
+                    return parse_fixed_e8_sci_fast(
+                        bytes,
+                        negative,
+                        int_part,
+                        frac_part,
+                        frac_digits,
+                        idx,
+                    );
+                } else {
+                    return None;
+                }
+            }
+
+            let mut round_up = false;
+            if idx < len {
+                // Remaining fractional digits beyond 8 (or scientific exponent).
+                let mut extra_idx = 0usize;
+                while idx < len {
+                    let fb = bytes[idx];
+                    let fd = fb.wrapping_sub(b'0');
+                    if fd <= 9 {
+                        saw_digit = true;
+                        if extra_idx == 0 && fd >= 5 {
+                            round_up = true;
+                        }
+                        extra_idx += 1;
+                        idx += 1;
+                    } else if fb == b'e' || fb == b'E' {
+                        if !saw_digit {
+                            return None;
+                        }
+                        return parse_fixed_e8_scientific(bytes, negative, idx);
+                    } else {
+                        return None;
+                    }
+                }
+            }
+
+            if !saw_digit {
+                return None;
+            }
+
+            let scaled_frac = frac_part * POW10_U64[FRAC_DIGITS - frac_digits];
+            let total = int_part * (SCALE as u64) + scaled_frac + u64::from(round_up);
+            let signed = if negative {
+                -(total as i64)
+            } else {
+                total as i64
+            };
+            return Some(signed);
+        } else if b == b'e' || b == b'E' {
+            if !saw_digit {
+                return None;
+            }
+            return parse_fixed_e8_sci_fast(bytes, negative, int_part, 0, 0, idx);
+        } else {
+            return None;
+        }
+    }
+
+    if !saw_digit {
+        return None;
+    }
+
+    let total = int_part * (SCALE as u64);
+    let signed = if negative {
+        -(total as i64)
+    } else {
+        total as i64
+    };
+    Some(signed)
+}
+
+#[inline]
+fn parse_exp(exp_bytes: &[u8]) -> Option<i32> {
+    if exp_bytes.is_empty() {
+        return None;
+    }
+    let mut e_idx = 0usize;
+    let exp_neg = match exp_bytes[0] {
+        b'-' => {
+            e_idx = 1;
+            true
+        }
+        b'+' => {
+            e_idx = 1;
+            false
+        }
+        _ => false,
+    };
+    if e_idx >= exp_bytes.len() {
+        return None;
+    }
+    let mut exp_abs: i32 = 0;
+    while e_idx < exp_bytes.len() {
+        let d = exp_bytes[e_idx].wrapping_sub(b'0');
+        if d > 9 {
+            return None;
+        }
+        if exp_abs <= 1000 {
+            exp_abs = exp_abs * 10 + d as i32;
+        }
+        e_idx += 1;
+    }
+    Some(if exp_neg { -exp_abs } else { exp_abs })
+}
+
+/// Single-pass fast scientific-notation completion reusing the already-parsed u64 mantissa.
+#[inline]
+fn parse_fixed_e8_sci_fast(
+    bytes: &[u8],
+    negative: bool,
+    int_part: u64,
+    frac_part: u64,
+    frac_digits: usize,
+    e_pos: usize,
+) -> Option<i64> {
+    let exp = parse_exp(&bytes[e_pos + 1..])?;
+    let mantissa = int_part * POW10_U64[frac_digits] + frac_part;
+    if mantissa == 0 {
+        return Some(0);
+    }
+
+    let net_shift = exp - (frac_digits as i32) + (FRAC_DIGITS as i32);
+    let total: u64 = if net_shift >= 0 {
+        let shift = net_shift as usize;
+        if shift >= POW10_U64.len() {
+            return None;
+        }
+        let scaled = mantissa.checked_mul(POW10_U64[shift])?;
+        if scaled > i64::MAX as u64 {
+            return parse_fixed_e8_scientific(bytes, negative, e_pos);
+        }
+        scaled
+    } else {
+        let div_pow = (-net_shift) as usize;
+        if div_pow >= POW10_U64.len() {
+            return Some(0);
+        }
+        let divisor = POW10_U64[div_pow];
+        let half = divisor >> 1;
+        let q = mantissa / divisor;
+        let r = mantissa - q * divisor;
+        let rounded = q + u64::from(r >= half);
+        if rounded > i64::MAX as u64 {
+            return parse_fixed_e8_scientific(bytes, negative, e_pos);
+        }
+        rounded
+    };
+
+    let signed = if negative {
+        -(total as i64)
+    } else {
+        total as i64
+    };
+    Some(signed)
+}
+
+#[cold]
+fn parse_fixed_e8_wide(bytes: &[u8]) -> Option<i64> {
     let mut idx = 0usize;
     let negative = match bytes[0] {
         b'-' => {
@@ -32,12 +277,10 @@ pub fn parse_fixed_e8(bytes: &[u8]) -> Option<i64> {
         }
         _ => false,
     };
-
     if idx >= bytes.len() {
         return None;
     }
 
-    // Fast path check: scan for exponent while parsing mantissa in i128.
     let mut saw_digit = false;
     let mut saw_dot = false;
     let mut int_part: i128 = 0;
@@ -58,7 +301,6 @@ pub fn parse_fixed_e8(bytes: &[u8]) -> Option<i64> {
                     frac_part = frac_part * 10 + d;
                     frac_digits += 1;
                 } else if frac_digits == FRAC_DIGITS {
-                    // 9th fractional digit determines half-away-from-zero rounding when no exponent.
                     if d >= 5 {
                         round_up = true;
                     }
@@ -86,17 +328,11 @@ pub fn parse_fixed_e8(bytes: &[u8]) -> Option<i64> {
         return None;
     }
 
-    // If scientific notation is present, re-accumulate significant digits accurately with exponent.
     if let Some(e_pos) = exp_idx {
         return parse_fixed_e8_scientific(bytes, negative, e_pos);
     }
 
-    // Scale fractional part to 8 decimal places.
-    let mut scaled_frac = frac_part;
-    for _ in frac_digits..FRAC_DIGITS {
-        scaled_frac *= 10;
-    }
-
+    let scaled_frac = frac_part * (POW10_U64[FRAC_DIGITS - frac_digits] as i128);
     let mut total = int_part
         .checked_mul(SCALE_I128)?
         .checked_add(scaled_frac)?;
@@ -111,41 +347,9 @@ pub fn parse_fixed_e8(bytes: &[u8]) -> Option<i64> {
     i64::try_from(total).ok()
 }
 
+#[cold]
 fn parse_fixed_e8_scientific(bytes: &[u8], negative: bool, e_pos: usize) -> Option<i64> {
-    // Parse exponent after 'e'/'E'.
-    let exp_bytes = &bytes[e_pos + 1..];
-    if exp_bytes.is_empty() {
-        return None;
-    }
-    let mut e_idx = 0usize;
-    let exp_neg = match exp_bytes[0] {
-        b'-' => {
-            e_idx = 1;
-            true
-        }
-        b'+' => {
-            e_idx = 1;
-            false
-        }
-        _ => false,
-    };
-    if e_idx >= exp_bytes.len() {
-        return None;
-    }
-    let mut exp_abs: i32 = 0;
-    while e_idx < exp_bytes.len() {
-        let b = exp_bytes[e_idx];
-        if !b.is_ascii_digit() {
-            return None;
-        }
-        exp_abs = exp_abs.checked_mul(10)?.checked_add((b - b'0') as i32)?;
-        if exp_abs > 1000 {
-            // Avoid huge loops; either overflow or underflow to 0.
-            exp_abs = 1001;
-        }
-        e_idx += 1;
-    }
-    let exp: i32 = if exp_neg { -exp_abs } else { exp_abs };
+    let exp = parse_exp(&bytes[e_pos + 1..])?;
 
     // Collect mantissa digits without dot.
     let start = usize::from(bytes[0] == b'-' || bytes[0] == b'+');
@@ -188,15 +392,13 @@ fn parse_fixed_e8_scientific(bytes: &[u8], negative: bool, e_pos: usize) -> Opti
         if net_shift > 30 {
             return None; // guaranteed i64 overflow for mantissa >= 1
         }
-        for _ in 0..net_shift {
-            total = total.checked_mul(10)?;
-        }
+        total = total.checked_mul(POW10_I128[net_shift as usize])?;
     } else {
-        let div_pow = (-net_shift) as u32;
-        if div_pow > 38 {
+        let div_pow = (-net_shift) as usize;
+        if div_pow >= POW10_I128.len() {
             return Some(0);
         }
-        let divisor = 10_i128.checked_pow(div_pow)?;
+        let divisor = POW10_I128[div_pow];
         let half = divisor / 2;
         let rem = total % divisor;
         total /= divisor;

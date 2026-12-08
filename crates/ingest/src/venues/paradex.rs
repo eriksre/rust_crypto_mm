@@ -127,10 +127,10 @@ impl VenueAdapter for ParadexAdapter {
                 Ok(v) => v,
                 Err(err) => return ParseOutcome::Error(format!("paradex json-rpc: {err}")),
             };
-            if let Some(err_raw) = rpc.error {
-                if err_raw.get() != "null" {
-                    return ParseOutcome::Error(format!("paradex rpc error: {}", err_raw.get()));
-                }
+            if let Some(err_raw) = rpc.error
+                && err_raw.get() != "null"
+            {
+                return ParseOutcome::Error(format!("paradex rpc error: {}", err_raw.get()));
             }
             if rpc.result.is_some() || rpc.method.is_some() {
                 return ParseOutcome::Control;
@@ -177,6 +177,12 @@ impl VenueAdapter for ParadexAdapter {
     }
 }
 
+#[inline(always)]
+fn i64_le_at(buf: &[u8], off: usize) -> i64 {
+    i64::from_le_bytes(buf[off..off + 8].try_into().expect("bounds pre-checked"))
+}
+
+#[inline]
 fn parse_sbe_bbo(
     bytes: &[u8],
     block_len: usize,
@@ -190,12 +196,13 @@ fn parse_sbe_bbo(
             "paradex SBE BboEvent blockLength={block_len} < {BBO_MIN_BLOCK_LEN}"
         ));
     }
-    let ts_us = read_i64_le(bytes, SBE_HEADER_LEN).unwrap();
-    let seq_raw = read_i64_le(bytes, SBE_HEADER_LEN + 8).unwrap();
-    let bid_px = null_i64_to_zero(read_i64_le(bytes, SBE_HEADER_LEN + 16).unwrap());
-    let bid_qty = null_i64_to_zero(read_i64_le(bytes, SBE_HEADER_LEN + 24).unwrap());
-    let ask_px = null_i64_to_zero(read_i64_le(bytes, SBE_HEADER_LEN + 32).unwrap());
-    let ask_qty = null_i64_to_zero(read_i64_le(bytes, SBE_HEADER_LEN + 40).unwrap());
+    let blk = &bytes[SBE_HEADER_LEN..SBE_HEADER_LEN + BBO_MIN_BLOCK_LEN];
+    let ts_us = i64_le_at(blk, 0);
+    let seq_raw = i64_le_at(blk, 8);
+    let bid_px = null_i64_to_zero(i64_le_at(blk, 16));
+    let bid_qty = null_i64_to_zero(i64_le_at(blk, 24));
+    let ask_px = null_i64_to_zero(i64_le_at(blk, 32));
+    let ask_qty = null_i64_to_zero(i64_le_at(blk, 40));
 
     let Some((market, _)) = read_var_string8(bytes, var_offset) else {
         return ParseOutcome::Error("paradex SBE BboEvent truncated market varString8".to_string());
@@ -384,22 +391,19 @@ fn parse_sbe_book(
         0
     };
 
+    let bids_slice = &bytes[bids_start..bids_start + bid_bytes];
+    let asks_slice = &bytes[asks_start..asks_start + ask_bytes];
+
     match pkg_type {
         // SNAPSHOT
         0 => {
             let mut bids = Vec::with_capacity(bid_cnt);
-            for i in 0..bid_cnt {
-                let off = bids_start + i * bid_blk;
-                let price = read_i64_le(bytes, off).unwrap();
-                let qty = read_i64_le(bytes, off + 8).unwrap();
-                bids.push(BookLevel::new(price, qty));
+            for chunk in bids_slice.chunks_exact(bid_blk) {
+                bids.push(BookLevel::new(i64_le_at(chunk, 0), i64_le_at(chunk, 8)));
             }
             let mut asks = Vec::with_capacity(ask_cnt);
-            for i in 0..ask_cnt {
-                let off = asks_start + i * ask_blk;
-                let price = read_i64_le(bytes, off).unwrap();
-                let qty = read_i64_le(bytes, off + 8).unwrap();
-                asks.push(BookLevel::new(price, qty));
+            for chunk in asks_slice.chunks_exact(ask_blk) {
+                asks.push(BookLevel::new(i64_le_at(chunk, 0), i64_le_at(chunk, 8)));
             }
             out.push(NormalizedEvent {
                 venue: VenueId::Paradex,
@@ -421,11 +425,9 @@ fn parse_sbe_book(
             } else {
                 0
             };
+            out.reserve(total);
             let mut emitted = 0usize;
-            for i in 0..bid_cnt {
-                let off = bids_start + i * bid_blk;
-                let price = read_i64_le(bytes, off).unwrap();
-                let qty = read_i64_le(bytes, off + 8).unwrap();
+            for chunk in bids_slice.chunks_exact(bid_blk) {
                 emitted += 1;
                 out.push(NormalizedEvent {
                     venue: VenueId::Paradex,
@@ -434,16 +436,13 @@ fn parse_sbe_book(
                     timings: e_timings,
                     payload: MarketEvent::BookDelta {
                         side: Side::Bid,
-                        price,
-                        qty,
+                        price: i64_le_at(chunk, 0),
+                        qty: i64_le_at(chunk, 8),
                         is_last_in_batch: emitted == total,
                     },
                 });
             }
-            for i in 0..ask_cnt {
-                let off = asks_start + i * ask_blk;
-                let price = read_i64_le(bytes, off).unwrap();
-                let qty = read_i64_le(bytes, off + 8).unwrap();
+            for chunk in asks_slice.chunks_exact(ask_blk) {
                 emitted += 1;
                 out.push(NormalizedEvent {
                     venue: VenueId::Paradex,
@@ -452,8 +451,8 @@ fn parse_sbe_book(
                     timings: e_timings,
                     payload: MarketEvent::BookDelta {
                         side: Side::Ask,
-                        price,
-                        qty,
+                        price: i64_le_at(chunk, 0),
+                        qty: i64_le_at(chunk, 8),
                         is_last_in_batch: emitted == total,
                     },
                 });

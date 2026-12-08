@@ -119,19 +119,14 @@ impl VenueAdapter for DeribitAdapter {
     fn pong_response(&self, frame: &[u8]) -> Option<String> {
         if frame.len() <= 256 && frame.windows(12).any(|w| w == b"test_request") {
             let env: DeribitEnvelope<'_> = serde_json::from_slice(frame).ok()?;
-            if env.method == Some("heartbeat") {
-                if let Some(raw_params) = env.params {
-                    if let Ok(hp) =
-                        serde_json::from_str::<DeribitHeartbeatParams<'_>>(raw_params.get())
-                    {
-                        if hp.hb_type == "test_request" {
-                            return Some(
-                                r#"{"jsonrpc":"2.0","id":999,"method":"public/test","params":{}}"#
-                                    .to_string(),
-                            );
-                        }
-                    }
-                }
+            if env.method == Some("heartbeat")
+                && let Some(raw_params) = env.params
+                && let Ok(hp) = serde_json::from_str::<DeribitHeartbeatParams<'_>>(raw_params.get())
+                && hp.hb_type == "test_request"
+            {
+                return Some(
+                    r#"{"jsonrpc":"2.0","id":999,"method":"public/test","params":{}}"#.to_string(),
+                );
             }
         }
         None
@@ -149,10 +144,10 @@ impl VenueAdapter for DeribitAdapter {
             Err(err) => return ParseOutcome::Error(format!("deribit envelope: {err}")),
         };
 
-        if let Some(err_raw) = env.error {
-            if err_raw.get() != "null" {
-                return ParseOutcome::Error(format!("deribit rpc error: {}", err_raw.get()));
-            }
+        if let Some(err_raw) = env.error
+            && err_raw.get() != "null"
+        {
+            return ParseOutcome::Error(format!("deribit rpc error: {}", err_raw.get()));
         }
 
         match env.method {

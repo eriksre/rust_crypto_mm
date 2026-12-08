@@ -167,6 +167,50 @@ pub struct VenueBookState {
     pub recent_return_mono_ns: u64,
 }
 
+/// Fast inline `2^x` for `x <= 0.0` using exact integer-exponent bit construction + degree-10
+/// Estrin Taylor polynomial on `|u| <= ln(2)/2 ≈ 0.3466` (max relative error `< 3e-13` vs `libm::exp2`,
+/// zero C-ABI calls or register spills on the hot path).
+#[inline(always)]
+fn fast_exp2_neg(x: f64) -> f64 {
+    if x >= 0.0 {
+        return 1.0;
+    }
+    if x <= -1022.0 {
+        return 0.0;
+    }
+    let k = x.round();
+    let f = x - k;
+    let u = f * std::f64::consts::LN_2;
+    let u2 = u * u;
+    let u4 = u2 * u2;
+
+    // Estrin evaluation of sum_{n=0}^{10} u^n / n!
+    let c01 = 1.0 + u;
+    let c23 = 0.5 + u * (1.0 / 6.0);
+    let c45 = (1.0 / 24.0) + u * (1.0 / 120.0);
+    let c67 = (1.0 / 720.0) + u * (1.0 / 5_040.0);
+    let c89 = (1.0 / 40_320.0) + u * (1.0 / 362_880.0);
+    let c10 = 1.0 / 3_628_800.0;
+
+    let p03 = c01 + u2 * c23;
+    let p47 = c45 + u2 * c67;
+    let p810 = c89 + u2 * c10;
+    let poly = p03 + u4 * (p47 + u4 * p810);
+
+    let pow2_k = f64::from_bits(((k as i64 + 1023) as u64) << 52);
+    pow2_k * poly
+}
+
+/// Fast exact base-2 exponential decay `0.5^(dt_ns / halflife_ns) == 2^(-dt_ns / halflife_ns)`.
+#[inline(always)]
+fn decay_half_life(dt_ns: u64, inv_neg_halflife_ns: f64) -> f64 {
+    if dt_ns == 0 {
+        1.0
+    } else {
+        fast_exp2_neg(dt_ns as f64 * inv_neg_halflife_ns)
+    }
+}
+
 impl VenueBookState {
     #[inline]
     fn has_valid_book(&self) -> bool {
@@ -189,12 +233,12 @@ impl VenueBookState {
     }
 
     #[inline]
-    fn decayed_return_bps(&self, now_mono_ns: u64, horizon_ms: f64) -> f64 {
+    fn decayed_return_bps(&self, now_mono_ns: u64, inv_neg_horizon_ns: f64) -> f64 {
         if self.recent_return_mono_ns == 0 || !self.recent_return_bps.is_finite() {
             return 0.0;
         }
-        let dt_ms = now_mono_ns.saturating_sub(self.recent_return_mono_ns) as f64 / 1_000_000.0;
-        let decayed = self.recent_return_bps * 0.5_f64.powf(dt_ms / horizon_ms);
+        let dt_ns = now_mono_ns.saturating_sub(self.recent_return_mono_ns);
+        let decayed = self.recent_return_bps * decay_half_life(dt_ns, inv_neg_horizon_ns);
         if decayed.is_finite() { decayed } else { 0.0 }
     }
 }
@@ -205,6 +249,7 @@ struct FreshSample {
     adj_px: f64,
     weight: f64,
     half_spread_bps: f64,
+    dev_bps: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -224,7 +269,16 @@ struct PendingLeadSample {
 #[derive(Debug, Clone)]
 pub struct FairValueEstimator {
     config: FairValueConfig,
+    /// Precomputed constants avoiding per-tick divisions in `exp2` half-life decay.
+    max_age_ns: u64,
+    inv_neg_stale_hl_ns: f64,
+    inv_neg_bias_hl_ns: f64,
+    inv_neg_lead_horizon_ns: f64,
     venues: [Option<VenueBookState>; VenueId::COUNT],
+    /// Bitmask of populated venues (`bit i == 1` iff `venues[i].is_some()`) for O(active) scans.
+    active_venue_mask: u32,
+    /// Cached `half_spread_bps` per venue updated on ingest to avoid divisions during `estimate_at`.
+    half_spreads_bps: [f64; VenueId::COUNT],
     base_weights: [f64; VenueId::COUNT],
     /// Maps `VenueId::as_u8()` to leader slot `0..MAX_LEAD_LAG_VENUES` (`None` if not registered).
     leader_slot: [Option<usize>; VenueId::COUNT],
@@ -242,9 +296,16 @@ impl FairValueEstimator {
     pub fn new(config: FairValueConfig) -> Result<Self, FairValueError> {
         config.validate()?;
         let lead_lag_ols = RankOneForgettingOls::new(config.lead_lag_forgetting, 1e-2)?;
+        let horizon_ms = config.lead_lag_horizon_ms.unwrap_or(250) as f64;
         Ok(Self {
             config,
+            max_age_ns: config.max_age_ms.saturating_mul(1_000_000),
+            inv_neg_stale_hl_ns: -1.0 / (config.stale_halflife_ms * 1_000_000.0),
+            inv_neg_bias_hl_ns: -1.0 / (config.bias_halflife_ms * 1_000_000.0),
+            inv_neg_lead_horizon_ns: -1.0 / (horizon_ms * 1_000_000.0),
             venues: [None; VenueId::COUNT],
+            active_venue_mask: 0,
+            half_spreads_bps: [0.0; VenueId::COUNT],
             base_weights: [1.0; VenueId::COUNT],
             leader_slot: [None; VenueId::COUNT],
             leader_venues: [None; MAX_LEAD_LAG_VENUES],
@@ -394,14 +455,27 @@ impl FairValueEstimator {
             self.mature_pending_lead_samples(now_ns);
         }
 
-        let est = self.estimate_at(now_ns);
+        let mut cached_lead_x = [0.0_f64; MAX_LEAD_LAG_VENUES];
+        let mut computed_lead_x = false;
+        let want_lead_x = self.config.lead_lag_horizon_ms.is_some() && moved_leader;
+
+        let est = self.estimate_at_inner(
+            now_ns,
+            if want_lead_x {
+                Some((&mut cached_lead_x, &mut computed_lead_x))
+            } else {
+                None
+            },
+        );
         self.last_estimate = est;
 
-        if self.config.lead_lag_horizon_ms.is_some()
-            && moved_leader
-            && let Some(e) = est
-        {
-            self.enqueue_lead_sample(now_ns, e.fair_mid_e8, e.lead_signal_bps);
+        if want_lead_x && let Some(e) = est {
+            let x = if computed_lead_x {
+                cached_lead_x
+            } else {
+                self.build_lead_features(now_ns)
+            };
+            self.enqueue_lead_sample_with_features(now_ns, e.fair_mid_e8, e.lead_signal_bps, x);
         }
 
         est
@@ -444,7 +518,6 @@ impl FairValueEstimator {
         }
 
         let idx = venue.as_u8() as usize;
-        let horizon_ms = self.config.lead_lag_horizon_ms.unwrap_or(250) as f64;
 
         let (prev_mid_f64, prev_ret_bps, prev_ret_ns, prev_trade_px, prev_trade_ns, prev_bias, prev_bias_init, prev_bias_ns) =
             match self.venues[idx] {
@@ -468,9 +541,9 @@ impl FairValueEstimator {
             0.0
         };
         let recent_return_bps = if prev_mid_f64 > 0.0 {
-            let dt_ms = now_ns.saturating_sub(prev_ret_ns) as f64 / 1_000_000.0;
+            let dt_ns = now_ns.saturating_sub(prev_ret_ns);
             let decayed = if prev_ret_ns > 0 {
-                prev_ret_bps * 0.5_f64.powf(dt_ms / horizon_ms)
+                prev_ret_bps * decay_half_life(dt_ns, self.inv_neg_lead_horizon_ns)
             } else {
                 0.0
             };
@@ -488,7 +561,7 @@ impl FairValueEstimator {
             0.0
         };
 
-        self.venues[idx] = Some(VenueBookState {
+        let state = VenueBookState {
             venue,
             bid_px_e8: bid_px,
             bid_qty_e8: bid_qty,
@@ -509,7 +582,10 @@ impl FairValueEstimator {
             bias_last_mono_ns: prev_bias_ns,
             recent_return_bps,
             recent_return_mono_ns: now_ns,
-        });
+        };
+        self.half_spreads_bps[idx] = state.half_spread_bps();
+        self.venues[idx] = Some(state);
+        self.active_venue_mask |= 1u32 << idx;
 
         if venue != self.config.target_venue && self.config.lead_lag_horizon_ms.is_some() {
             self.register_leader(venue);
@@ -526,16 +602,17 @@ impl FairValueEstimator {
     }
 
     fn refresh_all_biases_against_target(&mut self, now_ns: u64) {
-        let max_age_ns = self.config.max_age_ms.saturating_mul(1_000_000);
-        for v in VenueId::ALL {
-            if v == self.config.target_venue {
-                continue;
-            }
-            if let Some(st) = self.venues[v.as_u8() as usize]
+        let max_age_ns = self.max_age_ns;
+        let target_idx = self.config.target_venue.as_u8() as usize;
+        let mut mask = self.active_venue_mask & !(1u32 << target_idx);
+        while mask != 0 {
+            let idx = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            if let Some(st) = self.venues[idx]
                 && st.has_valid_book()
                 && now_ns.saturating_sub(st.wire_recv_mono_ns) <= max_age_ns
             {
-                self.update_venue_bias(v, now_ns);
+                self.update_venue_bias(st.venue, now_ns);
             }
         }
     }
@@ -544,7 +621,7 @@ impl FairValueEstimator {
         if venue == self.config.target_venue {
             return;
         }
-        let max_age_ns = self.config.max_age_ms.saturating_mul(1_000_000);
+        let max_age_ns = self.max_age_ns;
         let target_idx = self.config.target_venue.as_u8() as usize;
         let Some(target) = self.venues[target_idx] else {
             return;
@@ -586,11 +663,11 @@ impl FairValueEstimator {
             return;
         }
 
-        let dt_ms = now_ns.saturating_sub(st.bias_last_mono_ns) as f64 / 1_000_000.0;
-        if dt_ms <= 0.0 {
+        let dt_ns = now_ns.saturating_sub(st.bias_last_mono_ns);
+        if dt_ns == 0 {
             return;
         }
-        let alpha = (1.0 - 0.5_f64.powf(dt_ms / self.config.bias_halflife_ms)).clamp(0.0, 0.25);
+        let alpha = (1.0 - decay_half_life(dt_ns, self.inv_neg_bias_hl_ns)).clamp(0.0, 0.25);
         let next_bias = (st.bias_bps + alpha * innovation).clamp(-max_bias, max_bias);
         if next_bias.is_finite() {
             st.bias_bps = next_bias;
@@ -641,14 +718,16 @@ impl FairValueEstimator {
         }
     }
 
-    fn enqueue_lead_sample(&mut self, now_ns: u64, fair_mid_e8: i64, lead_signal_bps: f64) {
+    fn enqueue_lead_sample_with_features(
+        &mut self,
+        now_ns: u64,
+        fair_mid_e8: i64,
+        lead_signal_bps: f64,
+        x: [f64; MAX_LEAD_LAG_VENUES],
+    ) {
         if self.active_leaders == 0 || fair_mid_e8 <= 0 {
             return;
         }
-        let Some(horizon_ms) = self.config.lead_lag_horizon_ms else {
-            return;
-        };
-        let x = self.build_lead_features(now_ns, horizon_ms as f64);
         if x[..self.active_leaders]
             .iter()
             .all(|v| v.abs() <= 1e-9)
@@ -677,16 +756,18 @@ impl FairValueEstimator {
         if self.pending_len == PENDING_RING_CAP {
             // Bounded ring buffer: drop oldest pending sample on overflow.
             self.pending[self.pending_head] = sample;
-            self.pending_head = (self.pending_head + 1) % PENDING_RING_CAP;
+            self.pending_head = (self.pending_head + 1) & (PENDING_RING_CAP - 1);
         } else {
-            let tail = (self.pending_head + self.pending_len) % PENDING_RING_CAP;
+            let tail = (self.pending_head + self.pending_len) & (PENDING_RING_CAP - 1);
             self.pending[tail] = sample;
             self.pending_len += 1;
         }
     }
 
-    fn build_lead_features(&self, now_ns: u64, horizon_ms: f64) -> [f64; MAX_LEAD_LAG_VENUES] {
-        let max_age_ns = self.config.max_age_ms.saturating_mul(1_000_000);
+    #[inline]
+    fn build_lead_features(&self, now_ns: u64) -> [f64; MAX_LEAD_LAG_VENUES] {
+        let max_age_ns = self.max_age_ns;
+        let inv_neg_horizon = self.inv_neg_lead_horizon_ns;
         let mut x = [0.0_f64; MAX_LEAD_LAG_VENUES];
         for slot in 0..self.active_leaders {
             let Some(v) = self.leader_venues[slot] else {
@@ -698,7 +779,7 @@ impl FairValueEstimator {
             if !st.has_valid_book() || now_ns.saturating_sub(st.wire_recv_mono_ns) > max_age_ns {
                 continue;
             }
-            x[slot] = st.decayed_return_bps(now_ns, horizon_ms);
+            x[slot] = st.decayed_return_bps(now_ns, inv_neg_horizon);
         }
         x
     }
@@ -707,17 +788,36 @@ impl FairValueEstimator {
     ///
     /// Returns `None` if fewer than `config.min_fresh_venues` fresh venues are available or if
     /// any output quantity would be non-finite or non-positive.
+    #[inline]
     pub fn estimate_at(&self, now_mono_ns: u64) -> Option<FairValueEstimate> {
-        let max_age_ns = self.config.max_age_ms.saturating_mul(1_000_000);
+        self.estimate_at_inner(now_mono_ns, None)
+    }
+
+    #[inline]
+    fn estimate_at_inner(
+        &self,
+        now_mono_ns: u64,
+        lead_x_cache: Option<(&mut [f64; MAX_LEAD_LAG_VENUES], &mut bool)>,
+    ) -> Option<FairValueEstimate> {
+        let max_age_ns = self.max_age_ns;
+        let inv_neg_stale = self.inv_neg_stale_hl_ns;
         let mut samples = [FreshSample {
             venue: VenueId::BinanceFutures,
             adj_px: 0.0,
             weight: 0.0,
             half_spread_bps: 0.0,
+            dev_bps: 0.0,
         }; VenueId::COUNT];
         let mut count = 0usize;
 
-        for st in self.venues.iter().flatten() {
+        // Iterate only populated venues via bitmask (e.g. 8 active instead of all 18 slots).
+        let mut mask = self.active_venue_mask;
+        while mask != 0 {
+            let idx = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let Some(st) = self.venues[idx] else {
+                continue;
+            };
             if !st.has_valid_book() {
                 continue;
             }
@@ -725,9 +825,8 @@ impl FairValueEstimator {
             if age_ns > max_age_ns {
                 continue;
             }
-            let age_ms = age_ns as f64 / 1_000_000.0;
-            let stale_weight = 0.5_f64.powf(age_ms / self.config.stale_halflife_ms);
-            let weight = self.base_weights[st.venue.as_u8() as usize] * stale_weight;
+            let stale_weight = decay_half_life(age_ns, inv_neg_stale);
+            let weight = self.base_weights[idx] * stale_weight;
             let bias_factor = 1.0 + st.bias_bps * 1e-4;
             if !weight.is_finite() || weight <= 0.0 || !bias_factor.is_finite() || bias_factor <= 0.0
             {
@@ -741,7 +840,8 @@ impl FairValueEstimator {
                 venue: st.venue,
                 adj_px,
                 weight,
-                half_spread_bps: st.half_spread_bps(),
+                half_spread_bps: self.half_spreads_bps[idx],
+                dev_bps: 0.0,
             };
             count += 1;
         }
@@ -753,10 +853,12 @@ impl FairValueEstimator {
         // Step 1: Weighted median across fresh bias-adjusted venues.
         let med_px = weighted_median_samples(&mut samples[..count])?;
 
-        // Step 2: Weighted MAD in bps and outlier gating.
+        // Step 2: Weighted MAD in bps and outlier gating (compute dev_bps once per sample).
+        let inv_med_bps = 10_000.0 / med_px;
         let mut abs_devs = [(0.0_f64, 0.0_f64); VenueId::COUNT];
         for i in 0..count {
-            let dev_bps = (((samples[i].adj_px - med_px) / med_px) * 10_000.0).abs();
+            let dev_bps = ((samples[i].adj_px - med_px) * inv_med_bps).abs();
+            samples[i].dev_bps = dev_bps;
             abs_devs[i] = (dev_bps, samples[i].weight);
         }
         let mad_bps = weighted_median_pairs(&mut abs_devs[..count])?;
@@ -764,17 +866,21 @@ impl FairValueEstimator {
         let outlier_threshold_bps = self.config.outlier_mad_mult * sigma_mad_bps.max(MAD_FLOOR_BPS);
 
         // Step 3: Weighted mean of MAD inliers (falls back to weighted median if all gated).
+        let target_state = self.venues[self.config.target_venue.as_u8() as usize]
+            .filter(|s| s.has_valid_book() && now_mono_ns.saturating_sub(s.wire_recv_mono_ns) <= max_age_ns);
+
         let mut inlier_w_sum = 0.0_f64;
         let mut inlier_px_sum = 0.0_f64;
         let mut inlier_spreads = [(0.0_f64, 0.0_f64); VenueId::COUNT];
         let mut inlier_count = 0usize;
 
         for sample in &samples[..count] {
-            let dev_bps = (((sample.adj_px - med_px) / med_px) * 10_000.0).abs();
-            if dev_bps <= outlier_threshold_bps {
+            if sample.dev_bps <= outlier_threshold_bps {
                 inlier_w_sum += sample.weight;
                 inlier_px_sum += sample.weight * sample.adj_px;
-                inlier_spreads[inlier_count] = (sample.half_spread_bps, sample.weight);
+                if target_state.is_none() {
+                    inlier_spreads[inlier_count] = (sample.half_spread_bps, sample.weight);
+                }
                 inlier_count += 1;
             }
         }
@@ -790,29 +896,31 @@ impl FairValueEstimator {
 
         // Step 4: Optional online lead-lag adjustment (zeroed for outliers/stale leaders).
         let (lead_signal_bps, ols_resid_bps) =
-            if let Some(horizon_ms) = self.config.lead_lag_horizon_ms {
-                if self.lead_lag_ols.samples() >= MIN_LEAD_LAG_SAMPLES && self.active_leaders > 0 {
-                    let mut x = self.build_lead_features(now_mono_ns, horizon_ms as f64);
-                    // Zero out any leader venue exhibiting an extreme outlier spike (> max_bias_bps).
-                    for sample in &samples[..count] {
-                        let dev_bps = (((sample.adj_px - med_px) / med_px) * 10_000.0).abs();
-                        if dev_bps > self.config.max_bias_bps
-                            && let Some(slot) = self.leader_slot[sample.venue.as_u8() as usize]
-                        {
-                            x[slot] = 0.0;
-                        }
-                    }
-                    let clamp_bps = self.config.max_bias_bps.min(50.0);
-                    let pred = self
-                        .lead_lag_ols
-                        .try_predict(&x)
-                        .unwrap_or(0.0)
-                        .clamp(-clamp_bps, clamp_bps);
-                    let resid = self.lead_lag_ols.residual_std().min(50.0);
-                    (pred, resid)
-                } else {
-                    (0.0, 0.0)
+            if self.config.lead_lag_horizon_ms.is_some()
+                && self.lead_lag_ols.samples() >= MIN_LEAD_LAG_SAMPLES
+                && self.active_leaders > 0
+            {
+                let mut x = self.build_lead_features(now_mono_ns);
+                if let Some((cache, filled)) = lead_x_cache {
+                    *cache = x;
+                    *filled = true;
                 }
+                // Zero out any leader venue exhibiting an extreme outlier spike (> max_bias_bps).
+                for sample in &samples[..count] {
+                    if sample.dev_bps > self.config.max_bias_bps
+                        && let Some(slot) = self.leader_slot[sample.venue.as_u8() as usize]
+                    {
+                        x[slot] = 0.0;
+                    }
+                }
+                let clamp_bps = self.config.max_bias_bps.min(50.0);
+                let pred = self
+                    .lead_lag_ols
+                    .try_predict(&x)
+                    .unwrap_or(0.0)
+                    .clamp(-clamp_bps, clamp_bps);
+                let resid = self.lead_lag_ols.residual_std().min(50.0);
+                (pred, resid)
             } else {
                 (0.0, 0.0)
             };
@@ -824,11 +932,8 @@ impl FairValueEstimator {
         }
 
         // Step 5: Fair bid/ask and composite uncertainty.
-        let target_state = self.venues[self.config.target_venue.as_u8() as usize]
-            .filter(|s| s.has_valid_book() && now_mono_ns.saturating_sub(s.wire_recv_mono_ns) <= max_age_ns);
-
-        let base_half_spread_bps = if let Some(tgt) = target_state {
-            tgt.half_spread_bps()
+        let base_half_spread_bps = if target_state.is_some() {
+            self.half_spreads_bps[self.config.target_venue.as_u8() as usize]
         } else if inlier_count > 0 {
             weighted_median_pairs(&mut inlier_spreads[..inlier_count]).unwrap_or(0.0)
         } else {
@@ -840,8 +945,8 @@ impl FairValueEstimator {
         let uncertainty_bps = ((dispersion_bps * dispersion_bps
             + base_half_spread_bps * base_half_spread_bps
             + ols_resid_bps * ols_resid_bps)
-            .sqrt())
-            / effective_weight.sqrt();
+            / effective_weight)
+            .sqrt();
 
         let fair_half_spread_bps = base_half_spread_bps.max(0.5 * dispersion_bps).min(2_500.0);
         let fair_bid_raw =
@@ -883,48 +988,95 @@ impl FairValueEstimator {
     }
 }
 
+/// Inline insertion sort + weighted median for tiny stack slices (`n <= VenueId::COUNT == 18`),
+/// avoiding pdqsort dispatch overhead on small fixed-size arrays.
+#[inline]
 fn weighted_median_samples(items: &mut [FreshSample]) -> Option<f64> {
-    if items.is_empty() {
+    let n = items.len();
+    if n == 0 {
         return None;
     }
-    items.sort_unstable_by(|a, b| a.adj_px.total_cmp(&b.adj_px));
-    let total_w: f64 = items.iter().map(|s| s.weight).sum();
+    let mut total_w = items[0].weight;
+    for i in 1..n {
+        let key = items[i];
+        total_w += key.weight;
+        let mut j = i;
+        while j > 0 && items[j - 1].adj_px > key.adj_px {
+            items[j] = items[j - 1];
+            j -= 1;
+        }
+        items[j] = key;
+    }
     if !total_w.is_finite() || total_w <= 0.0 {
         return None;
     }
     let half = 0.5 * total_w;
+    let tol = 1e-12 * total_w;
     let mut cum = 0.0;
-    for i in 0..items.len() {
+    for i in 0..n {
         cum += items[i].weight;
         if cum > half {
             return Some(items[i].adj_px);
         }
-        if (cum - half).abs() <= 1e-12 * total_w && i + 1 < items.len() {
+        if (cum - half).abs() <= tol && i + 1 < n {
             return Some(0.5 * (items[i].adj_px + items[i + 1].adj_px));
         }
     }
-    Some(items[items.len() - 1].adj_px)
+    Some(items[n - 1].adj_px)
 }
 
+#[inline]
 fn weighted_median_pairs(items: &mut [(f64, f64)]) -> Option<f64> {
-    if items.is_empty() {
+    let n = items.len();
+    if n == 0 {
         return None;
     }
-    items.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let total_w: f64 = items.iter().map(|(_, w)| *w).sum();
+    let mut total_w = items[0].1;
+    for i in 1..n {
+        let key = items[i];
+        total_w += key.1;
+        let mut j = i;
+        while j > 0 && items[j - 1].0 > key.0 {
+            items[j] = items[j - 1];
+            j -= 1;
+        }
+        items[j] = key;
+    }
     if !total_w.is_finite() || total_w <= 0.0 {
         return None;
     }
     let half = 0.5 * total_w;
+    let tol = 1e-12 * total_w;
     let mut cum = 0.0;
-    for i in 0..items.len() {
+    for i in 0..n {
         cum += items[i].1;
         if cum > half {
             return Some(items[i].0);
         }
-        if (cum - half).abs() <= 1e-12 * total_w && i + 1 < items.len() {
+        if (cum - half).abs() <= tol && i + 1 < n {
             return Some(0.5 * (items[i].0 + items[i + 1].0));
         }
     }
-    Some(items[items.len() - 1].0)
+    Some(items[n - 1].0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fast_exp2_neg;
+
+    #[test]
+    fn fast_exp2_neg_matches_libm_within_1e_12() {
+        assert_eq!(fast_exp2_neg(0.0), 1.0);
+        assert_eq!(fast_exp2_neg(-1500.0), 0.0);
+        for i in 1..=2000 {
+            let x = -(i as f64) * 0.05; // -0.05 .. -100.0
+            let approx = fast_exp2_neg(x);
+            let exact = x.exp2();
+            let rel_err = (approx - exact).abs() / exact.max(1e-300);
+            assert!(
+                rel_err < 1e-12,
+                "x={x}: approx={approx:e}, exact={exact:e}, rel_err={rel_err:e}"
+            );
+        }
+    }
 }

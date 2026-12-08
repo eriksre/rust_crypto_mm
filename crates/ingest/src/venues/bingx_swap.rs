@@ -104,13 +104,14 @@ impl VenueAdapter for BingxSwapAdapter {
         if frame == b"Ping" {
             return Some("Pong".to_string());
         }
-        if frame.len() < 128 && frame.starts_with(b"{\"ping\"") {
-            if let Ok(p) = serde_json::from_slice::<BingxJsonPing<'_>>(frame) {
-                return Some(match p.time {
-                    Some(t) => format!(r#"{{"pong":{},"time":{}}}"#, p.ping.get(), t.get()),
-                    None => format!(r#"{{"pong":{}}}"#, p.ping.get()),
-                });
-            }
+        if frame.len() < 128
+            && frame.starts_with(b"{\"ping\"")
+            && let Ok(p) = serde_json::from_slice::<BingxJsonPing<'_>>(frame)
+        {
+            return Some(match p.time {
+                Some(t) => format!(r#"{{"pong":{},"time":{}}}"#, p.ping.get(), t.get()),
+                None => format!(r#"{{"pong":{}}}"#, p.ping.get()),
+            });
         }
         None
     }
@@ -131,13 +132,13 @@ impl VenueAdapter for BingxSwapAdapter {
             Err(err) => return ParseOutcome::Error(format!("bingx envelope: {err}")),
         };
 
-        if let Some(code) = env.code {
-            if code != 0 {
-                return ParseOutcome::Error(format!(
-                    "bingx error code={code} msg={}",
-                    env.msg.unwrap_or("")
-                ));
-            }
+        if let Some(code) = env.code
+            && code != 0
+        {
+            return ParseOutcome::Error(format!(
+                "bingx error code={code} msg={}",
+                env.msg.unwrap_or("")
+            ));
         }
 
         let Some(data_type) = env.data_type.filter(|s| !s.is_empty()) else {

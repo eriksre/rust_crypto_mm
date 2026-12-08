@@ -322,49 +322,47 @@ impl VenueAdapter for MexcFuturesAdapter {
                 e_timings.exchange_ts_ns = ts_ms.saturating_mul(1_000_000);
 
                 let mut emitted = 0usize;
-                if let (Some(b_raw), Some(a_raw)) = (tick.bid1, tick.ask1) {
-                    if let (Some(bid_px), Some(ask_px)) =
+                if let (Some(b_raw), Some(a_raw)) = (tick.bid1, tick.ask1)
+                    && let (Some(bid_px), Some(ask_px)) =
                         (parse_raw_fixed_e8(b_raw), parse_raw_fixed_e8(a_raw))
-                    {
-                        if bid_px > 0 && ask_px > 0 {
-                            out.push(NormalizedEvent {
-                                venue: VenueId::MexcFutures,
-                                symbol,
-                                seq: 0,
-                                timings: e_timings,
-                                payload: MarketEvent::Bbo {
-                                    bid_px,
-                                    bid_qty: 0,
-                                    ask_px,
-                                    ask_qty: 0,
-                                },
-                            });
-                            emitted += 1;
-                        }
-                    }
+                    && bid_px > 0
+                    && ask_px > 0
+                {
+                    out.push(NormalizedEvent {
+                        venue: VenueId::MexcFutures,
+                        symbol,
+                        seq: 0,
+                        timings: e_timings,
+                        payload: MarketEvent::Bbo {
+                            bid_px,
+                            bid_qty: 0,
+                            ask_px,
+                            ask_qty: 0,
+                        },
+                    });
+                    emitted += 1;
                 }
-                if let (Some(mark_raw), Some(idx_raw)) = (tick.fair_price, tick.index_price) {
-                    if let (Some(mark_px), Some(index_px)) =
+                if let (Some(mark_raw), Some(idx_raw)) = (tick.fair_price, tick.index_price)
+                    && let (Some(mark_px), Some(index_px)) =
                         (parse_raw_fixed_e8(mark_raw), parse_raw_fixed_e8(idx_raw))
-                    {
-                        let funding_rate_e8 = tick
-                            .funding_rate
-                            .and_then(parse_raw_fixed_e8)
-                            .unwrap_or(0);
-                        out.push(NormalizedEvent {
-                            venue: VenueId::MexcFutures,
-                            symbol,
-                            seq: 0,
-                            timings: e_timings,
-                            payload: MarketEvent::MarkFunding {
-                                mark_px,
-                                index_px,
-                                funding_rate_e8,
-                                next_funding_ts_ns: 0,
-                            },
-                        });
-                        emitted += 1;
-                    }
+                {
+                    let funding_rate_e8 = tick
+                        .funding_rate
+                        .and_then(parse_raw_fixed_e8)
+                        .unwrap_or(0);
+                    out.push(NormalizedEvent {
+                        venue: VenueId::MexcFutures,
+                        symbol,
+                        seq: 0,
+                        timings: e_timings,
+                        payload: MarketEvent::MarkFunding {
+                            mark_px,
+                            index_px,
+                            funding_rate_e8,
+                            next_funding_ts_ns: 0,
+                        },
+                    });
+                    emitted += 1;
                 }
                 if emitted > 0 {
                     ParseOutcome::Events(emitted)

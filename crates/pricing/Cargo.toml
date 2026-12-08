@@ -8,3 +8,10 @@ license.workspace = true
 mm-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "pricing_hotpath"
+harness = false

@@ -1,13 +1,77 @@
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher};
 
 use hdrhistogram::Histogram;
 use mm_core::{NormalizedEvent, StreamKind, SymbolId, VenueId};
+
+/// Fast non-cryptographic FxHasher for internal integer-keyed stream dedup table.
+#[derive(Debug, Clone, Copy, Default)]
+struct FxBuildHasher;
+
+struct FxHasher {
+    hash: u64,
+}
+
+impl FxHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline(always)]
+    fn add(&mut self, v: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ v).wrapping_mul(Self::K);
+    }
+}
+
+impl Hasher for FxHasher {
+    #[inline(always)]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline(always)]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = self.hash;
+        for &b in bytes {
+            h = (h.rotate_left(5) ^ b as u64).wrapping_mul(Self::K);
+        }
+        self.hash = h;
+    }
+
+    #[inline(always)]
+    fn write_u32(&mut self, i: u32) {
+        self.add(i as u64);
+    }
+
+    #[inline(always)]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+
+    #[inline(always)]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
+
+impl BuildHasher for FxBuildHasher {
+    type Hasher = FxHasher;
+
+    #[inline(always)]
+    fn build_hasher(&self) -> FxHasher {
+        FxHasher { hash: 0 }
+    }
+}
+
+#[inline(always)]
+const fn pack_dedup_key(venue: VenueId, symbol: SymbolId, stream: StreamKind) -> u32 {
+    ((venue.as_u8() as u32) << 20) | ((stream.as_u8() as u32) << 16) | (symbol.as_u16() as u32)
+}
 
 /// Maximum concurrent connections tracked per venue in `RaceStats`.
 pub const MAX_CONNS: usize = 8;
 
 /// Fixed seen-window size for O(1) sequence micro-reordering and hash fallback dedup.
 const SEEN_RING_CAP: usize = 64;
+const SEEN_RING_MASK: usize = SEEN_RING_CAP - 1;
 
 /// Maximum recorded race latency savings in nanoseconds (60s cap for HdrHistogram).
 const MAX_SAVED_NS: u64 = 60_000_000_000;
@@ -37,31 +101,27 @@ pub enum DedupOutcome {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-struct SeqRingEntry {
-    seq: u64,
+struct WinnerMeta {
     winner_mono_ns: u64,
     winner_conn_id: u8,
-    occupied: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct HashRingEntry {
-    exchange_ts_ns: i64,
-    payload_hash: u64,
-    winner_mono_ns: u64,
-    winner_conn_id: u8,
-    occupied: bool,
-}
-
-/// Bounded per-stream deduplication state (stack-sized, zero per-event allocations).
+/// Bounded per-stream deduplication state (SoA ring layout, zero per-event allocations).
 #[derive(Debug, Clone)]
 struct StreamDedupState {
     initialized_seq: bool,
     high_water_seq: u64,
-    seq_ring: [SeqRingEntry; SEEN_RING_CAP],
+    seq_keys: [u64; SEEN_RING_CAP],
+    seq_meta: [WinnerMeta; SEEN_RING_CAP],
     seq_cursor: usize,
-    hash_ring: [HashRingEntry; SEEN_RING_CAP],
+    seq_filled: usize,
+
+    max_hash_ts: i64,
+    hash_keys: [u64; SEEN_RING_CAP],
+    hash_ts: [i64; SEEN_RING_CAP],
+    hash_meta: [WinnerMeta; SEEN_RING_CAP],
     hash_cursor: usize,
+    hash_filled: usize,
 }
 
 impl Default for StreamDedupState {
@@ -69,10 +129,16 @@ impl Default for StreamDedupState {
         Self {
             initialized_seq: false,
             high_water_seq: 0,
-            seq_ring: [SeqRingEntry::default(); SEEN_RING_CAP],
+            seq_keys: [0; SEEN_RING_CAP],
+            seq_meta: [WinnerMeta::default(); SEEN_RING_CAP],
             seq_cursor: 0,
-            hash_ring: [HashRingEntry::default(); SEEN_RING_CAP],
+            seq_filled: 0,
+            max_hash_ts: i64::MIN,
+            hash_keys: [0; SEEN_RING_CAP],
+            hash_ts: [0; SEEN_RING_CAP],
+            hash_meta: [WinnerMeta::default(); SEEN_RING_CAP],
             hash_cursor: 0,
+            hash_filled: 0,
         }
     }
 }
@@ -86,42 +152,47 @@ impl StreamDedupState {
         conn_id: u8,
         allow_out_of_order_accept: bool,
     ) -> DedupOutcome {
-        // 1. Check 64-entry seen ring first (catches both normal duplicates and micro-reordered dups).
-        for entry in &self.seq_ring {
-            if entry.occupied && entry.seq == seq {
-                let saved_ns = recv_mono_ns.saturating_sub(entry.winner_mono_ns);
-                return DedupOutcome::Duplicate {
-                    winner_conn_id: entry.winner_conn_id,
-                    latency_saved_ns: saved_ns,
+        // Fast path 1: Strictly newer monotonic sequence cannot exist in the seen ring
+        // (by invariant, every entry ever pushed has `entry.seq <= self.high_water_seq`).
+        if self.initialized_seq {
+            if seq > self.high_water_seq {
+                let expected = self.high_water_seq.saturating_add(1);
+                let seq_gap = if seq > expected {
+                    Some((expected, seq))
+                } else {
+                    None
                 };
+                self.high_water_seq = seq;
+                self.push_seq(seq, recv_mono_ns, conn_id);
+                return DedupOutcome::Accept { seq_gap };
             }
-        }
-
-        // 2. First sequence seen on this stream.
-        if !self.initialized_seq {
+        } else {
             self.initialized_seq = true;
             self.high_water_seq = seq;
             self.push_seq(seq, recv_mono_ns, conn_id);
             return DedupOutcome::Accept { seq_gap: None };
         }
 
-        // 3. Strictly newer sequence advances the high-water mark.
-        if seq > self.high_water_seq {
-            let expected = self.high_water_seq.saturating_add(1);
-            let seq_gap = if seq > expected {
-                Some((expected, seq))
-            } else {
-                None
-            };
-            self.high_water_seq = seq;
-            self.push_seq(seq, recv_mono_ns, conn_id);
-            return DedupOutcome::Accept { seq_gap };
+        // Fast path 2: `seq <= high_water_seq` — scan backwards from the most recently inserted
+        // slot so racing duplicates arriving right after the winner hit on the first iteration.
+        let count = self.seq_filled;
+        let mut idx = self.seq_cursor.wrapping_sub(1) & SEEN_RING_MASK;
+        for _ in 0..count {
+            if self.seq_keys[idx] == seq {
+                let meta = self.seq_meta[idx];
+                let saved_ns = recv_mono_ns.saturating_sub(meta.winner_mono_ns);
+                return DedupOutcome::Duplicate {
+                    winner_conn_id: meta.winner_conn_id,
+                    latency_saved_ns: saved_ns,
+                };
+            }
+            idx = idx.wrapping_sub(1) & SEEN_RING_MASK;
         }
 
-        // 4. `seq < high_water_seq` and not in ring:
-        //    - If within the 64-entry micro-reordering window and stream allows out-of-order
-        //      (e.g. Trade), accept and record so duplicates from slower connections are dropped.
-        //    - Otherwise it's stale state (older BBO/Book update or outside window): drop as duplicate.
+        // `seq < high_water_seq` and not in ring:
+        // - If within the 64-entry micro-reordering window and stream allows out-of-order
+        //   (e.g. Trade), accept and record so duplicates from slower connections are dropped.
+        // - Otherwise it's stale state (older BBO/Book update or outside window): drop as duplicate.
         let distance = self.high_water_seq - seq;
         if allow_out_of_order_accept && distance < SEEN_RING_CAP as u64 {
             self.push_seq(seq, recv_mono_ns, conn_id);
@@ -134,15 +205,18 @@ impl StreamDedupState {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn push_seq(&mut self, seq: u64, winner_mono_ns: u64, winner_conn_id: u8) {
-        self.seq_ring[self.seq_cursor] = SeqRingEntry {
-            seq,
+        let pos = self.seq_cursor;
+        self.seq_keys[pos] = seq;
+        self.seq_meta[pos] = WinnerMeta {
             winner_mono_ns,
             winner_conn_id,
-            occupied: true,
         };
-        self.seq_cursor = (self.seq_cursor + 1) & (SEEN_RING_CAP - 1);
+        self.seq_cursor = (pos + 1) & SEEN_RING_MASK;
+        if self.seq_filled < SEEN_RING_CAP {
+            self.seq_filled += 1;
+        }
     }
 
     #[inline]
@@ -153,28 +227,52 @@ impl StreamDedupState {
         recv_mono_ns: u64,
         conn_id: u8,
     ) -> DedupOutcome {
-        for entry in &self.hash_ring {
-            if entry.occupied
-                && entry.exchange_ts_ns == exchange_ts_ns
-                && entry.payload_hash == payload_hash
-            {
-                let saved_ns = recv_mono_ns.saturating_sub(entry.winner_mono_ns);
+        let count = self.hash_filled;
+        // Fast path: if the ring is empty or `exchange_ts_ns` strictly exceeds every timestamp
+        // ever recorded in the ring, this `(exchange_ts_ns, payload_hash)` cannot be a duplicate.
+        if count == 0 || exchange_ts_ns > self.max_hash_ts {
+            self.max_hash_ts = exchange_ts_ns;
+            self.push_hash(exchange_ts_ns, payload_hash, recv_mono_ns, conn_id);
+            return DedupOutcome::Accept { seq_gap: None };
+        }
+
+        // Scan backwards from the most recent entry so racing duplicates hit immediately.
+        let mut idx = self.hash_cursor.wrapping_sub(1) & SEEN_RING_MASK;
+        for _ in 0..count {
+            if self.hash_keys[idx] == payload_hash && self.hash_ts[idx] == exchange_ts_ns {
+                let meta = self.hash_meta[idx];
+                let saved_ns = recv_mono_ns.saturating_sub(meta.winner_mono_ns);
                 return DedupOutcome::Duplicate {
-                    winner_conn_id: entry.winner_conn_id,
+                    winner_conn_id: meta.winner_conn_id,
                     latency_saved_ns: saved_ns,
                 };
             }
+            idx = idx.wrapping_sub(1) & SEEN_RING_MASK;
         }
 
-        self.hash_ring[self.hash_cursor] = HashRingEntry {
-            exchange_ts_ns,
-            payload_hash,
-            winner_mono_ns: recv_mono_ns,
-            winner_conn_id: conn_id,
-            occupied: true,
-        };
-        self.hash_cursor = (self.hash_cursor + 1) & (SEEN_RING_CAP - 1);
+        self.push_hash(exchange_ts_ns, payload_hash, recv_mono_ns, conn_id);
         DedupOutcome::Accept { seq_gap: None }
+    }
+
+    #[inline(always)]
+    fn push_hash(
+        &mut self,
+        exchange_ts_ns: i64,
+        payload_hash: u64,
+        winner_mono_ns: u64,
+        winner_conn_id: u8,
+    ) {
+        let pos = self.hash_cursor;
+        self.hash_keys[pos] = payload_hash;
+        self.hash_ts[pos] = exchange_ts_ns;
+        self.hash_meta[pos] = WinnerMeta {
+            winner_mono_ns,
+            winner_conn_id,
+        };
+        self.hash_cursor = (pos + 1) & SEEN_RING_MASK;
+        if self.hash_filled < SEEN_RING_CAP {
+            self.hash_filled += 1;
+        }
     }
 }
 
@@ -295,8 +393,8 @@ pub struct RaceStatsSnapshot {
 /// (when `event.seq > 0`) and `(exchange_ts_ns, payload_hash)` 64-entry bounded rings
 /// (when `event.seq == 0`).
 pub struct PacketDeduplicator {
-    streams: HashMap<DedupKey, StreamDedupState>,
-    stats: HashMap<VenueId, RaceStats>,
+    streams: HashMap<u32, Box<StreamDedupState>, FxBuildHasher>,
+    stats: [Option<Box<RaceStats>>; VenueId::COUNT],
     max_streams: usize,
 }
 
@@ -309,20 +407,30 @@ impl Default for PacketDeduplicator {
 impl PacketDeduplicator {
     pub fn new(max_streams: usize) -> Self {
         Self {
-            streams: HashMap::with_capacity(max_streams.min(256)),
-            stats: HashMap::with_capacity(VenueId::COUNT),
+            streams: HashMap::with_capacity_and_hasher(max_streams.min(256), FxBuildHasher),
+            stats: std::array::from_fn(|_| None),
             max_streams,
         }
     }
 
+    #[inline(always)]
+    fn stats_mut(&mut self, venue: VenueId) -> &mut RaceStats {
+        let slot = &mut self.stats[venue.as_u8() as usize];
+        slot.get_or_insert_with(|| Box::new(RaceStats::new()))
+    }
+
     pub fn ensure_venue(&mut self, venue: VenueId) {
-        self.stats.entry(venue).or_default();
+        let _ = self.stats_mut(venue);
     }
 
     /// Evaluates `event`, updates per-venue `RaceStats`, and returns `Accept` or `Duplicate`.
+    #[inline]
     pub fn check_and_record(&mut self, event: &NormalizedEvent) -> DedupOutcome {
         let stream_kind = event.payload.stream_kind();
-        let stats = self.stats.entry(event.venue).or_default();
+        let venue_idx = event.venue.as_u8() as usize;
+        let stats = self.stats[venue_idx]
+            .get_or_insert_with(|| Box::new(RaceStats::new()))
+            .as_mut();
 
         // FeedStatus events bypass market-data deduplication.
         if stream_kind == StreamKind::Status {
@@ -334,23 +442,25 @@ impl PacketDeduplicator {
             let _ = stats.parse_latency_ns.record(parse_ns.min(MAX_SAVED_NS));
         }
 
-        let key = DedupKey {
-            venue: event.venue,
-            symbol: event.symbol,
-            stream: stream_kind,
+        let packed_key = pack_dedup_key(event.venue, event.symbol, stream_kind);
+        let state = if let Some(existing) = self.streams.get_mut(&packed_key) {
+            existing.as_mut()
+        } else {
+            if self.streams.len() >= self.max_streams {
+                // Bounded stream table: do not grow unbounded on malicious/garbage symbols.
+                stats.accepted += 1;
+                let cid = event.timings.winner_conn_id as usize;
+                if cid < MAX_CONNS {
+                    stats.conn_wins[cid] += 1;
+                }
+                return DedupOutcome::Accept { seq_gap: None };
+            }
+            self.streams
+                .entry(packed_key)
+                .or_insert_with(|| Box::new(StreamDedupState::default()))
+                .as_mut()
         };
 
-        if !self.streams.contains_key(&key) && self.streams.len() >= self.max_streams {
-            // Bounded stream table: do not grow unbounded on malicious/garbage symbols.
-            stats.accepted += 1;
-            let cid = event.timings.winner_conn_id as usize;
-            if cid < MAX_CONNS {
-                stats.conn_wins[cid] += 1;
-            }
-            return DedupOutcome::Accept { seq_gap: None };
-        }
-
-        let state = self.streams.entry(key).or_default();
         let conn_id = event.timings.winner_conn_id;
         let recv_mono_ns = event.timings.wire_recv_mono_ns;
 
@@ -396,25 +506,30 @@ impl PacketDeduplicator {
     }
 
     pub fn record_parse_error(&mut self, venue: VenueId) {
-        self.stats.entry(venue).or_default().parse_errors += 1;
+        self.stats_mut(venue).parse_errors += 1;
     }
 
     pub fn record_control_frame(&mut self, venue: VenueId) {
-        self.stats.entry(venue).or_default().control_frames += 1;
+        self.stats_mut(venue).control_frames += 1;
     }
 
     pub fn record_channel_drop(&mut self, venue: VenueId) {
-        self.stats.entry(venue).or_default().channel_dropped += 1;
+        self.stats_mut(venue).channel_dropped += 1;
     }
 
     pub fn stats_for(&self, venue: VenueId, num_conns: u8) -> Option<RaceStatsSnapshot> {
-        self.stats.get(&venue).map(|s| s.snapshot(num_conns))
+        self.stats[venue.as_u8() as usize]
+            .as_deref()
+            .map(|s| s.snapshot(num_conns))
     }
 
     pub fn all_stats(&self, num_conns: u8) -> HashMap<VenueId, RaceStatsSnapshot> {
-        self.stats
-            .iter()
-            .map(|(&venue, s)| (venue, s.snapshot(num_conns)))
-            .collect()
+        let mut out = HashMap::new();
+        for &venue in VenueId::all() {
+            if let Some(s) = self.stats[venue.as_u8() as usize].as_deref() {
+                out.insert(venue, s.snapshot(num_conns));
+            }
+        }
+        out
     }
 }

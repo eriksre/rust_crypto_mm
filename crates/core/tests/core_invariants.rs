@@ -21,6 +21,13 @@ fn fixed_point_parser_handles_standard_and_edge_cases() {
     assert_eq!(parse_fixed_e8(b"2.5E-4"), Some(25_000));
     assert_eq!(parse_fixed_e8(b"1.25e3"), Some(125_000_000_000));
     assert_eq!(parse_fixed_e8(b"1e-12"), Some(0));
+    // Wide boundary & i64::MIN / i64::MAX edges across fast u64 and wide i128 paths
+    assert_eq!(parse_fixed_e8(b"92233720368.54775807"), Some(i64::MAX));
+    assert_eq!(parse_fixed_e8(b"-92233720368.54775808"), Some(i64::MIN));
+    assert_eq!(parse_fixed_e8(b"92233720368.54775808"), None);
+    assert_eq!(parse_fixed_e8(b"92233720359.99999999"), Some(9_223_372_035_999_999_999));
+    assert_eq!(parse_fixed_e8(b"1.5e-5"), Some(1_500));
+    assert_eq!(parse_fixed_e8(b"-1.5e-5"), Some(-1_500));
     // Reject invalid / non-numeric / overflow inputs
     assert_eq!(parse_fixed_e8(b""), None);
     assert_eq!(parse_fixed_e8(b"-"), None);
@@ -64,7 +71,7 @@ fn l2_book_enforces_ordering_capacity_and_delta_invariants() {
             BookLevel::new(106 * SCALE, 4 * SCALE),
             BookLevel::new(104 * SCALE, 6 * SCALE),
             BookLevel::new(105 * SCALE, 2 * SCALE),
-            BookLevel::new(107 * SCALE, 1 * SCALE),
+            BookLevel::new(107 * SCALE, SCALE),
         ],
         10,
     );
@@ -101,7 +108,7 @@ fn l2_book_enforces_ordering_capacity_and_delta_invariants() {
     assert_eq!(book.bids().len(), 2);
 
     // Insert new better ask that crosses book
-    book.apply_delta(Side::Ask, 101 * SCALE, 1 * SCALE, 13);
+    book.apply_delta(Side::Ask, 101 * SCALE, SCALE, 13);
     assert!(book.is_crossed());
 }
 

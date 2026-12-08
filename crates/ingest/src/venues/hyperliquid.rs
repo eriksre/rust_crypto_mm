@@ -122,10 +122,10 @@ impl VenueAdapter for HyperliquidAdapter {
         };
 
         match env.channel {
-            "subscriptionResponse" | "pong" => return ParseOutcome::Control,
+            "subscriptionResponse" | "pong" => ParseOutcome::Control,
             "error" => {
                 let detail = env.data.map(|d| d.get()).unwrap_or("unknown");
-                return ParseOutcome::Error(format!("hyperliquid error: {detail}"));
+                ParseOutcome::Error(format!("hyperliquid error: {detail}"))
             }
             "bbo" => {
                 let Some(raw_data) = env.data else {

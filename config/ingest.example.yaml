@@ -1,23 +1,46 @@
-# Example multi-venue ingestion & racing configuration
-# Run via: mm ingest --venues binance-futures,bybit-linear,okx-swap --symbols BTC-USDT,SOL-USDT --conns 2 --seconds 30
+# Example multi-venue ingestion, N-way WebSocket racing & segmented tick recording config.
+# No secrets belong in this file; R2 upload credentials come strictly from environment variables.
+#
+# Quick CLI usage:
+#   mm ingest --venues all --symbols BTC-USDT,ETH-USDT,SOL-USDT --conns 2 --seconds 15
+#   mm record --venues all --symbols BTC-USDT,ETH-USDT,SOL-USDT --conns 2 \
+#     --out-dir ./recordings --segment-mb 64 --segment-secs 300 --seconds 0
+#   mm ship-r2 --dir ./recordings --watch --interval-secs 30
 
 symbols:
   - BTC-USDT
   - ETH-USDT
   - SOL-USDT
 
+# Accepts presets (`all`, `leaders`, `long-tail`) or explicit venue names (`mm venues`).
+# Leaders (7):   binance-futures, binance-spot, bybit-linear, okx-swap, coinbase-spot, hyperliquid, deribit
+# Long-tail (11): gate-futures, mexc-futures, bitget-futures, kucoin-futures, htx-linear,
+#                 kraken-futures, bingx-swap, lighter, dydx-v4, paradex, backpack
 venues:
-  - binance-futures
-  - bybit-linear
-  - okx-swap
+  - all
 
 racer:
+  # Independent WS connections raced per venue (1..=4)
   connections_per_venue: 2
   connect_timeout_ms: 5000
   handshake_timeout_ms: 5000
   tcp_nodelay: true
   recv_buf_bytes: 1048576
   send_buf_bytes: 262144
-  # Linux-only SO_BUSY_POLL (microseconds; ignored on macOS)
+  # Linux-only SO_BUSY_POLL in microseconds (ignored on macOS)
   busy_poll_us: 50
   event_channel_capacity: 16384
+
+recorder:
+  out_dir: ./recordings
+  file_prefix: ticks
+  zstd_level: 3
+  segment_mb: 64
+  segment_secs: 300
+  fsync_on_finalize: true
+
+# Cloudflare R2 shipping reads credentials strictly from env:
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET (optional: R2_ENDPOINT)
+r2_shipper:
+  prefix: ticks
+  watch_interval_secs: 30

@@ -97,23 +97,19 @@ impl MarketEvent {
         }
     }
 
-    /// Fast deterministic 64-bit FNV-1a payload fingerprint used by `PacketDeduplicator`
+    /// Fast deterministic 64-bit word-level payload fingerprint used by `PacketDeduplicator`
     /// when a venue stream does not supply a monotonically increasing sequence number (`seq == 0`).
     #[inline]
     pub fn payload_hash(&self) -> u64 {
-        const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-        const FNV_PRIME: u64 = 0x0100_0000_01b3;
+        const SEED: u64 = 0xcbf2_9ce4_8422_2325;
+        const K: u64 = 0x517c_c1b7_2722_0a95;
 
-        #[inline]
-        fn mix_u64(mut h: u64, v: u64) -> u64 {
-            for b in v.to_le_bytes() {
-                h ^= b as u64;
-                h = h.wrapping_mul(FNV_PRIME);
-            }
-            h
+        #[inline(always)]
+        fn mix_u64(h: u64, v: u64) -> u64 {
+            (h.rotate_left(5) ^ v).wrapping_mul(K)
         }
 
-        let mut h = FNV_OFFSET;
+        let mut h = SEED;
         match self {
             Self::Bbo {
                 bid_px,
@@ -181,7 +177,10 @@ impl MarketEvent {
                 h = mix_u64(h, *conn_id as u64);
             }
         }
-        h
+        // Final avalanche mix.
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        h ^ (h >> 33)
     }
 }
 

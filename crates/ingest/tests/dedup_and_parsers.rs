@@ -168,4 +168,21 @@ fn reference_adapters_parse_valid_frames_and_reject_malformed_loudly() {
         ParseOutcome::Events(1)
     );
     assert_eq!(out[0].seq, 555666);
+
+    // Reversed key order & trailing garbage must preserve strict JSON parity without leaking events.
+    out.clear();
+    let reversed_binance = br#"{"data":{"e":"bookTicker","u":777,"s":"BTCUSDT","b":"95000.1","B":"1.25","a":"95000.2","A":"0.75","T":1700000000100,"E":1700000000102},"stream":"btcusdt@bookTicker"}"#;
+    assert_eq!(
+        binance.parse_frame(reversed_binance, &reg, timings, &mut out),
+        ParseOutcome::Events(1)
+    );
+    assert_eq!(out[0].seq, 777);
+
+    out.clear();
+    let trailing_garbage = br#"{"stream":"btcusdt@bookTicker","data":{"e":"bookTicker","u":778,"s":"BTCUSDT","b":"95000.1","B":"1.25","a":"95000.2","A":"0.75","T":1700000000100,"E":1700000000102}} trailing"#;
+    assert!(matches!(
+        binance.parse_frame(trailing_garbage, &reg, timings, &mut out),
+        ParseOutcome::Error(_)
+    ));
+    assert!(out.is_empty(), "malformed trailing bytes must not leak events into out");
 }
