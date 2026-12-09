@@ -1840,9 +1840,9 @@ fn mb_per_horizon_staleness_masks_preserve_short_horizons_on_sparse_venues() {
     //    unbiased OOS ICs regardless of whether 30s is included (or excluded under M1).
     // 2. Planted short-horizon alpha concentrated inside the exact sub-window where 30s goes stale
     //    must survive intact for 100ms and 500ms (would collapse under the old single-bool bug).
-    // 3. `dropped_stale_per_horizon` and per-horizon `HorizonReport`/`ExcludedHorizon` counters
-    //    must accurately account for every sample, and zero-lookahead bit-identity must hold even
-    //    when horizons have distinct valid sample masks.
+    // 3. Per-horizon `HorizonReport`/`ExcludedHorizon` counters must accurately account for every
+    //    sample, and zero-lookahead bit-identity must hold even when horizons have distinct valid
+    //    sample masks.
     let build_sparse_venue_stream = |cycles: usize, seed: u64| -> Vec<NormalizedEvent> {
         let mut rng = DetRng::new(seed);
         let cycle_ns = 50_000 * NS_PER_MS; // 38s active quoting + 12s quiet stretch
@@ -1969,19 +1969,6 @@ fn mb_per_horizon_staleness_masks_preserve_short_horizons_on_sparse_venues() {
 
     // 2. 30s accurately drops & counts ONLY its own stale targets while every horizon satisfies
     //    exact sample conservation.
-    assert_eq!(rep_with_30s.diagnostics.dropped_stale_per_horizon.len(), 3);
-    assert_eq!(
-        rep_with_30s.diagnostics.dropped_stale_per_horizon[0],
-        h100.dropped_stale_samples
-    );
-    assert_eq!(
-        rep_with_30s.diagnostics.dropped_stale_per_horizon[1],
-        h500.dropped_stale_samples
-    );
-    assert_eq!(
-        rep_with_30s.diagnostics.dropped_stale_per_horizon[2],
-        h30s.dropped_stale_samples
-    );
     assert!(
         h30s.dropped_stale_samples > h500.dropped_stale_samples + 400,
         "expected 30s to drop hundreds more stale targets than 500ms: 30s={} vs 500ms={}",
@@ -2065,10 +2052,6 @@ fn mb_per_horizon_staleness_masks_preserve_short_horizons_on_sparse_venues() {
         "expected M1-excluded 30s horizon to report its stale drops, got {}",
         ex30.dropped_stale_samples
     );
-    assert_eq!(
-        rep_b_with_30s.diagnostics.dropped_stale_per_horizon[2],
-        ex30.dropped_stale_samples
-    );
 
     for h_ms in [100_u64, 500_u64] {
         let a = rep_b_short.horizon(h_ms).expect("base horizon");
@@ -2082,10 +2065,487 @@ fn mb_per_horizon_staleness_masks_preserve_short_horizons_on_sparse_venues() {
         );
     }
 
-    // Display output renders per-horizon valid and stale-dropped counts cleanly.
+    // Display output renders union labels (`any_h_stale=` / `any_h_tail=`) and per-horizon counts.
     let rendered = rep_b_with_30s.to_string();
+    assert!(rendered.contains("any_h_stale="));
+    assert!(rendered.contains("any_h_tail="));
+    assert!(!rendered.contains("stale_fwd="));
     assert!(rendered.contains("Horizon Coverage:"));
     assert!(rendered.contains("Excluded Horizons:"));
     assert!(rendered.contains("stale="));
     assert!(rendered.contains("stale_dropped="));
+}
+
+#[test]
+fn per_horizon_train_standardization_differs_when_feature_only_varies_in_30s_stale_window() {
+    // Sparse venue with 50s cycles (38s active quoting at 500ms cadence + 12s quiet stretch).
+    // With `max_quote_staleness_ms = 5_000`, samples at cycle offsets `[13_000ms, 19_500ms]` have
+    // `t + 30_000ms` landing in `[43_000ms, 49_500ms]`, where the last quote was at `37_600ms`
+    // (age 5_400..11_900ms > 5_000ms -> stale for 30_000ms, yet cleanly resolved for 100ms).
+    //
+    // Promise:
+    // - `obi_l1` is strictly 0.0 outside `[13_000ms, 19_500ms]` and varies inside it:
+    //   `constant_in_train` MUST be `true` for 30_000ms and `false` for 100ms.
+    // - `spread_bps` varies everywhere with a higher mean inside `[13_000ms, 19_500ms]`:
+    //   30_000ms MUST expose `train_standardization: Some(...)` with its own lower `train_mean`,
+    //   while 100ms (matching union Train) keeps `train_standardization: None` (omitted in JSON).
+    let mut rng = DetRng::new(0xF2_0030_5741);
+    let cycle_ns = 50_000 * NS_PER_MS;
+    let step_ns = 500 * NS_PER_MS;
+    let active_steps_per_cycle = 76usize;
+    let cycles = 40usize;
+    let mut events = Vec::with_capacity(cycles * active_steps_per_cycle * 2);
+    let mut mid_f = 65_000.0_f64;
+    let mut seq = 1u64;
+
+    for c in 0..cycles {
+        let cycle_start = BASE_WALL_NS + (c as i64) * cycle_ns;
+        for step in 0..active_steps_per_cycle {
+            let offset_ms = (step as i64) * 500;
+            let ts = cycle_start + (step as i64) * step_ns;
+            let in_30s_stale_window = (13_000..=19_500).contains(&offset_ms);
+
+            let s_obi = rng.next_normal().clamp(-2.5, 2.5);
+            let s_spd = rng.next_normal().clamp(-1.5, 1.5);
+            let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+
+            // `spread_bps` varies everywhere so 30_000ms stays active, with higher mean inside
+            // the 30s-stale window so Train means diverge cleanly between 100ms and 30_000ms.
+            let half_sp_bps = if in_30s_stale_window {
+                10.0 + 1.0 * s_spd
+            } else {
+                2.0 + 0.4 * s_spd
+            }
+            .max(0.5);
+            let half_sp_e8 =
+                ((mid_f * half_sp_bps / 10_000.0) * (SCALE as f64)).round() as i64;
+
+            // `obi_l1` is strictly 0.0 on all 30_000ms-valid rows and varies ONLY inside the
+            // 30_000ms-stale window.
+            let (bid_q, ask_q) = if in_30s_stale_window {
+                let obi = (s_obi / 3.0).clamp(-0.85, 0.85);
+                (
+                    ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64,
+                    ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64,
+                )
+            } else {
+                (10 * SCALE, 10 * SCALE)
+            };
+
+            events.push(make_bbo(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                mid_e8,
+                half_sp_e8.max(1),
+                bid_q.max(1),
+                ask_q.max(1),
+            ));
+            seq += 1;
+
+            let mid_100_f = mid_f * (1.0 + (2.0 * rng.next_normal()) / 10_000.0);
+            let mid_100_e8 = (mid_100_f * (SCALE as f64)).round() as i64;
+            events.push(make_bbo(
+                VenueId::GateFutures,
+                ts + 100 * NS_PER_MS,
+                seq,
+                mid_100_e8,
+                half_sp_e8.max(1),
+                10 * SCALE,
+                10 * SCALE,
+            ));
+            seq += 1;
+
+            mid_f = mid_100_f * (1.0 + (1.5 * rng.next_normal()) / 10_000.0);
+        }
+    }
+
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 500;
+    cfg.horizons_ms = vec![100, 30_000];
+    cfg.embargo_ms = Some(30_000);
+    cfg.max_quote_staleness_ms = 5_000;
+
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("per-horizon scaling report");
+    assert_eq!(report.horizons_ms, vec![100, 30_000]);
+    assert!(report.excluded_horizons.is_empty());
+
+    let h100 = report.horizon(100).expect("100ms horizon");
+    let h30s = report.horizon(30_000).expect("30s horizon");
+
+    // 1. 100ms retains the union Train baseline -> `train_standardization` is `None` (no JSON bloat),
+    //    and `obi_l1` is active (`constant_in_train == false`).
+    assert!(
+        h100.train_standardization.is_none(),
+        "100ms matches union Train baseline and must omit train_standardization"
+    );
+    let obi_union = report
+        .signals
+        .iter()
+        .find(|s| s.name == "obi_l1")
+        .expect("obi_l1 in union signals");
+    assert!(!obi_union.constant_in_train);
+    assert!(obi_union.train_std > 0.05);
+    let obi_100 = h100
+        .leaderboard
+        .iter()
+        .find(|s| s.name == "obi_l1")
+        .expect("obi_l1 in 100ms leaderboard");
+    assert!(
+        !obi_100.constant_in_train,
+        "obi_l1 must be active (constant_in_train=false) for 100ms"
+    );
+
+    // 2. 30_000ms has a distinct Train mask -> `train_standardization` is populated, and `obi_l1`
+    //    is strictly constant (`constant_in_train == true`, `train_std == 0.0`) on 30_000ms Train rows.
+    let std_30s = h30s
+        .train_standardization
+        .as_ref()
+        .expect("30_000ms must populate train_standardization when Train mask differs from union");
+    assert_eq!(std_30s.len(), report.signals.len());
+    let obi_std_30s = std_30s
+        .iter()
+        .find(|s| s.name == "obi_l1")
+        .expect("obi_l1 in 30_000ms train_standardization");
+    assert!(
+        obi_std_30s.constant_in_train,
+        "obi_l1 must be constant_in_train=true for 30_000ms"
+    );
+    assert_eq!(obi_std_30s.train_std, 0.0);
+    assert_eq!(obi_std_30s.train_mean, 0.0);
+
+    let obi_30s_lb = h30s
+        .leaderboard
+        .iter()
+        .find(|s| s.name == "obi_l1")
+        .expect("obi_l1 in 30_000ms leaderboard");
+    assert!(obi_30s_lb.constant_in_train);
+    assert_eq!(obi_30s_lb.test.pearson_ic, 0.0);
+    assert!(
+        !h30s.ridge.feature_weights.iter().any(|w| w.name == "obi_l1"),
+        "constant-in-30s-train obi_l1 must be excluded from 30_000ms ridge weights"
+    );
+
+    // 3. `spread_bps` Train mean diverges cleanly between union baseline (includes 20bps stale
+    //    window) and 30_000ms Train rows (only ~4bps non-stale rows).
+    let spd_union = report
+        .signals
+        .iter()
+        .find(|s| s.name == "spread_bps")
+        .expect("spread_bps in union signals");
+    let spd_30s = std_30s
+        .iter()
+        .find(|s| s.name == "spread_bps")
+        .expect("spread_bps in 30_000ms train_standardization");
+    assert!(!spd_30s.constant_in_train);
+    assert!(
+        spd_union.train_mean > spd_30s.train_mean + 2.0,
+        "expected union spread_bps mean ({:.3}) to exceed 30s-only mean ({:.3}) by >2 bps",
+        spd_union.train_mean,
+        spd_30s.train_mean
+    );
+
+    // 4. JSON serialization omits `train_standardization` on 100ms, preserves it on 30_000ms, and
+    //    round-trips cleanly.
+    let raw_json = report.to_json_pretty().expect("serialize report");
+    let json_val: serde_json::Value = serde_json::from_str(&raw_json).expect("parse json value");
+    let horizons_json = json_val["horizons"].as_array().expect("horizons array");
+    assert!(
+        horizons_json[0].get("train_standardization").is_none(),
+        "100ms JSON must omit train_standardization"
+    );
+    assert!(
+        horizons_json[1].get("train_standardization").is_some(),
+        "30_000ms JSON must include train_standardization"
+    );
+    let round_tripped: SignalMineReport =
+        serde_json::from_str(&raw_json).expect("round-trip deserialize");
+    assert_eq!(round_tripped.horizons_ms, report.horizons_ms);
+    assert!(
+        round_tripped
+            .horizon(100)
+            .unwrap()
+            .train_standardization
+            .is_none()
+    );
+    let rt_std_30s = round_tripped
+        .horizon(30_000)
+        .unwrap()
+        .train_standardization
+        .as_ref()
+        .expect("round-tripped 30_000ms train_standardization");
+    assert_eq!(rt_std_30s.len(), std_30s.len());
+    for (a, b) in rt_std_30s.iter().zip(std_30s.iter()) {
+        assert_eq!(a.name, b.name);
+        assert_eq!(a.constant_in_train, b.constant_in_train);
+        assert!((a.train_mean - b.train_mean).abs() < 1e-12);
+        assert!((a.train_std - b.train_std).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn excluded_horizon_preserves_exact_sample_conservation_in_report_and_json() {
+    let assert_all_horizons_conserve_samples = |report: &SignalMineReport, label: &str| {
+        let total = report.diagnostics.total_samples_captured;
+        for hr in &report.horizons {
+            let accounted = hr.valid_samples
+                + (hr.dropped_embargo_samples as usize)
+                + (hr.dropped_stale_samples as usize)
+                + (hr.dropped_tail_samples as usize);
+            assert_eq!(
+                accounted, total,
+                "{label}: evaluated horizon {}ms conservation mismatch ({accounted} != {total})",
+                hr.horizon_ms
+            );
+        }
+        for ex in &report.excluded_horizons {
+            let accounted = ex.valid_samples
+                + (ex.dropped_embargo_samples as usize)
+                + (ex.dropped_stale_samples as usize)
+                + (ex.dropped_tail_samples as usize);
+            assert_eq!(
+                accounted, total,
+                "{label}: excluded horizon {}ms conservation mismatch ({accounted} != {total})",
+                ex.horizon_ms
+            );
+        }
+    };
+
+    // Part A: M1-excluded 30_000ms horizon with non-zero valid, stale, tail, AND embargo drops.
+    {
+        let mut rng = DetRng::new(0xF4_0001_AABB);
+        let cycle_ns = 50_000 * NS_PER_MS;
+        let step_ns = 500 * NS_PER_MS;
+        let mut events = Vec::new();
+        let mut mid_f = 65_000.0_f64;
+        let mut seq = 1u64;
+
+        for c in 0..8_i64 {
+            let cycle_start = BASE_WALL_NS + c * cycle_ns;
+            for step in 0..76_i64 {
+                let ts = cycle_start + step * step_ns;
+                let s1 = rng.next_normal().clamp(-2.0, 2.0);
+                let obi = (s1 / 3.0).clamp(-0.8, 0.8);
+                let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+                let half_sp = ((mid_f * 0.0002) * (SCALE as f64)).round() as i64;
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts,
+                    seq,
+                    mid_e8,
+                    half_sp.max(1),
+                    ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64,
+                    ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64,
+                ));
+                seq += 1;
+                mid_f *= 1.0 + (2.0 * rng.next_normal()) / 10_000.0;
+                let mid_100_e8 = (mid_f * (SCALE as f64)).round() as i64;
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts + 100 * NS_PER_MS,
+                    seq,
+                    mid_100_e8,
+                    half_sp.max(1),
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+                seq += 1;
+            }
+        }
+
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+        cfg.sample_ms = 500;
+        cfg.horizons_ms = vec![100, 500, 30_000];
+        cfg.embargo_ms = Some(30_000);
+        cfg.max_quote_staleness_ms = 5_000;
+        let mut miner = SignalMiner::new(cfg).expect("valid config");
+        for ev in &events {
+            miner.on_event(ev);
+        }
+        let report = miner.finalize().expect("report with M1-excluded 30s");
+        assert_eq!(report.excluded_horizons.len(), 1);
+        let ex = &report.excluded_horizons[0];
+        assert_eq!(ex.horizon_ms, 30_000);
+        assert!(ex.valid_samples > 0);
+        assert!(ex.dropped_stale_samples > 0);
+        assert!(ex.dropped_tail_samples > 0);
+        assert!(ex.dropped_embargo_samples > 0);
+        assert_all_horizons_conserve_samples(&report, "M1-excluded in-memory");
+
+        let json = report.to_json_pretty().expect("serialize M1-excluded");
+        let parsed: SignalMineReport = serde_json::from_str(&json).expect("deserialize");
+        assert_all_horizons_conserve_samples(&parsed, "M1-excluded JSON round-trip");
+    }
+
+    // Part B: Zero-active-feature-excluded 30_000ms horizon (all features constant on 30_000ms
+    // Train rows while `obi_l5` varies strictly inside the 30_000ms-stale window `[13s, 19.5s]`).
+    {
+        let cycle_ns = 50_000 * NS_PER_MS;
+        let step_ns = 500 * NS_PER_MS;
+        let mid_e8 = 65_000 * SCALE;
+        let mut events = Vec::new();
+        let mut seq = 1u64;
+
+        for c in 0..40_i64 {
+            let cycle_start = BASE_WALL_NS + c * cycle_ns;
+            for step in 0..76_i64 {
+                let offset_ms = step * 500;
+                let ts = cycle_start + step * step_ns;
+                let in_30s_stale = (13_000..=19_500).contains(&offset_ms);
+                // Keep L1 BBO constant everywhere so obi_l1, microprice, spread, vol, quote_imb
+                // are strictly constant; vary only L2 depth (`obi_l5`) inside the 30s-stale window.
+                let (l2_bid_q, l2_ask_q) = if in_30s_stale {
+                    if (c + step) % 2 == 0 {
+                        (40 * SCALE, 5 * SCALE)
+                    } else {
+                        (5 * SCALE, 40 * SCALE)
+                    }
+                } else {
+                    (20 * SCALE, 20 * SCALE)
+                };
+                events.push(make_book_snapshot(
+                    VenueId::GateFutures,
+                    ts,
+                    seq,
+                    vec![
+                        BookLevel::new(mid_e8 - 10 * SCALE, 10 * SCALE),
+                        BookLevel::new(mid_e8 - 20 * SCALE, l2_bid_q),
+                    ],
+                    vec![
+                        BookLevel::new(mid_e8 + 10 * SCALE, 10 * SCALE),
+                        BookLevel::new(mid_e8 + 20 * SCALE, l2_ask_q),
+                    ],
+                ));
+                seq += 1;
+                events.push(make_book_snapshot(
+                    VenueId::GateFutures,
+                    ts + 100 * NS_PER_MS,
+                    seq,
+                    vec![
+                        BookLevel::new(mid_e8 - 10 * SCALE, 10 * SCALE),
+                        BookLevel::new(mid_e8 - 20 * SCALE, 20 * SCALE),
+                    ],
+                    vec![
+                        BookLevel::new(mid_e8 + 10 * SCALE, 10 * SCALE),
+                        BookLevel::new(mid_e8 + 20 * SCALE, 20 * SCALE),
+                    ],
+                ));
+                seq += 1;
+            }
+        }
+
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+        cfg.sample_ms = 500;
+        cfg.horizons_ms = vec![100, 30_000];
+        cfg.embargo_ms = Some(30_000);
+        cfg.max_quote_staleness_ms = 5_000;
+        let mut miner = SignalMiner::new(cfg).expect("valid config");
+        for ev in &events {
+            miner.on_event(ev);
+        }
+        let report = miner
+            .finalize()
+            .expect("report with no-active-feature-excluded 30s");
+        assert_eq!(report.horizons_ms, vec![100]);
+        assert_eq!(report.excluded_horizons.len(), 1);
+        let ex = &report.excluded_horizons[0];
+        assert_eq!(ex.horizon_ms, 30_000);
+        assert_eq!(ex.required, 0);
+        assert!(ex.reason.contains("no active non-constant features"));
+        assert!(ex.valid_samples > 0);
+        assert!(ex.dropped_stale_samples > 0);
+        assert!(ex.dropped_tail_samples > 0);
+        assert!(ex.dropped_embargo_samples > 0);
+        assert_all_horizons_conserve_samples(&report, "no-active-features in-memory");
+
+        let json = report.to_json_pretty().expect("serialize");
+        let parsed: SignalMineReport = serde_json::from_str(&json).expect("deserialize");
+        assert_all_horizons_conserve_samples(&parsed, "no-active-features JSON round-trip");
+    }
+}
+
+#[test]
+fn dense_venue_short_horizons_retain_more_test_tail_rows_without_staleness() {
+    // Dense continuous venue (1_600 steps at 250ms = 400s, zero gaps, zero stale quotes).
+    // Use `embargo_ms = 5_250 > max_h (5_000)` so every horizon resolves strictly before the
+    // split cutoffs (`resolve_ts_ns < val_start_cut_ns`) and differs ONLY in OOS Test tail rows.
+    // Promise:
+    // 1. Zero stale drops globally and per-horizon.
+    // 2. Short horizons retain strictly more OOS Test tail rows (and fewer tail drops) than long
+    //    horizons, with exact conservation across every horizon.
+    // 3. Train and Val row sets match the union baseline for all horizons, so
+    //    `train_standardization` stays `None` for every horizon (no JSON bloat on dense venues).
+    let events = generate_planted_weak_signal_stream(1_600, 0xD35E_2026);
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![250, 1_000, 5_000];
+    cfg.embargo_ms = Some(5_250);
+    cfg.max_quote_staleness_ms = 5_000;
+
+    let mut miner = SignalMiner::new(cfg).expect("valid dense config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("dense venue report");
+
+    assert_eq!(report.horizons_ms, vec![250, 1_000, 5_000]);
+    assert!(report.excluded_horizons.is_empty());
+    assert_eq!(report.diagnostics.dropped_stale_target_samples, 0);
+
+    let h250 = report.horizon(250).expect("250ms");
+    let h1000 = report.horizon(1_000).expect("1000ms");
+    let h5000 = report.horizon(5_000).expect("5000ms");
+
+    for hr in [h250, h1000, h5000] {
+        assert_eq!(hr.dropped_stale_samples, 0);
+        assert!(
+            hr.train_standardization.is_none(),
+            "dense venue horizon {}ms shares union Train rows and must not emit train_standardization",
+            hr.horizon_ms
+        );
+        assert_eq!(hr.ridge.train.samples, report.splits.train_samples);
+        assert_eq!(hr.ridge.val.samples, report.splits.val_samples);
+        let accounted = hr.valid_samples
+            + (hr.dropped_embargo_samples as usize)
+            + (hr.dropped_stale_samples as usize)
+            + (hr.dropped_tail_samples as usize);
+        assert_eq!(accounted, report.diagnostics.total_samples_captured);
+    }
+
+    // Shorter horizons retain strictly more Test tail rows than longer horizons.
+    assert!(
+        h250.ridge.test.samples > h1000.ridge.test.samples
+            && h1000.ridge.test.samples > h5000.ridge.test.samples,
+        "expected test sample counts 250ms ({}) > 1000ms ({}) > 5000ms ({})",
+        h250.ridge.test.samples,
+        h1000.ridge.test.samples,
+        h5000.ridge.test.samples
+    );
+    assert!(
+        h250.dropped_tail_samples < h1000.dropped_tail_samples
+            && h1000.dropped_tail_samples < h5000.dropped_tail_samples,
+        "expected tail drops 250ms ({}) < 1000ms ({}) < 5000ms ({})",
+        h250.dropped_tail_samples,
+        h1000.dropped_tail_samples,
+        h5000.dropped_tail_samples
+    );
+    assert_eq!(
+        h250.ridge.test.samples - h5000.ridge.test.samples,
+        (h5000.dropped_tail_samples - h250.dropped_tail_samples) as usize,
+        "extra Test rows retained by 250ms vs 5000ms must equal the difference in tail drops"
+    );
+    assert_eq!(
+        report.diagnostics.dropped_tail_samples,
+        h5000.dropped_tail_samples as usize,
+        "union any-horizon tail drops should equal the longest horizon's tail drops on a dense venue"
+    );
+
+    let rendered = report.to_string();
+    assert!(rendered.contains("any_h_tail="));
+    assert!(rendered.contains("any_h_stale="));
+    assert!(!rendered.contains("stale_fwd="));
 }
