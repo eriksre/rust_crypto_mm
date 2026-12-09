@@ -10,11 +10,11 @@ use mm_telemetry::control_plane::RetryPolicy;
 use mm_telemetry::schema::TELEMETRY_MAX_BYTES;
 use mm_telemetry::{
     ApiToken, ControlPlaneEndpoint, MarkoutSide, MarkoutSummary, PublishError, RiskState,
-    TelemetryConfig, TelemetryPublisher, TelemetryRecord, VenueSnapshot,
+    TelemetryBatch, TelemetryConfig, TelemetryPublisher, TelemetryRecord, VenueSnapshot,
 };
 use serde_json::Value;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 const TOKEN: &str = "test-token-0123456789abcdef";
 
@@ -109,8 +109,34 @@ fn risk() -> RiskState {
     }
 }
 
-fn ok_response() -> ResponseTemplate {
-    ResponseTemplate::new(200).set_body_json(serde_json::json!({ "ok": true }))
+/// Local implementation of the Worker's success contract (`handlePostTelemetry`): HTTP 200 with
+/// `{ ok: true, ingested: { snapshots, markouts, risk } }` counting the rows it received.
+#[derive(Clone)]
+struct Ingests {
+    delay: Duration,
+}
+
+impl Respond for Ingests {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let body: Value = serde_json::from_slice(&request.body).expect("request body is JSON");
+        let rows = |k: &str| body[k].as_array().map_or(0, Vec::len);
+        ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({
+                "ok": true,
+                "ingested": {
+                    "snapshots": rows("snapshots"),
+                    "markouts": rows("markouts"),
+                    "risk": rows("risk"),
+                },
+            }))
+            .set_delay(self.delay)
+    }
+}
+
+fn ok_response() -> Ingests {
+    Ingests {
+        delay: Duration::ZERO,
+    }
 }
 
 fn keys(v: &Value) -> BTreeSet<String> {
@@ -226,7 +252,9 @@ async fn hung_worker_times_out_retries_then_counts_loss_while_producers_stay_unb
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/telemetry"))
-        .respond_with(ok_response().set_delay(Duration::from_secs(30)))
+        .respond_with(Ingests {
+            delay: Duration::from_secs(30),
+        })
         .mount(&server)
         .await;
 
@@ -412,4 +440,109 @@ async fn oversized_batches_are_split_under_worker_body_limit() {
             r.body.len()
         );
     }
+}
+
+#[tokio::test]
+async fn a_2xx_that_is_not_the_worker_is_a_failed_batch_not_a_delivery() {
+    let server = MockServer::start().await;
+    // E.g. an access-login page or a misrouted URL answering 200 with HTML.
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>Sign in</html>"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let publisher = TelemetryPublisher::spawn(config(&server)).unwrap();
+    publisher.try_publish(snapshot(1)).unwrap();
+    publisher.try_publish(risk()).unwrap();
+    let stats = publisher.shutdown(Duration::from_secs(5)).await;
+    assert_eq!(
+        (stats.sent_records, stats.lost_records, stats.failed_batches),
+        (0, 2, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_worker_confirming_fewer_rows_than_sent_is_a_failed_batch() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "ok": true, "ingested": { "snapshots": 1, "markouts": 0, "risk": 0 }
+        })))
+        .mount(&server)
+        .await;
+
+    let publisher = TelemetryPublisher::spawn(config(&server)).unwrap();
+    publisher.try_publish(snapshot(1)).unwrap();
+    publisher.try_publish(snapshot(2)).unwrap();
+    let stats = publisher.shutdown(Duration::from_secs(5)).await;
+    assert_eq!((stats.sent_records, stats.lost_records), (0, 2));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shutdown_deadline_accounts_every_record_exactly_once() {
+    // Responses land right around the deadline, so some shutdowns abort a sender that is
+    // finishing a POST on another worker thread.
+    for delay_ms in [80u64, 95, 100, 105, 120] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(Ingests {
+                delay: Duration::from_millis(delay_ms),
+            })
+            .mount(&server)
+            .await;
+        let mut cfg = config(&server);
+        cfg.linger = Duration::ZERO;
+        let publisher = TelemetryPublisher::spawn(cfg).unwrap();
+        for i in 1..=5 {
+            publisher.try_publish(snapshot(i)).unwrap();
+        }
+        let stats = publisher.shutdown(Duration::from_millis(100)).await;
+        assert_eq!(stats.enqueued, 5);
+        assert_eq!(
+            stats.sent_records + stats.lost_records,
+            stats.enqueued,
+            "delay {delay_ms}ms: {stats:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_retry_policy_or_timeout_that_cannot_send_is_rejected_at_start() {
+    let server = MockServer::start().await;
+    let mut cfg = config(&server);
+    cfg.retry.max_attempts = 0;
+    assert!(TelemetryPublisher::spawn(cfg).is_err());
+
+    let mut cfg = config(&server);
+    cfg.http_timeout = Duration::ZERO;
+    assert!(TelemetryPublisher::spawn(cfg).is_err());
+}
+
+#[test]
+fn splitting_a_batch_always_leaves_two_non_empty_halves_in_order() {
+    let batch = |s: usize, m: usize, r: usize| {
+        let mut b = TelemetryBatch::default();
+        for i in 0..s {
+            b.push(snapshot(i as i64 + 1).into());
+        }
+        for _ in 0..m {
+            b.push(markout().into());
+        }
+        for _ in 0..r {
+            b.push(risk().into());
+        }
+        b
+    };
+    let lens = |b: &TelemetryBatch| (b.snapshots.len(), b.markouts.len(), b.risk.len());
+
+    // One record per array: halving each array separately would leave the first half empty.
+    let (first, second) = batch(1, 0, 1).split_in_half();
+    assert_eq!((lens(&first), lens(&second)), ((1, 0, 0), (0, 0, 1)));
+    let (first, second) = batch(1, 1, 1).split_in_half();
+    assert_eq!((lens(&first), lens(&second)), ((1, 1, 0), (0, 0, 1)));
+    let (first, second) = batch(5, 0, 0).split_in_half();
+    assert_eq!((lens(&first), lens(&second)), ((3, 0, 0), (2, 0, 0)));
+    assert_eq!(first.snapshots[0].ts_ms, 1, "records keep their order");
+    assert_eq!(second.snapshots[0].ts_ms, 4);
 }

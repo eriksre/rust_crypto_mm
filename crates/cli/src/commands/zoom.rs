@@ -52,32 +52,37 @@ pub struct ZoomArgs {
     #[arg(long, requires = "around_ns")]
     pub window_ms: Option<u64>,
 
-    /// Silence on one (venue, symbol) stream counted as a stall (gap >= this).
-    #[arg(long, default_value_t = 1_000)]
+    /// Silence on one (venue, symbol) book/trade stream counted as a stall (gap >= this).
+    #[arg(long, default_value_t = 1_000, requires = "anomalies")]
     pub stall_ms: u64,
 
     /// Mid move (bps) within --move-window-ms that counts as a sharp move.
-    #[arg(long, default_value_t = 5.0)]
+    #[arg(long, default_value_t = 5.0, requires = "anomalies")]
     pub move_bps: f64,
 
     /// Trailing window for sharp-move detection.
-    #[arg(long, default_value_t = 500)]
+    #[arg(long, default_value_t = 500, requires = "anomalies")]
     pub move_window_ms: u64,
 
     /// How long after the first mover other venues still count as followers.
-    #[arg(long, default_value_t = 500)]
+    #[arg(long, default_value_t = 500, requires = "anomalies")]
     pub follow_window_ms: u64,
 
     /// Entries kept per ranked anomaly list.
-    #[arg(long, default_value_t = 20)]
+    #[arg(long, default_value_t = 20, requires = "anomalies")]
     pub top_k: usize,
 
     /// Quotes older than this are ignored for crossed books and moves.
-    #[arg(long, default_value_t = 2_000)]
+    #[arg(long, default_value_t = 2_000, requires = "anomalies")]
     pub max_stale_ms: u64,
 
+    /// Events are scanned in wire order after waiting this long for later-written, earlier-stamped
+    /// events from other venues' tasks; anything later is dropped and counted.
+    #[arg(long, default_value_t = 250, requires = "anomalies")]
+    pub reorder_ms: u64,
+
     /// Maximum tape rows.
-    #[arg(long, default_value_t = 200)]
+    #[arg(long, default_value_t = 200, conflicts_with = "anomalies")]
     pub limit: usize,
 
     /// Emit machine-readable JSON instead of tables.
@@ -85,7 +90,14 @@ pub struct ZoomArgs {
     pub json: bool,
 }
 
-pub fn run(args: ZoomArgs) -> Result<()> {
+/// Decoding and scanning are synchronous zstd + CPU work, so they run on Tokio's blocking pool.
+pub async fn run(args: ZoomArgs) -> Result<()> {
+    tokio::task::spawn_blocking(move || run_blocking(args))
+        .await
+        .context("mm zoom worker thread panicked")?
+}
+
+fn run_blocking(args: ZoomArgs) -> Result<()> {
     let recording = Recording::open(&args.input)
         .with_context(|| format!("failed to open recording {}", args.input.display()))?;
     let symbol = args
@@ -112,6 +124,7 @@ pub fn run(args: ZoomArgs) -> Result<()> {
             move_window_ms: args.move_window_ms,
             follow_window_ms: args.follow_window_ms,
             max_stale_ms: args.max_stale_ms,
+            reorder_window_ms: args.reorder_ms,
         };
         let report = scan_anomalies(&recording, &filter, cfg)
             .with_context(|| format!("anomaly scan of {} failed", args.input.display()))?;
@@ -264,6 +277,9 @@ fn print_stream_footer(stream: &StreamStats) {
             ms(REORDER_GUARD_NS)
         );
     }
+    if stream.stopped_by_consumer {
+        println!("stopped reading at the row limit (later events not decoded)");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -302,8 +318,14 @@ fn print_tape(args: &ZoomArgs, tape: &WindowTape) {
             opt(row.delta_prev_ns, |v| format!("{:+.3}", us(v))),
             opt(row.exch_ts_ns, |v| v.to_string()),
             opt(row.skew_ns, |v| format!("{:+.3}", ms(v))),
-            opt(row.parse_ns, |v| format!("{:.3}", us(v as i64))),
-            opt(row.dedup_ns, |v| format!("{:.3}", us(v as i64))),
+            opt(row.parse_ns, |v| format!(
+                "{:.3}",
+                v as f64 / NS_PER_US as f64
+            )),
+            opt(row.dedup_ns, |v| format!(
+                "{:.3}",
+                v as f64 / NS_PER_US as f64
+            )),
             row.conn_id,
             row.venue.as_str(),
             row.symbol,
@@ -327,15 +349,21 @@ fn print_anomalies(args: &ZoomArgs, r: &AnomalyReport) {
     println!("=== Microscope anomalies: {} ===", args.input.display());
     if let (Some(first), Some(last)) = (s.first_ns, s.last_ns) {
         println!(
-            "span {first} .. {last} ns ({:.3}s) | status events {} | invalid quotes {}",
+            "span {first} .. {last} ns ({:.3}s) | status events {} (feed resets {}) | invalid quotes {} | unseeded L2 deltas {}",
             (last - first) as f64 / 1e9,
             s.status_events,
-            s.invalid_quotes
+            s.feed_resets,
+            s.invalid_quotes,
+            s.unseeded_book_deltas
         );
     }
     println!(
         "missing stamps: parse {} | dedup {} | exchange ts {} | move-window overflows {}",
         s.missing_parse_ts, s.missing_dedup_ts, s.missing_exchange_ts, s.move_window_overflows
+    );
+    println!(
+        "wire-order scan (reorder window {}ms): late events dropped {} | early releases (buffer full) {}",
+        r.config.reorder_window_ms, s.late_events, s.reorder_overflows
     );
     print_stream_footer(&s.stream);
 

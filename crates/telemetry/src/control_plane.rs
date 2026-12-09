@@ -15,7 +15,10 @@ pub const MIN_TOKEN_LEN: usize = 16;
 /// Worker rejects supplied bearer tokens longer than this.
 pub const MAX_TOKEN_LEN: usize = 512;
 /// Upper bound on how much of an error response body is kept for logs.
-const MAX_ERROR_BODY_CHARS: usize = 512;
+pub const MAX_ERROR_BODY_CHARS: usize = 512;
+/// Upper bound on response bytes read from the Worker; its JSON replies are a few hundred bytes,
+/// so anything longer is a proxy or error page and only its head is kept.
+pub const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ControlPlaneConfigError {
@@ -27,8 +30,15 @@ pub enum ControlPlaneConfigError {
     TokenLength(usize),
     #[error("{API_TOKEN_ENV} must be printable ASCII without whitespace")]
     TokenCharset,
+    /// `url` is redacted: credentials, query and fragment never reach logs or stderr.
     #[error("invalid control-plane URL '{url}': {reason}")]
     InvalidUrl { url: String, reason: String },
+    #[error("control-plane HTTP timeout must be > 0")]
+    ZeroTimeout,
+    #[error("invalid control-plane retry policy: {0}")]
+    InvalidRetry(String),
+    #[error("failed to build control-plane HTTP client: {0}")]
+    HttpClient(#[from] reqwest::Error),
 }
 
 /// Bearer token for the control plane. `Debug` never prints the secret.
@@ -82,7 +92,7 @@ pub struct ControlPlaneEndpoint {
 impl ControlPlaneEndpoint {
     pub fn parse(raw: &str) -> Result<Self, ControlPlaneConfigError> {
         let invalid = |reason: &str| ControlPlaneConfigError::InvalidUrl {
-            url: raw.to_string(),
+            url: redact_url(raw),
             reason: reason.to_string(),
         };
         let url = Url::parse(raw.trim()).map_err(|e| invalid(&e.to_string()))?;
@@ -133,6 +143,29 @@ impl ControlPlaneEndpoint {
     }
 }
 
+/// A rejected URL as it may appear in errors: userinfo, query and fragment removed. Whatever is
+/// left is shown only if it no longer contains `@`, `?` or `#` (e.g. `user:pw@host` without a
+/// scheme parses with the secret in its path).
+fn redact_url(raw: &str) -> String {
+    let raw = raw.trim();
+    let shown = match Url::parse(raw) {
+        Ok(mut url) if !url.cannot_be_a_base() => {
+            url.set_query(None);
+            url.set_fragment(None);
+            // Both only fail for host-less URLs, which carry no userinfo to remove.
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            url.to_string()
+        }
+        _ => raw.to_string(),
+    };
+    if shown.contains(['@', '?', '#']) {
+        "<redacted: URL with credentials, query or fragment>".to_string()
+    } else {
+        truncate_chars(&shown, 256)
+    }
+}
+
 /// Bounded exponential backoff with equal jitter for transient failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
@@ -143,6 +176,22 @@ pub struct RetryPolicy {
 }
 
 impl RetryPolicy {
+    /// `max_attempts >= 1` and `initial_backoff <= max_backoff`.
+    pub fn validate(&self) -> Result<(), ControlPlaneConfigError> {
+        if self.max_attempts == 0 {
+            return Err(ControlPlaneConfigError::InvalidRetry(
+                "max_attempts must be >= 1".to_string(),
+            ));
+        }
+        if self.initial_backoff > self.max_backoff {
+            return Err(ControlPlaneConfigError::InvalidRetry(format!(
+                "initial_backoff {:?} exceeds max_backoff {:?}",
+                self.initial_backoff, self.max_backoff
+            )));
+        }
+        Ok(())
+    }
+
     /// Sleep before retry number `attempt` (1-based count of failures so far):
     /// `min(initial * 2^(attempt-1), max)`, jittered uniformly into `[d/2, d]`.
     fn backoff(&self, attempt: u32) -> Duration {
@@ -166,6 +215,7 @@ fn jitter_unit() -> f64 {
 pub struct PostSuccess {
     pub status: u16,
     pub attempts: u32,
+    /// At most [`MAX_RESPONSE_BYTES`] of the response, lossily decoded as UTF-8.
     pub body: String,
 }
 
@@ -186,25 +236,33 @@ pub enum PostError {
         attempts: u32,
         last_error: String,
     },
+    /// Nothing was sent: the retry policy or the request itself is invalid.
+    #[error("{op}: request not sent: {reason}")]
+    InvalidRequest { op: &'static str, reason: String },
 }
 
 impl PostError {
     pub fn attempts(&self) -> u32 {
         match self {
             Self::Rejected { attempts, .. } | Self::Exhausted { attempts, .. } => *attempts,
+            Self::InvalidRequest { .. } => 0,
         }
     }
 }
 
 /// Builds the shared HTTP client: explicit total + connect timeouts and no redirects (a redirected
 /// `POST` is a misconfiguration and must not silently re-send the bearer token elsewhere).
-pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+/// `timeout` covers connect through the last response byte and must be non-zero.
+pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, ControlPlaneConfigError> {
+    if timeout.is_zero() {
+        return Err(ControlPlaneConfigError::ZeroTimeout);
+    }
+    Ok(reqwest::Client::builder()
         .timeout(timeout)
         .connect_timeout(timeout.min(Duration::from_secs(5)))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(concat!("mm-telemetry/", env!("CARGO_PKG_VERSION")))
-        .build()
+        .build()?)
 }
 
 fn is_transient(status: StatusCode) -> bool {
@@ -213,43 +271,68 @@ fn is_transient(status: StatusCode) -> bool {
         || status == StatusCode::REQUEST_TIMEOUT
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
+/// `s` cut to at most `max` chars, marked with `…` when cut.
+pub fn truncate_chars(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((idx, _)) => format!("{}…", &s[..idx]),
         None => s.to_string(),
     }
 }
 
+/// Reads at most [`MAX_RESPONSE_BYTES`] of the body (stopping there), as lossy UTF-8.
+async fn read_bounded_body(resp: &mut reqwest::Response) -> String {
+    let mut body: Vec<u8> = Vec::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                let room = MAX_RESPONSE_BYTES - body.len();
+                if chunk.len() >= room {
+                    body.extend_from_slice(&chunk[..room]);
+                    let mut text = String::from_utf8_lossy(&body).into_owned();
+                    text.push_str("…<truncated>");
+                    return text;
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(None) => return String::from_utf8_lossy(&body).into_owned(),
+            Err(e) => return format!("<unreadable response body: {e}>"),
+        }
+    }
+}
+
 /// `POST`s a JSON body with bearer auth, retrying only transient failures (timeouts, connect
 /// errors, `408`, `429`, `5xx`) under `policy`. Every retry is logged with the operation, attempt,
-/// reason and sleep; the token is never logged.
+/// reason and sleep; the token is never logged. The body is shared, not copied, across attempts.
 pub async fn post_json(
     client: &reqwest::Client,
     url: &Url,
     token: &ApiToken,
-    body: &[u8],
+    body: Vec<u8>,
     policy: RetryPolicy,
     op: &'static str,
 ) -> Result<PostSuccess, PostError> {
-    let max_attempts = policy.max_attempts.max(1);
+    let invalid = |reason: String| PostError::InvalidRequest { op, reason };
+    policy.validate().map_err(|e| invalid(e.to_string()))?;
+    let request = client
+        .post(url.clone())
+        .header(reqwest::header::AUTHORIZATION, token.bearer())
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body)
+        .build()
+        .map_err(|e| invalid(format!("cannot build request: {e}")))?;
+    let max_attempts = policy.max_attempts;
     let mut attempt: u32 = 0;
     loop {
         attempt += 1;
-        let result = client
-            .post(url.clone())
-            .header(reqwest::header::AUTHORIZATION, token.bearer())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.to_vec())
-            .send()
-            .await;
+        let this_attempt = request
+            .try_clone()
+            .expect("an in-memory body is always cloneable");
+        let result = client.execute(this_attempt).await;
 
         let reason = match result {
-            Ok(resp) => {
+            Ok(mut resp) => {
                 let status = resp.status();
-                let text = resp
-                    .text()
-                    .await
-                    .unwrap_or_else(|e| format!("<unreadable response body: {e}>"));
+                let text = read_bounded_body(&mut resp).await;
                 if status.is_success() {
                     return Ok(PostSuccess {
                         status: status.as_u16(),
@@ -323,6 +406,53 @@ mod tests {
                 "{bad} must be rejected"
             );
         }
+    }
+
+    #[test]
+    fn rejected_urls_never_echo_credentials_query_or_fragment() {
+        for (raw, secret) in [
+            ("https://user:pw-secret@mm.example.workers.dev", "pw-secret"),
+            (
+                "https://mm.example.workers.dev/?token=qs-secret",
+                "qs-secret",
+            ),
+            ("https://mm.example.workers.dev/#frag-secret", "frag-secret"),
+            (
+                "http://u:pw2-secret@mm.example.workers.dev/?k=v",
+                "pw2-secret",
+            ),
+            ("user:raw-secret@mm.example.workers.dev", "raw-secret"),
+            ("not a url ?token=sp-secret", "sp-secret"),
+        ] {
+            let err = ControlPlaneEndpoint::parse(raw).expect_err(raw);
+            let shown = format!("{err} {err:?}");
+            assert!(!shown.contains(secret), "{raw} leaked into: {shown}");
+        }
+        // Without secrets the URL stays visible so the operator can see what was wrong.
+        let err = ControlPlaneEndpoint::parse("https://mm.example.workers.dev/api/telemetry")
+            .expect_err("path");
+        assert!(
+            err.to_string()
+                .contains("mm.example.workers.dev/api/telemetry"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn retry_policy_and_timeout_must_allow_a_request() {
+        let p = RetryPolicy {
+            max_attempts: 0,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(2),
+        };
+        assert!(matches!(
+            p.validate(),
+            Err(ControlPlaneConfigError::InvalidRetry(_))
+        ));
+        assert!(matches!(
+            build_http_client(Duration::ZERO),
+            Err(ControlPlaneConfigError::ZeroTimeout)
+        ));
     }
 
     #[test]

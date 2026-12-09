@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use url::Url;
 
 use crate::control_plane::{
-    ApiToken, ControlPlaneEndpoint, PostError, RetryPolicy, build_http_client, post_json,
+    ApiToken, ControlPlaneConfigError, ControlPlaneEndpoint, MAX_ERROR_BODY_CHARS, PostError,
+    RetryPolicy, build_http_client, post_json, truncate_chars,
 };
 use crate::schema::{TELEMETRY_MAX_BYTES, TelemetryBatch, TelemetryRecord};
 
@@ -69,8 +70,8 @@ pub enum PublishError {
 pub enum PublisherStartError {
     #[error("telemetry queue_capacity must be >= 1")]
     ZeroCapacity,
-    #[error("failed to build telemetry HTTP client: {0}")]
-    HttpClient(#[from] reqwest::Error),
+    #[error(transparent)]
+    Config(#[from] ControlPlaneConfigError),
 }
 
 /// Point-in-time publisher counters. Every record handed to `try_publish` ends up in exactly one
@@ -137,6 +138,7 @@ impl TelemetryPublisher {
         if cfg.queue_capacity == 0 {
             return Err(PublisherStartError::ZeroCapacity);
         }
+        cfg.retry.validate()?;
         let client = build_http_client(cfg.http_timeout)?;
         let (tx, rx) = mpsc::channel(cfg.queue_capacity);
         let counters = Arc::new(Counters::default());
@@ -185,20 +187,30 @@ impl TelemetryPublisher {
     /// Closes the queue, lets the sender flush what is queued, and waits at most `deadline`.
     /// Anything still unsent when the deadline hits is aborted and counted in `lost_records`.
     pub async fn shutdown(self, deadline: Duration) -> PublisherStats {
-        let Self { tx, counters, task } = self;
+        let Self {
+            tx,
+            counters,
+            mut task,
+        } = self;
         drop(tx);
-        let abort = task.abort_handle();
-        match tokio::time::timeout(deadline, task).await {
+        match tokio::time::timeout(deadline, &mut task).await {
             Ok(Ok(())) => {}
             Ok(Err(join_err)) => {
                 tracing::error!(error = %join_err, "telemetry sender task failed");
             }
             Err(_) => {
-                abort.abort();
                 tracing::warn!(
                     deadline_ms = deadline.as_millis() as u64,
                     "telemetry flush exceeded shutdown deadline; aborting sender"
                 );
+                task.abort();
+                // Wait until the abort has landed: a `post` finishing on another worker thread
+                // could otherwise still bump `sent_records` / `lost_records` after the tally.
+                if let Err(join_err) = task.await
+                    && !join_err.is_cancelled()
+                {
+                    tracing::error!(error = %join_err, "telemetry sender task failed");
+                }
             }
         }
         // Whatever was enqueued but neither sent nor already counted lost did not make it out.
@@ -206,6 +218,45 @@ impl TelemetryPublisher {
         let unaccounted = s.enqueued.saturating_sub(s.sent_records + s.lost_records);
         bump(&counters.lost_records, unaccounted);
         counters.snapshot()
+    }
+}
+
+/// `POST /api/telemetry` success body (`handlePostTelemetry` in `index.ts`).
+#[derive(Deserialize)]
+struct IngestResponse {
+    ok: bool,
+    ingested: IngestedCounts,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct IngestedCounts {
+    snapshots: usize,
+    markouts: usize,
+    risk: usize,
+}
+
+/// A 2xx only counts as delivered when the Worker confirms every row of `batch`; anything else
+/// (a proxy or login page answering 200, a misrouted URL) is a failed batch, not a retry.
+fn check_ingested(
+    batch: &TelemetryBatch,
+    ok: crate::control_plane::PostSuccess,
+) -> Result<u32, PostError> {
+    let expected = IngestedCounts {
+        snapshots: batch.snapshots.len(),
+        markouts: batch.markouts.len(),
+        risk: batch.risk.len(),
+    };
+    match serde_json::from_str::<IngestResponse>(&ok.body) {
+        Ok(IngestResponse { ok: true, ingested }) if ingested == expected => Ok(ok.attempts),
+        _ => Err(PostError::Rejected {
+            op: "telemetry",
+            status: ok.status,
+            attempts: ok.attempts,
+            body: format!(
+                "unexpected success body (expected {{\"ok\":true,\"ingested\":{expected:?}}}): {}",
+                truncate_chars(&ok.body, MAX_ERROR_BODY_CHARS)
+            ),
+        }),
     }
 }
 
@@ -250,26 +301,36 @@ impl Sender {
         self.report_drops();
     }
 
-    /// Sends `batch`, halving it until each request body fits the Worker's byte limit.
-    /// (A single validated record is a few KiB at most, so halving always terminates.)
+    /// Sends `batch`, halving it until each request body fits the Worker's byte limit. Every
+    /// split leaves two non-empty halves, so this ends after at most `batch.len()` requests.
     async fn send(&self, batch: TelemetryBatch) {
         let mut pending = vec![batch];
         while let Some(batch) = pending.pop() {
             let body = serde_json::to_vec(&batch)
                 .expect("telemetry records hold only strings, bools, integers and finite floats");
-            if body.len() > TELEMETRY_MAX_BYTES && batch.len() > 1 {
+            if body.len() <= TELEMETRY_MAX_BYTES {
+                self.post(&batch, body).await;
+            } else if batch.len() > 1 {
                 let (first, second) = batch.split_in_half();
                 pending.push(second);
                 pending.push(first);
-                continue;
+            } else {
+                // The Worker would only answer 413; keep the loss local and visible.
+                bump(&self.counters.failed_batches, 1);
+                bump(&self.counters.lost_records, 1);
+                tracing::error!(
+                    bytes = body.len(),
+                    limit = TELEMETRY_MAX_BYTES,
+                    "telemetry record exceeds the Worker body limit; dropped"
+                );
             }
-            self.post(&batch, &body).await;
         }
     }
 
-    async fn post(&self, batch: &TelemetryBatch, body: &[u8]) {
+    async fn post(&self, batch: &TelemetryBatch, body: Vec<u8>) {
         let records = batch.len() as u64;
-        match post_json(
+        let bytes = body.len();
+        let result = post_json(
             &self.client,
             &self.url,
             &self.token,
@@ -278,17 +339,13 @@ impl Sender {
             "telemetry",
         )
         .await
-        {
-            Ok(ok) => {
+        .and_then(|ok| check_ingested(batch, ok));
+        match result {
+            Ok(attempts) => {
                 bump(&self.counters.sent_records, records);
                 bump(&self.counters.sent_batches, 1);
-                bump(&self.counters.retries, u64::from(ok.attempts - 1));
-                tracing::debug!(
-                    records,
-                    bytes = body.len(),
-                    attempts = ok.attempts,
-                    "telemetry batch accepted"
-                );
+                bump(&self.counters.retries, u64::from(attempts - 1));
+                tracing::debug!(records, bytes, attempts, "telemetry batch accepted");
             }
             Err(err) => {
                 bump(&self.counters.failed_batches, 1);

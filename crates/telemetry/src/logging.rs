@@ -69,17 +69,13 @@ pub enum LoggingError {
 }
 
 /// Keeps the background writer alive. Dropping it flushes queued lines (bounded wait inside
-/// `tracing-appender`) and reports any lines dropped for backpressure.
+/// `tracing-appender`) and reports any lines dropped for backpressure on stderr.
 pub struct LogGuard {
     worker: Option<WorkerGuard>,
     dropped: ErrorCounter,
     destination: String,
-}
-
-impl LogGuard {
-    pub fn dropped_lines(&self) -> usize {
-        self.dropped.dropped_lines()
-    }
+    /// The drop report joins a JSONL stream on stderr, so it must be JSON too.
+    json_on_stderr: bool,
 }
 
 impl Drop for LogGuard {
@@ -88,11 +84,31 @@ impl Drop for LogGuard {
         let dropped = self.dropped.dropped_lines();
         if dropped > 0 {
             eprintln!(
-                "mm: warning: {dropped} log line(s) dropped because the non-blocking log buffer for {} was full",
-                self.destination
+                "{}",
+                drop_report(dropped, &self.destination, self.json_on_stderr)
             );
         }
     }
+}
+
+fn drop_report(dropped: usize, destination: &str, json: bool) -> String {
+    let message = format!(
+        "{dropped} log line(s) dropped because the non-blocking log buffer for {destination} was full"
+    );
+    if !json {
+        return format!("mm: warning: {message}");
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    serde_json::json!({
+        "timestamp": crate::utc::format_rfc3339_millis(now_ms),
+        "level": "WARN",
+        "message": message,
+        "dropped_lines": dropped,
+        "destination": destination,
+    })
+    .to_string()
 }
 
 /// Lossy non-blocking writer: `buffered_lines` lines of backlog, then drop-and-count.
@@ -105,6 +121,54 @@ pub fn non_blocking_writer<W: Write + Send + 'static>(
         .buffered_lines_limit(buffered_lines)
         .thread_name("mm-log-writer")
         .finish(sink)
+}
+
+/// Bytes held while waiting for a newline before they are written anyway.
+const MAX_PENDING_LINE_BYTES: usize = 1 << 20;
+
+/// File sink that only hands the kernel whole lines: each batch of complete lines is one
+/// `write_all` on an `O_APPEND` file, so processes sharing a log file never interleave inside a
+/// line. Bytes after the last newline wait for the rest of their line (up to
+/// [`MAX_PENDING_LINE_BYTES`], then they are written as they are).
+pub struct LineAppendFile {
+    file: File,
+    pending: Vec<u8>,
+}
+
+impl LineAppendFile {
+    pub fn new(file: File) -> Self {
+        Self {
+            file,
+            pending: Vec::new(),
+        }
+    }
+}
+
+impl Write for LineAppendFile {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.pending.extend_from_slice(buf);
+        let complete = match self.pending.iter().rposition(|&b| b == b'\n') {
+            Some(last_newline) => last_newline + 1,
+            None if self.pending.len() > MAX_PENDING_LINE_BYTES => self.pending.len(),
+            None => return Ok(buf.len()),
+        };
+        let written = self.file.write_all(&self.pending[..complete]);
+        self.pending.drain(..complete);
+        written.map(|()| buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Drop for LineAppendFile {
+    fn drop(&mut self) {
+        if !self.pending.is_empty() {
+            // An unterminated last line is still kept; nothing is left to interleave with.
+            let _ = self.file.write_all(&self.pending);
+        }
+    }
 }
 
 /// Opens `path` for appending (never truncating), creating parent directories as needed.
@@ -165,7 +229,7 @@ pub fn init(cfg: &LogConfig) -> Result<LogGuard, LoggingError> {
                 path: path.clone(),
                 source,
             })?;
-            let (writer, guard) = non_blocking_writer(file, LOG_BUFFER_LINES);
+            let (writer, guard) = non_blocking_writer(LineAppendFile::new(file), LOG_BUFFER_LINES);
             (writer, guard, false, path.display().to_string())
         }
         None => {
@@ -180,5 +244,23 @@ pub fn init(cfg: &LogConfig) -> Result<LogGuard, LoggingError> {
         worker: Some(guard),
         dropped,
         destination,
+        json_on_stderr: cfg.format == LogFormat::Json && cfg.file.is_none(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drop_report_is_one_json_object_when_it_joins_a_jsonl_stream() {
+        let line = drop_report(7, "stderr", true);
+        let v: serde_json::Value = serde_json::from_str(&line).expect("JSON line");
+        assert_eq!(v["level"], "WARN");
+        assert_eq!(v["dropped_lines"], 7);
+        assert!(!line.contains('\n'));
+        assert!(
+            drop_report(7, "/var/log/mm.jsonl", false).starts_with("mm: warning: 7 log line(s)")
+        );
+    }
 }

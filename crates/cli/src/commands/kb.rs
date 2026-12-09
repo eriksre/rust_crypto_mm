@@ -7,6 +7,8 @@ use mm_telemetry::control_plane::RetryPolicy;
 use mm_telemetry::kb::{KnowledgeBase, push_sync, sync_request_bodies};
 use mm_telemetry::{ApiToken, ControlPlaneEndpoint};
 
+use crate::observability::{CONTROL_PLANE_URL_ENV, TELEMETRY_URL_ENV, control_plane_url};
+
 #[derive(Args, Debug)]
 pub struct KbArgs {
     #[command(subcommand)]
@@ -49,8 +51,9 @@ pub struct KbValidateArgs {
 pub struct KbSyncArgs {
     #[arg(long, default_value = "knowledge")]
     pub dir: PathBuf,
-    /// Control-plane Worker base URL (same Worker as telemetry). Token comes from MM_API_TOKEN.
-    #[arg(long, env = "MM_TELEMETRY_URL")]
+    /// Control-plane Worker base URL (same Worker as telemetry), else MM_TELEMETRY_URL or
+    /// MM_CONTROL_PLANE_URL. Token comes from MM_API_TOKEN.
+    #[arg(long)]
     pub url: Option<String>,
     /// Print the exact request payload(s) to stdout instead of sending.
     #[arg(long)]
@@ -131,10 +134,8 @@ async fn sync(args: KbSyncArgs) -> Result<()> {
     if args.timeout_secs == 0 {
         bail!("--timeout-secs must be >= 1");
     }
-    let kb = KnowledgeBase::load(&args.dir)?;
-    let entries = kb.sync_entries()?;
-
     if args.dry_run {
+        let entries = KnowledgeBase::load(&args.dir)?.sync_entries()?;
         let bodies = sync_request_bodies(&entries);
         for (_, body) in &bodies {
             println!("{}", String::from_utf8_lossy(body));
@@ -147,12 +148,17 @@ async fn sync(args: KbSyncArgs) -> Result<()> {
         return Ok(());
     }
 
-    let raw_url = args
-        .url
-        .as_deref()
-        .context("--url (or MM_TELEMETRY_URL) is required unless --dry-run")?;
-    let endpoint = ControlPlaneEndpoint::parse(raw_url)?;
+    // Destination and credentials are checked before the knowledge base is read, so a
+    // misconfigured sync fails the same way whatever the knowledge base holds.
+    let url = control_plane_url(args.url.as_deref(), "--url")?.with_context(|| {
+        format!(
+            "--url (or {TELEMETRY_URL_ENV} / {CONTROL_PLANE_URL_ENV}) is required unless --dry-run"
+        )
+    })?;
+    let endpoint = ControlPlaneEndpoint::parse(&url.url)
+        .with_context(|| format!("control-plane URL from {}", url.source))?;
     let token = ApiToken::from_env()?;
+    let entries = KnowledgeBase::load(&args.dir)?.sync_entries()?;
     let report = push_sync(
         &endpoint,
         &token,
