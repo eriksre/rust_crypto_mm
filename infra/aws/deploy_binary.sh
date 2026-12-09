@@ -1,351 +1,490 @@
 #!/usr/bin/env bash
-# Zero-SSH release build, Cloudflare R2 upload, and AWS SSM deploy helper for rust_crypto_mm.
-# Cross-compiles `mm` for Linux x86_64 or arm64, uploads a SHA-256 verified tarball to R2,
-# and triggers an atomic install + systemd restart via AWS SSM SendCommand.
+# Build `mm` for Linux, ship a SHA-256 verified bundle through Cloudflare R2 (or S3), and install it
+# over AWS SSM on one or many EC2 hosts across AZs and regions. Zero SSH, zero inbound ports.
+# Hosts are updated one at a time and the rollout stops at the first host that fails.
+# Runs on macOS bash 3.2 (no associative arrays, guarded empty-array expansion).
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+MM_LOG_TAG="deploy"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+# shellcheck source=lib/bundle.sh
+source "${SCRIPT_DIR}/lib/bundle.sh"
+# shellcheck source=lib/build.sh
+source "${SCRIPT_DIR}/lib/build.sh"
 
-INSTANCE_ID=""
-AWS_REGION="${AWS_REGION:-ap-northeast-1}"
-AWS_PROFILE_ARG=()
-ARCH="x86_64"
+SELECT_MODE=""   # instance-ids | host-profiles | tag
+SELECT_VALUE=""
+REGIONS_CSV=""
+AWS_PROFILE_NAME=""
+ARCH_REQUEST="auto"
 BUILD_TOOL="auto"
+DOCKER_IMAGE="rust:1-bookworm"
 SKIP_BUILD=false
-RESTART_SERVICES="mm-recorder"
+SYNC_SCRIPTS=false
+SCRIPTS_ONLY=false
+RETUNE=false
+RESTART_SERVICES=""
+TRANSPORT="r2"
 R2_BUCKET="${R2_BUCKET:-mm-ticks}"
 R2_PREFIX="${R2_RELEASE_PREFIX:-releases}"
 R2_ENDPOINT_URL="${R2_ENDPOINT_URL:-}"
 R2_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID:-}"
 R2_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY:-}"
+S3_BUCKET=""
+S3_PREFIX="releases"
+S3_REGION=""
+DRY_RUN=false
+SSM_EXEC_TIMEOUT_SEC=600
+
+RE_BUCKET='^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+RE_PREFIX='^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$'  # no "." or ".." segments
+RE_SERVICES='^(none|[A-Za-z0-9@_.-]+(,[A-Za-z0-9@_.-]+)*)$'
 
 usage() {
   cat <<'EOF'
-Usage: deploy_binary.sh --instance-id <i-...> [options]
+Usage: deploy_binary.sh <targets> --profile <aws-profile> [options]
+
+Build mm for Linux, ship it as a SHA-256 verified bundle through Cloudflare R2 (or S3), and install
+it over AWS SSM. Hosts are updated one at a time; the rollout stops at the first failing host.
+
+Targets (choose one):
+  --instance-id <id>          One EC2 instance
+  --instance-ids <id,...>     Several EC2 instances (may span regions)
+  --host-profile <name,...>   Hosts provisioned from infra/aws/profiles/<name>.tfvars (tag HostProfile)
+  --all-tagged                Every instance tagged Project=rust_crypto_mm
+  --tag-filter <Key=Value>    Every instance carrying this tag
 
 Required:
-  --instance-id <id>       Target EC2 instance ID (managed by AWS SSM).
+  --profile <aws-profile>     AWS CLI profile for EC2/SSM calls (AWS_PROFILE from the environment
+                              is deliberately not used)
 
-Required environment variables for R2 artifact transfer:
-  R2_ENDPOINT_URL          https://<cf-account-id>.r2.cloudflarestorage.com
-  R2_ACCESS_KEY_ID         Cloudflare R2 S3-compatible access key ID
-  R2_SECRET_ACCESS_KEY     Cloudflare R2 S3-compatible secret access key
+Where to look:
+  --region <r[,r...]>         Regions to search. Default: the aws_region of the selected host
+                              profiles, or of every profile in infra/aws/profiles/ otherwise.
 
-Options:
-  --region <region>        AWS region (default: ap-northeast-1)
-  --profile <profile>      AWS CLI profile name (optional)
-  --arch <x86_64|arm64>    Target Linux architecture (default: x86_64; use arm64 for c7g.*)
-  --build-tool <tool>      auto | zigbuild | cross | cargo (default: auto)
-  --skip-build             Reuse already-built release binary in target/<triple>/release/mm
-  --r2-bucket <bucket>     Cloudflare R2 bucket name (default: mm-ticks)
-  --r2-prefix <prefix>     R2 object key prefix (default: releases)
-  --restart <services>     Comma-separated systemd services to restart (default: mm-recorder; pass 'none' to skip)
-  -h, --help               Show this help message
+What to ship:
+  (default)                   The mm binary (+ Lighter signer .so)
+  --sync-scripts              Also tune_linux.sh, ship_r2.sh and systemd/mm-*.service; systemd is
+                              reloaded when a unit changed
+  --scripts-only              Only the scripts and units; nothing is built
+  --retune                    Re-run /opt/mm/scripts/tune_linux.sh with the host's own core layout
+                              after installing. Briefly resets ENA NIC queues; reports hosts that
+                              need a reboot for new kernel boot arguments.
+  --restart <svc,...|none>    Services to restart and health-check (default: mm-recorder, or none
+                              with --scripts-only)
+
+Build:
+  --arch <auto|x86_64|arm64>  auto (default) builds every architecture the targets need. An explicit
+                              value fails if any target has a different architecture.
+  --build-tool <tool>         auto | zigbuild | cross | docker | cargo. auto picks cargo on a
+                              same-arch Linux host, else cargo-zigbuild, cross, then docker.
+  --docker-image <image>      Image for --build-tool docker (default: rust:1-bookworm)
+  --skip-build                Reuse target/<triple>/release/mm as is (bundle is still labelled with HEAD)
+
+Transport:
+  --transport <r2|s3>         r2 (default) or s3
+  --r2-bucket <bucket>        Default: $R2_BUCKET or mm-ticks
+  --r2-prefix <prefix>        Default: $R2_RELEASE_PREFIX or releases
+  --s3-bucket <bucket>        Required for --transport s3. Hosts read it with their instance role, so
+                              add its ARN to allowed_s3_bucket_arns in Terraform.
+  --s3-prefix <prefix>        Default: releases
+
+  --dry-run                   Resolve and print the targets, then stop (no build, upload or SSM)
+  -h, --help                  Show this help
+
+Environment for --transport r2 (the laptop uploads with these; hosts download with the
+credentials in their own /etc/mm/r2-shipper.env):
+  R2_ENDPOINT_URL             https://<cf-account-id>.r2.cloudflarestorage.com
+  R2_ACCESS_KEY_ID            Cloudflare R2 S3-compatible access key ID
+  R2_SECRET_ACCESS_KEY        Cloudflare R2 S3-compatible secret access key
 EOF
+}
+
+set_selector() {
+  [[ -z "$SELECT_MODE" ]] || usage_error "choose exactly one of --instance-id(s), --host-profile, --all-tagged, --tag-filter"
+  SELECT_MODE="$1"
+  SELECT_VALUE="$2"
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --instance-id)
-      INSTANCE_ID="$2"
-      shift 2
-      ;;
+    --instance-id|--instance-ids)
+      need_value "$1" "${2:-}"; set_selector instance-ids "$2"; shift 2 ;;
+    --host-profile)
+      need_value "$1" "${2:-}"; set_selector host-profiles "$2"; shift 2 ;;
+    --all-tagged)
+      set_selector tag "Project=rust_crypto_mm"; shift ;;
+    --tag-filter)
+      need_value "$1" "${2:-}"; set_selector tag "$2"; shift 2 ;;
     --region)
-      AWS_REGION="$2"
-      shift 2
-      ;;
+      need_value "$1" "${2:-}"; REGIONS_CSV="$2"; shift 2 ;;
     --profile)
-      AWS_PROFILE_ARG=(--profile "$2")
-      shift 2
-      ;;
+      need_value "$1" "${2:-}"; AWS_PROFILE_NAME="$2"; shift 2 ;;
     --arch)
-      ARCH="$2"
-      shift 2
-      ;;
+      need_value "$1" "${2:-}"; ARCH_REQUEST="$2"; shift 2 ;;
     --build-tool)
-      BUILD_TOOL="$2"
-      shift 2
-      ;;
+      need_value "$1" "${2:-}"; BUILD_TOOL="$2"; shift 2 ;;
+    --docker-image)
+      need_value "$1" "${2:-}"; DOCKER_IMAGE="$2"; shift 2 ;;
     --skip-build)
-      SKIP_BUILD=true
-      shift
-      ;;
-    --r2-bucket)
-      R2_BUCKET="$2"
-      shift 2
-      ;;
-    --r2-prefix)
-      R2_PREFIX="$2"
-      shift 2
-      ;;
+      SKIP_BUILD=true; shift ;;
+    --sync-scripts)
+      SYNC_SCRIPTS=true; shift ;;
+    --scripts-only)
+      SCRIPTS_ONLY=true; SYNC_SCRIPTS=true; shift ;;
+    --retune)
+      RETUNE=true; shift ;;
     --restart)
-      RESTART_SERVICES="$2"
-      shift 2
-      ;;
+      need_value "$1" "${2:-}"; RESTART_SERVICES="$2"; shift 2 ;;
+    --transport)
+      need_value "$1" "${2:-}"; TRANSPORT="$2"; shift 2 ;;
+    --r2-bucket)
+      need_value "$1" "${2:-}"; R2_BUCKET="$2"; shift 2 ;;
+    --r2-prefix)
+      need_value "$1" "${2:-}"; R2_PREFIX="$2"; shift 2 ;;
+    --s3-bucket)
+      need_value "$1" "${2:-}"; S3_BUCKET="$2"; shift 2 ;;
+    --s3-prefix)
+      need_value "$1" "${2:-}"; S3_PREFIX="$2"; shift 2 ;;
+    --dry-run)
+      DRY_RUN=true; shift ;;
     -h|--help)
-      usage
-      exit 0
-      ;;
+      usage; exit 0 ;;
     *)
-      echo "[deploy] ERROR: unknown argument: $1" >&2
-      usage >&2
-      exit 2
-      ;;
+      usage_error "unknown argument: $1" ;;
   esac
 done
 
-if [[ -z "$INSTANCE_ID" ]]; then
-  echo "[deploy] ERROR: --instance-id is required" >&2
-  usage >&2
-  exit 2
-fi
+# ------------------------------------------------------------------------------
+# Validate the invocation (everything that can be checked without AWS)
+# ------------------------------------------------------------------------------
+[[ -n "$SELECT_MODE" ]] || usage_error "choose targets: --instance-id(s), --host-profile, --all-tagged or --tag-filter"
+[[ -n "$AWS_PROFILE_NAME" ]] || usage_error "--profile is required"
+[[ "$AWS_PROFILE_NAME" =~ $MM_RE_AWS_PROFILE ]] || usage_error "invalid --profile '${AWS_PROFILE_NAME}'"
+MM_AWS_PROFILE_ARGS=(--profile "$AWS_PROFILE_NAME")
 
-if [[ ! "$INSTANCE_ID" =~ ^i-[0-9a-f]{8,17}$ ]]; then
-  echo "[deploy] ERROR: invalid EC2 instance ID format: ${INSTANCE_ID}" >&2
-  exit 2
-fi
-
-case "$ARCH" in
-  x86_64|amd64)
-    ARCH="x86_64"
-    RUST_TARGET="x86_64-unknown-linux-gnu"
-    SIGNER_SO="signer-amd64.so"
+REQUESTED=()
+case "$SELECT_MODE" in
+  instance-ids)
+    IFS=',' read -r -a REQUESTED <<<"$SELECT_VALUE"
+    for id in "${REQUESTED[@]}"; do
+      [[ "$id" =~ $MM_RE_INSTANCE_ID ]] || usage_error "invalid EC2 instance ID '${id}'"
+    done
     ;;
-  arm64|aarch64)
-    ARCH="arm64"
-    RUST_TARGET="aarch64-unknown-linux-gnu"
-    SIGNER_SO="signer-arm64.so"
+  host-profiles)
+    IFS=',' read -r -a REQUESTED <<<"$SELECT_VALUE"
+    for name in "${REQUESTED[@]}"; do
+      profile_path "$name" >/dev/null
+    done
+    ;;
+  tag)
+    [[ "$SELECT_VALUE" =~ ^[^=]+=.+$ ]] || usage_error "--tag-filter must be Key=Value (got '${SELECT_VALUE}')"
+    ;;
+esac
+[[ ${#REQUESTED[@]} -gt 0 || "$SELECT_MODE" == "tag" ]] || usage_error "empty target list"
+
+case "$ARCH_REQUEST" in
+  auto) ;;
+  x86_64|amd64) ARCH_REQUEST="x86_64" ;;
+  arm64|aarch64) ARCH_REQUEST="arm64" ;;
+  *) usage_error "--arch must be auto, x86_64 or arm64 (got '${ARCH_REQUEST}')" ;;
+esac
+
+case "$BUILD_TOOL" in
+  auto|zigbuild|cross|docker|cargo) ;;
+  *) usage_error "--build-tool must be auto, zigbuild, cross, docker or cargo (got '${BUILD_TOOL}')" ;;
+esac
+
+if [[ "$SCRIPTS_ONLY" == "true" && "$SKIP_BUILD" == "true" ]]; then
+  usage_error "--skip-build has no meaning with --scripts-only (nothing is built)"
+fi
+
+if [[ -z "$RESTART_SERVICES" ]]; then
+  if [[ "$SCRIPTS_ONLY" == "true" ]]; then RESTART_SERVICES="none"; else RESTART_SERVICES="mm-recorder"; fi
+fi
+[[ "$RESTART_SERVICES" =~ $RE_SERVICES ]] || usage_error "--restart must be 'none' or comma-separated unit names (got '${RESTART_SERVICES}')"
+
+case "$TRANSPORT" in
+  r2)
+    [[ "$R2_BUCKET" =~ $RE_BUCKET ]] || usage_error "invalid --r2-bucket '${R2_BUCKET}'"
+    [[ "$R2_PREFIX" =~ $RE_PREFIX ]] || usage_error "invalid --r2-prefix '${R2_PREFIX}'"
+    ;;
+  s3)
+    [[ -n "$S3_BUCKET" ]] || usage_error "--transport s3 requires --s3-bucket"
+    [[ "$S3_BUCKET" =~ $RE_BUCKET ]] || usage_error "invalid --s3-bucket '${S3_BUCKET}'"
+    [[ "$S3_PREFIX" =~ $RE_PREFIX ]] || usage_error "invalid --s3-prefix '${S3_PREFIX}'"
     ;;
   *)
-    echo "[deploy] ERROR: --arch must be x86_64 or arm64 (got '${ARCH}')" >&2
-    exit 2
+    usage_error "--transport must be r2 or s3 (got '${TRANSPORT}')"
     ;;
 esac
 
-if [[ -z "$R2_ENDPOINT_URL" || -z "$R2_ACCESS_KEY_ID" || -z "$R2_SECRET_ACCESS_KEY" ]]; then
-  echo "[deploy] ERROR: R2_ENDPOINT_URL, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY must be set in environment" >&2
-  exit 2
+REGIONS=()
+if [[ -n "$REGIONS_CSV" ]]; then
+  IFS=',' read -r -a REGIONS <<<"$REGIONS_CSV"
+elif [[ "$SELECT_MODE" == "host-profiles" ]]; then
+  for name in "${REQUESTED[@]}"; do
+    region="$(profile_region "$name")"
+    REGIONS+=("$region")
+  done
+else
+  for name in $(list_profiles); do
+    region="$(profile_region "$name")"
+    REGIONS+=("$region")
+  done
 fi
-
-for cmd in aws jq tar; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "[deploy] ERROR: required command '${cmd}' not found in PATH" >&2
-    exit 1
-  fi
+[[ ${#REGIONS[@]} -gt 0 ]] || usage_error "no regions to search (no profiles in ${MM_PROFILES_DIR}; pass --region)"
+# Unique, sorted (also validates each entry).
+REGIONS_SORTED="$(printf '%s\n' "${REGIONS[@]}" | sort -u)"
+REGIONS=()
+for region in $REGIONS_SORTED; do
+  [[ "$region" =~ $MM_RE_REGION ]] || usage_error "invalid region '${region}'"
+  REGIONS+=("$region")
 done
 
-log() {
-  printf '[deploy] %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
-}
+require_cmds aws jq tar git
 
-sha256_file() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
-  else
-    shasum -a 256 "$1" | awk '{print $1}'
-  fi
-}
+# ------------------------------------------------------------------------------
+# Resolve targets: (region, instance, architecture) for every host to update
+# ------------------------------------------------------------------------------
+T_REGION=() T_ID=() T_STATE=() T_ARCH=() T_AZ=() T_AZID=() T_NAME=() T_PROFILE=()
 
-select_build_tool() {
-  if [[ "$BUILD_TOOL" != "auto" ]]; then
-    printf '%s\n' "$BUILD_TOOL"
-    return 0
-  fi
-  if [[ "$(uname -s)" == "Linux" ]]; then
-    printf 'cargo\n'
-  elif command -v cargo-zigbuild >/dev/null 2>&1; then
-    printf 'zigbuild\n'
-  elif command -v cross >/dev/null 2>&1; then
-    printf 'cross\n'
-  else
-    printf 'cargo\n'
-  fi
-}
-
-if [[ "$SKIP_BUILD" != "true" ]]; then
-  tool="$(select_build_tool)"
-  log "Building release binary 'mm' for ${RUST_TARGET} using '${tool}'"
-  (
-    cd "$REPO_ROOT"
-    case "$tool" in
-      zigbuild)
-        cargo zigbuild --release --target "${RUST_TARGET}.2.39" -p mm-cli --bin mm
-        ;;
-      cross)
-        cross build --release --target "${RUST_TARGET}" -p mm-cli --bin mm
-        ;;
-      cargo)
-        cargo build --release --target "${RUST_TARGET}" -p mm-cli --bin mm
-        ;;
-      *)
-        echo "[deploy] ERROR: unknown --build-tool '${tool}'" >&2
-        exit 2
-        ;;
-    esac
-  )
-fi
-
-BIN_PATH="${REPO_ROOT}/target/${RUST_TARGET}/release/mm"
-if [[ ! -f "$BIN_PATH" ]]; then
-  echo "[deploy] ERROR: compiled binary not found at ${BIN_PATH}" >&2
-  exit 1
-fi
-
-GIT_SHA="$(git -C "$REPO_ROOT" rev-parse --short=10 HEAD 2>/dev/null || date -u +%Y%m%d%H%M%S)"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-BUNDLE_NAME="mm-${STAMP}-${GIT_SHA}-${ARCH}.tar.gz"
-STAGE_DIR="$(mktemp -d)"
-trap 'rm -rf "${STAGE_DIR}"' EXIT
-
-mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/lib"
-cp "$BIN_PATH" "${STAGE_DIR}/bin/mm"
-chmod 0755 "${STAGE_DIR}/bin/mm"
-
-SIGNER_SRC="${REPO_ROOT}/libs/lighter/${SIGNER_SO}"
-if [[ -f "$SIGNER_SRC" ]]; then
-  cp "$SIGNER_SRC" "${STAGE_DIR}/lib/${SIGNER_SO}"
-  chmod 0755 "${STAGE_DIR}/lib/${SIGNER_SO}"
-else
-  log "WARN: ${SIGNER_SRC} not found; packaging binary without Lighter native signer"
-fi
-
-TARBALL="${STAGE_DIR}/${BUNDLE_NAME}"
-tar -C "$STAGE_DIR" -czf "$TARBALL" bin lib
-BUNDLE_SHA256="$(sha256_file "$TARBALL")"
-R2_KEY="${R2_PREFIX}/${BUNDLE_NAME}"
-
-log "Uploading ${BUNDLE_NAME} (sha256=${BUNDLE_SHA256}) -> s3://${R2_BUCKET}/${R2_KEY}"
-AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-aws s3 cp "$TARBALL" "s3://${R2_BUCKET}/${R2_KEY}" \
-  --endpoint-url "$R2_ENDPOINT_URL" \
-  --region auto \
-  --only-show-errors
-
-# Remote EC2 pulls the artifact using credentials already stored in /etc/mm/r2-shipper.env
-# so R2 secrets are NEVER passed in SSM command parameters or CloudTrail logs!
-REMOTE_CMD="$(cat <<EOF
-set -euo pipefail
-if [[ ! -f /etc/mm/r2-shipper.env ]]; then
-  echo "ERROR: /etc/mm/r2-shipper.env not found on host; configure R2 credentials before deploying" >&2
-  exit 1
-fi
-set -a
-# shellcheck disable=SC1091
-source /etc/mm/r2-shipper.env
-set +a
-WORKDIR="\$(mktemp -d /opt/mm/releases/deploy.XXXXXX)"
-trap 'rm -rf "\${WORKDIR}"' EXIT
-AWS_ACCESS_KEY_ID="\${R2_ACCESS_KEY_ID:?}" \
-AWS_SECRET_ACCESS_KEY="\${R2_SECRET_ACCESS_KEY:?}" \
-aws s3 cp "s3://${R2_BUCKET}/${R2_KEY}" "\${WORKDIR}/${BUNDLE_NAME}" \
-  --endpoint-url "\${R2_ENDPOINT_URL:?}" \
-  --region auto \
-  --only-show-errors
-ACTUAL_SHA="\$(sha256sum "\${WORKDIR}/${BUNDLE_NAME}" | awk '{print \$1}')"
-if [[ "\${ACTUAL_SHA}" != "${BUNDLE_SHA256}" ]]; then
-  echo "ERROR: SHA-256 mismatch (expected=${BUNDLE_SHA256}, actual=\${ACTUAL_SHA})" >&2
-  exit 1
-fi
-tar -C "\${WORKDIR}" -xzf "\${WORKDIR}/${BUNDLE_NAME}"
-if [[ -f /opt/mm/bin/mm ]]; then
-  cp -f /opt/mm/bin/mm /opt/mm/bin/mm.prev
-fi
-install -m 0755 -o root -g mm "\${WORKDIR}/bin/mm" /opt/mm/bin/mm.new
-mv -f /opt/mm/bin/mm.new /opt/mm/bin/mm
-if [[ -d "\${WORKDIR}/lib" ]]; then
-  for so in "\${WORKDIR}/lib"/*.so; do
-    [[ -f "\${so}" ]] || continue
-    install -m 0755 -o root -g mm "\${so}" "/opt/mm/lib/\$(basename "\${so}")"
-  done
-fi
-/opt/mm/bin/mm --version
-if [[ "${RESTART_SERVICES}" != "none" ]]; then
-  IFS=',' read -r -a svcs <<< "${RESTART_SERVICES}"
-  for svc in "\${svcs[@]}"; do
-    [[ -z "\${svc}" ]] && continue
-    if systemctl is-enabled "\${svc}.service" >/dev/null 2>&1 || systemctl is-active "\${svc}.service" >/dev/null 2>&1; then
-      systemctl restart "\${svc}.service"
-      systemctl is-active "\${svc}.service"
-    else
-      echo "Service \${svc}.service is not enabled/active; binary updated without starting it"
-    fi
-  done
-fi
-EOF
-)"
-
-PARAMS_JSON="$(jq -cn --arg cmd "$REMOTE_CMD" '{commands: [$cmd]}')"
-
-log "Sending SSM deploy command to ${INSTANCE_ID} (${AWS_REGION})"
-COMMAND_ID="$(
-  aws ssm send-command \
-    "${AWS_PROFILE_ARG[@]}" \
-    --region "$AWS_REGION" \
-    --instance-ids "$INSTANCE_ID" \
-    --document-name "AWS-RunShellScript" \
-    --comment "Deploy rust_crypto_mm ${GIT_SHA} (${ARCH})" \
-    --timeout-seconds 300 \
-    --parameters "$PARAMS_JSON" \
-    --query 'Command.CommandId' \
-    --output text
-)"
-
-log "SSM CommandId=${COMMAND_ID}; waiting for completion..."
-
-STATUS="Pending"
-for _ in $(seq 1 60); do
-  STATUS="$(
-    aws ssm get-command-invocation \
-      "${AWS_PROFILE_ARG[@]}" \
-      --region "$AWS_REGION" \
-      --command-id "$COMMAND_ID" \
-      --instance-id "$INSTANCE_ID" \
-      --query 'Status' \
-      --output text 2>/dev/null || echo "Pending"
-  )"
-  case "$STATUS" in
-    Success|Failed|Cancelled|TimedOut|Cancelling)
-      break
+ec2_filters_json() {
+  case "$SELECT_MODE" in
+    instance-ids)
+      jq -cn --arg v "$SELECT_VALUE" '[{Name: "instance-id", Values: ($v | split(","))}]'
       ;;
-    *)
-      sleep 3
+    host-profiles)
+      jq -cn --arg v "$SELECT_VALUE" '[{Name: "tag:HostProfile", Values: ($v | split(","))}]'
+      ;;
+    tag)
+      jq -cn --arg k "${SELECT_VALUE%%=*}" --arg v "${SELECT_VALUE#*=}" '[{Name: ("tag:" + $k), Values: [$v]}]'
       ;;
   esac
+}
+
+FILTERS_JSON="$(jq -c '. + [{Name: "instance-state-name", Values: ["pending", "running", "stopping", "stopped"]}]' <<<"$(ec2_filters_json)")"
+
+for region in "${REGIONS[@]}"; do
+  log "Looking up targets in ${region}"
+  # shellcheck disable=SC2016 # backticks are JMESPath literals
+  rows="$(aws_api ec2 describe-instances \
+    --region "$region" \
+    --filters "$FILTERS_JSON" \
+    --query 'Reservations[].Instances[].[InstanceId, State.Name, Architecture, Placement.AvailabilityZone, Placement.AvailabilityZoneId, Tags[?Key==`Name`] | [0].Value, Tags[?Key==`HostProfile`] | [0].Value]' \
+    --output json | jq -r '.[] | map(. // "-") | @tsv')" || die "describe-instances failed in ${region}"
+  while IFS=$'\t' read -r id state arch az azid name hp; do
+    [[ -n "$id" ]] || continue
+    T_REGION+=("$region"); T_ID+=("$id"); T_STATE+=("$state"); T_ARCH+=("$arch")
+    T_AZ+=("$az"); T_AZID+=("$azid"); T_NAME+=("$name"); T_PROFILE+=("$hp")
+  done <<<"$rows"
 done
 
-STDOUT="$(
-  aws ssm get-command-invocation \
-    "${AWS_PROFILE_ARG[@]}" \
-    --region "$AWS_REGION" \
-    --command-id "$COMMAND_ID" \
-    --instance-id "$INSTANCE_ID" \
-    --query 'StandardOutputContent' \
-    --output text 2>/dev/null || true
-)"
-STDERR="$(
-  aws ssm get-command-invocation \
-    "${AWS_PROFILE_ARG[@]}" \
-    --region "$AWS_REGION" \
-    --command-id "$COMMAND_ID" \
-    --instance-id "$INSTANCE_ID" \
-    --query 'StandardErrorContent' \
-    --output text 2>/dev/null || true
-)"
+TARGET_COUNT=${#T_ID[@]}
+[[ "$TARGET_COUNT" -gt 0 ]] || die "no instances match ${SELECT_MODE}=${SELECT_VALUE} in: ${REGIONS[*]}"
 
-log "SSM final status: ${STATUS}"
-if [[ -n "$STDOUT" && "$STDOUT" != "None" ]]; then
-  printf '%s\n' "$STDOUT"
-fi
-if [[ -n "$STDERR" && "$STDERR" != "None" ]]; then
-  printf '%s\n' "$STDERR" >&2
+# Every explicitly requested instance/profile must resolve to exactly one host.
+if [[ "$SELECT_MODE" != "tag" ]]; then
+  for want in "${REQUESTED[@]}"; do
+    matches=0
+    for ((i = 0; i < TARGET_COUNT; i++)); do
+      if [[ "${T_ID[i]}" == "$want" || "${T_PROFILE[i]}" == "$want" ]]; then
+        matches=$((matches + 1))
+      fi
+    done
+    [[ "$matches" -gt 0 ]] || die "'${want}' not found in: ${REGIONS[*]} (wrong --profile account, or pass --region)"
+    [[ "$matches" -eq 1 ]] || die "host profile '${want}' matches ${matches} instances; a profile must be exactly one host"
+  done
 fi
 
-if [[ "$STATUS" != "Success" ]]; then
-  echo "[deploy] ERROR: SSM deploy failed with status '${STATUS}' (CommandId=${COMMAND_ID})" >&2
-  exit 1
+# Stopped hosts are never skipped silently: explicit targets fail, tag sweeps fail too, because a
+# fleet deploy that leaves a host behind is drift.
+for ((i = 0; i < TARGET_COUNT; i++)); do
+  [[ "${T_STATE[i]}" == "running" ]] || die "${T_ID[i]} (${T_NAME[i]}, ${T_REGION[i]}) is ${T_STATE[i]}; start it or narrow the target selection"
+  [[ "${T_ARCH[i]}" == "x86_64" || "${T_ARCH[i]}" == "arm64" ]] || die "${T_ID[i]} has unsupported architecture '${T_ARCH[i]}'"
+  if [[ "$SCRIPTS_ONLY" != "true" && "$ARCH_REQUEST" != "auto" && "${T_ARCH[i]}" != "$ARCH_REQUEST" ]]; then
+    die "--arch ${ARCH_REQUEST} but ${T_ID[i]} (${T_NAME[i]}) is ${T_ARCH[i]}; use --arch auto for mixed fleets"
+  fi
+done
+
+# Every target must be reachable over SSM before anything is built or uploaded.
+for region in "${REGIONS[@]}"; do
+  ids=()
+  for ((i = 0; i < TARGET_COUNT; i++)); do
+    [[ "${T_REGION[i]}" == "$region" ]] && ids+=("${T_ID[i]}")
+  done
+  [[ ${#ids[@]} -gt 0 ]] || continue
+  # shellcheck disable=SC2016 # backticks are JMESPath literals
+  online="$(aws_api ssm describe-instance-information \
+    --region "$region" \
+    --filters "Key=InstanceIds,Values=$(IFS=','; echo "${ids[*]}")" \
+    --query 'InstanceInformationList[?PingStatus==`Online`].InstanceId' \
+    --output json)" || die "ssm describe-instance-information failed in ${region}"
+  for id in "${ids[@]}"; do
+    jq -e --arg id "$id" 'index($id) != null' <<<"$online" >/dev/null \
+      || die "${id} (${region}) is not Online in SSM; check the SSM agent and the instance role"
+  done
+done
+
+# ------------------------------------------------------------------------------
+# Plan
+# ------------------------------------------------------------------------------
+GIT_LABEL="$(git -C "$REPO_ROOT" rev-parse --short=10 HEAD)" || die "cannot read git HEAD in ${REPO_ROOT}"
+if [[ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no)" ]]; then
+  GIT_LABEL="${GIT_LABEL}-dirty"
 fi
 
-log "Deployment succeeded (${BUNDLE_NAME}, sha256=${BUNDLE_SHA256})"
+NEEDED_ARCHES=()
+if [[ "$SCRIPTS_ONLY" != "true" ]]; then
+  for arch in x86_64 arm64; do
+    for ((i = 0; i < TARGET_COUNT; i++)); do
+      if [[ "${T_ARCH[i]}" == "$arch" ]]; then
+        NEEDED_ARCHES+=("$arch")
+        break
+      fi
+    done
+  done
+fi
+
+if [[ "$SCRIPTS_ONLY" == "true" ]]; then
+  PAYLOAD="scripts+units"
+elif [[ "$SYNC_SCRIPTS" == "true" ]]; then
+  PAYLOAD="binary(${NEEDED_ARCHES[*]})+scripts+units"
+else
+  PAYLOAD="binary(${NEEDED_ARCHES[*]})"
+fi
+
+log "Deploy plan: git=${GIT_LABEL} payload=${PAYLOAD} retune=${RETUNE} restart=${RESTART_SERVICES} transport=${TRANSPORT}"
+printf '  %-3s %-15s %-30s %-20s %-7s %-20s %s\n' "#" "REGION" "AZ (AZ ID)" "INSTANCE" "ARCH" "HOST PROFILE" "NAME" >&2
+for ((i = 0; i < TARGET_COUNT; i++)); do
+  printf '  %-3s %-15s %-30s %-20s %-7s %-20s %s\n' "$((i + 1))" "${T_REGION[i]}" "${T_AZ[i]} (${T_AZID[i]})" \
+    "${T_ID[i]}" "${T_ARCH[i]}" "${T_PROFILE[i]}" "${T_NAME[i]}" >&2
+done
+
+if [[ "$DRY_RUN" == "true" ]]; then
+  log "Dry run: stopping before build, upload and SSM"
+  exit 0
+fi
+
+# ------------------------------------------------------------------------------
+# Transport preflight, build, bundle, upload
+# ------------------------------------------------------------------------------
+if [[ "$TRANSPORT" == "r2" ]]; then
+  [[ -n "$R2_ENDPOINT_URL" && -n "$R2_ACCESS_KEY_ID" && -n "$R2_SECRET_ACCESS_KEY" ]] \
+    || die "R2_ENDPOINT_URL, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set for --transport r2"
+else
+  location="$(aws_api s3api get-bucket-location --bucket "$S3_BUCKET" --query LocationConstraint --output text)" \
+    || die "cannot read the region of s3://${S3_BUCKET}"
+  case "$location" in
+    None|null|"") S3_REGION="us-east-1" ;;
+    EU) S3_REGION="eu-west-1" ;;
+    *) S3_REGION="$location" ;;
+  esac
+fi
+
+STAGE_DIR="$(mktemp -d)"
+trap 'rm -rf "${STAGE_DIR}"' EXIT
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+
+upload_bundle() {
+  local path="$1" key="$2"
+  case "$TRANSPORT" in
+    r2)
+      log "Uploading $(basename "$path") -> r2://${R2_BUCKET}/${key}"
+      # R2 keys must not be mixed with an AWS profile or session token from the environment.
+      env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE -u AWS_SESSION_TOKEN \
+        AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
+        aws "${MM_AWS_TIMEOUTS[@]}" s3 cp "$path" "s3://${R2_BUCKET}/${key}" \
+          --endpoint-url "$R2_ENDPOINT_URL" --region auto --only-show-errors \
+        || die "R2 upload of ${key} failed"
+      ;;
+    s3)
+      log "Uploading $(basename "$path") -> s3://${S3_BUCKET}/${key} (${S3_REGION})"
+      aws_api s3 cp "$path" "s3://${S3_BUCKET}/${key}" --region "$S3_REGION" --only-show-errors \
+        || die "S3 upload of ${key} failed"
+      ;;
+  esac
+}
+
+if [[ "$TRANSPORT" == "r2" ]]; then
+  BUCKET="$R2_BUCKET"; PREFIX="$R2_PREFIX"
+else
+  BUCKET="$S3_BUCKET"; PREFIX="$S3_PREFIX"
+fi
+
+# One bundle per architecture (or a single arch-independent bundle for --scripts-only).
+B_ARCH=() B_KEY=() B_SHA=()
+if [[ "$SCRIPTS_ONLY" == "true" ]]; then
+  name="mm-scripts-${STAMP}-${GIT_LABEL}.tar.gz"
+  path="$(make_bundle "$STAGE_DIR" "$name" "" "" true)"
+  sha="$(sha256_file "$path")"
+  B_ARCH+=("any"); B_KEY+=("${PREFIX}/${name}"); B_SHA+=("$sha")
+  upload_bundle "$path" "${PREFIX}/${name}"
+else
+  for arch in "${NEEDED_ARCHES[@]}"; do
+    target="$(rust_target "$arch")"
+    if [[ "$SKIP_BUILD" != "true" ]]; then
+      build_binary "$arch"
+    fi
+    bin="${REPO_ROOT}/target/${target}/release/mm"
+    [[ -f "$bin" ]] || die "compiled binary not found at ${bin}"
+    check_elf_arch "$bin" "$arch"
+
+    if [[ "$arch" == "x86_64" ]]; then signer="${REPO_ROOT}/libs/lighter/signer-amd64.so"; else signer="${REPO_ROOT}/libs/lighter/signer-arm64.so"; fi
+    if [[ ! -f "$signer" ]]; then
+      warn "${signer} not found; bundling without the Lighter native signer"
+      signer=""
+    fi
+
+    name="mm-${STAMP}-${GIT_LABEL}-${arch}.tar.gz"
+    path="$(make_bundle "$STAGE_DIR" "$name" "$bin" "$signer" "$SYNC_SCRIPTS")"
+    sha="$(sha256_file "$path")"
+    B_ARCH+=("$arch"); B_KEY+=("${PREFIX}/${name}"); B_SHA+=("$sha")
+    upload_bundle "$path" "${PREFIX}/${name}"
+  done
+fi
+
+# ------------------------------------------------------------------------------
+# Rolling install, one host at a time
+# ------------------------------------------------------------------------------
+DONE_IDS=()
+REBOOT_IDS=()
+FAILED_INDEX=-1
+
+for ((i = 0; i < TARGET_COUNT; i++)); do
+  # Bundle for this host: the arch-independent one, or the one built for its architecture.
+  for ((b = 0; b < ${#B_ARCH[@]}; b++)); do
+    [[ "${B_ARCH[b]}" == "any" || "${B_ARCH[b]}" == "${T_ARCH[i]}" ]] && break
+  done
+
+  body="$(render_fetch_script "$TRANSPORT" "$BUCKET" "${B_KEY[b]}" "${B_SHA[b]}" "$S3_REGION" "$RESTART_SERVICES" "$RETUNE")"
+  log "[$((i + 1))/${TARGET_COUNT}] Installing ${B_KEY[b]} on ${T_ID[i]} (${T_NAME[i]}, ${T_AZ[i]}/${T_AZID[i]})"
+  if output="$(ssm_run "${T_REGION[i]}" "${T_ID[i]}" "rust_crypto_mm deploy ${GIT_LABEL} ${B_ARCH[b]}" "$SSM_EXEC_TIMEOUT_SEC" "$body")"; then
+    printf '%s\n' "$output"
+    DONE_IDS+=("${T_ID[i]}")
+    if [[ "$output" == *"MM_REBOOT_REQUIRED=1"* ]]; then
+      REBOOT_IDS+=("${T_ID[i]} (${T_REGION[i]})")
+    fi
+  else
+    printf '%s\n' "$output"
+    FAILED_INDEX=$i
+    break
+  fi
+done
+
+log "Rollout: ${#DONE_IDS[@]}/${TARGET_COUNT} host(s) updated"
+if [[ ${#REBOOT_IDS[@]} -gt 0 ]]; then
+  warn "reboot required to activate new kernel boot arguments on: ${REBOOT_IDS[*]}"
+fi
+if [[ "$FAILED_INDEX" -ge 0 ]]; then
+  not_attempted=()
+  for ((i = FAILED_INDEX + 1; i < TARGET_COUNT; i++)); do
+    not_attempted+=("${T_ID[i]}")
+  done
+  die "install failed on ${T_ID[FAILED_INDEX]} (${T_REGION[FAILED_INDEX]}); stopped the rollout. Not attempted: ${not_attempted[*]:-none}"
+fi
+log "Deployment succeeded"

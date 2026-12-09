@@ -14,8 +14,28 @@ output "architecture" {
 }
 
 output "availability_zone" {
-  description = "Availability zone where the host and data EBS volume reside."
+  description = "Availability zone name (account-specific) where the host and data EBS volume reside."
   value       = aws_instance.mm.availability_zone
+}
+
+output "availability_zone_id" {
+  description = "Physical AZ ID (same data center in every AWS account) where the host resides."
+  value       = local.az_id_by_name[aws_instance.mm.availability_zone]
+}
+
+output "aws_region" {
+  description = "AWS region of the host."
+  value       = var.aws_region
+}
+
+output "aws_account_id" {
+  description = "AWS account that owns this workspace's resources (provision_host.sh refuses to plan with credentials for a different account)."
+  value       = data.aws_caller_identity.current.account_id
+}
+
+output "host_profile" {
+  description = "Host profile (= Terraform workspace) this host was provisioned from, or null for an ad-hoc terraform.tfvars host."
+  value       = var.host_profile
 }
 
 output "ami_id" {

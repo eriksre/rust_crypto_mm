@@ -36,9 +36,31 @@ variable "instance_type" {
 }
 
 variable "availability_zone" {
-  description = "Optional explicit Availability Zone (e.g. ap-northeast-1a). When null, Terraform automatically picks an AZ in aws_region that offers instance_type."
+  description = "Optional explicit Availability Zone NAME (e.g. ap-northeast-1a). AZ names are shuffled per AWS account, so host profiles pin availability_zone_id instead. When both are null, Terraform picks the first AZ in aws_region that offers instance_type."
   type        = string
   default     = null
+}
+
+variable "availability_zone_id" {
+  description = "Physical AZ ID to colocate in (e.g. apne1-az4, the AZ that holds Binance Spot/Futures). AZ IDs name the same data center in every AWS account; AZ names do not. Takes precedence over availability_zone, and must agree with it when both are set."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.availability_zone_id == null || can(regex("^[a-z]+[0-9]+-az[0-9]+$", var.availability_zone_id))
+    error_message = "availability_zone_id must be an AZ ID such as apne1-az4, apse1-az1 or euw1-az2."
+  }
+}
+
+variable "host_profile" {
+  description = "Host profile name (infra/aws/profiles/<name>.tfvars). Must equal the selected Terraform workspace, so a profile can never be applied onto another host's state. Tagged on every resource as HostProfile for fleet deploys."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.host_profile == null || (can(regex("^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$", var.host_profile)) && var.host_profile != "default")
+    error_message = "host_profile must be 3-64 lowercase alphanumeric/hyphen characters and must not be 'default'."
+  }
 }
 
 variable "create_vpc" {
