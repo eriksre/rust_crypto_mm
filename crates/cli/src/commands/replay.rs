@@ -1,10 +1,15 @@
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
-use mm_core::VenueId;
-use mm_replay::{FillModel, LatencyModel, ReplayConfig, ReplayEngine, build_strategy};
+use mm_core::{VenueId, parse_fixed_e8};
+use mm_replay::{
+    CalibrationReport, CalibrationSide, FillModel, InstrumentConfig, InstrumentOverride,
+    InstrumentSpec, LatencyModel, ReplayConfig, ReplayEngine, ReplayReport, build_strategy,
+    calibrate_path, read_shadow_capture,
+};
 use mm_risk::RiskLimits;
+use serde::Serialize;
 
 use crate::common::resolve_symbol_id_from_path;
 
@@ -40,6 +45,39 @@ impl From<FillModelArg> for FillModel {
             FillModelArg::Pessimistic => FillModel::Pessimistic,
             FillModelArg::Touch => FillModel::Touch,
         }
+    }
+}
+
+/// Venue order filters for the traded instrument, as plain decimals (e.g. `--tick-size 0.1`).
+/// Defaults are a conservative placeholder; pass the venue's real spec for production backtests.
+#[derive(Args, Debug, Clone)]
+pub struct InstrumentArgs {
+    /// Price tick size of the traded instrument.
+    #[arg(long, default_value = "0.0001")]
+    pub tick_size: String,
+
+    /// Quantity lot (step) size of the traded instrument.
+    #[arg(long, default_value = "0.0001")]
+    pub lot_size: String,
+
+    /// Minimum order notional in quote currency (reduce-only orders are exempt).
+    #[arg(long, default_value = "5")]
+    pub min_notional: String,
+}
+
+impl InstrumentArgs {
+    pub fn to_spec(&self) -> Result<InstrumentSpec> {
+        let parse = |flag: &str, raw: &str| -> Result<i64> {
+            parse_fixed_e8(raw.trim().as_bytes())
+                .with_context(|| format!("--{flag} '{raw}' is not a decimal number"))
+        };
+        let spec = InstrumentSpec {
+            tick_e8: parse("tick-size", &self.tick_size)?,
+            lot_e8: parse("lot-size", &self.lot_size)?,
+            min_notional_e8: parse("min-notional", &self.min_notional)?,
+        };
+        spec.validate().context("invalid instrument spec")?;
+        Ok(spec)
     }
 }
 
@@ -84,6 +122,20 @@ pub struct ReplayArgs {
     /// Emit machine-readable JSON instead of formatted summary tables.
     #[arg(long)]
     pub json: bool,
+
+    #[command(flatten)]
+    pub instrument: InstrumentArgs,
+
+    /// Shadow capture directory (`mm shadow --record-out`) to calibrate against: replays
+    /// `--input` (normally the same directory) and diffs replay fills against the shadow fills.
+    #[arg(long, conflicts_with = "stress")]
+    pub calibrate_shadow: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct CalibratedReplay<'a> {
+    replay: &'a ReplayReport,
+    calibration: &'a CalibrationReport,
 }
 
 pub fn run(args: ReplayArgs) -> Result<()> {
@@ -101,6 +153,26 @@ pub fn run(args: ReplayArgs) -> Result<()> {
         None => RiskLimits::default(),
     };
 
+    let instrument = args.instrument.to_spec()?;
+    let strat_name = args.strategy.as_str();
+
+    // Load and validate the shadow capture before any replay work, so a mismatched or
+    // incomplete capture fails fast.
+    let shadow_capture = match &args.calibrate_shadow {
+        Some(dir) => {
+            let capture = read_shadow_capture(dir)
+                .with_context(|| format!("failed to load shadow capture {}", dir.display()))?;
+            capture.manifest.check_matches(
+                strat_name,
+                target_venue,
+                &canonical_symbol,
+                &instrument,
+            )?;
+            Some(capture)
+        }
+        None => None,
+    };
+
     let cfg = ReplayConfig {
         target_venue,
         fill_model: args.fill_model.into(),
@@ -109,20 +181,27 @@ pub fn run(args: ReplayArgs) -> Result<()> {
             args.cancel_ms.saturating_mul(1_000_000),
         ),
         risk_limits,
+        instruments: InstrumentConfig {
+            per_instrument: vec![InstrumentOverride {
+                venue: target_venue,
+                symbol: symbol_id,
+                spec: instrument,
+            }],
+            ..InstrumentConfig::default()
+        },
         ..ReplayConfig::default()
     };
 
     let engine = ReplayEngine::try_new(cfg).context("invalid replay configuration")?;
-    let strat_name = args.strategy.as_str();
 
     // Validate strategy creation up front before streaming the archive.
-    let mut strategy = build_strategy(strat_name, target_venue, symbol_id)
+    let mut strategy = build_strategy(strat_name, target_venue, symbol_id, instrument)
         .context("failed to initialize replay strategy")?;
 
     if args.stress {
         let suite = engine
             .run_stress_suite_path(&args.input, || {
-                build_strategy(strat_name, target_venue, symbol_id)
+                build_strategy(strat_name, target_venue, symbol_id, instrument)
                     .expect("strategy validated before stress suite")
             })
             .with_context(|| format!("stress replay failed on {}", args.input.display()))?;
@@ -138,11 +217,53 @@ pub fn run(args: ReplayArgs) -> Result<()> {
             .run_path(&args.input, strategy.as_mut())
             .with_context(|| format!("replay failed on {}", args.input.display()))?;
 
-        if args.json {
-            println!("{}", report.to_json_pretty()?);
-        } else {
-            println!("Input: {} | Symbol: {canonical_symbol}", args.input.display());
-            print!("{report}");
+        let calibration = match &shadow_capture {
+            Some(capture) => {
+                if capture.manifest.events_observed != report.stats.events_processed {
+                    bail!(
+                        "shadow session observed {} events but replay of {} processed {}; \
+                         --input must be the shadow capture's own tick stream",
+                        capture.manifest.events_observed,
+                        args.input.display(),
+                        report.stats.events_processed
+                    );
+                }
+                Some(
+                    calibrate_path(
+                        &args.input,
+                        &engine.config().markout_config,
+                        CalibrationSide {
+                            orders_submitted: capture.manifest.orders_submitted,
+                            fills: &capture.fills,
+                        },
+                        CalibrationSide {
+                            orders_submitted: report.stats.intents_emitted,
+                            fills: &report.fills,
+                        },
+                    )
+                    .context("shadow-vs-replay calibration failed")?,
+                )
+            }
+            None => None,
+        };
+
+        match (&calibration, args.json) {
+            (Some(calibration), true) => println!(
+                "{}",
+                serde_json::to_string_pretty(&CalibratedReplay {
+                    replay: &report,
+                    calibration,
+                })?
+            ),
+            (None, true) => println!("{}", report.to_json_pretty()?),
+            (calibration, false) => {
+                println!("Input: {} | Symbol: {canonical_symbol}", args.input.display());
+                print!("{report}");
+                if let Some(calibration) = calibration {
+                    println!();
+                    print!("{calibration}");
+                }
+            }
         }
     }
 

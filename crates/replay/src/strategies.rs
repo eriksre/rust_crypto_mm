@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::engine::ReplayError;
+use crate::instrument::InstrumentSpec;
 use crate::sim::{cancel_intent, event_timestamps};
 
 const SCALE_I128: i128 = SCALE as i128;
@@ -324,7 +325,16 @@ fn build_feature_extractor(target_venue: VenueId) -> FeatureExtractor {
         .with_reference_venue(default_reference_venue(target_venue))
 }
 
-fn compute_order_qty(fixed_qty: Option<Qty>, order_notional_e8: i128, price_e8: i64) -> Option<Qty> {
+/// Order size at `price_e8`: `fixed_qty` exactly as configured (an off-lot value is rejected
+/// loudly by the venue / simulator, never rounded here), else `order_notional / price` rounded
+/// DOWN to whole lots. `None` when the notional-sized order would fall below the instrument's
+/// minimum notional.
+fn compute_order_qty(
+    fixed_qty: Option<Qty>,
+    order_notional_e8: i128,
+    price_e8: i64,
+    spec: &InstrumentSpec,
+) -> Option<Qty> {
     if let Some(q) = fixed_qty {
         return q.is_positive().then_some(q);
     }
@@ -332,10 +342,8 @@ fn compute_order_qty(fixed_qty: Option<Qty>, order_notional_e8: i128, price_e8: 
         return None;
     }
     let raw = order_notional_e8.checked_mul(SCALE_I128)? / (price_e8 as i128);
-    if raw <= 0 {
-        return None;
-    }
-    Some(Qty(raw.min(i64::MAX as i128) as i64))
+    let qty = spec.floor_qty(raw.min(i64::MAX as i128) as i64);
+    (qty > 0 && spec.meets_min_notional(qty, price_e8)).then_some(Qty(qty))
 }
 
 /// Zero-allocation stack-backed L2 book tracker for the strategy's single `(target_venue, symbol)`
@@ -389,21 +397,36 @@ fn price_shift_bps(px_e8: i64, delta_bps: f64) -> i64 {
 }
 
 /// Tight buy IOC entry limit price: at most `target_ask + MAX_ENTRY_SLIPPAGE_BPS`, capped strictly
-/// below `fair_mid - required_edge_bps`, while never falling below `target_ask`.
+/// below `fair_mid - required_edge_bps`, while never falling below `target_ask`, then rounded DOWN
+/// onto the tick grid (never paying beyond the cap). `None` when the on-tick limit can no longer
+/// reach `target_ask`.
 #[inline]
-fn cap_entry_buy_limit_px(target_ask: i64, fair_mid: i64, required_edge_bps: f64) -> i64 {
+fn cap_entry_buy_limit_px(
+    target_ask: i64,
+    fair_mid: i64,
+    required_edge_bps: f64,
+    spec: &InstrumentSpec,
+) -> Option<i64> {
     let max_slip = price_shift_bps(target_ask, MAX_ENTRY_SLIPPAGE_BPS);
     let edge_cap = price_shift_bps(fair_mid, -required_edge_bps);
-    max_slip.min(edge_cap).max(target_ask)
+    let limit = spec.floor_price(max_slip.min(edge_cap).max(target_ask));
+    (limit >= target_ask).then_some(limit)
 }
 
 /// Tight sell IOC entry limit price: at least `target_bid - MAX_ENTRY_SLIPPAGE_BPS`, floored
-/// strictly above `fair_mid + required_edge_bps`, while never exceeding `target_bid`.
+/// strictly above `fair_mid + required_edge_bps`, while never exceeding `target_bid`, then rounded
+/// UP onto the tick grid. `None` when the on-tick limit can no longer reach `target_bid`.
 #[inline]
-fn cap_entry_sell_limit_px(target_bid: i64, fair_mid: i64, required_edge_bps: f64) -> i64 {
+fn cap_entry_sell_limit_px(
+    target_bid: i64,
+    fair_mid: i64,
+    required_edge_bps: f64,
+    spec: &InstrumentSpec,
+) -> Option<i64> {
     let min_slip = price_shift_bps(target_bid, -MAX_ENTRY_SLIPPAGE_BPS);
     let edge_floor = price_shift_bps(fair_mid, required_edge_bps);
-    min_slip.max(edge_floor).min(target_bid).max(1)
+    let limit = spec.ceil_price(min_slip.max(edge_floor).min(target_bid).max(1));
+    (limit > 0 && limit <= target_bid).then_some(limit)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -468,6 +491,7 @@ fn check_in_flight_ioc(
 fn drive_passive_or_forced_exit(
     target_venue: VenueId,
     symbol: SymbolId,
+    spec: &InstrumentSpec,
     target_bid: i64,
     target_ask: i64,
     fair_mid: Option<i64>,
@@ -548,17 +572,19 @@ fn drive_passive_or_forced_exit(
         {
             return;
         }
+        // Marketable flatten limits 10 bps through the touch, rounded further through onto ticks.
         let (side, qty_raw, limit_px) = if pos > 0 {
             (
                 Side::Ask,
                 pos.min(i64::MAX as i128) as i64,
-                price_shift_bps(target_bid, -10.0).max(1),
+                spec.floor_price(price_shift_bps(target_bid, -10.0))
+                    .max(spec.tick_e8),
             )
         } else {
             (
                 Side::Bid,
                 pos.abs().min(i64::MAX as i128) as i64,
-                price_shift_bps(target_ask, 10.0),
+                spec.ceil_price(price_shift_bps(target_ask, 10.0)),
             )
         };
         if qty_raw <= 0 {
@@ -591,14 +617,19 @@ fn drive_passive_or_forced_exit(
         return;
     };
     let fair_f64 = fair_mid_e8 as f64;
+    // Passive exit at fair value, kept at least one whole tick off the opposite touch.
     let (exit_side, qty_raw, desired_px) = if pos > 0 {
-        let px = fair_mid_e8.max(target_bid.saturating_add(1));
+        let px = spec
+            .ceil_price(fair_mid_e8)
+            .max(spec.next_price_above(target_bid));
         (Side::Ask, pos.min(i64::MAX as i128) as i64, px)
     } else {
-        let px = fair_mid_e8.min(target_ask.saturating_sub(1)).max(1);
+        let px = spec
+            .floor_price(fair_mid_e8)
+            .min(spec.next_price_below(target_ask));
         (Side::Bid, pos.abs().min(i64::MAX as i128) as i64, px)
     };
-    if qty_raw <= 0 {
+    if qty_raw <= 0 || desired_px <= 0 {
         return;
     }
 
@@ -696,6 +727,9 @@ pub struct LeadLagMakerConfig {
     /// Cross-venue dispersion ceiling (bps) above which quoting pauses & cancels.
     #[serde(default = "default_maker_max_dispersion_bps")]
     pub max_dispersion_bps: f64,
+    /// Venue tick / lot / minimum-notional filters every quote is rounded onto.
+    #[serde(default)]
+    pub instrument: InstrumentSpec,
 }
 
 impl LeadLagMakerConfig {
@@ -716,6 +750,7 @@ impl LeadLagMakerConfig {
             max_alpha_skew_bps: DEFAULT_MAKER_MAX_ALPHA_SKEW_BPS,
             max_target_wire_lag_ns: DEFAULT_MAKER_MAX_TARGET_WIRE_LAG_NS,
             max_dispersion_bps: DEFAULT_MAKER_MAX_DISPERSION_BPS,
+            instrument: InstrumentSpec::default(),
         }
     }
 }
@@ -971,10 +1006,11 @@ impl Strategy for CrossVenueLeadLagMaker {
         } else {
             min_passive_edge_bps
         };
+        let spec = self.cfg.instrument;
         let safe_bid_cap = price_shift_bps(bid_fair_anchor, -bid_cushion_floor_bps)
-            .min(bid_fair_anchor.saturating_sub(1));
+            .min(spec.next_price_below(bid_fair_anchor));
         let safe_ask_floor = price_shift_bps(ask_fair_anchor, ask_cushion_floor_bps)
-            .max(ask_fair_anchor.saturating_add(1));
+            .max(spec.next_price_above(ask_fair_anchor));
 
         // Passive BBO safety margin: on sub-1 bps books join <= target_bid / >= target_ask; on
         // wider books leave at least 0.5 bps below target_ask / above target_bid so PostOnly
@@ -982,22 +1018,23 @@ impl Strategy for CrossVenueLeadLagMaker {
         let passive_bid_touch_cap = if target_half_spread_bps < 0.5 {
             target_bid
         } else {
-            price_shift_bps(target_ask, -0.5).min(target_ask.saturating_sub(1))
+            price_shift_bps(target_ask, -0.5).min(spec.next_price_below(target_ask))
         };
         let passive_ask_touch_floor = if target_half_spread_bps < 0.5 {
             target_ask
         } else {
-            price_shift_bps(target_bid, 0.5).max(target_bid.saturating_add(1))
+            price_shift_bps(target_bid, 0.5).max(spec.next_price_above(target_bid))
         };
 
-        let desired_bid = raw_bid
-            .min(safe_bid_cap)
-            .min(passive_bid_touch_cap)
-            .max(1);
-        let desired_ask = raw_ask
-            .max(safe_ask_floor)
-            .max(passive_ask_touch_floor)
-            .max(desired_bid + 1);
+        // Every cap/floor above is respected after rounding: bids round DOWN and asks round UP
+        // onto the venue tick grid (never penny-jumping by a sub-tick amount).
+        let desired_bid = spec.floor_price(raw_bid.min(safe_bid_cap).min(passive_bid_touch_cap));
+        let desired_ask = spec.ceil_price(
+            raw_ask
+                .max(safe_ask_floor)
+                .max(passive_ask_touch_floor)
+                .max(spec.next_price_above(desired_bid)),
+        );
 
         // Shared fee-aware stale threshold: never keep a resting order whose net execution price
         // after maker fee is worse than fair value or predicted fair value.
@@ -1096,12 +1133,14 @@ impl Strategy for CrossVenueLeadLagMaker {
                             >= self.cfg.min_requote_interval_ns)
                         && mono_ns >= self.bid_reject_backoff_until_ns;
                     if cooled
+                        && desired_bid > 0
                         && desired_bid < target_ask
                         && desired_bid < bid_stale_ceiling
                         && let Some(qty) = compute_order_qty(
                             self.cfg.fixed_qty,
                             self.cfg.order_notional_e8,
                             desired_bid,
+                            &spec,
                         )
                         && let Some(cid) = self.bookkeeper.alloc_id(Side::Bid)
                     {
@@ -1160,6 +1199,7 @@ impl Strategy for CrossVenueLeadLagMaker {
                             self.cfg.fixed_qty,
                             self.cfg.order_notional_e8,
                             desired_ask,
+                            &spec,
                         )
                         && let Some(cid) = self.bookkeeper.alloc_id(Side::Ask)
                     {
@@ -1260,6 +1300,9 @@ pub struct LeadLagTakerConfig {
     /// Minimum number of fresh venues required in `FairValueEstimate` before entering.
     #[serde(default = "default_taker_min_fresh_venues")]
     pub min_fresh_venues: u8,
+    /// Venue tick / lot / minimum-notional filters every order is rounded onto.
+    #[serde(default)]
+    pub instrument: InstrumentSpec,
 }
 
 impl LeadLagTakerConfig {
@@ -1282,6 +1325,7 @@ impl LeadLagTakerConfig {
             max_target_spread_bps: DEFAULT_TAKER_MAX_TARGET_SPREAD_BPS,
             max_target_wire_lag_ns: DEFAULT_TAKER_MAX_TARGET_WIRE_LAG_NS,
             min_fresh_venues: DEFAULT_TAKER_MIN_FRESH_VENUES,
+            instrument: InstrumentSpec::default(),
         }
     }
 }
@@ -1396,6 +1440,7 @@ impl Strategy for CrossVenueLeadLagTaker {
             drive_passive_or_forced_exit(
                 self.cfg.target_venue,
                 self.cfg.symbol,
+                &self.cfg.instrument,
                 target_bid,
                 target_ask,
                 fair_mid_opt,
@@ -1516,11 +1561,20 @@ impl Strategy for CrossVenueLeadLagTaker {
         if buy_edge_bps > required_edge_bps
             && est.lead_signal_bps >= -1.0
             && self.cfg.order_notional_e8 <= self.cfg.max_position_notional_e8
-            && let Some(qty) =
-                compute_order_qty(self.cfg.fixed_qty, self.cfg.order_notional_e8, target_ask)
+            && let Some(qty) = compute_order_qty(
+                self.cfg.fixed_qty,
+                self.cfg.order_notional_e8,
+                target_ask,
+                &self.cfg.instrument,
+            )
+            && let Some(limit_px) = cap_entry_buy_limit_px(
+                target_ask,
+                fair_mid,
+                required_edge_bps,
+                &self.cfg.instrument,
+            )
             && let Some(cid) = self.bookkeeper.alloc_id(Side::Bid)
         {
-            let limit_px = cap_entry_buy_limit_px(target_ask, fair_mid, required_edge_bps);
             self.in_flight_ioc = Some(InFlightIoc {
                 id: cid,
                 sent_ns: mono_ns,
@@ -1540,11 +1594,20 @@ impl Strategy for CrossVenueLeadLagTaker {
         } else if sell_edge_bps > required_edge_bps
             && est.lead_signal_bps <= 1.0
             && self.cfg.order_notional_e8 <= self.cfg.max_position_notional_e8
-            && let Some(qty) =
-                compute_order_qty(self.cfg.fixed_qty, self.cfg.order_notional_e8, target_bid)
+            && let Some(qty) = compute_order_qty(
+                self.cfg.fixed_qty,
+                self.cfg.order_notional_e8,
+                target_bid,
+                &self.cfg.instrument,
+            )
+            && let Some(limit_px) = cap_entry_sell_limit_px(
+                target_bid,
+                fair_mid,
+                required_edge_bps,
+                &self.cfg.instrument,
+            )
             && let Some(cid) = self.bookkeeper.alloc_id(Side::Ask)
         {
-            let limit_px = cap_entry_sell_limit_px(target_bid, fair_mid, required_edge_bps);
             self.in_flight_ioc = Some(InFlightIoc {
                 id: cid,
                 sent_ns: mono_ns,
@@ -1615,6 +1678,9 @@ pub struct MeanReversionFadeConfig {
     /// Minimum number of fresh venues required in `FairValueEstimate` before entering.
     #[serde(default = "default_taker_min_fresh_venues")]
     pub min_fresh_venues: u8,
+    /// Venue tick / lot / minimum-notional filters every order is rounded onto.
+    #[serde(default)]
+    pub instrument: InstrumentSpec,
 }
 
 impl MeanReversionFadeConfig {
@@ -1634,6 +1700,7 @@ impl MeanReversionFadeConfig {
             max_target_spread_bps: DEFAULT_TAKER_MAX_TARGET_SPREAD_BPS,
             max_target_wire_lag_ns: DEFAULT_TAKER_MAX_TARGET_WIRE_LAG_NS,
             min_fresh_venues: DEFAULT_TAKER_MIN_FRESH_VENUES,
+            instrument: InstrumentSpec::default(),
         }
     }
 }
@@ -1745,6 +1812,7 @@ impl Strategy for MeanReversionFade {
             drive_passive_or_forced_exit(
                 self.cfg.target_venue,
                 self.cfg.symbol,
+                &self.cfg.instrument,
                 target_bid,
                 target_ask,
                 fair_mid_opt,
@@ -1859,12 +1927,17 @@ impl Strategy for MeanReversionFade {
         if up_spike_bps > eff_entry_bps
             && est.lead_signal_bps <= 1.0
             && self.cfg.order_notional_e8 <= self.cfg.max_position_notional_e8
-            && let Some(qty) =
-                compute_order_qty(self.cfg.fixed_qty, self.cfg.order_notional_e8, target_bid)
+            && let Some(qty) = compute_order_qty(
+                self.cfg.fixed_qty,
+                self.cfg.order_notional_e8,
+                target_bid,
+                &self.cfg.instrument,
+            )
+            && let Some(limit_px) =
+                cap_entry_sell_limit_px(target_bid, fair_mid, eff_entry_bps, &self.cfg.instrument)
             && let Some(cid) = self.bookkeeper.alloc_id(Side::Ask)
         {
             // Target spiked above multi-venue fair value -> fade by selling tightly capped IOC.
-            let limit_px = cap_entry_sell_limit_px(target_bid, fair_mid, eff_entry_bps);
             self.in_flight_ioc = Some(InFlightIoc {
                 id: cid,
                 sent_ns: mono_ns,
@@ -1884,12 +1957,17 @@ impl Strategy for MeanReversionFade {
         } else if down_spike_bps > eff_entry_bps
             && est.lead_signal_bps >= -1.0
             && self.cfg.order_notional_e8 <= self.cfg.max_position_notional_e8
-            && let Some(qty) =
-                compute_order_qty(self.cfg.fixed_qty, self.cfg.order_notional_e8, target_ask)
+            && let Some(qty) = compute_order_qty(
+                self.cfg.fixed_qty,
+                self.cfg.order_notional_e8,
+                target_ask,
+                &self.cfg.instrument,
+            )
+            && let Some(limit_px) =
+                cap_entry_buy_limit_px(target_ask, fair_mid, eff_entry_bps, &self.cfg.instrument)
             && let Some(cid) = self.bookkeeper.alloc_id(Side::Bid)
         {
             // Target dipped below multi-venue fair value -> fade by buying tightly capped IOC.
-            let limit_px = cap_entry_buy_limit_px(target_ask, fair_mid, eff_entry_bps);
             self.in_flight_ioc = Some(InFlightIoc {
                 id: cid,
                 sent_ns: mono_ns,
@@ -1943,23 +2021,30 @@ impl StrategyFactory {
         "mean-reversion-fade",
     ];
 
-    /// Constructs a boxed [`Strategy`] for `target_venue` and `symbol_id`.
+    /// Constructs a boxed [`Strategy`] for `target_venue` and `symbol_id` whose orders are
+    /// rounded onto `instrument`'s tick / lot grid.
     pub fn build_strategy(
         name: &str,
         target_venue: VenueId,
         symbol_id: SymbolId,
+        instrument: InstrumentSpec,
     ) -> Result<Box<dyn Strategy>, ReplayError> {
         let norm = name.trim().to_ascii_lowercase().replace('_', "-");
         match norm.as_str() {
-            "lead-lag-maker" => Ok(Box::new(CrossVenueLeadLagMaker::new(
-                LeadLagMakerConfig::for_target(target_venue, symbol_id),
-            ))),
-            "lead-lag-taker" => Ok(Box::new(CrossVenueLeadLagTaker::new(
-                LeadLagTakerConfig::for_target(target_venue, symbol_id),
-            ))),
-            "mean-reversion-fade" => Ok(Box::new(MeanReversionFade::new(
-                MeanReversionFadeConfig::for_target(target_venue, symbol_id),
-            ))),
+            "lead-lag-maker" => Ok(Box::new(CrossVenueLeadLagMaker::new(LeadLagMakerConfig {
+                instrument,
+                ..LeadLagMakerConfig::for_target(target_venue, symbol_id)
+            }))),
+            "lead-lag-taker" => Ok(Box::new(CrossVenueLeadLagTaker::new(LeadLagTakerConfig {
+                instrument,
+                ..LeadLagTakerConfig::for_target(target_venue, symbol_id)
+            }))),
+            "mean-reversion-fade" => {
+                Ok(Box::new(MeanReversionFade::new(MeanReversionFadeConfig {
+                    instrument,
+                    ..MeanReversionFadeConfig::for_target(target_venue, symbol_id)
+                })))
+            }
             _ => Err(ReplayError::UnknownStrategy(name.to_string())),
         }
     }
@@ -1970,6 +2055,7 @@ pub fn build_strategy(
     name: &str,
     target_venue: VenueId,
     symbol_id: SymbolId,
+    instrument: InstrumentSpec,
 ) -> Result<Box<dyn Strategy>, ReplayError> {
-    StrategyFactory::build_strategy(name, target_venue, symbol_id)
+    StrategyFactory::build_strategy(name, target_venue, symbol_id, instrument)
 }

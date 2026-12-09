@@ -9,10 +9,10 @@ use mm_core::{
 use mm_metrics::{MarkoutConfig, PromotionVerdict, StressConfig, WalkForwardConfig};
 use mm_recorder::{ArchiveHeader, FORMAT_VERSION_V1, TickWriter};
 use mm_replay::{
-    CrossVenueLeadLagMaker, CrossVenueLeadLagTaker, FillModel, LatencyModel, LeadLagMakerConfig,
-    LeadLagTakerConfig, MeanReversionFade, MeanReversionFadeConfig, RateLimitConfig, ReplayConfig,
-    ReplayEngine, ReplayError, SimConfig, SimExchange, StrategyFactory, VenueRateLimit,
-    calculate_fee_e8,
+    CrossVenueLeadLagMaker, CrossVenueLeadLagTaker, FillModel, InstrumentSpec, LatencyModel,
+    LeadLagMakerConfig, LeadLagTakerConfig, MeanReversionFade, MeanReversionFadeConfig,
+    RateLimitConfig, ReplayConfig, ReplayEngine, ReplayError, SimConfig, SimExchange,
+    StrategyFactory, VenueRateLimit, calculate_fee_e8,
 };
 use mm_risk::RiskLimits;
 
@@ -847,8 +847,13 @@ fn end_to_end_mmtick_zst_replay_and_stress_suite() {
     let engine = ReplayEngine::try_new(cfg).expect("valid config");
 
     // 5a. Replay directly from `.mmtick.zst` with CrossVenueLeadLagMaker (via StrategyFactory).
-    let mut maker = StrategyFactory::build_strategy("lead-lag-maker", VenueId::GateFutures, sym)
-        .expect("factory builds lead-lag-maker");
+    let mut maker = StrategyFactory::build_strategy(
+        "lead-lag-maker",
+        VenueId::GateFutures,
+        sym,
+        InstrumentSpec::default(),
+    )
+    .expect("factory builds lead-lag-maker");
     let maker_rep = engine
         .run_path(&archive_path, maker.as_mut())
         .expect("run_path maker");
@@ -906,7 +911,7 @@ fn end_to_end_mmtick_zst_replay_and_stress_suite() {
         max_fee_rounding_e8,
     );
     assert!(
-        suite_path.baseline.walk_forward.is_some(),
+        suite_path.baseline.walk_forward.report().is_some(),
         "walk-forward report should be populated"
     );
 
@@ -944,8 +949,13 @@ fn end_to_end_mmtick_zst_replay_and_stress_suite() {
         }
         w.finish().expect("finish segment");
     }
-    let mut maker_dir =
-        StrategyFactory::build_strategy("lead-lag-maker", VenueId::GateFutures, sym).unwrap();
+    let mut maker_dir = StrategyFactory::build_strategy(
+        "lead-lag-maker",
+        VenueId::GateFutures,
+        sym,
+        InstrumentSpec::default(),
+    )
+    .unwrap();
     let dir_rep = engine
         .run_path(&seg_dir, maker_dir.as_mut())
         .expect("run_path segment directory");
@@ -1092,13 +1102,23 @@ fn mean_reversion_fade_captures_idiosyncratic_target_spikes_and_factory_validate
 
     // StrategyFactory builds all canonical strategies and rejects unknown names.
     for name in StrategyFactory::AVAILABLE {
-        let s = StrategyFactory::build_strategy(name, VenueId::GateFutures, sym)
-            .expect("known strategy builds");
+        let s = StrategyFactory::build_strategy(
+            name,
+            VenueId::GateFutures,
+            sym,
+            InstrumentSpec::default(),
+        )
+        .expect("known strategy builds");
         assert_eq!(s.name(), *name);
     }
-    let err = StrategyFactory::build_strategy("nonexistent-strat", VenueId::GateFutures, sym)
-        .err()
-        .expect("unknown strategy must error");
+    let err = StrategyFactory::build_strategy(
+        "nonexistent-strat",
+        VenueId::GateFutures,
+        sym,
+        InstrumentSpec::default(),
+    )
+    .err()
+    .expect("unknown strategy must error");
     assert!(matches!(err, ReplayError::UnknownStrategy(_)));
 }
 

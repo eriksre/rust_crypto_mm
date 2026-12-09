@@ -15,6 +15,7 @@ use mm_risk::RiskLimits;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::instrument::InstrumentConfig;
 use crate::sim::{
     FillModel, LatencyModel, RateLimitConfig, SimConfig, SimError, SimExchange, SimOutputs,
     SimStats, event_timestamps, is_cancel_intent, opt_fee_schedule_serde,
@@ -42,6 +43,9 @@ pub struct ReplayConfig {
     pub fee_multiplier: f64,
     pub rate_limit: RateLimitConfig,
     pub risk_limits: RiskLimits,
+    /// Tick / lot / minimum-notional filters enforced by the simulator on every order.
+    #[serde(default)]
+    pub instruments: InstrumentConfig,
     /// Initial strategy equity in quote `1e-8` units (default `$10,000`).
     pub initial_equity_e8: i128,
     pub markout_config: MarkoutConfig,
@@ -64,6 +68,7 @@ impl Default for ReplayConfig {
             fee_multiplier: 1.0,
             rate_limit: RateLimitConfig::default(),
             risk_limits: RiskLimits::default(),
+            instruments: InstrumentConfig::default(),
             initial_equity_e8: DEFAULT_INITIAL_EQUITY_E8,
             markout_config: MarkoutConfig::default(),
             walk_forward_config: WalkForwardConfig::default(),
@@ -84,6 +89,7 @@ impl ReplayConfig {
             fee_multiplier: self.fee_multiplier,
             rate_limit: self.rate_limit.clone(),
             risk_limits: self.risk_limits.clone(),
+            instruments: self.instruments.clone(),
         }
     }
 
@@ -131,6 +137,26 @@ pub enum ReplayError {
     Io(#[from] std::io::Error),
 }
 
+/// Whether the purged walk-forward holdout ran for a replay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WalkForwardOutcome {
+    Evaluated(Box<WalkForwardReport>),
+    /// The recording could not support a holdout (no trades, or too short for the purge gap).
+    Skipped {
+        reason: String,
+    },
+}
+
+impl WalkForwardOutcome {
+    pub fn report(&self) -> Option<&WalkForwardReport> {
+        match self {
+            Self::Evaluated(report) => Some(report),
+            Self::Skipped { .. } => None,
+        }
+    }
+}
+
 /// Complete deterministic report from a single replay run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReplayReport {
@@ -140,8 +166,7 @@ pub struct ReplayReport {
     pub fills: Vec<Fill>,
     pub markout: MarkoutReport,
     pub scorecard: StrategyScorecard,
-    pub walk_forward: Option<WalkForwardReport>,
-    pub walk_forward_skipped_reason: Option<String>,
+    pub walk_forward: WalkForwardOutcome,
     pub final_realized_pnl_e8: i128,
     pub final_unrealized_pnl_e8: i128,
     pub final_total_pnl_e8: i128,
@@ -345,13 +370,17 @@ impl ReplaySession {
         let scorecard = compute_scorecard(&trades, &self.equity_curve, self.cfg.initial_equity_e8);
 
         let wf_eval = WalkForwardEvaluator::new(self.cfg.walk_forward_config.clone())?;
-        let (walk_forward, walk_forward_skipped_reason) = match wf_eval
-            .evaluate_trades_with_equity(&trades, &self.equity_curve, self.cfg.initial_equity_e8)
-        {
-            Ok(wf) => (Some(wf), None),
+        let walk_forward = match wf_eval.evaluate_trades_with_equity(
+            &trades,
+            &self.equity_curve,
+            self.cfg.initial_equity_e8,
+        ) {
+            Ok(wf) => WalkForwardOutcome::Evaluated(Box::new(wf)),
             Err(
                 err @ (WalkForwardError::EmptyInput | WalkForwardError::PurgeGapExceedsSplit { .. }),
-            ) => (None, Some(err.to_string())),
+            ) => WalkForwardOutcome::Skipped {
+                reason: err.to_string(),
+            },
             Err(err) => return Err(ReplayError::WalkForward(err)),
         };
 
@@ -380,7 +409,6 @@ impl ReplaySession {
             markout: markout_report,
             scorecard,
             walk_forward,
-            walk_forward_skipped_reason,
             final_realized_pnl_e8,
             final_unrealized_pnl_e8,
             final_total_pnl_e8,
@@ -566,14 +594,20 @@ impl ReplayEngine {
             }
         }
 
-        if let Some(wf) = &baseline.walk_forward
-            && let PromotionVerdict::Reject(wf_reasons) = &wf.verdict
-        {
-            for r in wf_reasons {
-                let tagged = format!("walk-forward holdout: {r}");
-                if !reasons.contains(&tagged) {
-                    reasons.push(tagged);
+        // Fail closed: promotion requires an out-of-sample holdout that actually ran and passed.
+        match &baseline.walk_forward {
+            WalkForwardOutcome::Evaluated(wf) => {
+                if let PromotionVerdict::Reject(wf_reasons) = &wf.verdict {
+                    for r in wf_reasons {
+                        let tagged = format!("walk-forward holdout: {r}");
+                        if !reasons.contains(&tagged) {
+                            reasons.push(tagged);
+                        }
+                    }
                 }
+            }
+            WalkForwardOutcome::Skipped { reason } => {
+                reasons.push(format!("walk-forward holdout unavailable: {reason}"));
             }
         }
 
@@ -631,7 +665,7 @@ impl fmt::Display for ReplayReport {
         )?;
         writeln!(
             f,
-            "Events: {} | Intents: {} | Cancels: {} | Fills: {} | Rejects(risk={}, rate={}, post_only={})",
+            "Events: {} | Intents: {} | Cancels: {} | Fills: {} | Rejects(risk={}, rate={}, post_only={}, instrument={})",
             self.stats.events_processed,
             self.stats.intents_emitted,
             self.stats.cancels_emitted,
@@ -639,6 +673,7 @@ impl fmt::Display for ReplayReport {
             self.stats.sim.orders_rejected_risk,
             self.stats.sim.orders_rejected_rate_limit,
             self.stats.sim.orders_rejected_post_only,
+            self.stats.sim.orders_rejected_instrument,
         )?;
         writeln!(
             f,
@@ -658,10 +693,11 @@ impl fmt::Display for ReplayReport {
             )?;
         }
         writeln!(f, "{}", self.markout)?;
-        if let Some(wf) = &self.walk_forward {
-            writeln!(f, "{wf}")?;
-        } else if let Some(reason) = &self.walk_forward_skipped_reason {
-            writeln!(f, "Walk-Forward: skipped ({reason})")?;
+        match &self.walk_forward {
+            WalkForwardOutcome::Evaluated(wf) => writeln!(f, "{wf}")?,
+            WalkForwardOutcome::Skipped { reason } => {
+                writeln!(f, "Walk-Forward: skipped ({reason})")?;
+            }
         }
         Ok(())
     }
