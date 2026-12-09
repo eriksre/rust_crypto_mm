@@ -28,20 +28,41 @@ const MAD_TO_SIGMA: f64 = 1.4826;
 const DEFAULT_LONG_TAIL_WEIGHT: f64 = 0.2;
 
 /// Variance floor (in bps^2, equivalent to 2.0 bps std) for adaptive inverse-variance precision
-/// weighting `floor / (floor + half_spread_bps^2 + err_var_bps2)`. Keeps tight Tier-1 venues
-/// near `1.0` while aggressively downweighting wide-spread or chronically noisy venues.
+/// weighting `floor / (floor + half_spread_bps^2 + eff_err_var_bps2)`. Keeps tight Tier-1 venues
+/// near `1.0` while aggressively downweighting wide-spread, noisy, or geographically lagged venues.
 const PRECISION_VAR_FLOOR_BPS2: f64 = 4.0;
 
 /// Lower floor on precision weight so venues recover smoothly after transient noise.
 const PRECISION_WEIGHT_FLOOR: f64 = 0.05;
 
-/// Time-based EWMA half-life (ns) for updating per-venue realized forward-error variance
-/// `err_var_bps2` (`10s`). Keeps precision weights stable across isolated 250ms lead moves
-/// while adapting within seconds to chronically noisy venues regardless of tick rate.
+/// Time-based EWMA half-life (ns) for updating per-venue general cross-sectional excess
+/// forecast-error variance `err_var_bps2` (`10s`). Keeps precision weights stable across isolated
+/// 250ms lead moves while adapting within seconds to chronically noisy venues regardless of tick rate.
 const ERR_VAR_HALFLIFE_NS: f64 = 10_000_000_000.0;
 
-/// Clamp on single-sample forward forecast error (in bps) fed into `err_var_bps2` so one bad
-/// print meaningfully downweights a venue without causing numerical overflow.
+/// Active-time EWMA half-life (ns) for move/dislocation-conditioned lag error variance
+/// `move_lag_var_bps2` (`2s` of discriminating cross-venue windows). Converges within ~10 real
+/// moves (~2–3s of cumulative lag exposure) while staying calm across a single isolated move.
+const MOVE_LAG_ACTIVE_HALFLIFE_NS: f64 = 2_000_000_000.0;
+
+/// Slow calm-period decay half-life (ns) for `move_lag_var_bps2` (`60s`). Prevents calm
+/// intervals from rapidly washing out a geographically distant venue's learned lag penalty
+/// while still allowing recovery over minutes if network routing improves.
+const MOVE_LAG_CALM_HALFLIFE_NS: f64 = 60_000_000_000.0;
+
+/// Cross-sectional excess forecast error threshold (bps) above which a matured horizon sample
+/// is discriminating (at least one venue lagged or bounced relative to the cleanest peer).
+/// Samples below this threshold — including calm markets and unpredictable market-wide shocks
+/// where all venues move together — never dilute `move_lag_var_bps2`.
+const ACTIVE_EXCESS_THRESH_BPS: f64 = 1.5;
+
+/// Maximum precision snapshot coalesce window (ns) (`5 ms`). Absorbs simultaneous batch arrivals
+/// and sub-5ms intra-region jitter so venues processed second/third in event-loop order are never
+/// falsely penalized as lagged, while preserving all real geographic lag (`>> 5 ms`).
+const MAX_PRECISION_COALESCE_NS: u64 = 5_000_000;
+
+/// Clamp on single-sample forward forecast error (in bps) fed into excess-error variance tracking
+/// so one bad print meaningfully downweights a venue without causing numerical overflow.
 const MAX_ERR_INNOVATION_BPS: f64 = 25.0;
 
 /// Maximum unconfirmed single-leader dislocation (bps) allowed into RLS `lead_signal_bps`.
@@ -342,8 +363,14 @@ pub struct VenueBookState {
     pub trade_wire_lag: WireLagTracker,
     /// Convenience mirror of `bbo_wire_lag.excess_ns` (quote-stream excess wire lag in ns).
     pub excess_wire_lag_ns: u64,
-    /// Causal time-decayed EWMA squared forward forecast error `(adj_px(t) - consensus(t + H))^2` in bps^2.
+    /// Causal time-decayed EWMA squared cross-sectional excess forecast error
+    /// `max(|e_i| - min_j |e_j|, 0)^2` in bps^2.
     pub err_var_bps2: f64,
+    /// Move/dislocation-conditioned excess forecast-error variance in bps^2. Updates on
+    /// discriminating cross-venue windows (`max_excess >= 1.5 bps`) and decays slowly (`60s`
+    /// half-life) during calm intervals so geographically lagged venues stay downweighted across
+    /// calm pauses without hardcoding regions or relying on raw exchange timestamps.
+    pub move_lag_var_bps2: f64,
     pub err_var_last_mono_ns: u64,
     /// Rolling EWMA bias `(venue_mid - target_mid) / target_mid * 10_000` in bps.
     pub bias_bps: f64,
@@ -435,6 +462,7 @@ impl VenueBookState {
             trade_wire_lag: WireLagTracker::new(),
             excess_wire_lag_ns: 0,
             err_var_bps2: 0.0,
+            move_lag_var_bps2: 0.0,
             err_var_last_mono_ns: 0,
             bias_bps: 0.0,
             bias_initialized: false,
@@ -562,9 +590,13 @@ struct ConsensusSnapshot {
 struct PendingHorizonSample {
     mono_ns: u64,
     consensus_px_f64: f64,
+    /// Post-coalesce consensus price used strictly for cross-sectional precision evaluation
+    /// (decoupled from `consensus_px_f64` so RLS training keeps the exact instantaneous snapshot).
+    prec_consensus_px_f64: f64,
     x: [f64; MAX_LEAD_LAG_VENUES],
     active_dims: usize,
     train_ols: bool,
+    update_precision: bool,
     fresh_count: u8,
     fresh_mask: u32,
     venue_dev_bps: [f32; VenueId::COUNT],
@@ -575,9 +607,11 @@ impl Default for PendingHorizonSample {
         Self {
             mono_ns: 0,
             consensus_px_f64: 0.0,
+            prec_consensus_px_f64: 0.0,
             x: [0.0; MAX_LEAD_LAG_VENUES],
             active_dims: 0,
             train_ols: false,
+            update_precision: false,
             fresh_count: 0,
             fresh_mask: 0,
             venue_dev_bps: [0.0; VenueId::COUNT],
@@ -587,7 +621,9 @@ impl Default for PendingHorizonSample {
 
 /// Robust multi-venue fair-value estimator with:
 /// - Tier-aware static weights (`!VenueId::is_long_tail()` leaders vs long-tail venues),
-/// - Kalman-style online inverse-variance precision weighting (`spread^2 + realized_forward_err^2`),
+/// - Vantage-aware, move-conditioned cross-sectional excess-error precision weighting
+///   (`spread^2 + max(err_var, move_lag_var)`), keeping precision stable under market-wide
+///   volatility while downweighting geographically lagged and noisy venues across calm pauses,
 /// - Per-stream feed-latency-aware staleness decay (`local_age + excess_wire_lag`),
 /// - Causal, directional fresh trade-through acceleration when a sweep trade leads its venue's BBO,
 /// - Sync-, motion-, and calm-regime-gated EWMA per-venue basis removal,
@@ -605,11 +641,14 @@ pub struct FairValueEstimator {
     horizon_ns: u64,
     min_lead_enqueue_interval_ns: u64,
     min_precision_enqueue_interval_ns: u64,
+    precision_coalesce_ns: u64,
     inv_neg_stale_hl_ns: f64,
     inv_neg_bias_hl_ns: f64,
     inv_neg_lead_horizon_ns: f64,
     inv_neg_wire_lag_hl_ns: f64,
     inv_neg_err_var_hl_ns: f64,
+    inv_neg_move_lag_active_hl_ns: f64,
+    inv_neg_move_lag_calm_hl_ns: f64,
     venues: [Option<VenueBookState>; VenueId::COUNT],
     /// Bitmask of populated venues (`bit i == 1` iff `venues[i].is_some()`) for O(active) scans.
     active_venue_mask: u32,
@@ -646,6 +685,8 @@ impl FairValueEstimator {
         // fitting comfortably inside the 64-slot ring buffer at any tick rate.
         let min_lead_enqueue_interval_ns = (horizon_ns / 25).max(1_000_000);
         let min_precision_enqueue_interval_ns = (horizon_ns / 10).max(5_000_000);
+        let precision_coalesce_ns =
+            (min_precision_enqueue_interval_ns / 5).min(MAX_PRECISION_COALESCE_NS);
 
         let mut base_weights = [1.0; VenueId::COUNT];
         for v in VenueId::ALL {
@@ -660,11 +701,14 @@ impl FairValueEstimator {
             horizon_ns,
             min_lead_enqueue_interval_ns,
             min_precision_enqueue_interval_ns,
+            precision_coalesce_ns,
             inv_neg_stale_hl_ns: -1.0 / (config.stale_halflife_ms * 1_000_000.0),
             inv_neg_bias_hl_ns: -1.0 / (config.bias_halflife_ms * 1_000_000.0),
             inv_neg_lead_horizon_ns: -1.0 / (horizon_ms as f64 * 1_000_000.0),
             inv_neg_wire_lag_hl_ns: -1.0 / WIRE_LAG_BASELINE_HALFLIFE_NS,
             inv_neg_err_var_hl_ns: -1.0 / ERR_VAR_HALFLIFE_NS,
+            inv_neg_move_lag_active_hl_ns: -1.0 / MOVE_LAG_ACTIVE_HALFLIFE_NS,
+            inv_neg_move_lag_calm_hl_ns: -1.0 / MOVE_LAG_CALM_HALFLIFE_NS,
             venues: [None; VenueId::COUNT],
             active_venue_mask: 0,
             half_spreads_bps: [0.0; VenueId::COUNT],
@@ -899,6 +943,12 @@ impl FairValueEstimator {
         // computing the current tick's lead-lag forecast (zero duplicate consensus work).
         self.mature_pending_horizon_samples(now_ns, cons.consensus_px);
 
+        // Coalesce any just-enqueued precision snapshot(s) within `precision_coalesce_ns` (<= 5ms)
+        // so simultaneous multi-venue ticks arriving in the same packet batch / intra-region jitter
+        // window share the post-batch consensus instead of artificially penalizing venues processed
+        // second or third in event-loop order.
+        self.coalesce_recent_precision_samples(now_ns, &cons);
+
         let want_lead_x = self.config.lead_lag_horizon_ms.is_some()
             && moved_leader
             && (self.last_lead_enqueue_ns == 0
@@ -1054,7 +1104,7 @@ impl FairValueEstimator {
             st.bias_initialized = true;
         }
         let hs = st.half_spread_bps();
-        let prec = compute_precision_weight(hs, st.err_var_bps2);
+        let prec = compute_precision_weight(hs, st.err_var_bps2.max(st.move_lag_var_bps2));
         if !lag_plausible {
             self.rejected_events += 1;
         }
@@ -1319,6 +1369,9 @@ impl FairValueEstimator {
         let horizon_ns = self.horizon_ns;
         let max_stale_train_ns = horizon_ns.saturating_mul(4);
         let inv_neg_err_var = self.inv_neg_err_var_hl_ns;
+        let inv_neg_active_lag = self.inv_neg_move_lag_active_hl_ns;
+        let inv_neg_calm_lag = self.inv_neg_move_lag_calm_hl_ns;
+        let max_calm_dt_ns = MOVE_LAG_CALM_HALFLIFE_NS as u64;
 
         while self.pending_len > 0 {
             let front = self.pending[self.pending_head];
@@ -1336,9 +1389,7 @@ impl FairValueEstimator {
 
             // Future consensus return `(consensus(t + H) - consensus(t)) / consensus(t)` in bps.
             // Training on future consensus return avoids negative-beta sign inversion when a slow
-            // target venue has not yet finished catching up by `t + H`, and gives an unbiased
-            // forward-error benchmark `e_i = dev_i(t) - cons_ret(t -> t+H)` that rewards fast
-            // leaders and penalizes slow or noisy venues.
+            // target venue has not yet finished catching up by `t + H`.
             let cons_ret_bps =
                 ((current_consensus_px - front.consensus_px_f64) / front.consensus_px_f64)
                     * 10_000.0;
@@ -1352,33 +1403,152 @@ impl FairValueEstimator {
                     .update_active(&front.x, cons_ret_bps, front.active_dims);
             }
 
-            // Causal Kalman-style precision update (requires 3+ fresh venues at snapshot time to
-            // prevent 2-venue self-reinforcement). Uses a 10s time-based half-life so precision
-            // stays calm across isolated lead moves while adapting smoothly to chronically noisy venues.
-            if front.fresh_count >= 3 {
-                let mut mask = front.fresh_mask;
-                while mask != 0 {
-                    let idx = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
-                    if let Some(st) = &mut self.venues[idx] {
-                        let dt_ns = if st.err_var_last_mono_ns > 0 {
-                            now_ns
-                                .saturating_sub(st.err_var_last_mono_ns)
-                                .min(1_000_000_000)
+            // Vantage-aware, move-conditioned cross-sectional excess forecast error precision
+            // update (requires 3+ fresh venues at snapshot time to prevent 2-venue runaway):
+            //   e_i = clamp(dev_i(t) - cons_ret(t -> t+H), -25, 25)
+            //   excess_e_i = max(|e_i| - min_j |e_j|, 0)
+            //
+            // Properties:
+            // - Unpredictable market-wide shocks where all venues move together after `t` yield
+            //   identical `|e_i| == min_j |e_j|` -> `excess_e_i == 0` for every venue (zero
+            //   collective precision collapse).
+            // - Geographically lagged venues trailing fast leaders on moves (whether leaders
+            //   already moved consensus or move it over horizon `H`) produce `excess_e_i > 0`
+            //   on discriminating windows (`max_excess >= 1.5 bps`), driving `move_lag_var_bps2`
+            //   which decays slowly (`60s` half-life) across calm pauses.
+            // - Chronically noisy venues bouncing in calm markets produce `min_abs_e ≈ 0` and
+            //   full `excess_e_i ≈ |dev_i|`, downweighting them cleanly.
+            if front.update_precision && front.fresh_count >= 3 {
+                let prec_cons_ret_bps = ((current_consensus_px - front.prec_consensus_px_f64)
+                    / front.prec_consensus_px_f64)
+                    * 10_000.0;
+                if prec_cons_ret_bps.is_finite() && prec_cons_ret_bps.abs() <= 200.0 {
+                    let mut abs_err_bps = [0.0_f64; VenueId::COUNT];
+                    let mut min_abs_e_all = f64::INFINITY;
+                    let mut min_abs_e_tier1 = f64::INFINITY;
+                    let mut tier1_valid_count = 0usize;
+                    let mut valid_count = 0usize;
+
+                    let mut mask = front.fresh_mask;
+                    while mask != 0 {
+                        let idx = mask.trailing_zeros() as usize;
+                        mask &= mask - 1;
+                        if let Some(st) = self.venues[idx].as_ref() {
+                            let err_bps = (front.venue_dev_bps[idx] as f64 - prec_cons_ret_bps)
+                                .clamp(-MAX_ERR_INNOVATION_BPS, MAX_ERR_INNOVATION_BPS);
+                            let ae = err_bps.abs();
+                            abs_err_bps[idx] = ae;
+                            if ae < min_abs_e_all {
+                                min_abs_e_all = ae;
+                            }
+                            if !st.venue.is_long_tail() {
+                                if ae < min_abs_e_tier1 {
+                                    min_abs_e_tier1 = ae;
+                                }
+                                tier1_valid_count += 1;
+                            }
+                            valid_count += 1;
+                        }
+                    }
+
+                    if valid_count >= 3 {
+                        // Anchor baseline error to Tier-1 venues when >= 2 Tier-1 venues are fresh
+                        // so a noisy long-tail venue sitting coincidentally near the post-shock
+                        // price cannot collapse Tier-1 precision weights together during a
+                        // market-wide shock. Fall back to all venues on long-tail-only symbols.
+                        let baseline_abs_e = if tier1_valid_count >= 2 {
+                            min_abs_e_tier1
                         } else {
-                            horizon_ns.min(1_000_000_000)
+                            min_abs_e_all
                         };
-                        let alpha = (1.0 - decay_half_life(dt_ns, inv_neg_err_var)).clamp(0.0, 0.05);
-                        let err_bps = (front.venue_dev_bps[idx] as f64 - cons_ret_bps)
-                            .clamp(-MAX_ERR_INNOVATION_BPS, MAX_ERR_INNOVATION_BPS);
-                        let next_var =
-                            (1.0 - alpha) * st.err_var_bps2 + alpha * (err_bps * err_bps);
-                        st.err_var_bps2 = next_var.max(0.0);
-                        st.err_var_last_mono_ns = now_ns;
-                        self.precision_weights[idx] =
-                            compute_precision_weight(self.half_spreads_bps[idx], st.err_var_bps2);
+                        let market_moved = prec_cons_ret_bps.abs() >= ACTIVE_EXCESS_THRESH_BPS;
+                        let sample_mono_ns = front.mono_ns;
+
+                        let mut mask = front.fresh_mask;
+                        while mask != 0 {
+                            let idx = mask.trailing_zeros() as usize;
+                            mask &= mask - 1;
+                            if let Some(st) = &mut self.venues[idx] {
+                                let excess_e = (abs_err_bps[idx] - baseline_abs_e).max(0.0);
+                                let excess_e2 = excess_e * excess_e;
+                                // Per-venue discriminating check: fast 2s move-lag update applies
+                                // when the market genuinely moved OR this specific venue itself
+                                // deviated above max(1.5 bps, its half-spread). Another noisy
+                                // venue bouncing in a calm market will NOT prematurely decay a
+                                // lagged venue's learned `move_lag_var_bps2` penalty.
+                                let venue_thresh =
+                                    ACTIVE_EXCESS_THRESH_BPS.max(self.half_spreads_bps[idx]);
+                                let venue_active = market_moved || excess_e >= venue_thresh;
+
+                                if venue_active {
+                                    let dt_active = if st.err_var_last_mono_ns > 0 {
+                                        sample_mono_ns
+                                            .saturating_sub(st.err_var_last_mono_ns)
+                                            .min(horizon_ns)
+                                    } else {
+                                        horizon_ns
+                                    };
+                                    let alpha_err =
+                                        (1.0 - decay_half_life(dt_active, inv_neg_err_var))
+                                            .clamp(0.0, 0.05);
+                                    st.err_var_bps2 = ((1.0 - alpha_err) * st.err_var_bps2
+                                        + alpha_err * excess_e2)
+                                        .max(0.0);
+
+                                    let alpha_lag =
+                                        (1.0 - decay_half_life(dt_active, inv_neg_active_lag))
+                                            .clamp(0.0, 0.15);
+                                    st.move_lag_var_bps2 = ((1.0 - alpha_lag)
+                                        * st.move_lag_var_bps2
+                                        + alpha_lag * excess_e2)
+                                        .max(0.0);
+                                } else if st.err_var_last_mono_ns > 0 {
+                                    let dt_calm = sample_mono_ns
+                                        .saturating_sub(st.err_var_last_mono_ns)
+                                        .min(max_calm_dt_ns);
+                                    let alpha_err =
+                                        (1.0 - decay_half_life(dt_calm, inv_neg_err_var))
+                                            .clamp(0.0, 0.05);
+                                    st.err_var_bps2 = ((1.0 - alpha_err) * st.err_var_bps2
+                                        + alpha_err * excess_e2)
+                                        .max(0.0);
+
+                                    let decay_lag = decay_half_life(dt_calm, inv_neg_calm_lag);
+                                    st.move_lag_var_bps2 =
+                                        (decay_lag * st.move_lag_var_bps2).max(0.0);
+                                }
+
+                                if sample_mono_ns > st.err_var_last_mono_ns {
+                                    st.err_var_last_mono_ns = sample_mono_ns;
+                                }
+                                let eff_err_var = st.err_var_bps2.max(st.move_lag_var_bps2);
+                                self.precision_weights[idx] = compute_precision_weight(
+                                    self.half_spreads_bps[idx],
+                                    eff_err_var,
+                                );
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    #[inline]
+    fn coalesce_recent_precision_samples(&mut self, now_ns: u64, cons: &ConsensusSnapshot) {
+        let coalesce_ns = self.precision_coalesce_ns;
+        for back in 0..self.pending_len {
+            let ring_idx =
+                (self.pending_head + self.pending_len - 1 - back) & (PENDING_RING_CAP - 1);
+            let sample = &mut self.pending[ring_idx];
+            if now_ns.saturating_sub(sample.mono_ns) > coalesce_ns {
+                break;
+            }
+            if sample.update_precision {
+                sample.prec_consensus_px_f64 = cons.consensus_px;
+                sample.fresh_count = cons.fresh_count as u8;
+                sample.fresh_mask = cons.fresh_mask;
+                sample.venue_dev_bps = cons.signed_dev_bps;
             }
         }
     }
@@ -1401,9 +1571,11 @@ impl FairValueEstimator {
         let sample = PendingHorizonSample {
             mono_ns: now_ns,
             consensus_px_f64: cons.consensus_px,
+            prec_consensus_px_f64: cons.consensus_px,
             x,
             active_dims: self.active_leaders,
             train_ols: effective_train_ols,
+            update_precision: precision_due,
             fresh_count: cons.fresh_count as u8,
             fresh_mask: cons.fresh_mask,
             venue_dev_bps: cons.signed_dev_bps,
@@ -1423,7 +1595,9 @@ impl FairValueEstimator {
         if effective_train_ols {
             self.last_lead_enqueue_ns = now_ns;
         }
-        self.last_precision_enqueue_ns = now_ns;
+        if precision_due {
+            self.last_precision_enqueue_ns = now_ns;
+        }
     }
 
     /// Builds active-mover unreflected leader dislocation features `(x, x_min, x_max)`:

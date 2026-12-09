@@ -692,6 +692,97 @@ fn deribit_handles_heartbeat_test_request_and_parses_quote_trades_and_sol_usdc()
     );
 }
 
+#[test]
+fn deribit_filters_off_book_block_combo_and_rfq_trades_while_keeping_clob_prints() {
+    let reg = SymbolRegistry::with_defaults();
+    let adapter = DeribitAdapter;
+    let timings = EventTimings::from_wire(1_000, 2_000, 0);
+    let mut out = Vec::new();
+
+    // Pure off-book prints (block trade, combo trade via combo_trade_id / combo_id, block RFQ)
+    // must be skipped cleanly without parse errors.
+    let block_trade = br#"{"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[{"timestamp":1796744681000,"price":46200.0,"direction":"sell","instrument_name":"BTC-PERPETUAL","trade_seq":1001,"amount":50000.0,"block_trade_id":"BLOCK-9988"}]}}"#;
+    assert_eq!(
+        adapter.parse_frame(block_trade, &reg, timings, &mut out),
+        ParseOutcome::Control
+    );
+    assert!(out.is_empty());
+
+    let combo_trade_str = br#"{"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[{"timestamp":1796744681100,"price":46300.0,"direction":"buy","instrument_name":"BTC-PERPETUAL","trade_seq":1002,"amount":10000.0,"combo_trade_id":"COMBO-42","combo_id":"BTC-FS-28MAR26_PERP"}]}}"#;
+    assert_eq!(
+        adapter.parse_frame(combo_trade_str, &reg, timings, &mut out),
+        ParseOutcome::Control
+    );
+    assert!(out.is_empty());
+
+    let combo_id_only = br#"{"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[{"timestamp":1796744681150,"price":46310.0,"direction":"buy","instrument_name":"BTC-PERPETUAL","trade_seq":1003,"amount":5000.0,"combo_id":"BTC-FS-28MAR26_PERP"}]}}"#;
+    assert_eq!(
+        adapter.parse_frame(combo_id_only, &reg, timings, &mut out),
+        ParseOutcome::Control
+    );
+    assert!(out.is_empty());
+
+    let block_rfq_numeric = br#"{"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[{"timestamp":1796744681200,"price":46900.0,"direction":"buy","instrument_name":"BTC-PERPETUAL","trade_seq":1004,"amount":25000.0,"block_rfq_id":771234}]}}"#;
+    assert_eq!(
+        adapter.parse_frame(block_rfq_numeric, &reg, timings, &mut out),
+        ParseOutcome::Control
+    );
+    assert!(out.is_empty());
+
+    let block_rfq_string = br#"{"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[{"timestamp":1796744681250,"price":46910.0,"direction":"sell","instrument_name":"BTC-PERPETUAL","trade_seq":1005,"amount":25000.0,"block_rfq_id":"771235"}]}}"#;
+    assert_eq!(
+        adapter.parse_frame(block_rfq_string, &reg, timings, &mut out),
+        ParseOutcome::Control
+    );
+    assert!(out.is_empty());
+
+    // Mixed batch: off-book prints skipped, regular CLOB prints + on-book liquidation + explicit
+    // null/empty off-book IDs all kept identically.
+    let mixed_batch = br#"{"jsonrpc":"2.0","method":"subscription","params":{"channel":"trades.BTC-PERPETUAL.100ms","data":[
+        {"timestamp":1796744682000,"price":46100.0,"direction":"sell","instrument_name":"BTC-PERPETUAL","trade_seq":2001,"amount":100000.0,"block_trade_id":"BLOCK-1"},
+        {"timestamp":1796744682010,"price":46575.5,"direction":"buy","instrument_name":"BTC-PERPETUAL","trade_seq":2002,"amount":500.0},
+        {"timestamp":1796744682020,"price":46580.0,"direction":"sell","instrument_name":"BTC-PERPETUAL","trade_seq":2003,"amount":1200.0,"combo_trade_id":991},
+        {"timestamp":1796744682030,"price":46570.0,"direction":"sell","instrument_name":"BTC-PERPETUAL","trade_seq":2004,"amount":3500.0,"liquidation":"T"},
+        {"timestamp":1796744682040,"price":46600.0,"direction":"buy","instrument_name":"BTC-PERPETUAL","trade_seq":2005,"amount":40000.0,"block_rfq_id":8801},
+        {"timestamp":1796744682050,"price":46576.0,"direction":"buy","instrument_name":"BTC-PERPETUAL","trade_seq":2006,"amount":100.0,"block_trade_id":null,"combo_trade_id":"","combo_id":null,"block_rfq_id":null}
+    ]}}"#;
+    assert_eq!(
+        adapter.parse_frame(mixed_batch, &reg, timings, &mut out),
+        ParseOutcome::Events(3)
+    );
+    assert_eq!(out.len(), 3);
+    assert_eq!(out[0].seq, 2002);
+    assert_eq!(
+        out[0].payload,
+        MarketEvent::Trade {
+            price: parse_fixed_e8(b"46575.5").unwrap(),
+            qty: 500 * SCALE,
+            aggressor_side: Side::Bid,
+            trade_id: 2002,
+        }
+    );
+    assert_eq!(out[1].seq, 2004);
+    assert_eq!(
+        out[1].payload,
+        MarketEvent::Trade {
+            price: parse_fixed_e8(b"46570.0").unwrap(),
+            qty: 3500 * SCALE,
+            aggressor_side: Side::Ask,
+            trade_id: 2004,
+        }
+    );
+    assert_eq!(out[2].seq, 2006);
+    assert_eq!(
+        out[2].payload,
+        MarketEvent::Trade {
+            price: parse_fixed_e8(b"46576.0").unwrap(),
+            qty: 100 * SCALE,
+            aggressor_side: Side::Bid,
+            trade_id: 2006,
+        }
+    );
+}
+
 async fn run_live_suite(venues: &[VenueId], duration_secs: u64, suite_name: &str) {
     let symbols = vec![
         "BTC-USDT".to_string(),

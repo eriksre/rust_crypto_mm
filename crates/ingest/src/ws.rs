@@ -75,12 +75,72 @@ pub enum WsError {
     },
     #[error("TLS/WS handshake timed out after {0:?}")]
     HandshakeTimeout(Duration),
-    #[error("WebSocket handshake failed for {url}: {source}")]
+    #[error("WebSocket handshake failed for {url}: {}", format_ws_handshake_error(.source))]
     WsHandshake {
         url: String,
         #[source]
         source: Box<tokio_tungstenite::tungstenite::Error>,
     },
+}
+
+const MAX_HTTP_ERR_BODY_BYTES: usize = 256;
+
+impl WsError {
+    /// Returns `true` when the server rejected the WebSocket upgrade with HTTP 426 Upgrade
+    /// Required (e.g. Cloudflare endpoints requiring RFC 7692 `permessage-deflate`, which
+    /// `tokio-tungstenite 0.26` does not implement).
+    pub fn is_upgrade_required_426(&self) -> bool {
+        matches!(
+            self,
+            Self::WsHandshake { source, .. }
+                if matches!(
+                    source.as_ref(),
+                    tokio_tungstenite::tungstenite::Error::Http(resp) if resp.status().as_u16() == 426
+                )
+        )
+    }
+}
+
+fn format_ws_handshake_error(err: &tokio_tungstenite::tungstenite::Error) -> String {
+    match err {
+        tokio_tungstenite::tungstenite::Error::Http(resp) => {
+            let status = resp.status();
+            let body_snippet = resp.body().as_deref().and_then(|bytes| {
+                let text = String::from_utf8_lossy(bytes);
+                let normalized: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if normalized.is_empty() {
+                    None
+                } else if normalized.len() > MAX_HTTP_ERR_BODY_BYTES {
+                    let mut end = MAX_HTTP_ERR_BODY_BYTES;
+                    while !normalized.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    Some(format!("{}...", &normalized[..end]))
+                } else {
+                    Some(normalized)
+                }
+            });
+
+            let mentions_deflate = body_snippet
+                .as_deref()
+                .is_some_and(|b| b.to_ascii_lowercase().contains("permessage-deflate"));
+            let is_426 = status.as_u16() == 426;
+
+            let base = match body_snippet.as_deref() {
+                Some(body) => format!("HTTP {status} (body: \"{body}\")"),
+                None => format!("HTTP {status}"),
+            };
+
+            if is_426 || mentions_deflate {
+                format!(
+                    "{base}; endpoint requires WebSocket upgrade/extension (e.g. RFC 7692 permessage-deflate, which this tokio-tungstenite client does not implement)"
+                )
+            } else {
+                base
+            }
+        }
+        other => other.to_string(),
+    }
 }
 
 /// Transport stream supporting both `ws://` and `wss://` over a `socket2`-tuned `TcpStream`.
@@ -198,11 +258,22 @@ pub async fn connect_ws(
         return Err(WsError::NoAddresses { host, port });
     }
 
+    connect_ws_addrs(url_str, &target, &addrs, cfg, tls_config, conn_index).await
+}
+
+async fn connect_ws_addrs(
+    url_str: &str,
+    target: &WsTarget,
+    addrs: &[SocketAddr],
+    cfg: &SocketConfig,
+    tls_config: Arc<ClientConfig>,
+    conn_index: usize,
+) -> Result<WsStream, WsError> {
     let budget = cfg.connect_timeout.saturating_mul(CONNECT_BUDGET_TIMEOUTS);
     let deadline = Instant::now() + budget;
     let mut last_err: Option<WsError> = None;
     let mut connected_tcp: Option<TcpStream> = None;
-    for addr in connect_order(&addrs, conn_index) {
+    for addr in connect_order(addrs, conn_index) {
         match timeout_at(deadline, connect_tuned_tcp(addr, cfg)).await {
             Ok(Ok(stream)) => {
                 connected_tcp = Some(stream);
@@ -221,7 +292,7 @@ pub async fn connect_ws(
         None => return Err(last_err.expect("addrs is non-empty, so at least one connect ran")),
     };
 
-    finish_ws_handshake(url_str, &target, tcp, cfg, tls_config).await
+    finish_ws_handshake(url_str, target, tcp, cfg, tls_config).await
 }
 
 /// Connects a WebSocket to one explicit socket address (IP pinning) while keeping the URL host
@@ -240,18 +311,24 @@ pub async fn connect_ws_at(
     finish_ws_handshake(url_str, &target, tcp, cfg, tls_config).await
 }
 
-/// IPv4 first (lower jitter on most AWS VPCs), then IPv6 as a fallback; each family rotated by
-/// `conn_index` so N connections hit distinct edge IPs when the exchange advertises several.
-fn connect_order(addrs: &[SocketAddr], conn_index: usize) -> Vec<SocketAddr> {
-    let rotated = |mut family: Vec<SocketAddr>| {
+/// IPv4 first (lower jitter on most AWS VPCs), then IPv6 as a fallback.
+///
+/// Each family is sorted deterministically and deduplicated BEFORE rotating by `conn_index`.
+/// Without canonical sorting, round-robin DNS (where each `lookup_host` call returns the same A
+/// records in a rotated/shuffled order) can cancel out `conn_index` rotation and pin multiple
+/// racing connections onto the same slow edge IP.
+pub(crate) fn connect_order(addrs: &[SocketAddr], conn_index: usize) -> Vec<SocketAddr> {
+    let canonical_rotated = |mut family: Vec<SocketAddr>| {
         if !family.is_empty() {
+            family.sort_unstable();
+            family.dedup();
             let rot = conn_index % family.len();
             family.rotate_left(rot);
         }
         family
     };
-    let mut out = rotated(addrs.iter().copied().filter(SocketAddr::is_ipv4).collect());
-    out.extend(rotated(
+    let mut out = canonical_rotated(addrs.iter().copied().filter(SocketAddr::is_ipv4).collect());
+    out.extend(canonical_rotated(
         addrs.iter().copied().filter(SocketAddr::is_ipv6).collect(),
     ));
     out
@@ -496,5 +573,204 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ws.get_ref().peer_addr().unwrap(), addr);
+    }
+
+    #[test]
+    fn connect_order_sorts_dedups_and_spreads_distinct_ips_across_dns_permutations() {
+        // Simulate round-robin DNS returning the same 4 IPv4 + 2 IPv6 records in different orders
+        // (plus duplicate entries) across independent `lookup_host` calls for conn_id 0..4.
+        let perm0: Vec<SocketAddr> = [
+            "54.168.116.56:443",
+            "52.69.31.162:443",
+            "[2001:db8::2]:443",
+            "52.69.31.162:443",
+            "18.179.10.2:443",
+            "13.112.5.1:443",
+            "[2001:db8::1]:443",
+        ]
+        .iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+        let perm1: Vec<SocketAddr> = [
+            "13.112.5.1:443",
+            "54.168.116.56:443",
+            "52.69.31.162:443",
+            "18.179.10.2:443",
+            "[2001:db8::1]:443",
+            "[2001:db8::2]:443",
+        ]
+        .iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+        let perm2: Vec<SocketAddr> = [
+            "18.179.10.2:443",
+            "13.112.5.1:443",
+            "54.168.116.56:443",
+            "52.69.31.162:443",
+        ]
+        .iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+        let perm3: Vec<SocketAddr> = [
+            "52.69.31.162:443",
+            "18.179.10.2:443",
+            "13.112.5.1:443",
+            "54.168.116.56:443",
+        ]
+        .iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+
+        let o0 = connect_order(&perm0, 0);
+        let o1 = connect_order(&perm1, 1);
+        let o2 = connect_order(&perm2, 2);
+        let o3 = connect_order(&perm3, 3);
+        let o4 = connect_order(&perm0, 4);
+
+        // Deduplicated: 4 IPv4 + 2 IPv6 = 6 unique addresses.
+        assert_eq!(o0.len(), 6);
+        // Canonical sorted IPv4 order: 13.112.5.1, 18.179.10.2, 52.69.31.162, 54.168.116.56.
+        let primaries: Vec<String> = [o0[0], o1[0], o2[0], o3[0]]
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            primaries,
+            [
+                "13.112.5.1:443",
+                "18.179.10.2:443",
+                "52.69.31.162:443",
+                "54.168.116.56:443",
+            ]
+        );
+        // conn_index wraps modulo family length.
+        assert_eq!(o4, o0);
+        // Fallback order for conn_index = 2 rotates cleanly through remaining IPv4s.
+        let o2_str: Vec<String> = o2.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            o2_str,
+            [
+                "52.69.31.162:443",
+                "54.168.116.56:443",
+                "13.112.5.1:443",
+                "18.179.10.2:443",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_ws_addrs_spreads_connections_and_falls_back_on_refused_port() {
+        let listener_a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener_b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+
+        for listener in [listener_a, listener_b] {
+            tokio::spawn(async move {
+                while let Ok((sock, _)) = listener.accept().await {
+                    tokio::spawn(async move {
+                        if let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await {
+                            while ws.next().await.is_some() {}
+                        }
+                    });
+                }
+            });
+        }
+
+        let target = parse_ws_url("ws://127.0.0.1/stream").unwrap();
+        let cfg = SocketConfig {
+            connect_timeout: Duration::from_secs(2),
+            handshake_timeout: Duration::from_secs(2),
+            ..SocketConfig::default()
+        };
+        let tls = default_tls_config();
+
+        // Even when passed in opposite orders, conn_index 0 and 1 land on distinct servers.
+        let ws0 = connect_ws_addrs(
+            "ws://127.0.0.1/stream",
+            &target,
+            &[addr_b, addr_a],
+            &cfg,
+            tls.clone(),
+            0,
+        )
+        .await
+        .unwrap();
+        let ws1 = connect_ws_addrs(
+            "ws://127.0.0.1/stream",
+            &target,
+            &[addr_a, addr_b],
+            &cfg,
+            tls.clone(),
+            1,
+        )
+        .await
+        .unwrap();
+        let peer0 = ws0.get_ref().peer_addr().unwrap();
+        let peer1 = ws1.get_ref().peer_addr().unwrap();
+        assert_ne!(
+            peer0, peer1,
+            "conn_index 0 and 1 must select distinct addresses"
+        );
+
+        // Bind and immediately drop a listener to get a closed loopback port for TCP fallback.
+        let dead_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_addr = dead_listener.local_addr().unwrap();
+        drop(dead_listener);
+
+        let mut sorted_pair = [dead_addr, addr_a];
+        sorted_pair.sort_unstable();
+        let dead_idx = usize::from(sorted_pair[1] == dead_addr);
+
+        // Primary choice points directly at `dead_addr`; must fall back to `addr_a`.
+        let ws_fallback = connect_ws_addrs(
+            "ws://127.0.0.1/stream",
+            &target,
+            &[addr_a, dead_addr],
+            &cfg,
+            tls,
+            dead_idx,
+        )
+        .await
+        .unwrap();
+        assert_eq!(ws_fallback.get_ref().peer_addr().unwrap(), addr_a);
+    }
+
+    #[tokio::test]
+    async fn ws_handshake_http_426_surfaces_body_and_permessage_deflate_hint() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = sock.read(&mut req_buf).await;
+            let body = "This WebSocket endpoint requires permessage-deflate compression";
+            let resp = format!(
+                "HTTP/1.1 426 Upgrade Required\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+            let _ = sock.shutdown().await;
+        });
+
+        let url = format!("ws://{addr}/v4/ws");
+        let Err(err) = connect_ws(&url, &SocketConfig::default(), default_tls_config(), 0).await
+        else {
+            panic!("HTTP 426 must fail handshake");
+        };
+        assert!(err.is_upgrade_required_426());
+        let msg = err.to_string();
+        assert!(msg.contains("426"), "expected 426 in error: {msg}");
+        assert!(
+            msg.contains("This WebSocket endpoint requires permessage-deflate compression"),
+            "expected HTTP response body in error: {msg}"
+        );
+        assert!(
+            msg.contains("tokio-tungstenite"),
+            "expected actionable deflate hint in error: {msg}"
+        );
     }
 }

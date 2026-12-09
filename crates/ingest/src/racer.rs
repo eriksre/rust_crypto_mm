@@ -257,16 +257,39 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
             continue;
         };
 
-        let connect_fut = connect_ws(
-            url,
-            &p.cfg.socket,
-            p.tls_config.clone(),
-            p.url_idx + p.conn_id as usize,
-        );
+        // On initial connect (`attempt == 1`), `url_idx + conn_id` assigns each racing socket a
+        // distinct canonical DNS IP slot. Subsequent failed reconnect attempts use an odd stride
+        // (`>= conns_per_venue`) so retrying sockets rotate across power-of-two DNS pools (2/4/8
+        // A-records) instead of repeating the same slot modulo pool size.
+        let n_conns = (p.cfg.conns_per_venue.max(1)) as usize;
+        let stride = if n_conns.is_multiple_of(2) {
+            n_conns + 1
+        } else {
+            n_conns
+        };
+        let addr_index = p
+            .url_idx
+            .saturating_add(p.conn_id as usize)
+            .saturating_add((attempt.saturating_sub(1) as usize).saturating_mul(stride));
+        let connect_fut = connect_ws(url, &p.cfg.socket, p.tls_config.clone(), addr_index);
         let ws = tokio::select! {
             res = connect_fut => match res {
                 Ok(ws) => ws,
                 Err(err) => {
+                    if err.is_upgrade_required_426() {
+                        tracing::error!(
+                            venue = %venue,
+                            conn_id = p.conn_id,
+                            attempt,
+                            next_backoff_ms = p.cfg.max_reconnect_backoff.as_millis() as u64,
+                            error = %err,
+                            "WS endpoint rejected handshake with HTTP 426 Upgrade Required; backing off to max_reconnect_backoff"
+                        );
+                        if sleep_or_shutdown(p.cfg.max_reconnect_backoff, &mut p.shutdown_rx).await {
+                            return;
+                        }
+                        continue;
+                    }
                     warn!(
                         venue = %venue,
                         conn_id = p.conn_id,
@@ -290,6 +313,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
             }
         };
 
+        let peer_addr = ws.get_ref().peer_addr().ok();
         let (mut sink, mut stream) = ws.split();
 
         // Optional welcome handshake (e.g. KuCoin sends `{"type":"welcome"}` before subscriptions).
@@ -372,7 +396,12 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
 
         backoff = p.cfg.initial_reconnect_backoff;
         attempt = 0;
-        info!(venue = %venue, conn_id = p.conn_id, "WS connected and subscribed");
+        info!(
+            venue = %venue,
+            conn_id = p.conn_id,
+            peer = %peer_addr.map_or_else(|| "unknown".to_string(), |a| a.to_string()),
+            "WS connected and subscribed"
+        );
         emit_status(&p.event_tx, &p.clock, venue, p.conn_id, FeedStatusKind::Connected);
 
         let hb_enabled = plan.heartbeat_interval.is_some() && plan.ping_message.is_some();

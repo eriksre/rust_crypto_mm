@@ -895,11 +895,15 @@ fn end_to_end_mmtick_zst_replay_and_stress_suite() {
         "expected baseline taker fills >= 4, got {}",
         suite_path.baseline.fills.len()
     );
+    // Each fill's integer fee rounding (`|round(2x) - 2*round(x)| <= 1`) can contribute at most
+    // 1 unit (`1e-8`) of discrepancy between 2 * baseline_fees and 2x_stress_fees.
+    let max_fee_rounding_e8 = suite_path.baseline.fills.len() as i128;
     assert!(
-        suite_path.fee_2x.total_fees_e8 >= suite_path.baseline.total_fees_e8 * 2 - 2,
-        "2x fee stress ({}) should double baseline fees ({})",
+        suite_path.fee_2x.total_fees_e8 >= suite_path.baseline.total_fees_e8 * 2 - max_fee_rounding_e8,
+        "2x fee stress ({}) should double baseline fees ({}) within {} e8 rounding",
         suite_path.fee_2x.total_fees_e8,
-        suite_path.baseline.total_fees_e8
+        suite_path.baseline.total_fees_e8,
+        max_fee_rounding_e8,
     );
     assert!(
         suite_path.baseline.walk_forward.is_some(),
@@ -1487,6 +1491,1129 @@ fn lead_lag_taker_fires_on_tier1_jump_under_all_18_venues() {
     assert!(
         intents.iter().any(|i| i.side == Side::Bid && i.tif == TimeInForce::Ioc),
         "Tier-1 leader jump under --venues all must trigger IOC Bid despite 11 stagnant long-tail venues; intents={intents:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 9. Upgraded strategy behavioral invariants (spread/fee adaptation, health
+//    gating, pre-emptive adverse cancels, passive exits, entry limit caps)
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+fn bbo_event_with_lag(
+    venue: VenueId,
+    symbol: SymbolId,
+    seq: u64,
+    mono_ns: u64,
+    wire_lag_ns: u64,
+    bid: f64,
+    bid_qty: f64,
+    ask: f64,
+    ask_qty: f64,
+) -> NormalizedEvent {
+    let wall_ns = ORIGIN_WALL_NS + mono_ns as i64;
+    NormalizedEvent {
+        venue,
+        symbol,
+        seq,
+        timings: EventTimings {
+            exchange_ts_ns: wall_ns - wire_lag_ns as i64,
+            wire_recv_mono_ns: mono_ns,
+            wire_recv_wall_ns: wall_ns,
+            parsed_mono_ns: mono_ns + 1_000,
+            deduped_mono_ns: mono_ns + 2_000,
+            winner_conn_id: 0,
+        },
+        payload: MarketEvent::Bbo {
+            bid_px: px(bid),
+            bid_qty: qty(bid_qty),
+            ask_px: px(ask),
+            ask_qty: qty(ask_qty),
+        },
+    }
+}
+
+#[test]
+fn maker_quotes_competitively_on_tight_zero_fee_book_and_captures_wide_altcoin_spread() {
+    let sym = SymbolId(0);
+
+    // Part A: Tight 0.5 bps book on a 0-maker-fee venue (Lighter) -> competitive half-spread (< 1.5 bps).
+    let mut maker_zero_fee =
+        CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(VenueId::Lighter, sym));
+    let mut intents = Vec::new();
+    for (seq, (v, t)) in [
+        (VenueId::BinanceFutures, 10 * MS),
+        (VenueId::BybitLinear, 11 * MS),
+        (VenueId::Lighter, 12 * MS),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        maker_zero_fee.on_event(
+            &bbo_event(v, sym, seq as u64 + 1, t, 99.9975, 20.0, 100.0025, 20.0),
+            &mut intents,
+        );
+    }
+    let bid_zero = intents
+        .iter()
+        .find(|i| i.side == Side::Bid && i.tif == TimeInForce::PostOnly)
+        .expect("0-fee maker must quote bid");
+    let ask_zero = intents
+        .iter()
+        .find(|i| i.side == Side::Ask && i.tif == TimeInForce::PostOnly)
+        .expect("0-fee maker must quote ask");
+    let zero_fee_half_spread_bps =
+        ((ask_zero.price.raw() - bid_zero.price.raw()) as f64 / (2.0 * px(100.0) as f64))
+            * 10_000.0;
+    assert!(
+        (0.5..=1.5).contains(&zero_fee_half_spread_bps),
+        "0-fee tight book should quote competitively (~0.75bp half-spread), got {zero_fee_half_spread_bps:.2}bp"
+    );
+    assert!(bid_zero.price.raw() < px(100.0025) && ask_zero.price.raw() > px(99.9975));
+
+    // Part B: Same tight 0.5 bps book on a 2 bps maker-fee venue (GateFutures) -> enforces fee floor!
+    let mut maker_paid_cfg = LeadLagMakerConfig::for_target(VenueId::GateFutures, sym);
+    maker_paid_cfg.min_half_spread_bps = 0.25; // Even if misconfigured low, fee floor must hold.
+    let mut maker_paid = CrossVenueLeadLagMaker::new(maker_paid_cfg);
+    let mut paid_intents = Vec::new();
+    for (seq, (v, t)) in [
+        (VenueId::BinanceFutures, 10 * MS),
+        (VenueId::BybitLinear, 11 * MS),
+        (VenueId::GateFutures, 12 * MS),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        maker_paid.on_event(
+            &bbo_event(v, sym, seq as u64 + 1, t, 99.9975, 20.0, 100.0025, 20.0),
+            &mut paid_intents,
+        );
+    }
+    let bid_paid = paid_intents
+        .iter()
+        .find(|i| i.side == Side::Bid)
+        .expect("paid maker quotes bid");
+    let ask_paid = paid_intents
+        .iter()
+        .find(|i| i.side == Side::Ask)
+        .expect("paid maker quotes ask");
+    let paid_half_spread_bps =
+        ((ask_paid.price.raw() - bid_paid.price.raw()) as f64 / (2.0 * px(100.0) as f64))
+            * 10_000.0;
+    assert!(
+        paid_half_spread_bps >= 2.45,
+        "2bp maker-fee venue must never quote below maker_fee + min_edge (~2.5bp), got {paid_half_spread_bps:.2}bp"
+    );
+
+    // Part C: Wide 15 bps altcoin book (99.925 / 100.075) -> captures wide spread while improving BBO.
+    let mut maker_wide =
+        CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(VenueId::Lighter, sym));
+    let mut wide_intents = Vec::new();
+    maker_wide.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut wide_intents,
+    );
+    maker_wide.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut wide_intents,
+    );
+    maker_wide.on_event(
+        &bbo_event(VenueId::Lighter, sym, 3, 12 * MS, 99.925, 20.0, 100.075, 20.0),
+        &mut wide_intents,
+    );
+    let bid_wide = wide_intents
+        .iter()
+        .find(|i| i.side == Side::Bid)
+        .expect("wide maker quotes bid");
+    let ask_wide = wide_intents
+        .iter()
+        .find(|i| i.side == Side::Ask)
+        .expect("wide maker quotes ask");
+    let wide_full_spread_bps =
+        ((ask_wide.price.raw() - bid_wide.price.raw()) as f64 / (px(100.0) as f64)) * 10_000.0;
+    assert!(
+        wide_full_spread_bps >= 11.0,
+        "15bp altcoin book must capture wide spread (>= 11bp), got {wide_full_spread_bps:.2}bp"
+    );
+    assert!(
+        bid_wide.price.raw() > px(99.925) && ask_wide.price.raw() < px(100.075),
+        "wide altcoin quotes should slightly improve BBO (99.925/100.075), got {}/{}",
+        bid_wide.price,
+        ask_wide.price
+    );
+}
+
+#[test]
+fn maker_pauses_and_pulls_quotes_on_target_wire_lag_or_high_dispersion() {
+    let sym = SymbolId(0);
+
+    // Part A: Target excess wire lag > 100ms (Paradex-style lag spike) cancels resting quotes & pauses.
+    let target = VenueId::Paradex;
+    let mut maker = CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(target, sym));
+    let mut intents = Vec::new();
+    maker.on_event(
+        &bbo_event_with_lag(VenueId::BinanceFutures, sym, 1, 10 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    maker.on_event(
+        &bbo_event_with_lag(VenueId::BybitLinear, sym, 2, 11 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    maker.on_event(
+        &bbo_event_with_lag(target, sym, 3, 12 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    let bid_cid = intents
+        .iter()
+        .find(|i| i.side == Side::Bid && i.qty.raw() > 0)
+        .expect("initial bid")
+        .client_order_id;
+    let ask_cid = intents
+        .iter()
+        .find(|i| i.side == Side::Ask && i.qty.raw() > 0)
+        .expect("initial ask")
+        .client_order_id;
+
+    // Target venue suddenly reports +150ms excess wire lag (> 100ms ceiling).
+    intents.clear();
+    maker.on_event(
+        &bbo_event_with_lag(target, sym, 4, 200 * MS, 150 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.iter().any(|i| i.client_order_id == bid_cid && i.price.raw() == 0 && i.qty.raw() == 0),
+        "must cancel resting bid on >100ms target wire lag, got {intents:?}"
+    );
+    assert!(
+        intents.iter().any(|i| i.client_order_id == ask_cid && i.price.raw() == 0 && i.qty.raw() == 0),
+        "must cancel resting ask on >100ms target wire lag, got {intents:?}"
+    );
+
+    // Acknowledge both cancels, then verify maker stays paused while lag persists.
+    for cid in [bid_cid, ask_cid] {
+        maker.on_execution_report(&ExecutionReport {
+            client_order_id: cid,
+            exchange_order_id: None,
+            venue: target,
+            symbol: sym,
+            status: OrderStatus::Canceled,
+            filled_qty: Qty::ZERO,
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: None,
+            ts_wall_ns: ORIGIN_WALL_NS + (205 * MS) as i64,
+        });
+    }
+    intents.clear();
+    maker.on_event(
+        &bbo_event_with_lag(target, sym, 5, 300 * MS, 150 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.is_empty(),
+        "maker must NOT post new quotes while target wire lag > 100ms, got {intents:?}"
+    );
+
+    // Recovery back to 0ms excess lag -> maker resumes quoting.
+    maker.on_event(
+        &bbo_event_with_lag(target, sym, 6, 400 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.iter().any(|i| i.side == Side::Bid && i.qty.raw() > 0)
+            && intents.iter().any(|i| i.side == Side::Ask && i.qty.raw() > 0),
+        "maker must resume quoting once target wire lag recovers, got {intents:?}"
+    );
+
+    // Part B: Extreme cross-venue dispersion (> 15 bps) cancels resting quotes & pauses.
+    let mut maker_disp =
+        CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(VenueId::GateFutures, sym));
+    let mut disp_intents = Vec::new();
+    let leaders = [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+        VenueId::CoinbaseSpot,
+    ];
+    let mut seq = 1u64;
+    for (idx, v) in leaders
+        .into_iter()
+        .chain(std::iter::once(VenueId::GateFutures))
+        .enumerate()
+    {
+        maker_disp.on_event(
+            &bbo_event(v, sym, seq, (10 + idx as u64) * MS, 99.99, 20.0, 100.01, 20.0),
+            &mut disp_intents,
+        );
+        seq += 1;
+    }
+    let disp_bid_cid = disp_intents
+        .iter()
+        .find(|i| i.side == Side::Bid && i.qty.raw() > 0)
+        .expect("calm bid")
+        .client_order_id;
+    let disp_ask_cid = disp_intents
+        .iter()
+        .find(|i| i.side == Side::Ask && i.qty.raw() > 0)
+        .expect("calm ask")
+        .client_order_id;
+
+    // Split leaders wildly (+30bp vs -30bp) -> weighted MAD dispersion >> 15 bps.
+    disp_intents.clear();
+    let shocked = [
+        (VenueId::BinanceFutures, 100.30),
+        (VenueId::BybitLinear, 100.30),
+        (VenueId::OkxSwap, 99.70),
+        (VenueId::CoinbaseSpot, 99.70),
+    ];
+    for (idx, (v, mid)) in shocked.into_iter().enumerate() {
+        maker_disp.on_event(
+            &bbo_event(
+                v,
+                sym,
+                seq,
+                (100 + idx as u64) * MS,
+                mid - 0.01,
+                20.0,
+                mid + 0.01,
+                20.0,
+            ),
+            &mut disp_intents,
+        );
+        seq += 1;
+    }
+    assert!(
+        disp_intents
+            .iter()
+            .any(|i| i.client_order_id == disp_bid_cid && i.price.raw() == 0 && i.qty.raw() == 0)
+            && disp_intents
+                .iter()
+                .any(|i| i.client_order_id == disp_ask_cid && i.price.raw() == 0 && i.qty.raw() == 0),
+        "high cross-venue dispersion (>15bp) must cancel both resting quotes, got {disp_intents:?}"
+    );
+}
+
+#[test]
+fn maker_preemptively_cancels_on_adverse_flow_and_lead_signal_before_fair_crosses_bid() {
+    let sym = SymbolId(0);
+
+    // Part A: Adverse local order-book imbalance + sell trade flow cancels resting bid while
+    // fair_mid (100.00) is still strictly above the resting bid (~99.9925).
+    let target = VenueId::Lighter;
+    let mut maker = CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(target, sym));
+    let mut intents = Vec::new();
+    maker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.9975, 20.0, 100.0025, 20.0),
+        &mut intents,
+    );
+    maker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.9975, 20.0, 100.0025, 20.0),
+        &mut intents,
+    );
+    maker.on_event(
+        &bbo_event(target, sym, 3, 12 * MS, 99.9975, 20.0, 100.0025, 20.0),
+        &mut intents,
+    );
+    let bid_intent = intents
+        .iter()
+        .find(|i| i.side == Side::Bid && i.qty.raw() > 0)
+        .cloned()
+        .expect("resting bid");
+    let ask_intent = intents
+        .iter()
+        .find(|i| i.side == Side::Ask && i.qty.raw() > 0)
+        .cloned()
+        .expect("resting ask");
+    assert!(bid_intent.price.raw() < px(100.0));
+
+    // Heavy bearish OBI (-0.98) + aggressive sell trade while mid stays at 100.00 (> bid!).
+    intents.clear();
+    maker.on_event(
+        &bbo_event(target, sym, 4, 20 * MS, 99.9975, 0.5, 100.0025, 50.0),
+        &mut intents,
+    );
+    maker.on_event(
+        &trade_event(target, sym, 5, 21 * MS, 99.9975, 25.0, Side::Ask),
+        &mut intents,
+    );
+    assert!(
+        intents
+            .iter()
+            .any(|i| i.client_order_id == bid_intent.client_order_id && i.price.raw() == 0),
+        "adverse OBI + sell flow must pre-emptively cancel bid BEFORE fair crosses it, got {intents:?}"
+    );
+    assert!(
+        !intents
+            .iter()
+            .any(|i| i.client_order_id == ask_intent.client_order_id && i.price.raw() == 0),
+        "bearish flow must NOT cancel the non-vulnerable ask side, got {intents:?}"
+    );
+
+    // Part B: Trained cross-venue lead_signal_bps pre-emptively cancels bid when leader breaks
+    // down before consensus fair_mid crosses the resting bid.
+    let mut maker_rls =
+        CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(VenueId::GateFutures, sym));
+    let mut seq = 1u64;
+    let mut t_ms = 100u64;
+    let mut mid = 100.0_f64;
+    let mut tmp = Vec::new();
+
+    // Warm up 22 alternating lead-lag episodes (Binance leads Bybit, Okx, Gate by 260ms)
+    // so FairValueEstimator's online RLS matures >= 16 samples and learns Binance's lead weight.
+    let mut live_bid: Option<OrderIntent> = None;
+    let ack_and_track = |maker: &mut CrossVenueLeadLagMaker,
+                             intents: &mut Vec<OrderIntent>,
+                             live_bid: &mut Option<OrderIntent>,
+                             ts_ms: u64| {
+        for intent in intents.drain(..) {
+            if intent.price.raw() == 0 && intent.qty.raw() == 0 {
+                if live_bid
+                    .as_ref()
+                    .is_some_and(|b| b.client_order_id == intent.client_order_id)
+                {
+                    *live_bid = None;
+                }
+                maker.on_execution_report(&ExecutionReport {
+                    client_order_id: intent.client_order_id,
+                    exchange_order_id: None,
+                    venue: VenueId::GateFutures,
+                    symbol: sym,
+                    status: OrderStatus::Canceled,
+                    filled_qty: Qty::ZERO,
+                    avg_fill_price: None,
+                    fee_e8: 0,
+                    reject_reason: None,
+                    ts_wall_ns: ORIGIN_WALL_NS + (ts_ms * MS) as i64,
+                });
+            } else if intent.side == Side::Bid {
+                *live_bid = Some(intent);
+            }
+        }
+    };
+
+    for ep in 0..22 {
+        let step = if ep % 2 == 0 { 0.08 } else { -0.08 };
+        let next_mid = mid + step;
+        // Aligned baseline
+        for v in [
+            VenueId::BinanceFutures,
+            VenueId::BybitLinear,
+            VenueId::OkxSwap,
+            VenueId::GateFutures,
+        ] {
+            maker_rls.on_event(
+                &bbo_event(v, sym, seq, t_ms * MS, mid - 0.01, 20.0, mid + 0.01, 20.0),
+                &mut tmp,
+            );
+            seq += 1;
+            t_ms += 1;
+            ack_and_track(&mut maker_rls, &mut tmp, &mut live_bid, t_ms);
+        }
+        // Binance moves first
+        t_ms += 10;
+        maker_rls.on_event(
+            &bbo_event(
+                VenueId::BinanceFutures,
+                sym,
+                seq,
+                t_ms * MS,
+                next_mid - 0.01,
+                20.0,
+                next_mid + 0.01,
+                20.0,
+            ),
+            &mut tmp,
+        );
+        seq += 1;
+        ack_and_track(&mut maker_rls, &mut tmp, &mut live_bid, t_ms);
+        // Others catch up 260ms later (> 250ms RLS horizon)
+        t_ms += 260;
+        for v in [VenueId::BybitLinear, VenueId::OkxSwap, VenueId::GateFutures] {
+            maker_rls.on_event(
+                &bbo_event(
+                    v,
+                    sym,
+                    seq,
+                    t_ms * MS,
+                    next_mid - 0.01,
+                    20.0,
+                    next_mid + 0.01,
+                    20.0,
+                ),
+                &mut tmp,
+            );
+            seq += 1;
+            t_ms += 1;
+            ack_and_track(&mut maker_rls, &mut tmp, &mut live_bid, t_ms);
+        }
+        mid = next_mid;
+        t_ms += 300;
+    }
+
+    // Settle in calm aligned market at `mid` (all 4 venues aligned) so a fresh bid is resting.
+    for _ in 0..2 {
+        t_ms += 100;
+        for v in [
+            VenueId::BinanceFutures,
+            VenueId::BybitLinear,
+            VenueId::OkxSwap,
+            VenueId::GateFutures,
+        ] {
+            maker_rls.on_event(
+                &bbo_event(v, sym, seq, t_ms * MS, mid - 0.01, 20.0, mid + 0.01, 20.0),
+                &mut tmp,
+            );
+            seq += 1;
+            t_ms += 1;
+            ack_and_track(&mut maker_rls, &mut tmp, &mut live_bid, t_ms);
+        }
+    }
+    let resting_bid = live_bid.expect("maker must hold a live resting bid after RLS warmup");
+    assert!(
+        resting_bid.price.raw() < px(mid - 0.02),
+        "resting bid should sit below calm mid ({mid}), got {}",
+        resting_bid.price
+    );
+    tmp.clear();
+
+    // Now Binance breaks down -4 bps while Bybit, Okx, Gate remain at `mid`.
+    // Consensus stays near `mid` (above resting bid ~mid - 2.75bp), yet adverse lead_signal
+    // must trigger a pre-emptive cancel before fair crosses the resting bid.
+    t_ms += 10;
+    let drop_mid = mid * (1.0 - 4.0e-4);
+    maker_rls.on_event(
+        &bbo_event(
+            VenueId::BinanceFutures,
+            sym,
+            seq,
+            t_ms * MS,
+            drop_mid - 0.01,
+            20.0,
+            drop_mid + 0.01,
+            20.0,
+        ),
+        &mut tmp,
+    );
+    assert!(
+        tmp.iter()
+            .any(|i| i.client_order_id == resting_bid.client_order_id && i.price.raw() == 0),
+        "trained negative lead_signal_bps must pre-emptively cancel bid before fair crosses it, got {tmp:?}"
+    );
+}
+
+#[test]
+fn taker_rejects_wide_spread_and_lagged_traps_and_exits_passively_before_timeout() {
+    let sym = SymbolId(0);
+
+    // Part A: Paradex-style wide-spread trap (8bp spread, only 3.1bp apparent edge) -> REJECT!
+    let mut taker_paradex =
+        CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(VenueId::Paradex, sym));
+    let mut intents = Vec::new();
+    taker_paradex.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_paradex.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_paradex.on_event(
+        &bbo_event(VenueId::Paradex, sym, 3, 12 * MS, 99.96, 20.0, 100.04, 20.0), // 8bp spread
+        &mut intents,
+    );
+    // Leaders move +7.1bp to 100.071 -> only 3.1bp above target_ask (100.04), far below true round-trip cost.
+    taker_paradex.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 100.061, 20.0, 100.081, 20.0),
+        &mut intents,
+    );
+    taker_paradex.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 100.061, 20.0, 100.081, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.is_empty(),
+        "taker must reject 3.1bp edge on 8bp spread Paradex-style trap, got {intents:?}"
+    );
+
+    // Part B: Extreme target spread (> 25 bps) rejected even on 0-fee Lighter with huge apparent edge.
+    let mut taker_wide =
+        CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(VenueId::Lighter, sym));
+    taker_wide.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_wide.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_wide.on_event(
+        &bbo_event(VenueId::Lighter, sym, 3, 12 * MS, 99.85, 20.0, 100.15, 20.0), // 30bp spread!
+        &mut intents,
+    );
+    taker_wide.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 100.49, 20.0, 100.51, 20.0),
+        &mut intents,
+    );
+    taker_wide.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 100.49, 20.0, 100.51, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.is_empty(),
+        "taker must reject entries when target_spread_bps > 25bp, got {intents:?}"
+    );
+
+    // Part C: Lagged target (> 50ms excess wire lag) and < 3 fresh venues are both rejected.
+    let mut taker_lag =
+        CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(VenueId::Lighter, sym));
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::BinanceFutures, sym, 1, 10 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::Lighter, sym, 2, 11 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    // Only 2 fresh venues -> must reject even on +25bp jump!
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::BinanceFutures, sym, 3, 20 * MS, 0, 100.24, 20.0, 100.26, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.is_empty(),
+        "taker must reject entries when fresh_venue_count < 3, got {intents:?}"
+    );
+    // Add 3rd venue, but spike target wire lag to +80ms (> 50ms ceiling) -> must STILL reject!
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::BybitLinear, sym, 4, 21 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::Lighter, sym, 5, 30 * MS, 80 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut intents,
+    );
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::BinanceFutures, sym, 6, 40 * MS, 0, 100.24, 20.0, 100.26, 20.0),
+        &mut intents,
+    );
+    taker_lag.on_event(
+        &bbo_event_with_lag(VenueId::BybitLinear, sym, 7, 41 * MS, 0, 100.24, 20.0, 100.26, 20.0),
+        &mut intents,
+    );
+    assert!(
+        intents.is_empty(),
+        "taker must reject entries when target excess wire lag > 50ms, got {intents:?}"
+    );
+
+    // Part D: Passive PostOnly exit before max_hold_ns timeout, then clean cancel -> IOC fallback on timeout.
+    let mut cfg = LeadLagTakerConfig::for_target(VenueId::Lighter, sym);
+    cfg.max_hold_ns = 1_000 * MS; // 1s hold timeout
+    let mut taker = CrossVenueLeadLagTaker::new(cfg);
+    let mut out = Vec::new();
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::Lighter, sym, 3, 12 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    // Leaders jump +20bp -> IOC buy entry fires!
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 100.19, 20.0, 100.21, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 100.19, 20.0, 100.21, 20.0),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    let entry = out[0].clone();
+    assert_eq!(entry.side, Side::Bid);
+    assert_eq!(entry.tif, TimeInForce::Ioc);
+    assert!(!entry.reduce_only);
+
+    // Simulate full fill at 100.01.
+    taker.on_execution_report(&ExecutionReport {
+        client_order_id: entry.client_order_id,
+        exchange_order_id: None,
+        venue: VenueId::Lighter,
+        symbol: sym,
+        status: OrderStatus::Filled,
+        filled_qty: entry.qty,
+        avg_fill_price: Some(Price(px(100.01))),
+        fee_e8: 0,
+        reject_reason: None,
+        ts_wall_ns: ORIGIN_WALL_NS + (22 * MS) as i64,
+    });
+
+    // Target catches up to 100.19 / 100.21 well before max_hold_ns -> MUST emit PostOnly passive exit!
+    out.clear();
+    taker.on_event(
+        &bbo_event(VenueId::Lighter, sym, 6, 100 * MS, 100.19, 20.0, 100.21, 20.0),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1, "expected single passive exit intent, got {out:?}");
+    let passive_exit = out[0].clone();
+    assert_eq!(passive_exit.side, Side::Ask);
+    assert_eq!(passive_exit.tif, TimeInForce::PostOnly);
+    assert!(passive_exit.reduce_only);
+    assert!(
+        passive_exit.price.raw() > px(100.19),
+        "passive exit ask must rest strictly above target_bid (100.19), got {}",
+        passive_exit.price
+    );
+
+    // Acknowledge resting PostOnly exit.
+    taker.on_execution_report(&ExecutionReport {
+        client_order_id: passive_exit.client_order_id,
+        exchange_order_id: None,
+        venue: VenueId::Lighter,
+        symbol: sym,
+        status: OrderStatus::New,
+        filled_qty: Qty::ZERO,
+        avg_fill_price: None,
+        fee_e8: 0,
+        reject_reason: None,
+        ts_wall_ns: ORIGIN_WALL_NS + (101 * MS) as i64,
+    });
+
+    // Advance past max_hold_ns (1s) -> MUST cancel passive exit FIRST (no simultaneous IOC!).
+    out.clear();
+    taker.on_event(
+        &bbo_event(VenueId::Lighter, sym, 7, 1_100 * MS, 100.19, 20.0, 100.21, 20.0),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1, "timeout must cancel passive exit first, got {out:?}");
+    assert_eq!(out[0].client_order_id, passive_exit.client_order_id);
+    assert_eq!(out[0].price.raw(), 0);
+    assert_eq!(out[0].qty.raw(), 0);
+
+    // Deliver terminal Canceled report -> next tick emits reduce-only IOC flatten!
+    taker.on_execution_report(&ExecutionReport {
+        client_order_id: passive_exit.client_order_id,
+        exchange_order_id: None,
+        venue: VenueId::Lighter,
+        symbol: sym,
+        status: OrderStatus::Canceled,
+        filled_qty: Qty::ZERO,
+        avg_fill_price: None,
+        fee_e8: 0,
+        reject_reason: None,
+        ts_wall_ns: ORIGIN_WALL_NS + (1_102 * MS) as i64,
+    });
+    out.clear();
+    taker.on_event(
+        &bbo_event(VenueId::Lighter, sym, 8, 1_105 * MS, 100.19, 20.0, 100.21, 20.0),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1, "expected IOC flatten after cancel completes, got {out:?}");
+    assert_eq!(out[0].side, Side::Ask);
+    assert_eq!(out[0].tif, TimeInForce::Ioc);
+    assert!(out[0].reduce_only);
+}
+
+#[test]
+fn taker_caps_entry_limit_px_below_fair_mid_to_prevent_transit_slippage() {
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+
+    // 1. Direct intent check: BUY entry limit_px must stay tightly capped near target_ask (<= +0.5bp),
+    //    never sweeping all the way up to zero-edge fair_mid (+30bp).
+    let mut taker = CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(target, sym));
+    let mut out = Vec::new();
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(target, sym, 3, 12 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    // Leaders jump +30bp to 100.30 while target ask stays at 100.01.
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 100.29, 20.0, 100.31, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 100.29, 20.0, 100.31, 20.0),
+        &mut out,
+    );
+    let buy = out
+        .iter()
+        .find(|i| i.side == Side::Bid && i.tif == TimeInForce::Ioc)
+        .expect("expected IOC buy entry");
+    let max_allowed_buy = px(100.01 * (1.0 + 0.5e-4)) + 1;
+    assert!(
+        buy.price.raw() >= px(100.01) && buy.price.raw() <= max_allowed_buy,
+        "BUY entry limit_px must be tightly capped near target_ask (100.01..+0.5bp), got {}",
+        buy.price
+    );
+    assert!(
+        buy.price.raw() < px(100.20),
+        "BUY entry limit_px must never sweep toward zero-edge fair_mid (100.30), got {}",
+        buy.price
+    );
+
+    // 2. Symmetric SELL entry check: leaders drop -30bp to 99.70 while target bid stays at 99.99.
+    let mut taker_sell = CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(target, sym));
+    let mut sell_out = Vec::new();
+    taker_sell.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut sell_out,
+    );
+    taker_sell.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut sell_out,
+    );
+    taker_sell.on_event(
+        &bbo_event(target, sym, 3, 12 * MS, 99.99, 20.0, 100.01, 20.0),
+        &mut sell_out,
+    );
+    taker_sell.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 99.69, 20.0, 99.71, 20.0),
+        &mut sell_out,
+    );
+    taker_sell.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 99.69, 20.0, 99.71, 20.0),
+        &mut sell_out,
+    );
+    let sell = sell_out
+        .iter()
+        .find(|i| i.side == Side::Ask && i.tif == TimeInForce::Ioc)
+        .expect("expected IOC sell entry");
+    let min_allowed_sell = px(99.99 * (1.0 - 0.5e-4)) - 1;
+    assert!(
+        sell.price.raw() <= px(99.99) && sell.price.raw() >= min_allowed_sell,
+        "SELL entry limit_px must be tightly capped near target_bid (99.99..-0.5bp), got {}",
+        sell.price
+    );
+    assert!(
+        sell.price.raw() > px(99.80),
+        "SELL entry limit_px must never sweep toward zero-edge fair_mid (99.70), got {}",
+        sell.price
+    );
+
+    // 3. End-to-end replay check: if someone else takes target_ask during 20ms transit so target
+    //    reprices to 100.28/100.30 before our IOC arrives, tight limit_px produces 0 adverse fills!
+    let race_tape = vec![
+        bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.99, 20.0, 100.01, 20.0),
+        bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.99, 20.0, 100.01, 20.0),
+        bbo_event(target, sym, 3, 12 * MS, 99.99, 20.0, 100.01, 20.0),
+        bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 100.29, 20.0, 100.31, 20.0),
+        bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 100.29, 20.0, 100.31, 20.0),
+        // Target reprices at 30ms BEFORE our 20ms-latency IOC arrives at 41ms!
+        bbo_event(target, sym, 6, 30 * MS, 100.28, 20.0, 100.30, 20.0),
+        bbo_event(target, sym, 7, 100 * MS, 100.28, 20.0, 100.30, 20.0),
+    ];
+    let cfg = ReplayConfig {
+        target_venue: target,
+        latency: LatencyModel::fixed(20 * MS, 20 * MS),
+        ..ReplayConfig::default()
+    };
+    let mut race_taker = CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(target, sym));
+    let rep = ReplayEngine::new(cfg)
+        .run_events(&race_tape, &mut race_taker)
+        .expect("transit race replay");
+    assert_eq!(rep.stats.intents_emitted, 1);
+    assert_eq!(
+        rep.fills.len(),
+        0,
+        "tightly capped entry limit_px must expire unfilled instead of eating zero-edge transit fill at 100.30"
+    );
+}
+
+#[test]
+fn mean_reversion_fade_gates_lagged_or_wide_books_and_uses_passive_exit_before_timeout() {
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures; // taker_bps = 5.0 -> 2x taker = 10bp
+
+    // 1. Rejects spike that does not cover spread + 2*taker_fee + uncertainty, and rejects lagged target.
+    let mut fade = MeanReversionFade::new(MeanReversionFadeConfig::for_target(target, sym));
+    let mut out = Vec::new();
+    fade.on_event(
+        &bbo_event_with_lag(VenueId::BinanceFutures, sym, 1, 10 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    fade.on_event(
+        &bbo_event_with_lag(VenueId::BybitLinear, sym, 2, 11 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    fade.on_event(
+        &bbo_event_with_lag(target, sym, 3, 12 * MS, 0, 99.99, 20.0, 100.01, 20.0),
+        &mut out,
+    );
+    // Modest +11bp spike on GateFutures (fails 2*5bp taker + 2bp spread + uncertainty + buffer) -> REJECT!
+    fade.on_event(
+        &bbo_event_with_lag(target, sym, 4, 30 * MS, 0, 100.11, 20.0, 100.13, 20.0),
+        &mut out,
+    );
+    assert!(out.is_empty(), "must reject spike below spread + 2*taker_fee, got {out:?}");
+
+    // Huge +30bp spike, but with +80ms excess wire lag (> 50ms ceiling) -> REJECT!
+    fade.on_event(
+        &bbo_event_with_lag(target, sym, 5, 50 * MS, 80 * MS, 100.30, 20.0, 100.32, 20.0),
+        &mut out,
+    );
+    assert!(out.is_empty(), "must reject lagged target spike (>50ms), got {out:?}");
+
+    // Healthy +30bp spike -> fires tightly capped IOC sell, then rests passive PostOnly buy exit!
+    fade.on_event(
+        &bbo_event_with_lag(target, sym, 6, 70 * MS, 0, 100.30, 20.0, 100.32, 20.0),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    let entry = out[0].clone();
+    assert_eq!(entry.side, Side::Ask);
+    assert_eq!(entry.tif, TimeInForce::Ioc);
+    assert!(
+        entry.price.raw() >= px(100.30 * (1.0 - 0.5e-4)) - 1 && entry.price.raw() <= px(100.30),
+        "fade SELL entry limit_px must be tightly capped near target_bid, got {}",
+        entry.price
+    );
+
+    fade.on_execution_report(&ExecutionReport {
+        client_order_id: entry.client_order_id,
+        exchange_order_id: None,
+        venue: target,
+        symbol: sym,
+        status: OrderStatus::Filled,
+        filled_qty: entry.qty,
+        avg_fill_price: Some(Price(px(100.30))),
+        fee_e8: 0,
+        reject_reason: None,
+        ts_wall_ns: ORIGIN_WALL_NS + (71 * MS) as i64,
+    });
+
+    out.clear();
+    fade.on_event(
+        &bbo_event_with_lag(target, sym, 7, 100 * MS, 0, 100.20, 20.0, 100.22, 20.0),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].side, Side::Bid);
+    assert_eq!(out[0].tif, TimeInForce::PostOnly);
+    assert!(out[0].reduce_only);
+}
+
+#[test]
+fn unacked_cancel_and_ioc_watchdog_prevent_forced_flatten_deadlock() {
+    let sym = SymbolId(0);
+    let target = VenueId::Lighter;
+    let mut cfg = LeadLagTakerConfig::for_target(target, sym);
+    cfg.max_hold_ns = 1_000 * MS;
+    cfg.cooldown_ns = 10 * MS;
+    let mut taker = CrossVenueLeadLagTaker::new(cfg);
+    let mut out = Vec::new();
+
+    // Seed aligned books across 3 venues, then trigger IOC buy entry.
+    for (seq, (v, t)) in [
+        (VenueId::BinanceFutures, 10 * MS),
+        (VenueId::BybitLinear, 11 * MS),
+        (target, 12 * MS),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        taker.on_event(
+            &bbo_event(v, sym, seq as u64 + 1, t, 99.995, 20.0, 100.005, 20.0),
+            &mut out,
+        );
+    }
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 4, 20 * MS, 100.12, 20.0, 100.13, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 5, 21 * MS, 100.12, 20.0, 100.13, 20.0),
+        &mut out,
+    );
+    let entry = out.pop().expect("taker entry IOC");
+    assert_eq!(entry.tif, TimeInForce::Ioc);
+
+    // Part A: If the entry IOC report is NEVER delivered, watchdog clears `in_flight_ioc` after 2s
+    // while keeping the order tracked in bookkeeper so any late fill still updates position!
+    out.clear();
+    // Refresh leaders + target at 2,100ms (> 2s IOC watchdog timeout) so fresh venues remain valid.
+    taker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 6, 2_100 * MS, 100.12, 20.0, 100.13, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 7, 2_101 * MS, 100.12, 20.0, 100.13, 20.0),
+        &mut out,
+    );
+    taker.on_event(
+        &bbo_event(target, sym, 8, 2_102 * MS, 99.995, 20.0, 100.005, 20.0),
+        &mut out,
+    );
+    assert!(
+        taker.ioc_timeouts() >= 1,
+        "dropped IOC submit report must trip watchdog instead of deadlocking forever"
+    );
+    // Verify a late fill on the timed-out first IOC is STILL tracked (not silently dropped!).
+    taker.on_execution_report(&ExecutionReport {
+        client_order_id: entry.client_order_id,
+        exchange_order_id: None,
+        venue: target,
+        symbol: sym,
+        status: OrderStatus::Filled,
+        filled_qty: entry.qty,
+        avg_fill_price: Some(Price(px(100.005))),
+        fee_e8: 0,
+        reject_reason: None,
+        ts_wall_ns: ORIGIN_WALL_NS + (2_103 * MS) as i64,
+    });
+    // Cancel any second entry order emitted on recovery so we cleanly test Part B passive exit.
+    for intent in out.drain(..) {
+        taker.on_execution_report(&ExecutionReport {
+            client_order_id: intent.client_order_id,
+            exchange_order_id: None,
+            venue: target,
+            symbol: sym,
+            status: OrderStatus::Rejected,
+            filled_qty: Qty(0),
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: Some("test cleanup".to_string()),
+            ts_wall_ns: ORIGIN_WALL_NS + (2_104 * MS) as i64,
+        });
+    }
+
+    // Part B: Position from the late fill triggers a passive PostOnly exit; then hit max_hold_ns
+    // timeout (1s) and drop ALL cancel acknowledgments -> must retry cancel & escalate to IOC!
+    out.clear();
+    taker.on_event(
+        &bbo_event(target, sym, 9, 2_150 * MS, 100.08, 20.0, 100.10, 20.0),
+        &mut out,
+    );
+    assert_eq!(
+        out.len(),
+        1,
+        "late fill on timed-out IOC must update position and spawn passive PostOnly exit"
+    );
+    assert_eq!(out[0].tif, TimeInForce::PostOnly);
+
+    // Exceed max_hold_ns (1s) at 3,200ms, 3,500ms, 3,800ms WITHOUT ever acknowledging the cancel.
+    let mut saw_forced_ioc = false;
+    for (k, ts) in [3_200 * MS, 3_500 * MS, 3_800 * MS].into_iter().enumerate() {
+        out.clear();
+        taker.on_event(
+            &bbo_event(target, sym, 10 + k as u64, ts, 100.08, 20.0, 100.10, 20.0),
+            &mut out,
+        );
+        if out.iter().any(|i| i.tif == TimeInForce::Ioc && i.reduce_only) {
+            saw_forced_ioc = true;
+        }
+    }
+    assert!(
+        taker.cancel_retries() >= 2 && saw_forced_ioc,
+        "unacked cancel must retry and escalate to reduce-only IOC flatten; retries={}, saw_ioc={saw_forced_ioc}",
+        taker.cancel_retries()
+    );
+}
+
+#[test]
+fn maker_enforces_paid_fee_cap_under_skew_and_pulls_quotes_on_silent_target() {
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures; // 2.0 bps maker fee
+    let mut maker = CrossVenueLeadLagMaker::new(LeadLagMakerConfig::for_target(target, sym));
+    let mut out = Vec::new();
+
+    // Seed balanced books across 3 venues so fair_mid and biases anchor cleanly at 100.00.
+    maker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 1, 10 * MS, 99.995, 20.0, 100.005, 20.0),
+        &mut out,
+    );
+    maker.on_event(
+        &bbo_event(VenueId::BybitLinear, sym, 2, 11 * MS, 99.995, 20.0, 100.005, 20.0),
+        &mut out,
+    );
+    maker.on_event(
+        &bbo_event(target, sym, 3, 12 * MS, 99.995, 20.0, 100.005, 20.0),
+        &mut out,
+    );
+    // Cancel initial quotes cleanly so the next quote is placed under extreme bullish OBI + TFI.
+    for intent in out.drain(..) {
+        maker.on_execution_report(&ExecutionReport {
+            client_order_id: intent.client_order_id,
+            exchange_order_id: None,
+            venue: target,
+            symbol: sym,
+            status: OrderStatus::Canceled,
+            filled_qty: Qty(0),
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: None,
+            ts_wall_ns: ORIGIN_WALL_NS + (13 * MS) as i64,
+        });
+    }
+    // Now flip GateFutures to extreme bullish OBI (500 vs 1) + heavy buy trade after cooldown.
+    maker.on_event(
+        &bbo_event(target, sym, 4, 80 * MS, 99.995, 500.0, 100.005, 1.0),
+        &mut out,
+    );
+    maker.on_event(
+        &trade_event(target, sym, 5, 85 * MS, 100.005, 100.0, Side::Bid),
+        &mut out,
+    );
+    let bid = out
+        .iter()
+        .find(|i| i.side == Side::Bid && i.tif == TimeInForce::PostOnly)
+        .expect("maker posts bid");
+    let bid_dist_bps = ((px(100.0) - bid.price.raw()) as f64 / px(100.0) as f64) * 10_000.0;
+    let expected_min_bps = target.default_retail_fees().maker_bps.max(0.0) + 0.70;
+    assert!(
+        bid_dist_bps >= expected_min_bps,
+        "paid-fee maker bid must NEVER be pushed inside maker_fee + min_edge ({expected_min_bps:.2} bps) by OBI skew; got {bid_dist_bps:.2} bps"
+    );
+
+    // Now silence target feed for >5.5s while leaders keep ticking -> maker must cancel resting quotes!
+    out.clear();
+    maker.on_event(
+        &bbo_event(VenueId::BinanceFutures, sym, 6, 5_600 * MS, 99.995, 20.0, 100.005, 20.0),
+        &mut out,
+    );
+    assert!(
+        out.iter().any(|i| i.price.raw() == 0 && i.qty.raw() == 0),
+        "silent/disconnected target feed (>5s) must pull resting maker quotes, got {out:?}"
+    );
+}
+
+#[test]
+fn taker_blocks_entries_on_structural_funding_basis_decoupling() {
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+    let mut taker = CrossVenueLeadLagTaker::new(LeadLagTakerConfig::for_target(target, sym));
+    let mut out = Vec::new();
+
+    // Target trades at +150 bps structural funding basis vs Binance/Bybit (like ZETA-USDT).
+    for step in 0..5u64 {
+        let t = (10 + step * 50) * MS;
+        taker.on_event(
+            &bbo_event(VenueId::BinanceFutures, sym, step * 3 + 1, t, 99.99, 20.0, 100.01, 20.0),
+            &mut out,
+        );
+        taker.on_event(
+            &bbo_event(VenueId::BybitLinear, sym, step * 3 + 2, t + MS, 99.99, 20.0, 100.01, 20.0),
+            &mut out,
+        );
+        taker.on_event(
+            &bbo_event(target, sym, step * 3 + 3, t + 2 * MS, 101.49, 20.0, 101.51, 20.0),
+            &mut out,
+        );
+    }
+    assert!(
+        out.is_empty(),
+        "structural +150 bps funding basis decoupling must NOT trigger taker IOC spam, got {out:?}"
     );
 }
 

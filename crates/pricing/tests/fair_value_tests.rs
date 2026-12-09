@@ -2050,3 +2050,288 @@ fn trade_before_first_bbo_is_not_stored_unchecked() {
         "trade arriving before first valid BBO must not be stored unchecked"
     );
 }
+
+#[test]
+fn market_wide_volatility_shocks_do_not_collapse_precision_weights() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let mut t = 1_000 * MS_NS;
+    let mut mid = 100.00_f64;
+
+    // Seed 3 tight Tier-1 venues + 1 wide-spread Tier-1 venue so we also verify spread
+    // discrimination survives sustained market-wide volatility.
+    fv.on_event(&bbo_event(VenueId::BinanceFutures, mid, 0.5, t));
+    fv.on_event(&bbo_event(VenueId::BybitLinear, mid, 0.5, t + MS_NS));
+    fv.on_event(&bbo_event(VenueId::OkxSwap, mid, 0.5, t + 2 * MS_NS));
+    fv.on_event(&bbo_event(VenueId::Hyperliquid, mid, 10.0, t + 3 * MS_NS));
+
+    // Emit 40 unpredictable market-wide +/-10 bps shocks (every 200ms, interspersed with
+    // intermediate pre-shock calm ticks at +100ms so matured horizon samples experience full
+    // +/-10 bps consensus returns while all venues move synchronously).
+    let mut rng = 0xfeed_face_cafe_beef_u64;
+    for _ in 0..40usize {
+        t += 100 * MS_NS;
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, mid, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BybitLinear, mid, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(VenueId::OkxSwap, mid, 0.5, t + 2 * MS_NS));
+        fv.on_event(&bbo_event(VenueId::Hyperliquid, mid, 10.0, t + 3 * MS_NS));
+
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        let sign = if rng & 1 == 0 { 1.0 } else { -1.0 };
+        mid *= 1.0 + sign * 10.0 * 1e-4;
+
+        t += 100 * MS_NS;
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, mid, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BybitLinear, mid, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(VenueId::OkxSwap, mid, 0.5, t + 2 * MS_NS));
+        fv.on_event(&bbo_event(VenueId::Hyperliquid, mid, 10.0, t + 3 * MS_NS));
+    }
+
+    for v in [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+    ] {
+        let prec = fv.venue_precision_weight(v);
+        let st = fv.venue_state(v).unwrap();
+        assert!(
+            prec > 0.80,
+            "synchronous market-wide +/-10 bps shocks must not collapse precision for {v}: prec={prec}, err_var={}, move_lag_var={}",
+            st.err_var_bps2,
+            st.move_lag_var_bps2
+        );
+    }
+
+    // Spread discrimination must stay intact instead of crushing all venues together to 0.05.
+    let w_tight = fv.venue_precision_weight(VenueId::BinanceFutures);
+    let w_wide = fv.venue_precision_weight(VenueId::Hyperliquid);
+    assert!(
+        w_wide < 0.25 * w_tight,
+        "wide-spread venue ({w_wide}) must remain sharply discriminated vs tight venue ({w_tight}) under market-wide volatility"
+    );
+}
+
+#[test]
+fn geographically_lagged_tier1_venue_is_downweighted_across_calm_pauses_region_agnostically() {
+    let run_vantage = |fast_a: VenueId, fast_b: VenueId, lagged: VenueId| {
+        let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+        cfg.lead_lag_horizon_ms = None;
+        cfg.min_fresh_venues = 2;
+        let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+        let mut t = 1_000 * MS_NS;
+        let mut mid = 100.00_f64;
+
+        // Initial aligned quotes (note: bbo_event sets exchange_ts_ns == 0 — zero reliance on
+        // raw exchange timestamps or hardcoded venue regions).
+        fv.on_event(&bbo_event(fast_a, mid, 0.5, t));
+        fv.on_event(&bbo_event(fast_b, mid, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(lagged, mid, 0.5, t + 2 * MS_NS));
+
+        // 15 price-discovery moves (+/-10 bps) where `fast_a` & `fast_b` move immediately and
+        // `lagged` trails by 300ms, separated by 2s calm intervals.
+        let mut rng = 0x1357_9bdf_2468_ace0_u64;
+        for _ in 0..15usize {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            let sign = if rng & 1 == 0 { 1.0 } else { -1.0 };
+            let next_mid = mid * (1.0 + sign * 10.0 * 1e-4);
+
+            // Fast leaders move immediately; lagged venue stays at old `mid` for 300ms.
+            t += 100 * MS_NS;
+            for sub in 0..6u64 {
+                let ts = t + sub * 50 * MS_NS;
+                fv.on_event(&bbo_event(fast_a, next_mid, 0.5, ts));
+                fv.on_event(&bbo_event(fast_b, next_mid, 0.5, ts + MS_NS));
+            }
+
+            // 300ms after the move, `lagged` finally catches up to `next_mid`.
+            t += 300 * MS_NS;
+            mid = next_mid;
+            fv.on_event(&bbo_event(fast_a, mid, 0.5, t));
+            fv.on_event(&bbo_event(fast_b, mid, 0.5, t + MS_NS));
+            fv.on_event(&bbo_event(lagged, mid, 0.5, t + 2 * MS_NS));
+
+            // 2 seconds of calm ticks between moves.
+            for _ in 0..10 {
+                t += 200 * MS_NS;
+                fv.on_event(&bbo_event(fast_a, mid, 0.5, t));
+                fv.on_event(&bbo_event(fast_b, mid, 0.5, t + MS_NS));
+                fv.on_event(&bbo_event(lagged, mid, 0.5, t + 2 * MS_NS));
+            }
+        }
+
+        let w_fast_a = fv.venue_precision_weight(fast_a);
+        let w_fast_b = fv.venue_precision_weight(fast_b);
+        let w_lagged = fv.venue_precision_weight(lagged);
+        let fast_min = w_fast_a.min(w_fast_b);
+        assert!(
+            fast_min > 0.80,
+            "fast leaders ({fast_a}={w_fast_a}, {fast_b}={w_fast_b}) must stay high-precision"
+        );
+        assert!(
+            w_lagged < 0.30 * fast_min,
+            "300ms-lagged Tier-1 venue {lagged} ({w_lagged}) must be downweighted below 0.30 * fast ({fast_min})"
+        );
+
+        // Now run a 15-second calm pause (all 3 venues agree on every tick): calm ticks must NOT
+        // rapidly wash out the geographically lagged venue's penalty.
+        for _ in 0..60 {
+            t += 250 * MS_NS;
+            fv.on_event(&bbo_event(fast_a, mid, 0.5, t));
+            fv.on_event(&bbo_event(fast_b, mid, 0.5, t + MS_NS));
+            fv.on_event(&bbo_event(lagged, mid, 0.5, t + 2 * MS_NS));
+        }
+
+        let w_fast_after = fv.venue_precision_weight(fast_a).min(fv.venue_precision_weight(fast_b));
+        let w_lagged_after = fv.venue_precision_weight(lagged);
+        assert!(
+            w_lagged_after < 0.30 * w_fast_after,
+            "300ms-lagged venue {lagged} ({w_lagged_after}) must remain < 0.30 * fast ({w_fast_after}) across a 15s calm pause"
+        );
+    };
+
+    // Tokyo vantage: Asia leaders fast, Hyperliquid 300ms lagged.
+    run_vantage(
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::Hyperliquid,
+    );
+    // US/EU vantage: Coinbase & Deribit fast, BinanceFutures 300ms lagged (proves zero hardcoding).
+    run_vantage(
+        VenueId::CoinbaseSpot,
+        VenueId::Deribit,
+        VenueId::BinanceFutures,
+    );
+}
+
+#[test]
+fn noisy_venue_bouncing_in_calm_market_remains_heavily_downweighted() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let mut t = 1_000 * MS_NS;
+    for step in 0..60u64 {
+        let noisy_mid = if step % 2 == 0 { 100.12 } else { 99.88 };
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BybitLinear, 100.00, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(
+            VenueId::CoinbaseSpot,
+            noisy_mid,
+            0.5,
+            t + 2 * MS_NS,
+        ));
+        t += 100 * MS_NS;
+    }
+
+    let w_binance = fv.venue_precision_weight(VenueId::BinanceFutures);
+    let w_bybit = fv.venue_precision_weight(VenueId::BybitLinear);
+    let w_noisy = fv.venue_precision_weight(VenueId::CoinbaseSpot);
+
+    assert!(
+        w_binance > 0.85 && w_bybit > 0.85,
+        "clean venues must retain high precision: binance={w_binance}, bybit={w_bybit}"
+    );
+    assert!(
+        w_noisy < 0.20 * w_binance,
+        "chronically noisy venue bouncing +/-12 bps in calm market ({w_noisy}) must be heavily downweighted vs clean ({w_binance})"
+    );
+    assert!(
+        fv.venue_state(VenueId::CoinbaseSpot).unwrap().err_var_bps2 > 25.0,
+        "noisy venue must accumulate substantial excess err_var_bps2"
+    );
+}
+
+#[test]
+fn noisy_long_tail_venue_cannot_collapse_tier1_on_shocks_or_erase_lag_penalty_in_calm() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 3;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let mut t = 1_000 * MS_NS;
+    let mut mid = 100.00_f64;
+
+    // Part A: 30 synchronous +/-10 bps market-wide shocks across 3 tight Tier-1 venues while a
+    // noisy long-tail venue (Paradex) coincidentally sits +9 bps ahead of the upcoming move.
+    // Anchoring baseline_abs_e to Tier-1 venues must protect Tier-1 precision weights (> 0.80).
+    for step in 0..30u64 {
+        let dir = if step % 2 == 0 { 1.0 } else { -1.0 };
+        let next_mid = mid * (1.0 + dir * 10.0 * 1e-4);
+        let paradex_lucky = mid * (1.0 + dir * 9.0 * 1e-4);
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, mid, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BybitLinear, mid, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(VenueId::OkxSwap, mid, 0.5, t + 2 * MS_NS));
+        fv.on_event(&bbo_event(VenueId::Paradex, paradex_lucky, 3.0, t + 3 * MS_NS));
+
+        t += 300 * MS_NS;
+        mid = next_mid;
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, mid, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BybitLinear, mid, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(VenueId::OkxSwap, mid, 0.5, t + 2 * MS_NS));
+        fv.on_event(&bbo_event(VenueId::Paradex, mid, 3.0, t + 3 * MS_NS));
+        t += 200 * MS_NS;
+    }
+    for v in [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+    ] {
+        let w = fv.venue_precision_weight(v);
+        assert!(
+            w > 0.80,
+            "noisy long-tail venue must not collapse Tier-1 {v} precision on shocks; got {w}"
+        );
+    }
+
+    // Part B: Now introduce a geographically lagged Tier-1 venue (Hyperliquid, always 300ms late)
+    // across 15 moves, then hold a 15-second calm pause during which noisy Paradex keeps bouncing
+    // +/-12 bps every 100ms. Per-venue discriminating check must preserve Hyperliquid's penalty!
+    let mut fv2 = FairValueEstimator::new(cfg).unwrap();
+    let mut t2 = 1_000 * MS_NS;
+    let mut m2 = 100.00_f64;
+    for step in 0..15u64 {
+        let dir = if step % 2 == 0 { 1.0 } else { -1.0 };
+        let next = m2 * (1.0 + dir * 10.0 * 1e-4);
+        fv2.on_event(&bbo_event(VenueId::BinanceFutures, next, 0.5, t2));
+        fv2.on_event(&bbo_event(VenueId::BybitLinear, next, 0.5, t2 + MS_NS));
+        fv2.on_event(&bbo_event(VenueId::Hyperliquid, m2, 0.5, t2 + 2 * MS_NS));
+        fv2.on_event(&bbo_event(VenueId::Paradex, m2, 2.0, t2 + 3 * MS_NS));
+        t2 += 300 * MS_NS;
+        fv2.on_event(&bbo_event(VenueId::BinanceFutures, next, 0.5, t2));
+        fv2.on_event(&bbo_event(VenueId::BybitLinear, next, 0.5, t2 + MS_NS));
+        fv2.on_event(&bbo_event(VenueId::Hyperliquid, next, 0.5, t2 + 2 * MS_NS));
+        fv2.on_event(&bbo_event(VenueId::Paradex, next, 2.0, t2 + 3 * MS_NS));
+        m2 = next;
+        t2 += 500 * MS_NS;
+    }
+
+    // 15-second calm pause where Binance/Bybit/Hyperliquid sit flat at m2 while Paradex bounces +/-12 bps.
+    for tick in 0..150u64 {
+        t2 += 100 * MS_NS;
+        let bounce = if tick % 2 == 0 {
+            m2 * 1.0012
+        } else {
+            m2 * 0.9988
+        };
+        fv2.on_event(&bbo_event(VenueId::BinanceFutures, m2, 0.5, t2));
+        fv2.on_event(&bbo_event(VenueId::BybitLinear, m2, 0.5, t2 + MS_NS));
+        fv2.on_event(&bbo_event(VenueId::Hyperliquid, m2, 0.5, t2 + 2 * MS_NS));
+        fv2.on_event(&bbo_event(VenueId::Paradex, bounce, 2.0, t2 + 3 * MS_NS));
+    }
+
+    let w_fast = fv2.venue_precision_weight(VenueId::BinanceFutures);
+    let w_lagged = fv2.venue_precision_weight(VenueId::Hyperliquid);
+    assert!(
+        w_lagged < 0.35 * w_fast,
+        "noisy Paradex bouncing during calm pause must not erase lagged Hyperliquid's penalty: lagged={w_lagged}, fast={w_fast}"
+    );
+}

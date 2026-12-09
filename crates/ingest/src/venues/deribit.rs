@@ -19,6 +19,9 @@ const DERIBIT_WS: &str = "wss://www.deribit.com/ws/api/v2";
 /// - `quote` carries millisecond `timestamp` and NO sequence number -> `seq = 0` for
 ///   `(exchange_ts_ns, payload_hash)` dedup across racing connections.
 /// - `trades` carries global monotonic `trade_seq: u64` and millisecond `timestamp`.
+///   Off-book prints (`block_trade_id`, `combo_trade_id`, `combo_id`, `block_rfq_id`) execute
+///   outside the live CLOB BBO and are filtered out so they cannot trigger false trade-through
+///   signals; regular on-book CLOB prints (including exchange liquidations) are kept.
 /// - Note: Deribit restricts `.raw` subscriptions to authenticated sessions; public feeds use
 ///   `.100ms` for trades and real-time `quote.<instrument>` for BBO. Parser accepts both.
 pub struct DeribitAdapter;
@@ -66,6 +69,35 @@ struct DeribitTrade<'a> {
     #[serde(borrow)]
     direction: &'a str,
     trade_seq: u64,
+    #[serde(borrow, default)]
+    block_trade_id: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    combo_trade_id: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    combo_id: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    block_rfq_id: Option<&'a RawValue>,
+}
+
+#[inline]
+fn is_present_raw_id(v: Option<&RawValue>) -> bool {
+    let Some(raw) = v else {
+        return false;
+    };
+    let s = raw.get().trim();
+    !s.is_empty() && s != "null" && s != "\"\""
+}
+
+impl DeribitTrade<'_> {
+    /// Returns `true` for off-book prints (block trades, combo trades, block RFQ prints)
+    /// that execute outside the live CLOB BBO.
+    #[inline]
+    fn is_off_book(&self) -> bool {
+        is_present_raw_id(self.block_trade_id)
+            || is_present_raw_id(self.combo_trade_id)
+            || is_present_raw_id(self.combo_id)
+            || is_present_raw_id(self.block_rfq_id)
+    }
 }
 
 #[derive(Deserialize)]
@@ -221,6 +253,9 @@ impl VenueAdapter for DeribitAdapter {
             };
             let mut emitted = 0usize;
             for tr in trades {
+                if tr.is_off_book() {
+                    continue;
+                }
                 let Some(symbol) = resolve_usd_or_base_symbol(registry, tr.instrument_name) else {
                     return ParseOutcome::Error(format!(
                         "unknown deribit instrument '{}'",
@@ -260,6 +295,9 @@ impl VenueAdapter for DeribitAdapter {
                     },
                 });
                 emitted += 1;
+            }
+            if emitted == 0 {
+                return ParseOutcome::Control;
             }
             return ParseOutcome::Events(emitted);
         }
