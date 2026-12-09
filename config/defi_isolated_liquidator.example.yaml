@@ -1,15 +1,22 @@
 # Strategy 1: Isolated & Modular Lending Atomic Flash-Loan Liquidator
-# Chains: HyperEVM (999) Morpho Blue + HyperLend & Monad (143) Morpho Blue + Euler v2 Reverse Dutch Auction
+# Chains: HyperEVM (999) Morpho Blue + HyperLend & Monad (143) Euler v2 (gated until fork-verified)
 #
 # ZERO SECRETS IN CONFIG:
 #   - Signer key comes strictly from env var `DEFI_LIQUIDATOR_PRIVATE_KEY`.
 #   - Optional paid RPC URLs come from `DEFI_HYPEREVM_WS_URLS`, `DEFI_HYPEREVM_HTTP_URLS`, `DEFI_MONAD_HTTP_URLS`.
-#   - Replace `executor_contract` with your deployed `contracts/FlashLiquidator.sol` address before live runs.
+#   - Replace `sender_wallet` and every `executor_contract` with your real EOA + deployed
+#     `contracts/FlashLiquidator.sol` address before live runs (`allow_placeholder_executor: false`
+#     hard-rejects `0x1111...` / placeholder addresses in validation).
+
+sender_wallet: "0x1000000000000000000000000000000000000001"
+allow_placeholder_executor: false       # MUST remain false in live configs; replay fixtures set true in code
+allow_unverified_euler: false           # Blocked by default until Euler v2 EVC path passes forked-chain test
 
 min_debt_usd_e8: 50000000000            # $500.00 dust floor (eliminates <$150 71%-102% dust gas overpay)
 min_net_profit_usd_e8: 500000000        # $5.00 minimum expected net profit after flash fee & gas
 max_gas_share_of_net_profit_bps: 1500   # 15% cap: gas_cost_usd_e8 <= expected_net_profit_usd_e8 * 15 / 100
 slippage_buffer_bps: 30                 # 30 bps conservative min_out_guard buffer
+morpho_flash_buffer_bps: 1              # +1 bp (min +2 wei) buffer over toAssetsUp(repaidShares) for Morpho rounding/accrual
 
 chains:
   - chain: HyperEvm
@@ -132,19 +139,9 @@ allowed_markets:
     euler_max_discount_bps: 1500
     max_valid_blocks_ahead_override: 3
 
-  - chain: Monad
-    protocol: morpho_blue
-    market_id: "0x8bdb7d2c5024d349772884afb3c5c409bc8de58ed63d79618bf48fb57b595060"
-    label: "Monad Morpho wstETH/WETH 94.5%"
-    listed: true
-    collateral_token: "0x10Aeaf63194db8d453d4D85a06E5eFE1dd0b5417"
-    collateral_decimals: 18
-    debt_token: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
-    debt_decimals: 18
-    morpho_oracle: "0xBB16f6B3c5422209ee1d9b0f63761F159C136694"
-    morpho_irm: "0x0000000000000000000000000000000000000001"
-    morpho_lltv_wad: "945000000000000000"
-    max_valid_blocks_ahead_override: 2
+  # Unverified Monad Morpho Blue markets (e.g. wstETH/WETH 94.5%) are intentionally omitted until
+  # their exact on-chain `idToMarketParams(marketId)` IRM addresses are verified against
+  # `compute_morpho_market_id(MarketParams)` on Monad mainnet.
 
 unwind_routes:
   # Verified HyperEVM 3-hop route: kHYPE -> WHYPE (Algebra) -> USDC (UniV3) -> USDT0 (Algebra)

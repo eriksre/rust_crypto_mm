@@ -9,15 +9,18 @@
 //! and all costs/fees/repayments round conservatively UP.
 
 use alloy_primitives::aliases::U512;
-use alloy_primitives::{Address, B256, Bytes, U256, address};
-use alloy_sol_types::SolCall;
+use alloy_primitives::{Address, B256, Bytes, U256, address, keccak256};
+use alloy_sol_types::{SolCall, SolValue};
 use mm_defi_core::{
     MathError, RawAmount, UsdE8, Wei, mul_div_ceil, mul_div_floor, pow10_u256, u512_to_u256,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::math::{PoolHop, calculate_tx_gas_cost_usd_e8, quote_multi_hop};
+use crate::math::{
+    FEE_PPM_DENOM, PoolHop, calculate_tx_gas_cost_usd_e8, univ2_get_amount_out_ppm,
+    univ3_quote_exact_in_single_tick,
+};
 
 // ============================================================================
 // Verified Contract & Token Addresses (Wave 2 Live On-Chain Verification)
@@ -80,6 +83,17 @@ pub const MORPHO_VIRTUAL_ASSETS: u128 = 1;
 pub const HYPERLEND_CLOSE_FACTOR_HF_THRESHOLD_WAD_U128: u128 = 950_000_000_000_000_000;
 /// Standard basis-points denominator (`10_000` = 100%).
 pub const BPS_DENOM_U32: u32 = 10_000;
+/// Default Morpho flash-loan safety buffer in bps (`1 bp` = 0.01%) over `toAssetsUp(repaidShares)`
+/// to absorb 1-block interest accrual and upward rounding without reverting on allowance.
+pub const MORPHO_FLASH_BUFFER_BPS: u32 = 1;
+/// Minimum absolute wei safety buffer added to Morpho flash-loan borrow (`+2 wei`).
+pub const MORPHO_FLASH_MIN_BUFFER_WEI: u64 = 2;
+/// Single-tick V3 sqrt-price move threshold (bps) above which an extra conservative tick-crossing
+/// slippage haircut is applied (`50 bps` sqrtPrice ~= `100 bps` / 1% price move).
+pub const UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS: u32 = 50;
+/// Hard single-tick V3 sqrt-price move ceiling (bps) above which the unwind is rejected loudly
+/// because single-tick constant-`L` math can overstate large multi-tick swaps (`250 bps` ~= 5% price).
+pub const UNIV3_SINGLE_TICK_MAX_SQRT_DELTA_BPS: u32 = 250;
 
 /// Returns `1e18` (`WAD`) as `U256`.
 #[inline]
@@ -248,6 +262,7 @@ mod sol_bindings {
     }
 
     interface IEulerEvc {
+        function enableController(address account, address vault) external;
         function batch(BatchItem[] calldata items) external payable;
     }
 
@@ -265,6 +280,9 @@ mod sol_bindings {
             uint256 minYieldBalance
         ) external;
 
+        function convertToShares(uint256 assets) external view returns (uint256);
+        function totalAssets() external view returns (uint256);
+        function totalSupply() external view returns (uint256);
         function maxLiquidationDiscount() external view returns (uint16);
         function totalBorrows() external view returns (uint256);
         function asset() external view returns (address);
@@ -296,7 +314,8 @@ mod sol_bindings {
         address morpho;
         MarketParams marketParams;
         address borrower;
-        uint256 repayAssets;
+        uint256 flashBorrowAssets;
+        uint256 repaidShares;
         uint256 minSeizedCollateral;
         uint256 minProfitLoanToken;
         SwapHop[] swapPath;
@@ -350,9 +369,20 @@ pub use sol_bindings::{
 // Calldata Encoders / Decoders
 // ============================================================================
 
+/// Computes canonical Morpho Blue `Id = keccak256(abi.encode(marketParams))`.
+#[inline]
+pub fn compute_morpho_market_id(params: &MarketParams) -> B256 {
+    keccak256(params.abi_encode())
+}
+
 /// Encodes `IMorphoBlue.market(marketId)` calldata.
 pub fn encode_morpho_market_call(market_id: B256) -> Bytes {
     Bytes::from(IMorphoBlue::marketCall { id: market_id }.abi_encode())
+}
+
+/// Encodes `IMorphoOracle.price()` calldata.
+pub fn encode_morpho_oracle_price_call() -> Bytes {
+    Bytes::from(IMorphoOracle::priceCall {}.abi_encode())
 }
 
 /// Encodes `IMorphoBlue.position(marketId, borrower)` calldata.
@@ -395,6 +425,16 @@ pub fn encode_euler_check_liquidation_call(
         }
         .abi_encode(),
     )
+}
+
+/// Encodes `IEulerVault.convertToShares(assets)` calldata.
+pub fn encode_euler_convert_to_shares_call(assets: U256) -> Bytes {
+    Bytes::from(IEulerVault::convertToSharesCall { assets }.abi_encode())
+}
+
+/// Encodes `IEulerVault.maxLiquidationDiscount()` calldata.
+pub fn encode_euler_max_liquidation_discount_call() -> Bytes {
+    Bytes::from(IEulerVault::maxLiquidationDiscountCall {}.abi_encode())
 }
 
 /// Encodes `IFlashLiquidator.executeMorphoLiquidation(params)` calldata.
@@ -443,6 +483,18 @@ pub enum LendingMathError {
     SlippageErodesProfit { min_out: U256, required: U256 },
     #[error("invalid slippage buffer {slippage_bps} bps (must be < 10_000)")]
     InvalidSlippageBps { slippage_bps: u32 },
+    #[error("invalid swap fee {fee_ppm} ppm (must be < 1_000_000 and fit uint24)")]
+    InvalidFeePpm { fee_ppm: u32 },
+    #[error("invalid ERC-4626 share conversion rate (shares_per_unit and unit_scale must be > 0)")]
+    InvalidShareConversionRate,
+    #[error(
+        "single-tick V3 bound exceeded on pool {pool}: sqrt_delta_bps={sqrt_delta_bps} > max={max_sqrt_delta_bps}"
+    )]
+    SingleTickLiquidityExceeded {
+        pool: Address,
+        sqrt_delta_bps: u32,
+        max_sqrt_delta_bps: u32,
+    },
 }
 
 /// Lending protocol identifier for isolated/modular liquidations.
@@ -514,6 +566,68 @@ pub fn morpho_borrow_shares_to_assets_up(
         .checked_add(U256::from(MORPHO_VIRTUAL_SHARES))
         .ok_or(MathError::Overflow)?;
     Ok(mul_div_ceil(borrow_shares, num_assets, den_shares)?)
+}
+
+/// Converts Morpho Blue `borrowAssets` to `borrowShares` rounding **DOWN** (exact `SharesMathLib.toSharesDown`).
+/// Used when collateral caps a partial share liquidation so seized collateral never overflows borrower balance.
+pub fn morpho_assets_to_borrow_shares_down(
+    assets: U256,
+    total_borrow_assets: U256,
+    total_borrow_shares: U256,
+) -> Result<U256, LendingMathError> {
+    if assets.is_zero() {
+        return Ok(U256::ZERO);
+    }
+    let num_shares = total_borrow_shares
+        .checked_add(U256::from(MORPHO_VIRTUAL_SHARES))
+        .ok_or(MathError::Overflow)?;
+    let den_assets = total_borrow_assets
+        .checked_add(U256::from(MORPHO_VIRTUAL_ASSETS))
+        .ok_or(MathError::Overflow)?;
+    Ok(mul_div_floor(assets, num_shares, den_assets)?)
+}
+
+/// Adds an explicit conservative safety buffer (`max(min_buffer_wei, ceil(repay_assets_up * buffer_bps / 10_000))`)
+/// to Morpho's upward-rounded repayment so 1-block interest accrual and upward share math never
+/// revert on ERC-20 allowance; unused loan tokens are returned cleanly to Morpho in the callback.
+pub fn morpho_flash_borrow_with_buffer(
+    repay_assets_up: U256,
+    buffer_bps: u32,
+    min_buffer_wei: U256,
+) -> Result<U256, LendingMathError> {
+    if buffer_bps >= BPS_DENOM_U32 {
+        return Err(LendingMathError::InvalidSlippageBps {
+            slippage_bps: buffer_bps,
+        });
+    }
+    if repay_assets_up.is_zero() {
+        return Ok(U256::ZERO);
+    }
+    let bps_buffer = mul_div_ceil(
+        repay_assets_up,
+        U256::from(buffer_bps),
+        U256::from(BPS_DENOM_U32),
+    )?;
+    let buffer = bps_buffer.max(min_buffer_wei);
+    repay_assets_up
+        .checked_add(buffer)
+        .ok_or(MathError::Overflow.into())
+}
+
+/// Converts Euler v2 collateral asset units into collateral-vault ERC-4626 shares rounded **DOWN**,
+/// using an on-chain `collateralVault.convertToShares(unit_scale)` exchange rate (`shares_per_unit`).
+pub fn euler_convert_assets_to_shares_down(
+    assets: U256,
+    shares_per_unit: U256,
+    unit_scale: U256,
+) -> Result<U256, LendingMathError> {
+    if shares_per_unit.is_zero() || unit_scale.is_zero() {
+        return Err(LendingMathError::InvalidShareConversionRate);
+    }
+    if assets.is_zero() {
+        return Ok(U256::ZERO);
+    }
+    Ok(mul_div_floor(assets, shares_per_unit, unit_scale)?)
 }
 
 /// Computes Morpho Blue position health factor in WAD (`1e18`; `< 1e18` is liquidatable).
@@ -920,16 +1034,27 @@ pub struct UnwindHopSpec {
 }
 
 impl UnwindHopSpec {
-    /// Converts into Solidity ABI [`SwapHop`] for `IFlashLiquidator`.
-    pub fn to_sol_hop(&self) -> SwapHop {
-        SwapHop {
+    /// Converts into Solidity ABI [`SwapHop`] for `IFlashLiquidator`, using checked `uint24`
+    /// conversion so invalid fee config values fail loudly instead of panicking.
+    pub fn to_sol_hop(&self) -> Result<SwapHop, LendingMathError> {
+        if self.fee_ppm >= FEE_PPM_DENOM {
+            return Err(LendingMathError::InvalidFeePpm {
+                fee_ppm: self.fee_ppm,
+            });
+        }
+        let fee_u24 = alloy_primitives::aliases::U24::try_from(self.fee_ppm).map_err(|_| {
+            LendingMathError::InvalidFeePpm {
+                fee_ppm: self.fee_ppm,
+            }
+        })?;
+        Ok(SwapHop {
             pool: self.pool,
             tokenIn: self.token_in,
             tokenOut: self.token_out,
-            feePpm: alloy_primitives::aliases::U24::from(self.fee_ppm),
+            feePpm: fee_u24,
             zeroForOne: self.zero_for_one,
             poolKind: self.pool_kind.as_u8(),
-        }
+        })
     }
 }
 
@@ -948,6 +1073,11 @@ pub struct UnwindProfitPlan {
     pub flash_fee_usd_e8: UsdE8,
     pub gas_cost_usd_e8: UsdE8,
     pub net_profit_usd_e8: UsdE8,
+    /// Effective slippage collar applied (configured `slippage_buffer_bps` + any single-tick V3
+    /// tick-crossing conservative buffer when a hop exceeds `UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS`).
+    pub effective_slippage_bps: u32,
+    /// Maximum sqrt-price impact (bps) observed across any UniV3/Algebra hop in this unwind.
+    pub max_v3_sqrt_delta_bps: u32,
 }
 
 /// Parameters for [`plan_liquidation_unwind`].
@@ -973,6 +1103,15 @@ pub struct UnwindPlanParams {
 /// Simulates a multi-hop V3/Algebra/V2 collateral unwind in pure `U256` math and enforces exact
 /// bad-debt rejection (`unwind_out_raw >= debt_to_repay + flash_fee + min_profit_raw`) and
 /// conservative integer profit-after-flash-fee-and-gas calculation.
+///
+/// # Single-Tick Uniswap V3 / Algebra Liquidity Bound
+/// Uniswap V3 / Algebra hops are quoted with constant active liquidity `L` (single-tick model).
+/// For large swaps that move `sqrtPriceX96` across initialized tick boundaries, single-tick math
+/// can overstate output if neighboring ticks hold less liquidity. Therefore this planner:
+/// 1. Rejects loudly with [`LendingMathError::SingleTickLiquidityExceeded`] whenever any V3/Algebra
+///    hop moves `sqrtPriceX96` by more than [`UNIV3_SINGLE_TICK_MAX_SQRT_DELTA_BPS`] (`250 bps`).
+/// 2. Applies an additional conservative slippage haircut (`sqrt_delta_bps - 50 bps`) whenever a
+///    hop moves `sqrtPriceX96` above [`UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS`] (`50 bps`).
 pub fn plan_liquidation_unwind(
     params: &UnwindPlanParams,
     hops: &[UnwindHopSpec],
@@ -986,6 +1125,9 @@ pub fn plan_liquidation_unwind(
         return Err(LendingMathError::ZeroOraclePrice);
     }
 
+    let mut extra_tick_slippage_bps: u32 = 0;
+    let mut max_v3_sqrt_delta_bps: u32 = 0;
+
     let expected_out_debt_raw = if params.collateral_token == params.debt_token && hops.is_empty() {
         params.seized_collateral_raw
     } else if hops.is_empty() {
@@ -994,21 +1136,67 @@ pub fn plan_liquidation_unwind(
             debt: params.debt_token,
         });
     } else {
-        let mut math_hops = [PoolHop::UniV2 {
-            reserve_in: U256::ZERO,
-            reserve_out: U256::ZERO,
-            fee_ppm: 0,
-        }; 6];
-        if hops.len() <= math_hops.len() {
-            for (dst, src) in math_hops.iter_mut().zip(hops.iter()) {
-                *dst = src.math_hop;
-            }
-            quote_multi_hop(params.seized_collateral_raw, &math_hops[..hops.len()])?
-        } else {
-            let owned: Vec<PoolHop> = hops.iter().map(|h| h.math_hop).collect();
-            quote_multi_hop(params.seized_collateral_raw, &owned)?
+        if params.seized_collateral_raw.is_zero() {
+            return Err(MathError::InsufficientLiquidity.into());
         }
+        let mut current = params.seized_collateral_raw;
+        for hop in hops {
+            current = match hop.math_hop {
+                PoolHop::UniV2 {
+                    reserve_in,
+                    reserve_out,
+                    fee_ppm,
+                } => univ2_get_amount_out_ppm(current, reserve_in, reserve_out, fee_ppm)?,
+                PoolHop::UniV3SingleTick {
+                    sqrt_price_x96,
+                    liquidity,
+                    fee_ppm,
+                    zero_for_one,
+                } => {
+                    let q = univ3_quote_exact_in_single_tick(
+                        current,
+                        sqrt_price_x96,
+                        liquidity,
+                        fee_ppm,
+                        zero_for_one,
+                    )?;
+                    let sqrt_delta = sqrt_price_x96.abs_diff(q.sqrt_price_after_x96);
+                    let delta_bps_u256 = mul_div_ceil(
+                        sqrt_delta,
+                        U256::from(BPS_DENOM_U32),
+                        sqrt_price_x96,
+                    )?;
+                    let sqrt_delta_bps = u32::try_from(delta_bps_u256).unwrap_or(u32::MAX);
+                    max_v3_sqrt_delta_bps = max_v3_sqrt_delta_bps.max(sqrt_delta_bps);
+                    if sqrt_delta_bps > UNIV3_SINGLE_TICK_MAX_SQRT_DELTA_BPS {
+                        return Err(LendingMathError::SingleTickLiquidityExceeded {
+                            pool: hop.pool,
+                            sqrt_delta_bps,
+                            max_sqrt_delta_bps: UNIV3_SINGLE_TICK_MAX_SQRT_DELTA_BPS,
+                        });
+                    }
+                    if sqrt_delta_bps > UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS {
+                        extra_tick_slippage_bps = extra_tick_slippage_bps
+                            .saturating_add(sqrt_delta_bps - UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS);
+                    }
+                    q.amount_out
+                }
+            };
+            if current.is_zero() {
+                break;
+            }
+        }
+        current
     };
+
+    let effective_slippage_bps = params
+        .slippage_buffer_bps
+        .saturating_add(extra_tick_slippage_bps);
+    if effective_slippage_bps >= BPS_DENOM_U32 {
+        return Err(LendingMathError::InvalidSlippageBps {
+            slippage_bps: effective_slippage_bps,
+        });
+    }
 
     let flash_fee_raw = mul_div_ceil(
         params.debt_to_repay_raw,
@@ -1030,7 +1218,7 @@ pub fn plan_liquidation_unwind(
         });
     }
 
-    let retain_bps = BPS_DENOM_U32 - params.slippage_buffer_bps;
+    let retain_bps = BPS_DENOM_U32 - effective_slippage_bps;
     let min_out_debt_raw = mul_div_floor(
         expected_out_debt_raw,
         U256::from(retain_bps),
@@ -1084,6 +1272,8 @@ pub fn plan_liquidation_unwind(
         flash_fee_usd_e8,
         gas_cost_usd_e8,
         net_profit_usd_e8,
+        effective_slippage_bps,
+        max_v3_sqrt_delta_bps,
     })
 }
 
@@ -1132,6 +1322,10 @@ mod tests {
         );
 
         // Euler v2 EVC & EVault (Monad)
+        assert_eq!(
+            IEulerEvc::enableControllerCall::SELECTOR,
+            [0xc3, 0x68, 0x51, 0x6c]
+        );
         assert_eq!(IEulerEvc::batchCall::SELECTOR, [0xc1, 0x6a, 0xe7, 0xa4]);
         assert_eq!(
             IEulerVault::checkLiquidationCall::SELECTOR,
@@ -1139,9 +1333,165 @@ mod tests {
         );
         assert_eq!(IEulerVault::liquidateCall::SELECTOR, [0xc1, 0x34, 0x25, 0x74]);
         assert_eq!(
+            IEulerVault::convertToSharesCall::SELECTOR,
+            [0xc6, 0xe6, 0xf5, 0x92]
+        );
+        assert_eq!(
             IEulerVault::Liquidate::SIGNATURE_HASH,
             b256!("8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962")
         );
+    }
+
+    #[test]
+    fn compute_morpho_market_id_matches_verified_hyperevm_markets() {
+        let irm = address!("0xd4a426f010986dcad727e8dd6eed44ca4a9b7483");
+
+        let khype_usdt0 = MarketParams {
+            loanToken: HYPEREVM_TOKEN_USDT0,
+            collateralToken: HYPEREVM_TOKEN_KHYPE,
+            oracle: address!("0x5f5272eCaf3C9ef83697c7A0f560a8B8286108C7"),
+            irm,
+            lltv: U256::from(625_000_000_000_000_000u128),
+        };
+        assert_eq!(
+            compute_morpho_market_id(&khype_usdt0),
+            b256!("78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976")
+        );
+
+        let khype_usdc = MarketParams {
+            loanToken: HYPEREVM_TOKEN_USDC,
+            collateralToken: HYPEREVM_TOKEN_KHYPE,
+            oracle: address!("0x3939328B1Ca39683eF2C5EFBbEd14798F58c5283"),
+            irm,
+            lltv: U256::from(770_000_000_000_000_000u128),
+        };
+        assert_eq!(
+            compute_morpho_market_id(&khype_usdc),
+            b256!("96c47d3797394dd25e33f814216793a89d2e6edcc54d1dac3ab4c2b2d82a73b9")
+        );
+    }
+
+    #[test]
+    fn morpho_shares_up_and_flash_buffer_never_underpay_and_euler_shares_round_down() {
+        // Non-divisible ratio: 333 shares * (1000 + 1) / (1000 + 1_000_000) -> ceil rounds up.
+        let total_assets = U256::from(10_000_000_000u64);
+        let total_shares = U256::from(9_777_777_000_000_000u64);
+        let borrow_shares = U256::from(1_234_567_890_123_456u64);
+        let repay_up =
+            morpho_borrow_shares_to_assets_up(borrow_shares, total_assets, total_shares).unwrap();
+        let buffered = morpho_flash_borrow_with_buffer(
+            repay_up,
+            MORPHO_FLASH_BUFFER_BPS,
+            U256::from(MORPHO_FLASH_MIN_BUFFER_WEI),
+        )
+        .unwrap();
+        assert!(buffered >= repay_up + U256::from(MORPHO_FLASH_MIN_BUFFER_WEI));
+        assert!(buffered >= repay_up + mul_div_ceil(repay_up, U256::from(1u64), U256::from(10_000u64)).unwrap());
+
+        // Small dust repay still receives at least +2 wei safety buffer.
+        let tiny_buf = morpho_flash_borrow_with_buffer(U256::from(100u64), 1, U256::from(2u64)).unwrap();
+        assert_eq!(tiny_buf, U256::from(102u64));
+
+        // Round-trip shares -> assets_up -> shares_down never exceeds original borrow_shares.
+        let shares_down =
+            morpho_assets_to_borrow_shares_down(repay_up, total_assets, total_shares).unwrap();
+        assert!(shares_down >= borrow_shares);
+
+        // Euler convertToShares rounds strictly DOWN when 1 share > 1 asset (e.g., 0.92 shares/asset).
+        let unit = wad_u256();
+        let shares_per_unit = U256::from(920_000_000_000_000_000u128);
+        let assets = U256::from(1_000_000_000_000_000_003u128);
+        let min_shares = euler_convert_assets_to_shares_down(assets, shares_per_unit, unit).unwrap();
+        assert_eq!(min_shares, U256::from(920_000_000_000_000_002u128));
+        assert!(min_shares < assets);
+        assert_eq!(
+            euler_convert_assets_to_shares_down(assets, U256::ZERO, unit),
+            Err(LendingMathError::InvalidShareConversionRate)
+        );
+    }
+
+    #[test]
+    fn to_sol_hop_uses_checked_u24_conversion_and_v3_single_tick_bound_rejects_oversized_swap() {
+        let bad_hop = UnwindHopSpec {
+            pool: HYPEREVM_POOL_USDC_USDT0,
+            token_in: HYPEREVM_TOKEN_USDC,
+            token_out: HYPEREVM_TOKEN_USDT0,
+            fee_ppm: 1_000_000, // >= FEE_PPM_DENOM
+            zero_for_one: true,
+            pool_kind: UnwindPoolKind::UniV3,
+            math_hop: PoolHop::UniV3SingleTick {
+                sqrt_price_x96: crate::math::q96_u256(),
+                liquidity: 100_000_000_000_000,
+                fee_ppm: 500,
+                zero_for_one: true,
+            },
+        };
+        assert_eq!(
+            bad_hop.to_sol_hop(),
+            Err(LendingMathError::InvalidFeePpm { fee_ppm: 1_000_000 })
+        );
+
+        let u24_overflow_hop = UnwindHopSpec {
+            fee_ppm: (1u32 << 24) + 5,
+            ..bad_hop
+        };
+        assert_eq!(
+            u24_overflow_hop.to_sol_hop(),
+            Err(LendingMathError::InvalidFeePpm {
+                fee_ppm: (1u32 << 24) + 5
+            })
+        );
+
+        // Oversized swap on shallow single-tick liquidity (moves sqrtPrice > 250 bps) MUST reject loudly.
+        let shallow_hop = UnwindHopSpec {
+            pool: HYPEREVM_POOL_USDC_USDT0,
+            token_in: HYPEREVM_TOKEN_USDC,
+            token_out: HYPEREVM_TOKEN_USDT0,
+            fee_ppm: 500,
+            zero_for_one: true,
+            pool_kind: UnwindPoolKind::UniV3,
+            math_hop: PoolHop::UniV3SingleTick {
+                sqrt_price_x96: crate::math::q96_u256(),
+                liquidity: 100_000_000_000, // $100k virtual reserve -> $11k swap moves sqrtP ~10% (1000 bps > 250 bps!)
+                fee_ppm: 500,
+                zero_for_one: true,
+            },
+        };
+        let params = UnwindPlanParams {
+            collateral_token: HYPEREVM_TOKEN_USDC,
+            debt_token: HYPEREVM_TOKEN_USDT0,
+            debt_decimals: 6,
+            debt_price_usd_e8: 100_000_000,
+            seized_collateral_raw: U256::from(11_000_000_000u64),
+            debt_to_repay_raw: U256::from(10_000_000_000u64),
+            flash_fee_bps: 0,
+            slippage_buffer_bps: 30,
+            min_profit_debt_raw: U256::from(5_000_000u64),
+            gas_limit: 900_000,
+            base_fee_wei: Wei::from_gwei(1),
+            max_fee_per_gas: Wei::from_gwei(10),
+            max_priority_fee_per_gas: Wei::from_gwei(2),
+            l1_data_fee_wei: Wei::ZERO,
+            native_price_usd_e8: 6_144_495_840,
+        };
+        assert!(matches!(
+            plan_liquidation_unwind(&params, &[shallow_hop]),
+            Err(LendingMathError::SingleTickLiquidityExceeded { .. })
+        ));
+
+        // Moderate swap moving sqrtPrice ~100 bps (between 50 and 250 bps) adds conservative slippage haircut.
+        let medium_hop = UnwindHopSpec {
+            math_hop: PoolHop::UniV3SingleTick {
+                sqrt_price_x96: crate::math::q96_u256(),
+                liquidity: 1_100_000_000_000, // ~1% sqrt move = ~100 bps -> +50 bps extra slippage
+                fee_ppm: 500,
+                zero_for_one: true,
+            },
+            ..shallow_hop
+        };
+        let plan = plan_liquidation_unwind(&params, &[medium_hop]).unwrap();
+        assert!(plan.max_v3_sqrt_delta_bps > UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS);
+        assert!(plan.effective_slippage_bps > params.slippage_buffer_bps);
     }
 
     #[test]
