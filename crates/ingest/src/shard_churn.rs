@@ -144,8 +144,10 @@ impl ShardGroup {
         for winner in 0..n {
             for loser in 0..n {
                 let won = self.contests[winner * n + loser].swap(0, Ordering::Relaxed);
-                epoch[winner].wins += won;
-                epoch[loser].losses += won;
+                if epoch[winner].connected && epoch[loser].connected {
+                    epoch[winner].wins += won;
+                    epoch[loser].losses += won;
+                }
             }
         }
         epoch
@@ -374,6 +376,34 @@ mod tests {
             "conn 1 now wins 60% and must keep its socket"
         );
         assert_eq!(group.take_epoch(), vec![up(0, 0), up(0, 0)], "epoch resets");
+    }
+
+    #[test]
+    fn disconnected_peer_contests_are_excluded_from_live_scores_at_epoch_end() {
+        let group = ShardGroup::new(3);
+        group.mark_connected(0);
+        group.mark_connected(1);
+        group.mark_connected(2);
+        // Conn 0 dominates both peers, then conn 2 reconnects (clearing 0 vs 2 only),
+        // then conn 0 disconnects and stays down past epoch end.
+        contest(&group, 0, 1, 1_000);
+        contest(&group, 0, 2, 1_000);
+        group.mark_disconnected(2);
+        group.mark_connected(2);
+        group.mark_disconnected(0);
+        // Between surviving peers, conn 1 beats conn 2 60% vs 40%.
+        contest(&group, 1, 2, 150);
+        contest(&group, 2, 1, 100);
+
+        let epoch = group.take_epoch();
+        assert!(!epoch[0].connected);
+        assert_eq!((epoch[1].wins, epoch[1].losses), (150, 100));
+        assert_eq!((epoch[2].wins, epoch[2].losses), (100, 150));
+        assert_eq!(
+            pick_slow_shard(&epoch, &cfg()),
+            None,
+            "stale losses against disconnected conn 0 must not churn faster conn 1"
+        );
     }
 
     #[test]
