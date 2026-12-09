@@ -39,3 +39,4 @@ data/
 # Research loop artifacts (large, machine-written; the ledger and knowledge/ are the committed record)
 experiments/runs/
 experiments/probes/
+experiments/loops/
