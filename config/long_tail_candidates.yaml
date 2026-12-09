@@ -1,0 +1,2002 @@
+# Long-Tail Crypto Venue Candidate Catalog (Beyond the 18 Venues in `crates/core/src/venue.rs`)
+#
+# Generated from live read-only DNS + AWS ip-ranges.json prefix matching + TCP/TLS RTT +
+# HTTP HEAD probes (bounded 4s timeout, zero auth) from Sydney, AU vantage.
+# No secrets belong in this file.
+#
+# Epistemic tags:
+#   MEASURED   - Directly observed live DNS + TCP/TLS/HTTP reachability (or direct AWS/Azure region IP).
+#   ASSUMPTION - Public docs / community estimate (all fee schedules & CDN-masked origin regions).
+#   DEAD       - Verified NXDOMAIN / TCP-dead / officially shut down; preserved to prevent wasted work.
+
+schema_version: 1
+generated_utc: "2026-12-09T05:33:09.517514+00:00"
+probe_vantage: "Sydney, NSW, Australia (read-only DNS + TCP/TLS + HTTP HEAD, 4s timeout, zero auth)"
+aws_ip_ranges_sync_token: "1796780825"
+aws_ipv4_prefixes_checked: 10831
+
+summary:
+  total_candidates: 50
+  live_probed_measured: 48
+  verified_dead: 2
+  unprobed_assumption: 0
+  direct_cloud_region_measured: 8
+  by_category:
+    perp_dex: 17
+    spot_dex: 3
+    long_tail_cex: 20
+    regional_cex: 10
+
+excluded_existing_venues:
+  - backpack
+  - binance-futures
+  - binance-spot
+  - bingx-swap
+  - bitget-futures
+  - bybit-linear
+  - coinbase-spot
+  - deribit
+  - dydx-v4
+  - gate-futures
+  - htx-linear
+  - hyperliquid
+  - kraken-futures
+  - kucoin-futures
+  - lighter
+  - mexc-futures
+  - okx-swap
+  - paradex
+
+venues:
+  - id: aevo
+    name: "Aevo"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://ws.aevo.xyz"
+    rest_endpoints:
+      - "https://api.aevo.xyz"
+    auth_type: eip712
+    suspected_region: ap-northeast-1
+    region_status: MEASURED
+    maker_fee_bps_est: 3.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports WS order-entry (`create_order`, `edit_order`, `cancel_all_orders`) with EIP-712 signed payloads; benchmark WS edit/cancel vs REST single submit."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.aevo.xyz"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:ap-northeast-1"
+      cname: "k8s-reflecto-reflecto-7c89b00535-1858313284.ap-northeast-1.elb.amazonaws.com"
+      tcp_p50_ms_syd: 116.31
+      tls_p50_ms_syd: 226.54
+      http_head_status: 400
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.aevo.xyz"
+          dns_ok: true
+          resolved_provider: "AWS:EC2:ap-northeast-1"
+          tcp_p50_ms_syd: 114.24
+          http_head_status: 405
+      notes: "Direct AWS ap-northeast-1 (Tokyo) EKS ELB confirmed on both ws.aevo.xyz and api.aevo.xyz. Perp + options + pre-launch perps."
+
+  - id: extended
+    name: "Extended (x10)"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://api.starknet.extended.exchange/stream.extended.exchange/v1/orderbooks"
+      - "wss://api.extended.exchange/stream.extended.exchange/v1/orderbooks"
+    rest_endpoints:
+      - "https://api.starknet.extended.exchange"
+      - "https://api.extended.exchange"
+    auth_type: starknet
+    suspected_region: ap-northeast-1
+    region_status: MEASURED
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 2.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Mass-cancel and multi-order REST endpoints with Starknet SNIP-12 / Pedersen signing; 0 bps retail maker fee (verify on live fill)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.starknet.extended.exchange"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:ap-northeast-1"
+      cname: null
+      tcp_p50_ms_syd: 115.01
+      tls_p50_ms_syd: 234.5
+      http_head_status: 404
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.extended.exchange"
+          dns_ok: true
+          resolved_provider: "AWS:EC2:ap-northeast-1"
+          tcp_p50_ms_syd: 111.29
+          http_head_status: 404
+      notes: "Direct AWS ap-northeast-1 (Tokyo) EC2/ALB confirmed on both Starknet and legacy hosts (111-115ms TCP from Sydney = Tokyo subsea floor)."
+
+  - id: ethereal
+    name: "Ethereal"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://ws.ethereal.trade/v1/stream"
+    rest_endpoints:
+      - "https://api.ethereal.trade"
+    auth_type: eip712
+    suspected_region: ap-northeast-1
+    region_status: MEASURED
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 3.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Gasless off-chain CLOB matching engine with EIP-712 signed orders; check batch cancel/replace support in v1 API."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.ethereal.trade"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:ap-northeast-1"
+      cname: null
+      tcp_p50_ms_syd: 117.31
+      tls_p50_ms_syd: 118.17
+      http_head_status: 403
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.ethereal.trade"
+          dns_ok: true
+          resolved_provider: "AWS:EC2:ap-northeast-1"
+          tcp_p50_ms_syd: 110.82
+          http_head_status: 403
+      notes: "Ethena-backed USDe-margined perp CLOB DEX. Direct AWS ap-northeast-1 (Tokyo) EC2/ALB confirmed on both ws.ethereal.trade and api.ethereal.trade."
+
+  - id: nado
+    name: "Nado (Ink L2 / Vertex Successor)"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://gateway.prod.nado.xyz/v1/ws"
+      - "wss://gateway.prod.nado.xyz/v1/subscribe"
+    rest_endpoints:
+      - "https://gateway.prod.nado.xyz/v1"
+      - "https://gateway.prod.nado.xyz/v2"
+      - "https://archive.prod.nado.xyz/v1"
+    auth_type: eip712
+    suspected_region: eu-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 2.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Inherits Vertex sequencer architecture: supports `cancel_and_place` and batch order arrays over WS/REST with EIP-712 signatures."
+    status_tag: MEASURED
+    probe:
+      primary_host: "gateway.prod.nado.xyz"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 12.95
+      tls_p50_ms_syd: 16.83
+      http_head_status: 403
+      edge_pop: "a671a1efabdca440-SYD"
+      secondary_hosts_probed:
+        - host: "archive.prod.nado.xyz"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 11.15
+          http_head_status: 403
+      notes: "Active successor to Vertex Protocol (legacy gateway.prod.vertexprotocol.com verified dead/TCP-timeout after July 2025 Ink L2 migration). Cloudflare-fronted."
+
+  - id: orderly
+    name: "Orderly Network (WOOFi Pro)"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://ws-evm.orderly.org/ws/stream/{account_id}"
+      - "wss://ws-private-evm.orderly.org/v2/ws/private/stream/{account_id}"
+    rest_endpoints:
+      - "https://api-evm.orderly.org"
+      - "https://api.orderly.org"
+    auth_type: ed25519
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 3.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Explicit `POST /v1/batch-order` (up to 10 orders) and `DELETE /v1/batch-order`; note `ws.orderly.org` is DEAD_DNS — must use `ws-evm.orderly.org`."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws-evm.orderly.org"
+      dns_ok: true
+      resolved_provider: "GCP"
+      cname: null
+      tcp_p50_ms_syd: 15.2
+      tls_p50_ms_syd: 27.65
+      http_head_status: 200
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api-evm.orderly.org"
+          dns_ok: true
+          resolved_provider: "GCP"
+          tcp_p50_ms_syd: 25.27
+          http_head_status: 200
+        - host: "api.orderly.org"
+          dns_ok: true
+          resolved_provider: "GCP"
+          tcp_p50_ms_syd: 21.12
+          http_head_status: 200
+        - host: "ws.orderly.org"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Shared omnichain CLOB liquidity across WOOFi Pro, LogX, Raydium Perps, etc. GCP-fronted; note `ws.orderly.org` returned NXDOMAIN."
+
+  - id: grvt
+    name: "GRVT"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://market-data.grvt.io/ws/full"
+      - "wss://market-data.grvt.io/ws/lite"
+      - "wss://trades.grvt.io/ws/full"
+    rest_endpoints:
+      - "https://market-data.grvt.io"
+      - "https://trades.grvt.io"
+      - "https://edge.grvt.io"
+    auth_type: eip712
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: -0.5
+    taker_fee_bps_est: 4.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports WS `/ws/full` vs `/ws/lite` (compact field names = lower parse overhead) plus authenticated `trades.grvt.io` WS order entry & mass cancel."
+    status_tag: MEASURED
+    probe:
+      primary_host: "market-data.grvt.io"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 11.48
+      tls_p50_ms_syd: 12.97
+      http_head_status: 404
+      edge_pop: "a671a1f24b40a440-SYD"
+      secondary_hosts_probed:
+        - host: "trades.grvt.io"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 9.84
+          http_head_status: 404
+        - host: "edge.grvt.io"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 21.18
+          http_head_status: 404
+      notes: "ZKsync Validium hybrid perp exchange with negative maker fee promos (-0.5 to -1.0 bps). Cloudflare-fronted; separate auth login at edge.grvt.io."
+
+  - id: edgex
+    name: "edgeX"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://edgex-quote-prod-v2.edgex.exchange/api/v2/public/ws"
+      - "wss://pro.edgex.exchange/api/v1/public/ws"
+    rest_endpoints:
+      - "https://edgex-prod-v2.edgex.exchange"
+      - "https://pro.edgex.exchange"
+    auth_type: starknet
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.5
+    taker_fee_bps_est: 3.8
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "StarkEx L2 orderbook (Amber-incubated); v2 API uses CloudFront for quotes (`edgex-quote-prod-v2`) and Tencent EdgeOne for REST (`edgex-prod-v2`, `pro`). Legacy `quote.edgex.exchange` is DEAD_DNS."
+    status_tag: MEASURED
+    probe:
+      primary_host: "edgex-quote-prod-v2.edgex.exchange"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "d3apzmuny0mrvr.cloudfront.net"
+      tcp_p50_ms_syd: 34.24
+      tls_p50_ms_syd: 41.83
+      http_head_status: 404
+      edge_pop: "BNE50-P1"
+      secondary_hosts_probed:
+        - host: "edgex-prod-v2.edgex.exchange"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 30.0
+          http_head_status: 404
+        - host: "pro.edgex.exchange"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 23.88
+          http_head_status: 200
+        - host: "quote.edgex.exchange"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Fast-growing StarkEx perp CLOB with high Asian retail flow. Split CDN architecture (CloudFront quote WS vs Tencent EdgeOne REST) warrants racing/direct-origin testing."
+
+  - id: hibachi
+    name: "Hibachi"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://data-api.hibachi.xyz/ws/market"
+      - "wss://api.hibachi.xyz/ws/trade"
+    rest_endpoints:
+      - "https://api.hibachi.xyz"
+      - "https://data-api.hibachi.xyz"
+    auth_type: hmac
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 3.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Dedicated `HibachiWSTradeClient` WS order entry plus batch order endpoints (`/trade/orders`) over split `api.hibachi.xyz` vs `data-api.hibachi.xyz`."
+    status_tag: MEASURED
+    probe:
+      primary_host: "data-api.hibachi.xyz"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 11.96
+      tls_p50_ms_syd: 13.4
+      http_head_status: 200
+      edge_pop: "a671a1eb3847a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.hibachi.xyz"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 13.16
+          http_head_status: 404
+      notes: "Provable ZK-verified off-chain CLOB perp DEX; low HFT coverage early in lifecycle. Cloudflare-fronted."
+
+  - id: bluefin
+    name: "Bluefin"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://notifications.api.sui-prod.bluefin.io"
+    rest_endpoints:
+      - "https://dapi.api.sui-prod.bluefin.io"
+    auth_type: ed25519
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 3.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Off-chain matching with Sui settlement; supports batch cancel and Pro API order placement (verify Pro vs v2 endpoint migration)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "dapi.api.sui-prod.bluefin.io"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 15.15
+      tls_p50_ms_syd: 24.07
+      http_head_status: 403
+      edge_pop: "a671a1eb68d1a440-SYD"
+      secondary_hosts_probed:
+        - host: "notifications.api.sui-prod.bluefin.io"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 18.47
+          http_head_status: 503
+      notes: "Sui ecosystem perp CLOB; root HEAD returned 403/503 behind Cloudflare WAF (requires explicit API path & non-bot headers)."
+
+  - id: vest
+    name: "Vest Exchange (Vest Markets)"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://ws-prod.hz.vestmarkets.com/ws-api?version=1.0"
+    rest_endpoints:
+      - "https://server-prod.hz.vestmarkets.com/v2"
+    auth_type: eip712
+    suspected_region: us-east-1
+    region_status: MEASURED
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 1.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "zkRisk perp engine listing crypto + equities/FX perps; 0 bps maker fee structure with batch cancel/order endpoints."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws-prod.hz.vestmarkets.com"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:us-east-1"
+      cname: null
+      tcp_p50_ms_syd: 244.35
+      tls_p50_ms_syd: 238.3
+      http_head_status: 404
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "server-prod.hz.vestmarkets.com"
+          dns_ok: true
+          resolved_provider: "AWS:EC2:us-east-1"
+          tcp_p50_ms_syd: 238.63
+          http_head_status: 404
+      notes: "Direct AWS us-east-1 EC2 IPs confirmed on both WS and REST hosts (238-244ms TCP from Sydney). Strong candidate for a secondary us-east-1 node."
+
+  - id: pacifica
+    name: "Pacifica"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://ws.pacifica.fi/ws"
+      - "wss://ws.pacifica.fi/ws?compress=deflate"
+    rest_endpoints:
+      - "https://api.pacifica.fi"
+    auth_type: solana
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 3.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Solana Ed25519 signed WS/REST orders; supports `?compress=deflate` raw DEFLATE on WS and batch order operations."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.pacifica.fi"
+      dns_ok: true
+      resolved_provider: "AWS:GLOBALACCELERATOR:GLOBAL"
+      cname: "a14329370ad35a6b4.awsglobalaccelerator.com"
+      tcp_p50_ms_syd: 17.21
+      tls_p50_ms_syd: 230.6
+      http_head_status: 404
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.pacifica.fi"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 51.78
+          http_head_status: 404
+      notes: "Emerging Solana perp CLOB DEX. WS runs behind AWS Global Accelerator (17.2ms SYD edge TCP, 230.6ms TLS -> implies US/EU origin, similar to Paradex)."
+
+  - id: aster
+    name: "Aster (ex-APX / Astherus)"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://fstream.asterdex.com/ws"
+      - "wss://fstream.asterdex.com/stream"
+    rest_endpoints:
+      - "https://fapi.asterdex.com"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 3.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Near-identical Binance USD-M Futures API clone (`POST /fapi/v1/batchOrders`, up to 5 orders) — very fast adapter reuse from our existing Binance Futures parser!"
+    status_tag: MEASURED
+    probe:
+      primary_host: "fstream.asterdex.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 32.42
+      tls_p50_ms_syd: 32.12
+      http_head_status: 403
+      edge_pop: "BNE50-P3"
+      secondary_hosts_probed:
+        - host: "fapi.asterdex.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 27.07
+          http_head_status: 403
+      notes: "High-retail BNB/multi-chain perp CLOB DEX (merged APX + Astherus). CloudFront-fronted (BNE50-P3 from SYD)."
+
+  - id: standx
+    name: "StandX"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://perps.standx.com/ws-stream/v1"
+    rest_endpoints:
+      - "https://perps.standx.com"
+    auth_type: ed25519
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 4.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Built by ex-Binance Futures leads; DUSD yield-bearing margin; 10s WS ping interval and 24h forced WS disconnect."
+    status_tag: MEASURED
+    probe:
+      primary_host: "perps.standx.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 39.88
+      tls_p50_ms_syd: 17.6
+      http_head_status: 200
+      edge_pop: "a671a1f4ca6ca440-SYD"
+      notes: "New yield-margined perp DEX with low institutional MM density. Cloudflare-fronted."
+
+  - id: apex-omni
+    name: "ApeX Omni"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://quote.omni.apex.exchange/realtime_public"
+      - "wss://quote.omni.apex.exchange/realtime_private"
+    rest_endpoints:
+      - "https://omni.apex.exchange"
+    auth_type: starknet
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 2.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Bybit-adjacent API conventions (`realtime_public` / `realtime_private`); zkLink/StarkEx signing; 0 bps maker promos."
+    status_tag: MEASURED
+    probe:
+      primary_host: "quote.omni.apex.exchange"
+      dns_ok: true
+      resolved_provider: "OTHER"
+      cname: "quote.omni.apex.exchange.cdn20.com"
+      tcp_p50_ms_syd: 38.14
+      tls_p50_ms_syd: 39.23
+      http_head_status: 404
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "omni.apex.exchange"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 31.03
+          http_head_status: 200
+      notes: "Bybit-incubated multi-chain perp DEX; routes through CDN20/WheCloud (Asian CDN edge)."
+
+  - id: drift
+    name: "Drift Protocol (Velocity DLOB)"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://dlob.velocity.exchange/ws"
+    rest_endpoints:
+      - "https://data.velocity.exchange"
+    auth_type: solana
+    suspected_region: us-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: -0.2
+    taker_fee_bps_est: 3.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Solana on-chain DLOB + Swift gasless order relay; multiple orders packed per Solana transaction (`placeOrders`). Legacy `*.drift.trade` domains are DEAD_DNS — active public DLOB is `dlob.velocity.exchange`."
+    status_tag: MEASURED
+    probe:
+      primary_host: "dlob.velocity.exchange"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 171.18
+      tls_p50_ms_syd: 177.04
+      http_head_status: 200
+      edge_pop: "SFO53-P3"
+      secondary_hosts_probed:
+        - host: "data.velocity.exchange"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 190.46
+          http_head_status: 404
+        - host: "dlob.drift.trade"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Solana perp DEX with maker rebates and JIT auction flow; CloudFront routed via SFO53-P3 (171ms TCP from SYD -> US West origin)."
+
+  - id: reya
+    name: "Reya Network"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://ws.reya.xyz/"
+    rest_endpoints:
+      - "https://api.reya.xyz"
+    auth_type: eip712
+    suspected_region: eu-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 4.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "Passive liquidity-pool + trading-optimized L2 execution model; verify CLOB vs shared-pool order routing before building maker adapter."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.reya.xyz"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 15.76
+      tls_p50_ms_syd: 20.11
+      http_head_status: 400
+      edge_pop: "a671a2061872a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.reya.xyz"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 9.85
+          http_head_status: 200
+      notes: "Trading-specific Arbitrum Orbit L2 perp network. Live Cloudflare-fronted endpoints."
+
+  - id: rabbitx
+    name: "RabbitX"
+    category: perp_dex
+    ws_endpoints:
+      - "wss://api.prod.rabbitx.io/ws"
+    rest_endpoints:
+      - "https://api.prod.rabbitx.io"
+    auth_type: starknet
+    suspected_region: eu-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "Historically single-order REST/WS on Starknet."
+    status_tag: DEAD
+    probe:
+      primary_host: "api.prod.rabbitx.io"
+      dns_ok: false
+      resolved_provider: "NXDOMAIN_OR_FAIL"
+      cname: null
+      tcp_p50_ms_syd: null
+      tls_p50_ms_syd: null
+      http_head_status: null
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.rabbitx.io"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+        - host: "app.rabbitx.io"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+        - host: "ws.rabbitx.io"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "VERIFIED DEAD_DNS: all four probed hosts (`api.prod.rabbitx.io`, `api.rabbitx.io`, `app.rabbitx.io`, `ws.rabbitx.io`) returned NXDOMAIN on 2026-12-09. Do not invest adapter effort unless domain migration is confirmed."
+
+  - id: helix
+    name: "Helix (Injective CLOB)"
+    category: spot_dex
+    ws_endpoints:
+      - "wss://sentry.exchange.grpc-web.injective.network"
+      - "wss://k8s.mainnet.exchange.grpc-web.injective.network"
+    rest_endpoints:
+      - "https://sentry.lcd.injective.network"
+      - "https://sentry.exchange.grpc-web.injective.network"
+    auth_type: other
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: -0.5
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Native `MsgBatchUpdateOrders` cancels + creates multiple spot and perp orders atomically in one Cosmos/Injective block (~0.65s block time, frequent batch auctions)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "sentry.exchange.grpc-web.injective.network"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 17.78
+      tls_p50_ms_syd: 17.24
+      http_head_status: 404
+      edge_pop: "a671a1f87c48a440-SYD"
+      secondary_hosts_probed:
+        - host: "k8s.mainnet.exchange.grpc-web.injective.network"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 246.94
+          http_head_status: 404
+        - host: "sentry.lcd.injective.network"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 279.3
+          http_head_status: 501
+      notes: "On-chain Cosmos/Injective spot + perp CLOB with Frequent Batch Auctions (FBA) that neutralize sub-100ms speed races! Uses secp256k1/ethsecp256k1 tx signing."
+
+  - id: cube-exchange
+    name: "Cube Exchange"
+    category: spot_dex
+    ws_endpoints:
+      - "wss://api.cube.exchange/md"
+      - "wss://api.cube.exchange/os"
+    rest_endpoints:
+      - "https://api.cube.exchange"
+    auth_type: ed25519
+    suspected_region: eu-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Binary Protobuf Order Service (`wss://api.cube.exchange/os`) supports mass-cancel & low-overhead streaming order entry; legacy `ws.cube.exchange` is DEAD_DNS."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.cube.exchange"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 13.07
+      tls_p50_ms_syd: 15.62
+      http_head_status: 200
+      edge_pop: "a671a1e35b9ea440-SYD"
+      secondary_hosts_probed:
+        - host: "ws.cube.exchange"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Hybrid MPC self-custody + off-chain Guardian CLOB (spot + perps) using binary Protobuf over WS (`osmium`). Cloudflare-fronted."
+
+  - id: kuru
+    name: "Kuru (Monad CLOB)"
+    category: spot_dex
+    ws_endpoints:
+      - "wss://gateway.mainnet.kuru.io/ws"
+      - "wss://relay.mainnet.kuru.io/relay/ws"
+    rest_endpoints:
+      - "https://api.mainnet.kuru.io"
+      - "https://gateway.mainnet.kuru.io"
+    auth_type: eip712
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 3.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "On-chain Monad CLOB supports `batchUpdate` (place + cancel multiple orders in a single EVM transaction) via gateway/relay WS."
+    status_tag: MEASURED
+    probe:
+      primary_host: "gateway.mainnet.kuru.io"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 12.56
+      tls_p50_ms_syd: 15.23
+      http_head_status: 405
+      edge_pop: "a671a1ef9b99a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.mainnet.kuru.io"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 13.59
+          http_head_status: 404
+      notes: "Native Monad on-chain spot CLOB DEX; very early ecosystem with thin institutional HFT saturation. Cloudflare-fronted."
+
+  - id: woox
+    name: "WOO X"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://wss.woox.io/ws/stream/{app_id}"
+      - "wss://wss.woo.org/ws/stream/{app_id}"
+    rest_endpoints:
+      - "https://api.woox.io"
+      - "https://api-pub.woox.io"
+      - "https://api.woo.org"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports batch cancel/place and dedicated `api-pub.woox.io` public host; Kronos Research internal MM liquidity creates unique micro-reversion dynamics."
+    status_tag: MEASURED
+    probe:
+      primary_host: "wss.woox.io"
+      dns_ok: true
+      resolved_provider: "GCP"
+      cname: null
+      tcp_p50_ms_syd: 17.85
+      tls_p50_ms_syd: 20.41
+      http_head_status: 404
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.woox.io"
+          dns_ok: true
+          resolved_provider: "GCP"
+          tcp_p50_ms_syd: 12.26
+          http_head_status: 200
+        - host: "wss.woo.org"
+          dns_ok: true
+          resolved_provider: "GCP"
+          tcp_p50_ms_syd: 13.9
+          http_head_status: 404
+        - host: "api.woo.org"
+          dns_ok: true
+          resolved_provider: "GCP"
+          tcp_p50_ms_syd: 39.94
+          http_head_status: 200
+        - host: "api-pub.woox.io"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 35.54
+          http_head_status: 200
+      notes: "Migrated from woo.org to woox.io (both still resolve on GCP). High retail API + staking zero-fee tiers on spot/perps."
+
+  - id: blofin
+    name: "BloFin"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://openapi.blofin.com/ws/public"
+      - "wss://openapi.blofin.com/ws/private"
+    rest_endpoints:
+      - "https://openapi.blofin.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "OKX V5-style REST & WS schema (`POST /api/v1/trade/batch-orders`, `cancel-batch-orders`) — low adapter cost by cloning our OKX parser patterns."
+    status_tag: MEASURED
+    probe:
+      primary_host: "openapi.blofin.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 44.14
+      tls_p50_ms_syd: 16.38
+      http_head_status: 200
+      edge_pop: "a671a1f4eab3a440-SYD"
+      notes: "Fast-growing non-KYC-heavy retail perp & copy-trading CEX (heavy influencer/retail taker flow, wide altcoin spreads). Cloudflare-fronted."
+
+  - id: phemex
+    name: "Phemex"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://vapi.phemex.com/ws"
+      - "wss://ws.phemex.com"
+    rest_endpoints:
+      - "https://vapi.phemex.com"
+      - "https://api.phemex.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "CRITICAL ALTERNATE ENDPOINT: `vapi.phemex.com` is the high-throughput/VIP low-latency WS+REST cluster (requires IP whitelist) vs public `ws.phemex.com`. Supports scaled-int pricing (`Rp`/`Rq`) and batch cancel."
+    status_tag: MEASURED
+    probe:
+      primary_host: "vapi.phemex.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 40.61
+      tls_p50_ms_syd: 34.24
+      http_head_status: 403
+      edge_pop: "BNE50-P3"
+      secondary_hosts_probed:
+        - host: "ws.phemex.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 26.79
+          http_head_status: 403
+        - host: "api.phemex.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 51.31
+          http_head_status: 404
+      notes: "Retail derivatives CEX with 1.0 bps retail maker fee (half of Binance/Bybit!) and dedicated `vapi.phemex.com` low-latency endpoint. CloudFront-fronted."
+
+  - id: coinex
+    name: "CoinEx"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://socket.coinex.com/v2/futures"
+      - "wss://socket.coinex.com/v2/spot"
+    rest_endpoints:
+      - "https://api.coinex.com/v2"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 3.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "V2 API supports `POST /v2/futures/batch-order` and `batch-cancel-order`; GZIP-compressed WS frames; `awselb/2.0` origin behind CloudFront."
+    status_tag: MEASURED
+    probe:
+      primary_host: "socket.coinex.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "dzx8sn04pw9vd.cloudfront.net"
+      tcp_p50_ms_syd: 24.16
+      tls_p50_ms_syd: 38.81
+      http_head_status: 502
+      edge_pop: "BNE50-P1"
+      secondary_hosts_probed:
+        - host: "api.coinex.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 30.68
+          http_head_status: 503
+      notes: "Long-tail altcoin specialist (hundreds of obscure mid/micro-cap perps & spots). Note root HEAD returned 502/503 from CloudFront->ALB (requires /v2 path)."
+
+  - id: flipster
+    name: "Flipster"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://trading-api.flipster.io/api/v1/stream"
+    rest_endpoints:
+      - "https://trading-api.flipster.io"
+      - "https://api.flipster.io"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 0.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "WS handshake requires HMAC headers (`api-key`, `api-expires`, `api-signature`); Presto-incubated mobile retail perp venue — verify API fee tier vs 0-fee retail UI."
+    status_tag: MEASURED
+    probe:
+      primary_host: "trading-api.flipster.io"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 15.47
+      tls_p50_ms_syd: 18.2
+      http_head_status: 404
+      edge_pop: "a671a1fe7bf4a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.flipster.io"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 13.73
+          http_head_status: 404
+      notes: "Presto Labs-backed mobile-first zero-fee retail perp CEX (heavy Korean/APAC retail flow, fast altcoin listings). Cloudflare-fronted."
+
+  - id: bitfinex
+    name: "Bitfinex"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://api-pub.bitfinex.com/ws/2"
+      - "wss://api.bitfinex.com/ws/2"
+    rest_endpoints:
+      - "https://api-pub.bitfinex.com/v2"
+      - "https://api.bitfinex.com/v2"
+    auth_type: hmac
+    suspected_region: eu-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 10.0
+    taker_fee_bps_est: 20.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Native WS order-multi (`ox_multi`) bundles place/update/cancel in a single WS frame! Perp maker fees are much lower (~2.0/6.5 bps vs spot 10/20 bps; verify derivative tier)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api-pub.bitfinex.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 25.16
+      tls_p50_ms_syd: 16.72
+      http_head_status: 403
+      edge_pop: "a671a1e11c44a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.bitfinex.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 48.05
+          http_head_status: 200
+      notes: "Compact array-based WS v2 protocol; whale/margin-funding dislocations & USD/USDT basis lead signal. Cloudflare-fronted."
+
+  - id: cryptocom
+    name: "Crypto.com Exchange"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://stream.crypto.com/exchange/v1/market"
+      - "wss://stream.crypto.com/exchange/v1/user"
+    rest_endpoints:
+      - "https://api.crypto.com/exchange/v1"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 4.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports `private/create-order-list` (batch up to 10 orders) AND WS order entry over `/exchange/v1/user` (JSON-RPC). Test WS vs REST latency delta."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.crypto.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 23.83
+      tls_p50_ms_syd: 15.91
+      http_head_status: 404
+      edge_pop: "a671a1fc0d90a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.crypto.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 12.12
+          http_head_status: 404
+      notes: "Massive retail mobile app spillover routed into Exchange orderbooks; competitive 2/4 bps retail perp fees (drops to negative maker rebates on VIP/MM). Cloudflare-fronted."
+
+  - id: whitebit
+    name: "WhiteBIT"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://api.whitebit.com/ws"
+    rest_endpoints:
+      - "https://whitebit.com/api/v4"
+    auth_type: hmac
+    suspected_region: eu-central-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 3.5
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "JSON-RPC WS API (`api.whitebit.com/ws`) + REST v4 bulk order endpoint (`/api/v4/order/bulk`); low futures maker fee (~1.0 bps retail, rebates for MM)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.whitebit.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 13.13
+      tls_p50_ms_syd: 21.63
+      http_head_status: 404
+      edge_pop: "a671a1e99ba2a440-SYD"
+      notes: "Large European retail CEX (UAH/EUR/PLN/USDT flow) often ignored by APAC-centric HFTs. Cloudflare-fronted."
+
+  - id: lbank
+    name: "LBank"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://lbkperpws.lbank.com/ws"
+      - "wss://www.lbkex.net/ws/V2/"
+    rest_endpoints:
+      - "https://api.lbkex.com"
+      - "https://www.lbkex.net"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Spot REST (`api.lbkex.com`) sits behind Alibaba Cloud WAF (`aliyundunwaf.com`, 167ms TCP) whereas perp WS (`lbkperpws.lbank.com`) is on Cloudflare — watch for asymmetric latency!"
+    status_tag: MEASURED
+    probe:
+      primary_host: "lbkperpws.lbank.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: "lbkperpws.lbank.com.cdn.cloudflare.net"
+      tcp_p50_ms_syd: 19.17
+      tls_p50_ms_syd: 17.76
+      http_head_status: 200
+      edge_pop: "a671a1f168cea440-SYD"
+      secondary_hosts_probed:
+        - host: "www.lbkex.net"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 121.51
+          http_head_status: 200
+        - host: "api.lbkex.com"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 166.98
+          http_head_status: 200
+      notes: "Major memecoin & micro-cap listing venue with heavy retail taker flow and wide spreads; split Cloudflare/Alibaba WAF infra."
+
+  - id: bitmart
+    name: "BitMart"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://openapi-ws-v2.bitmart.com/api?protocol=1.1"
+      - "wss://ws-manager-compress.bitmart.com/api?protocol=1.1"
+    rest_endpoints:
+      - "https://api-cloud-v2.bitmart.com"
+      - "https://api-cloud.bitmart.com"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports spot/futures batch order endpoints; deflate-compressed WS frames (`ws-manager-compress`)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "openapi-ws-v2.bitmart.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: "openapi-ws-v2.bitmart.com.cdn.cloudflare.net"
+      tcp_p50_ms_syd: 20.76
+      tls_p50_ms_syd: 22.5
+      http_head_status: 404
+      edge_pop: "a671a1f4ca6da440-SYD"
+      secondary_hosts_probed:
+        - host: "ws-manager-compress.bitmart.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 40.32
+          http_head_status: 200
+        - host: "api-cloud-v2.bitmart.com"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+        - host: "api-cloud.bitmart.com"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "WS hosts LIVE on Cloudflare (`openapi-ws-v2` & `ws-manager-compress`), but REST `api-cloud-v2.bitmart.com` & `api-cloud.bitmart.com` failed DNS from AU vantage — MUST re-test REST DNS from Tokyo EC2."
+
+  - id: xt
+    name: "XT.com"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://fstream.xt.com/ws/market"
+      - "wss://fstream.xt.com/ws/user"
+    rest_endpoints:
+      - "https://fapi.xt.com"
+      - "https://sapi.xt.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Binance-style REST/WS naming (`fapi.xt.com`, `fstream.xt.com`, `POST /future/trade/v1/order/create-batch`); `awselb/2.0` behind CloudFront."
+    status_tag: MEASURED
+    probe:
+      primary_host: "fstream.xt.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "d2eqt3c81d87ld.cloudfront.net"
+      tcp_p50_ms_syd: 27.88
+      tls_p50_ms_syd: 41.63
+      http_head_status: 404
+      edge_pop: "BNE50-P2"
+      secondary_hosts_probed:
+        - host: "fapi.xt.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 28.62
+          http_head_status: 200
+        - host: "sapi.xt.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 41.11
+          http_head_status: 404
+      notes: "Tier-3 retail perp & altcoin CEX; CloudFront -> AWS ALB. Worth screening for long-tail altcoin lag vs Binance."
+
+  - id: poloniex
+    name: "Poloniex"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://ws.poloniex.com/ws/v3/public"
+      - "wss://ws.poloniex.com/ws/v3/private"
+    rest_endpoints:
+      - "https://api.poloniex.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 4.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Migrated to unified v3 futures API (`POST /v3/trade/orders` batch); legacy `futures-api.poloniex.com` & `futures-apiws.poloniex.com` verified DEAD_DNS."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.poloniex.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "d38h5mbjnwt2j4.cloudfront.net"
+      tcp_p50_ms_syd: 27.96
+      tls_p50_ms_syd: 30.77
+      http_head_status: 404
+      edge_pop: "BNE50-P3"
+      secondary_hosts_probed:
+        - host: "api.poloniex.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 50.1
+          http_head_status: 400
+        - host: "futures-api.poloniex.com"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+        - host: "futures-apiws.poloniex.com"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Legacy altcoin & Tron-ecosystem CEX with low retail futures fees (1.0/4.0 bps est). CloudFront-fronted."
+
+  - id: ascendex
+    name: "AscendEX"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://ascendex.com/1/api/pro/v2/stream"
+    rest_endpoints:
+      - "https://ascendex.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 4.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Account-group partitioned paths (`/{group}/api/pro/v2/...`); supports batch order placement (`POST /order/batch`) and WS order placement."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ascendex.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 15.79
+      tls_p50_ms_syd: 22.03
+      http_head_status: 200
+      edge_pop: "SYD62-P3"
+      notes: "Tier-2/3 altcoin & perp CEX with group-sharded API paths; CloudFront-fronted (`SYD62-P3`)."
+
+  - id: pionex
+    name: "Pionex"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://ws.pionex.com/wsPub"
+      - "wss://ws.pionex.com/ws"
+    rest_endpoints:
+      - "https://api.pionex.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports `POST /api/v1/trade/massOrder` (batch up to 10 orders) and `DELETE /api/v1/trade/allOrders`."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.pionex.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: "www.pionex.com.cdn.cloudflare.net"
+      tcp_p50_ms_syd: 13.34
+      tls_p50_ms_syd: 14.61
+      http_head_status: 200
+      edge_pop: "a671a2051dd9a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.pionex.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 24.02
+          http_head_status: 200
+      notes: "Huge retail grid-bot & DCA-bot flow creates predictable mean-reverting/autocorrelated micro-liquidity patterns! Cloudflare-fronted."
+
+  - id: deepcoin
+    name: "Deepcoin"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://stream.deepcoin.com/streamlet/trade/public/swap?platform=api"
+      - "wss://stream.deepcoin.com/streamlet/trade/public/spot?platform=api"
+    rest_endpoints:
+      - "https://api.deepcoin.com"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "OKX-like REST signing headers (`DC-ACCESS-*`); supports batch cancel and split-position perp trading; `awselb/2.0` behind CloudFront."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.deepcoin.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "d345r20ajgsvyg.cloudfront.net"
+      tcp_p50_ms_syd: 26.26
+      tls_p50_ms_syd: 34.11
+      http_head_status: 200
+      edge_pop: "BNE50-P3"
+      secondary_hosts_probed:
+        - host: "api.deepcoin.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 25.49
+          http_head_status: 400
+      notes: "High-leverage retail perp CEX popular in Japan/APAC with thin institutional MM coverage. CloudFront -> AWS ALB."
+
+  - id: toobit
+    name: "Toobit"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://stream.toobit.com/quote/ws/v1"
+    rest_endpoints:
+      - "https://api.toobit.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Binance/BHEX-style REST API (`POST /api/v1/futures/batchOrders`, `/quote/ws/v1` public stream); easy parser reuse."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.toobit.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: "stream.toobit.com.cdn.cloudflare.net"
+      tcp_p50_ms_syd: 22.43
+      tls_p50_ms_syd: 20.61
+      http_head_status: 404
+      edge_pop: "a671a1fd7922a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.toobit.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 14.91
+          http_head_status: 404
+      notes: "Fast-growing retail copy-trading perp CEX; Cloudflare-fronted."
+
+  - id: zoomex
+    name: "Zoomex"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://stream.zoomex.com/v5/public/linear"
+      - "wss://stream.zoomex.com/v5/private"
+    rest_endpoints:
+      - "https://openapi.zoomex.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 6.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Bybit V3/V5-style schema; notice split CDN (`stream.zoomex.com` on CloudFront vs `openapi.zoomex.com` on Akamai `e170158.a.akamaiedge.net`!) — latency asymmetry worth measuring."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.zoomex.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "d1yq1nuwbz5sl7.cloudfront.net"
+      tcp_p50_ms_syd: 29.04
+      tls_p50_ms_syd: 38.83
+      http_head_status: 404
+      edge_pop: "BNE50-P1"
+      secondary_hosts_probed:
+        - host: "openapi.zoomex.com"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 50.24
+          http_head_status: 404
+      notes: "Bybit-adjacent retail perp CEX (heavy Japanese/Korean retail userbase). Split CloudFront WS vs Akamai REST."
+
+  - id: hashkey-global
+    name: "HashKey Global"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://stream-glb.hashkey.com/quote/ws/v1"
+      - "wss://stream-glb.hashkey.com/api/v1/ws/{listenKey}"
+    rest_endpoints:
+      - "https://api-glb.hashkey.com"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "BHEX/Binance-style API (`POST /api/v1/futures/batchOrders`); Bermuda-licensed global entity with active MM rebate programs."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream-glb.hashkey.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: "d2vp4npicopi76.cloudfront.net"
+      tcp_p50_ms_syd: 36.74
+      tls_p50_ms_syd: 42.2
+      http_head_status: 404
+      edge_pop: "BNE50-P2"
+      secondary_hosts_probed:
+        - host: "api-glb.hashkey.com"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 23.14
+          http_head_status: 404
+      notes: "Regulated APAC/Bermuda exchange with institutional fiat ramps & wide spreads on secondary pairs. CloudFront-fronted."
+
+  - id: bullish
+    name: "Bullish"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://api.exchange.bullish.com/trading-api/v1/market-data/orderbook"
+      - "wss://api.exchange.bullish.com/trading-api/v1/market-data/trades"
+    rest_endpoints:
+      - "https://api.exchange.bullish.com"
+    auth_type: ed25519
+    suspected_region: eu-west-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 2.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Hybrid AMM + CLOB matching engine with 0 bps maker fee on spot/perps, JSON-RPC WS order entry, and ECDSA/Ed25519 signed commands."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.exchange.bullish.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 12.03
+      tls_p50_ms_syd: 14.93
+      http_head_status: 404
+      edge_pop: "a671a1e4ff6ca440-SYD"
+      notes: "Regulated institutional hybrid AMM+CLOB exchange (unique deterministic AMM curve liquidity inside the orderbook!). Cloudflare-fronted."
+
+  - id: arkham-exchange
+    name: "Arkham Exchange"
+    category: long_tail_cex
+    ws_endpoints:
+      - "wss://arkm.com/ws"
+    rest_endpoints:
+      - "https://arkm.com/api/public"
+    auth_type: hmac
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "Exchange trading shut down in Feb 2026; `api.arkm.com` remains active ONLY for Arkham Intelligence blockchain analytics, not exchange orderbooks."
+    status_tag: DEAD
+    probe:
+      primary_host: "arkm.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 11.68
+      tls_p50_ms_syd: 15.84
+      http_head_status: 200
+      edge_pop: "a671a1eb3825a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.arkm.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 38.56
+          http_head_status: 405
+      notes: "EXCHANGE SHUT DOWN (Feb 2026) due to <$1M daily volume. Host `arkm.com` still returns HTTP 200 for the Intel platform, NOT active exchange trading."
+
+  - id: upbit
+    name: "Upbit (KRW / SG / ID / TH)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://api.upbit.com/websocket/v1"
+      - "wss://sg-api.upbit.com/websocket/v1"
+      - "wss://id-api.upbit.com/websocket/v1"
+      - "wss://th-api.upbit.com/websocket/v1"
+    rest_endpoints:
+      - "https://api.upbit.com/v1"
+      - "https://sg-api.upbit.com/v1"
+      - "https://id-api.upbit.com/v1"
+      - "https://th-api.upbit.com/v1"
+    auth_type: other
+    suspected_region: ap-northeast-2
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 5.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "JWT-signed REST orders (HS256/HS512, 8 orders/sec limit); NO native batch place (batch cancel via `uuids[]` recently added). Regional `id-api.upbit.com` directly resolves to AWS `ap-southeast-3` (Jakarta)!"
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.upbit.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 200.79
+      tls_p50_ms_syd: 208.11
+      http_head_status: 404
+      edge_pop: "CGK61-P1"
+      secondary_hosts_probed:
+        - host: "sg-api.upbit.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 11.68
+          http_head_status: 404
+        - host: "id-api.upbit.com"
+          dns_ok: true
+          resolved_provider: "AWS:EC2:ap-southeast-3"
+          tcp_p50_ms_syd: 169.73
+          http_head_status: 404
+        - host: "th-api.upbit.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 10.24
+          http_head_status: 404
+      notes: "Dominant Korean KRW venue — #1 global altcoin retail-pump & Kimchi Premium leader! Even without KRW account, public WS is a Tier-1 alpha signal for Asian altcoin breakouts on Binance/Bybit/DEXs."
+
+  - id: bithumb
+    name: "Bithumb (KRW)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://ws-api.bithumb.com/websocket/v1"
+      - "wss://pubwss.bithumb.com/pub/ws"
+    rest_endpoints:
+      - "https://api.bithumb.com/v1"
+    auth_type: other
+    suspected_region: ap-northeast-2
+    region_status: MEASURED
+    maker_fee_bps_est: 4.0
+    taker_fee_bps_est: 4.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "Upbit-compatible v2 JWT API (`ws-api.bithumb.com/websocket/v1`); zero-fee KRW promos periodically run via coupons."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.bithumb.com"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:ap-northeast-2"
+      cname: null
+      tcp_p50_ms_syd: 150.08
+      tls_p50_ms_syd: 153.01
+      http_head_status: 200
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "ws-api.bithumb.com"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 42.26
+          http_head_status: 200
+        - host: "pubwss.bithumb.com"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 45.32
+          http_head_status: 404
+      notes: "Direct AWS ap-northeast-2 (Seoul) EC2 IP confirmed on api.bithumb.com (150.1ms TCP from SYD); WS sits behind Akamai. #2 Korean KRW venue with frequent Upbit-vs-Bithumb listing & Kimchi basis spikes."
+
+  - id: coinone
+    name: "Coinone (KRW)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://stream.coinone.co.kr"
+      - "wss://public-ws-api.coinone.co.kr"
+    rest_endpoints:
+      - "https://api.coinone.co.kr"
+    auth_type: hmac
+    suspected_region: ap-northeast-2
+    region_status: MEASURED
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 20.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "v2.1 REST HMAC-SHA512 (`X-COINONE-SIGNATURE`); huge maker-vs-taker fee spread (0-2 bps API maker vs 20 bps taker); note `public-ws-api.coinone.co.kr` resolved to Seoul ELB but timed out TCP/443 — use `stream.coinone.co.kr`."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.coinone.co.kr"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:ap-northeast-2"
+      cname: "k8s-interfac-openwebs-28e8807527-515518576.ap-northeast-2.elb.amazonaws.com"
+      tcp_p50_ms_syd: 148.39
+      tls_p50_ms_syd: 296.46
+      http_head_status: 200
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.coinone.co.kr"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 12.3
+          http_head_status: 404
+        - host: "public-ws-api.coinone.co.kr"
+          dns_ok: true
+          resolved_provider: "AWS:EC2:ap-northeast-2"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Direct AWS ap-northeast-2 (Seoul) EKS ELB confirmed on `stream.coinone.co.kr` (`k8s-interfac-openwebs-...ap-northeast-2.elb.amazonaws.com`)."
+
+  - id: bitflyer
+    name: "bitFlyer (JPY + Lightning FX)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://ws.lightstream.bitflyer.com/json-rpc"
+    rest_endpoints:
+      - "https://api.bitflyer.com/v1"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: MEASURED
+    maker_fee_bps_est: 1.0
+    taker_fee_bps_est: 15.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "JSON-RPC 2.0 WS (`LightStream/3.2.5`); supports parent/child special orders (`sendparentorder`). Lightning FX (`FX_BTC_JPY`) historically has 0 bps fee & massive JPY retail volume."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.lightstream.bitflyer.com"
+      dns_ok: true
+      resolved_provider: "OTHER"
+      cname: "horizon-f5-lspejpv4.japaneast.cloudapp.azure.com"
+      tcp_p50_ms_syd: 112.82
+      tls_p50_ms_syd: 126.25
+      http_head_status: 200
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.bitflyer.com"
+          dns_ok: true
+          resolved_provider: "OTHER"
+          tcp_p50_ms_syd: 26.78
+          http_head_status: 200
+      notes: "Direct Azure Japan East (Tokyo) confirmed (`horizon-f5-lspejpv4.japaneast.cloudapp.azure.com`, 112.82ms TCP from SYD — single-digit ms from AWS Tokyo!)."
+
+  - id: gmocoin
+    name: "GMO Coin (JPY)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://api.coin.z.com/ws/public/v1"
+      - "wss://api.coin.z.com/ws/private/v1"
+    rest_endpoints:
+      - "https://api.coin.z.com"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: -1.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Negative maker rebate (-1.0 bps on spot & leveraged JPY pairs!); supports bulk cancel (`cancelBulkOrder`); rate-limited at 1-6 req/s per tier."
+    status_tag: MEASURED
+    probe:
+      primary_host: "api.coin.z.com"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 26.37
+      tls_p50_ms_syd: 38.58
+      http_head_status: 404
+      edge_pop: "BNE50-P2"
+      notes: "Major Japanese retail crypto + FX broker with negative maker rebates (-1.0 bps) and wide JPY retail spreads. CloudFront-fronted."
+
+  - id: bitbank
+    name: "bitbank (JPY)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://stream.bitbank.cc/socket.io/?EIO=4&transport=websocket"
+    rest_endpoints:
+      - "https://api.bitbank.cc/v1"
+      - "https://public.bitbank.cc"
+    auth_type: hmac
+    suspected_region: ap-northeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: -2.0
+    taker_fee_bps_est: 12.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Generous -2.0 bps negative maker rebate across JPY spot CLOB; REST supports `cancel_orders` batch; WS uses Engine.IO/Socket.IO framing."
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.bitbank.cc"
+      dns_ok: true
+      resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+      cname: null
+      tcp_p50_ms_syd: 61.17
+      tls_p50_ms_syd: 39.9
+      http_head_status: 404
+      edge_pop: "BNE50-P3"
+      secondary_hosts_probed:
+        - host: "api.bitbank.cc"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 38.6
+          http_head_status: 404
+        - host: "public.bitbank.cc"
+          dns_ok: true
+          resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+          tcp_p50_ms_syd: 30.09
+          http_head_status: 404
+      notes: "Deepest Japanese altcoin/JPY spot CLOB; -2.0 bps maker rebate attracts passive MMs while wide 12 bps taker fee keeps global takers out. CloudFront-fronted."
+
+  - id: bitso
+    name: "Bitso (MXN / BRL / USD)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://ws.bitso.com"
+    rest_endpoints:
+      - "https://api.bitso.com/v3"
+    auth_type: hmac
+    suspected_region: us-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 10.0
+    taker_fee_bps_est: 25.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "Standard REST v3 single order submit; high retail spot fees unless on institutional MM agreement (remittance-corridor USD/MXN flow)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.bitso.com"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 11.03
+      tls_p50_ms_syd: 14.72
+      http_head_status: 404
+      edge_pop: "a671a2015c02a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.bitso.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 43.06
+          http_head_status: 404
+      notes: "Dominant LATAM exchange (US-Mexico remittance corridor creates structural MXN/USDT & XRP/MXN basis flow). Cloudflare-fronted."
+
+  - id: mercado-bitcoin
+    name: "Mercado Bitcoin (BRL)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://ws.mercadobitcoin.net/ws"
+    rest_endpoints:
+      - "https://api.mercadobitcoin.net/api/v4"
+    auth_type: other
+    suspected_region: sa-east-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 30.0
+    taker_fee_bps_est: 70.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "Bearer JWT auth (`POST /api/v4/authorize`); prohibitive retail fees unless enrolled in institutional MM tier, useful for BRL basis signal."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws.mercadobitcoin.net"
+      dns_ok: true
+      resolved_provider: "Cloudflare"
+      cname: null
+      tcp_p50_ms_syd: 13.05
+      tls_p50_ms_syd: 16.04
+      http_head_status: 403
+      edge_pop: "a671a2029f78a440-SYD"
+      secondary_hosts_probed:
+        - host: "api.mercadobitcoin.net"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 21.33
+          http_head_status: 403
+      notes: "Dominant Brazilian BRL spot exchange; Cloudflare-fronted (403 on root HEAD without path)."
+
+  - id: coindcx
+    name: "CoinDCX (INR / USDT)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://stream.coindcx.com/socket.io/?EIO=3&transport=websocket"
+    rest_endpoints:
+      - "https://api.coindcx.com"
+      - "https://public.coindcx.com"
+    auth_type: hmac
+    suspected_region: ap-south-1
+    region_status: MEASURED
+    maker_fee_bps_est: 2.0
+    taker_fee_bps_est: 5.0
+    fee_status: ASSUMPTION
+    has_batch_orders: true
+    batch_order_notes: "Supports `create_multiple` & `cancel_all` REST endpoints; Socket.IO market data WS (`stream.coindcx.com`) runs directly on AWS Mumbai EKS ELB!"
+    status_tag: MEASURED
+    probe:
+      primary_host: "stream.coindcx.com"
+      dns_ok: true
+      resolved_provider: "AWS:EC2:ap-south-1"
+      cname: "k8s-production-socket-pub-758436106.ap-south-1.elb.amazonaws.com"
+      tcp_p50_ms_syd: 245.06
+      tls_p50_ms_syd: 481.84
+      http_head_status: 200
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "api.coindcx.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 48.5
+          http_head_status: 404
+        - host: "public.coindcx.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 17.68
+          http_head_status: 200
+      notes: "Direct AWS ap-south-1 (Mumbai) ELB confirmed (`k8s-production-socket-pub-...ap-south-1.elb.amazonaws.com`); massive Indian INR-vs-USDT premium/discount dynamics."
+
+  - id: indodax
+    name: "Indodax (IDR)"
+    category: regional_cex
+    ws_endpoints:
+      - "wss://ws3.indodax.com/ws/"
+    rest_endpoints:
+      - "https://indodax.com/api"
+    auth_type: hmac
+    suspected_region: ap-southeast-1
+    region_status: ASSUMPTION
+    maker_fee_bps_est: 0.0
+    taker_fee_bps_est: 30.0
+    fee_status: ASSUMPTION
+    has_batch_orders: false
+    batch_order_notes: "0 bps maker fee on IDR pairs (plus local tax); legacy `ws.indodax.com` is DEAD_DNS — must use `ws3.indodax.com` (Centrifugo protocol)."
+    status_tag: MEASURED
+    probe:
+      primary_host: "ws3.indodax.com"
+      dns_ok: true
+      resolved_provider: "GCP"
+      cname: null
+      tcp_p50_ms_syd: 15.56
+      tls_p50_ms_syd: 19.56
+      http_head_status: 404
+      edge_pop: null
+      secondary_hosts_probed:
+        - host: "indodax.com"
+          dns_ok: true
+          resolved_provider: "Cloudflare"
+          tcp_p50_ms_syd: 24.34
+          http_head_status: 200
+        - host: "ws.indodax.com"
+          dns_ok: false
+          resolved_provider: "NXDOMAIN_OR_FAIL"
+          tcp_p50_ms_syd: null
+          http_head_status: null
+      notes: "Dominant Indonesian retail IDR exchange; wide spreads & 0 bps maker tier. `ws3.indodax.com` hosted on GCP, REST on Cloudflare."
+
+hidden_alternate_endpoints:
+  - venue_id: binance-futures
+    host: "fstream-mm.binance.com"
+    url: "wss://fstream-mm.binance.com/stream"
+    status_tag: MEASURED
+    resolved_provider: "AWS:EC2:ap-northeast-1"
+    cname: null
+    tcp_p50_ms_syd: 114.51
+    tls_p50_ms_syd: 121.29
+    http_head_status: 403
+    notes: "MM/VIP dedicated low-latency WS market data (IP whitelist required)"
+  - venue_id: binance-futures
+    host: "fapi-mm.binance.com"
+    url: "https://fapi-mm.binance.com"
+    status_tag: MEASURED
+    resolved_provider: "AWS:EC2:ap-northeast-1"
+    cname: null
+    tcp_p50_ms_syd: 120.07
+    tls_p50_ms_syd: 126.86
+    http_head_status: 403
+    notes: "MM/VIP dedicated low-latency REST order entry (IP whitelist required)"
+  - venue_id: binance-futures
+    host: "ws-fapi.binance.com"
+    url: "wss://ws-fapi.binance.com/ws-fapi/v1"
+    status_tag: MEASURED
+    resolved_provider: "AWS:EC2:ap-northeast-1"
+    cname: null
+    tcp_p50_ms_syd: 111.54
+    tls_p50_ms_syd: 121.21
+    http_head_status: 404
+    notes: "Low-latency WebSocket order-entry API (avoids HTTP framing overhead)"
+  - venue_id: binance-spot
+    host: "stream-sbe.binance.com"
+    url: "wss://stream-sbe.binance.com:9443/ws"
+    status_tag: MEASURED
+    resolved_provider: "AWS:EC2:ap-northeast-1"
+    cname: null
+    tcp_p50_ms_syd: 120.73
+    tls_p50_ms_syd: 123.1
+    http_head_status: 404
+    notes: "Simple Binary Encoding (SBE) spot market data feed (sub-ms parse savings)"
+  - venue_id: okx-swap
+    host: "wsaws.okx.com"
+    url: "wss://wsaws.okx.com:8443/ws/v5/public"
+    status_tag: DEAD
+    resolved_provider: "NXDOMAIN_OR_FAIL"
+    cname: null
+    tcp_p50_ms_syd: null
+    tls_p50_ms_syd: null
+    http_head_status: null
+    notes: "Legacy AWS-direct OKX WS hostname — VERIFIED DEAD_DNS (NXDOMAIN on 2026-12-09)"
+  - venue_id: okx-swap
+    host: "wspap.okx.com"
+    url: "wss://wspap.okx.com:8443/ws/v5/public?brokerId=9999"
+    status_tag: MEASURED
+    resolved_provider: "Cloudflare"
+    cname: "wspap.okx.com.cdn.cloudflare.net"
+    tcp_p50_ms_syd: 14.8
+    tls_p50_ms_syd: 22.09
+    http_head_status: 404
+    notes: "OKX paper/demo WS endpoint (Cloudflare-fronted)"
+  - venue_id: bybit-linear
+    host: "stream.bytick.com"
+    url: "wss://stream.bytick.com/v5/public/linear"
+    status_tag: MEASURED
+    resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+    cname: "d236vlf47hw507.cloudfront.net"
+    tcp_p50_ms_syd: 32.16
+    tls_p50_ms_syd: 54.78
+    http_head_status: 404
+    notes: "Alternate Bybit WS domain (`bytick.com`, distinct CloudFront distribution `d236vlf47hw507` vs `d2mo22rbksh9yz` on `stream.bybit.com`!)"
+  - venue_id: bybit-linear
+    host: "api.bytick.com"
+    url: "https://api.bytick.com"
+    status_tag: MEASURED
+    resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+    cname: "d34uoiptq3w6bs.cloudfront.net"
+    tcp_p50_ms_syd: 24.33
+    tls_p50_ms_syd: 35.49
+    http_head_status: 200
+    notes: "Alternate Bybit REST domain (`d34uoiptq3w6bs.cloudfront.net` vs `d3d4ij29qlbhtu.cloudfront.net` on `api.bybit.com`)"
+  - venue_id: htx-linear
+    host: "api-aws.huobi.pro"
+    url: "https://api-aws.huobi.pro"
+    status_tag: MEASURED
+    resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+    cname: "d62rd3fhu9cvf.cloudfront.net"
+    tcp_p50_ms_syd: 38.65
+    tls_p50_ms_syd: 35.36
+    http_head_status: 404
+    notes: "AWS-optimized HTX spot/shared REST host (CloudFront)"
+  - venue_id: htx-linear
+    host: "api.hbdm.vn"
+    url: "https://api.hbdm.vn"
+    status_tag: MEASURED
+    resolved_provider: "OTHER"
+    cname: "api.hbdm.vn.eo.dnse3.com"
+    tcp_p50_ms_syd: 113.02
+    tls_p50_ms_syd: 132.01
+    http_head_status: 404
+    notes: "Alternate HTX derivatives domain via Tencent EdgeOne (`api.hbdm.vn.eo.dnse3.com`)"
+  - venue_id: phemex
+    host: "vapi.phemex.com"
+    url: "wss://vapi.phemex.com/ws"
+    status_tag: MEASURED
+    resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
+    cname: null
+    tcp_p50_ms_syd: 40.61
+    tls_p50_ms_syd: 34.24
+    http_head_status: 403
+    notes: "Phemex high-rate VIP/MM WebSocket + REST cluster (IP whitelist required)"
+  - venue_id: woox
+    host: "api-pub.woox.io"
+    url: "https://api-pub.woox.io"
+    status_tag: MEASURED
+    resolved_provider: "OTHER"
+    cname: null
+    tcp_p50_ms_syd: 35.54
+    tls_p50_ms_syd: 15.49
+    http_head_status: 200
+    notes: "WOO X dedicated public market-data REST host (separate from private `api.woox.io`)"
+  - venue_id: upbit
+    host: "sg-api.upbit.com"
+    url: "wss://sg-api.upbit.com/websocket/v1"
+    status_tag: MEASURED
+    resolved_provider: "Cloudflare"
+    cname: "sg-api.upbit.com.cdn.cloudflare.net"
+    tcp_p50_ms_syd: 11.68
+    tls_p50_ms_syd: 19.21
+    http_head_status: 404
+    notes: "Upbit Singapore regional endpoint (Cloudflare)"
+  - venue_id: upbit
+    host: "id-api.upbit.com"
+    url: "wss://id-api.upbit.com/websocket/v1"
+    status_tag: MEASURED
+    resolved_provider: "AWS:EC2:ap-southeast-3"
+    cname: null
+    tcp_p50_ms_syd: 169.73
+    tls_p50_ms_syd: 177.18
+    http_head_status: 404
+    notes: "Upbit Indonesia regional endpoint — DIRECT AWS ap-southeast-3 (Jakarta)!"
+  - venue_id: upbit
+    host: "th-api.upbit.com"
+    url: "wss://th-api.upbit.com/websocket/v1"
+    status_tag: MEASURED
+    resolved_provider: "Cloudflare"
+    cname: "th-api.upbit.com.cdn.cloudflare.net"
+    tcp_p50_ms_syd: 10.24
+    tls_p50_ms_syd: 17.22
+    http_head_status: 404
+    notes: "Upbit Thailand regional endpoint (Cloudflare)"
