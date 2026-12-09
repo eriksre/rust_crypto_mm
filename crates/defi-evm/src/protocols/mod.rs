@@ -4,3 +4,5 @@
 //! - `lending.rs` (Morpho Blue, HyperLend, Euler v2)
 //! - `erc4626_pendle.rs` (ERC-4626 Silo cooldown, Pendle v2 PT/SY)
 //! - `dln.rs` (deBridge DLN Source/Destination/Gate)
+
+pub mod erc4626_pendle;

@@ -4,6 +4,7 @@
 //! 1. Their isolated module file `src/<strategy>.rs`
 //! 2. One alphabetical `pub mod <strategy>;` + `StrategyId` variant + `build_strategy` match arm here.
 
+pub mod erc4626_yield_arb;
 pub mod noop_smoke;
 
 use std::fmt;
@@ -16,21 +17,29 @@ use thiserror::Error;
 /// Canonical identifiers for registered DeFi strategies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyId {
+    Erc4626YieldArb,
     NoopSmoke,
 }
 
 impl StrategyId {
-    pub const ALL: &'static [Self] = &[Self::NoopSmoke];
+    pub const ALL: &'static [Self] = &[Self::Erc4626YieldArb, Self::NoopSmoke];
 
     #[inline]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Erc4626YieldArb => "erc4626_yield_arb",
             Self::NoopSmoke => "noop_smoke",
         }
     }
 
     pub fn meta(self) -> StrategyMeta {
         match self {
+            Self::Erc4626YieldArb => StrategyMeta {
+                id: "erc4626_yield_arb",
+                name: "Ethereum ERC-4626 Silo Cooldown & Clean Pendle-Morpho Yield Arb",
+                summary: "Ethereum strUSD 7-day rolling Silo cooldown rotation (<= $20k cap) + clean Pendle v2 PT <-> Morpho Blue carry & kink auto-deleverage.",
+                chains: &[ChainId::Ethereum],
+            },
             Self::NoopSmoke => StrategyMeta {
                 id: "noop_smoke",
                 name: "No-op Smoke Strategy",
@@ -52,6 +61,7 @@ impl FromStr for StrategyId {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "erc4626_yield_arb" | "erc4626-yield-arb" => Ok(Self::Erc4626YieldArb),
             "noop_smoke" | "noop-smoke" | "smoke" => Ok(Self::NoopSmoke),
             other => Err(StrategyBuildError::UnknownStrategy(other.to_string())),
         }
@@ -95,6 +105,23 @@ pub fn build_strategy(
 ) -> Result<Box<dyn DefiStrategy>, StrategyBuildError> {
     let id = StrategyId::from_str(name)?;
     match id {
+        StrategyId::Erc4626YieldArb => {
+            let cfg = match config_path {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(path).map_err(|source| {
+                        StrategyBuildError::ConfigIo {
+                            path: path.display().to_string(),
+                            source,
+                        }
+                    })?;
+                    serde_yaml::from_str(&raw)?
+                }
+                None => erc4626_yield_arb::Erc4626YieldArbConfig::default(),
+            };
+            let strat = erc4626_yield_arb::Erc4626YieldArb::try_new(cfg)
+                .map_err(StrategyBuildError::InvalidConfig)?;
+            Ok(Box::new(strat))
+        }
         StrategyId::NoopSmoke => {
             let cfg = match config_path {
                 Some(path) => {

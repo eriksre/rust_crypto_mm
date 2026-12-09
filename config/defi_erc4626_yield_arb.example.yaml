@@ -1,0 +1,76 @@
+# Strategy #3: Ethereum Structural Yield Arbitrage (`erc4626_yield_arb`)
+# ZERO SECRETS IN CONFIG — supply private keys strictly via environment variables below.
+#
+# Verified Ethereum Mainnet (Chain ID 1) Contracts (Wave 2 + Block 26592743):
+# - strUSD Proxy (StakedTrUSD): 0x280839980a7ed0d7717f64125fe241012e5f5815
+#   - Implementation:           0x6561272e3ebc9f2e07cdb12b7c474db9132b977a
+#   - Silo:                     0xf7c0d8853e69dcd37ee7599c6280d2632f3360b4
+#   - Underlying trUSD (18d):   0xd0580192e98ea6ceb9c7b6191ed2e27560911697
+# - USDC (6d):                  0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
+# - USDT (6d):                  0xdAC17F958D2ee523a2206206994597C13D831ec7
+# - Morpho Blue (Eth):          0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb
+# - Clean Pendle v2 Markets (apyUSD / apxUSD / USD3 hard-blocked in code):
+#   - PT-reUSD-20MAY2027:  mkt 0x081e16e607d66c87066ec56aa82dc98844bcb411 | pt 0x5fa2b8e778eefc416811cd13322fac6eb36f29e0
+#   - PT-fxSAVE-29APR2027: mkt 0x9df10b8c99dc1a48dd7048a9a524bff9b54a0a30 | pt 0xc1ea9419dd1dab4dd54aa13b13a766e4de22ebc3
+#   - PT-siUSD-7JAN2027:   mkt 0xd44f2630260ff3805d7cb317d4f6740b0044c408 | pt 0x76543ac61ba84c6feeee76c6a918127bf0ca5fd1
+
+# Mandatory MEV-protected submission RPC (all emitted Ethereum txs enforce BroadcastMode::MevProtectOnly)
+mev_protect_rpc_url: "https://rpc.flashbots.net"
+
+# Public addresses only (replace with your own EOA + 7 distinct weekday cooldown slot addresses/proxies)
+main_wallet: "0x1000000000000000000000000000000000000001"
+slot_wallets:
+  - "0x1000000000000000000000000000000000000010" # Slot 0 (Thu/Mon rolling)
+  - "0x1000000000000000000000000000000000000011" # Slot 1
+  - "0x1000000000000000000000000000000000000012" # Slot 2
+  - "0x1000000000000000000000000000000000000013" # Slot 3
+  - "0x1000000000000000000000000000000000000014" # Slot 4
+  - "0x1000000000000000000000000000000000000015" # Slot 5
+  - "0x1000000000000000000000000000000000000016" # Slot 6
+
+# Environment variable names holding signer keys (NEVER commit key material!)
+main_wallet_key_env: "DEFI_YIELD_MAIN_KEY"
+slot_wallet_key_envs:
+  - "DEFI_YIELD_SLOT_0_KEY"
+  - "DEFI_YIELD_SLOT_1_KEY"
+  - "DEFI_YIELD_SLOT_2_KEY"
+  - "DEFI_YIELD_SLOT_3_KEY"
+  - "DEFI_YIELD_SLOT_4_KEY"
+  - "DEFI_YIELD_SLOT_5_KEY"
+  - "DEFI_YIELD_SLOT_6_KEY"
+
+# ── Leg A: strUSD 7-Day Rolling Silo Cooldown Rotation (Hard-Capped <= $20,000) ──
+strusd_max_total_exposure_usd_e8: 2000000000000  # $20,000.00 HARD CAP across all 7 slots
+strusd_tranche_size_usd_e8: 250000000000         # $2,500.00 per weekday slot ($17,500 full 7d rotation)
+strusd_min_tranche_usd_e8: 50000000000           # $500.00 minimum clip size
+max_silo_ratio_bps: 3500                         # Halt new entry if silo_trusd / totalAssets > 35.00%
+min_trusd_spot_usd_e8: 99500000                  # Halt new entry if trUSD spot < $0.995
+max_cooldown_duration_s: 604800                  # Halt new entry if cooldownDuration > 7 days (604,800s)
+strusd_min_gross_spread_bps: 20                  # Minimum gross USDC-cycle spread (bps)
+strusd_min_net_excess_bps: 10                    # Minimum net spread above 7d opportunity carry (bps)
+opportunity_carry_apy_bps: 450                   # 4.50% APY risk-free opportunity benchmark
+
+# ── Leg B: Clean Pendle v2 PT <-> Morpho Blue Carry & Kink Auto-Deleverage ──
+pendle_max_total_equity_usd_e8: 3000000000000    # $30,000.00 max equity across clean Pendle-Morpho loops
+pendle_equity_clip_usd_e8: 250000000000          # $2,500.00 equity clip per clean market
+max_peg_deviation_bps: 50                        # Hard-reject underlying peg deviation > 50 bps (0.50%)
+min_days_to_expiry: 21                           # Hard-reject Pendle PTs with < 21 days to expiry
+min_net_unlevered_carry_bps: 120                 # Minimum net unlevered carry after annualized slippage
+max_entry_morpho_util_bps: 8950                  # Refuse new entry above 89.50% Morpho utilization
+deleverage_morpho_util_bps: 9150                 # Auto-deleverage open position at >= 91.50% utilization
+deleverage_min_spot_carry_bps: 30                # Auto-deleverage open position if spot carry < 30 bps
+deleverage_fraction_bps: 5000                    # Unwind 50% of debt + collateral per deleverage trigger
+ltv_safety_buffer_bps: 800                       # 8.00% safety buffer below Morpho LLTV
+min_morpho_avail_liq_usd_e8: 2500000000000       # $25,000.00 minimum Morpho available borrow liquidity
+profit_horizon_days: 30                          # Conservative 30d holding horizon for Gate 4 profit check
+
+# ── Execution & Gas Parameters ──
+max_slippage_bps: 25                             # 25 bps slippage collar on min_out_guard
+max_valid_blocks_ahead: 10                       # Survives +10 Ethereum blocks (~2 min)
+priority_fee_wei: 1000000000                     # 1 gwei priority tip
+max_fee_headroom_bps: 12500                      # 1.25x base-fee headroom
+strusd_cooldown_gas_limit: 240000
+strusd_unstake_gas_limit: 160000
+pendle_entry_gas_limit: 420000
+morpho_deleverage_gas_limit: 260000
+fallback_eth_usd_e8: 300000000000                # $3,000.00 ETH reference price
