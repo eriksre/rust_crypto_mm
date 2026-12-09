@@ -1,0 +1,28 @@
+# Per-Strategy DeFi Risk Guard Configuration for Strategy #3 (`erc4626_yield_arb`)
+# Exact fixed-point 1e-8 USD units ($1.00 = 100_000_000), wei, and monotonic nanoseconds.
+# ZERO SECRETS IN CONFIG — never put private keys or RPC API keys in YAML configs.
+
+max_tx_notional_usd_e8: 2000000000000         # $20,000.00 max single tx notional (accommodates $2.5k-$20k Ethereum yield clips)
+max_tx_value_wei: 1000000000000000000000      # 1,000 ETH hard native-value ceiling per tx
+max_strategy_inventory_usd_e8: 5000000000000  # $50,000.00 total pool ($20k Leg A strUSD + $30k Leg B Pendle PT)
+max_daily_loss_e8: 3500000000                 # $35.00 hard daily loss kill-switch (AGENTS.md $30-$40 cap; realized + unrealized)
+max_daily_gas_burn_usd_e8: 3500000000         # $35.00 max daily gas burn across Ethereum L1 txs
+max_gas_usd_per_tx_e8: 2500000000             # $25.00 max gas per tx (tolerates Ethereum L1 gas spikes without stranding unstakes)
+max_gas_price_wei: 200000000000               # 200 gwei max EIP-1559 fee per gas
+max_gas_limit: 1800000                        # 1.8M gas ceiling per Ethereum tx
+min_net_profit_usd_e8: 50000000               # $0.50 minimum net profit after all round-trip fees (bypassed for is_risk_reducing)
+min_net_profit_bps: 10                        # 10 bps minimum net edge relative to notional (bypassed for is_risk_reducing)
+max_slippage_bps: 30                          # 30 bps hard slippage collar (strategy default is 25 bps)
+require_min_out_guard: true                   # Enforce explicit non-zero min_out_guard on all non-risk-reducing EVM txs
+max_consecutive_reverts: 3                    # Latch permanent HALT after 3 consecutive reverts
+max_pending_nonces: 2                         # Allow up to 2 concurrent Ethereum slot/leg submissions
+max_txs_per_window: 10                        # Max 10 tx submissions per 60s window
+rate_window_ns: 60000000000                   # 60s sliding rate-limit window
+max_state_age_ns: 30000000000                 # 30s state freshness window (Ethereum 12s block cadence)
+heartbeat_timeout_ns: 60000000000             # 60s dead-man's switch (5 Ethereum blocks)
+min_healthy_ws_providers: 1                   # Require >= 1 healthy WS provider (raise to 2 for live multi-RPC)
+max_head_skew_blocks: 2                       # Reject if racing RPCs diverge > 2 blocks
+require_eth_call_sim: true                    # Mandatory pre-broadcast eth_call simulation gate
+allow_sim_waiver: false                       # Never waive eth_call sim
+allowed_fee_on_transfer_tokens: []            # Fee-on-transfer tokens hard-rejected
+allowed_rebasing_tokens: []                   # Rebasing tokens hard-rejected

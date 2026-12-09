@@ -46,6 +46,16 @@ pub const USDC_ETH: Address = address!("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB
 /// Ethereum canonical USDT (6 decimals).
 pub const USDT_ETH: Address = address!("0xdAC17F958D2ee523a2206206994597C13D831ec7");
 
+/// Ethereum canonical Wrapped Ether (`WETH`, 18 decimals).
+pub const WETH_ETH: Address = address!("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
+/// KyberSwap MetaAggregationRouterV2 on Ethereum Mainnet.
+pub const KYBERSWAP_META_AGGREGATION_ROUTER_V2_ETH: Address =
+    address!("0x6131B5fae19EA4f9D964eAc0408E4408b66337b5");
+
+/// Pendle v2 Router V4 on Ethereum Mainnet.
+pub const PENDLE_ROUTER_V4_ETH: Address = address!("0x888888888889758F76e7103c6CbF23ABbF58F946");
+
 /// Ethereum Morpho Blue singleton contract.
 pub const MORPHO_BLUE_ETH: Address = address!("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
 
@@ -192,6 +202,96 @@ sol! {
             );
 
         function idToMarketParams(bytes32 id) external view returns (MarketParams memory);
+    }
+
+    /// Canonical Multicall3 block metadata getters (`0xcA11bde05977b3631167028862bE2a173976CA11`).
+    interface IMulticall3BlockMeta {
+        function getBasefee() external view returns (uint256 basefee);
+        function getCurrentBlockTimestamp() external view returns (uint256 timestamp);
+    }
+
+    /// Pendle v2 Market token discovery interface.
+    interface IPendleMarket {
+        function readTokens() external view returns (address sy, address pt, address yt);
+    }
+
+    /// Pendle v2 Router V4 interface for 1x unlevered PT swaps and post-maturity PT redemptions.
+    interface IPendleRouterV4 {
+        struct ApproxParams {
+            uint256 guessMin;
+            uint256 guessMax;
+            uint256 guessOffchain;
+            uint256 maxIteration;
+            uint256 eps;
+        }
+
+        struct SwapData {
+            uint8 swapType;
+            address extRouter;
+            bytes extCalldata;
+            bool needScale;
+        }
+
+        struct TokenInput {
+            address tokenIn;
+            uint256 netTokenIn;
+            address tokenMintSy;
+            address pendleSwap;
+            SwapData swapData;
+        }
+
+        struct TokenOutput {
+            address tokenOut;
+            uint256 minTokenOut;
+            address tokenRedeemSy;
+            address pendleSwap;
+            SwapData swapData;
+        }
+
+        struct Order {
+            uint256 salt;
+            uint256 expiry;
+            uint256 nonce;
+            uint8 orderType;
+            address token;
+            address yt;
+            address maker;
+            address receiver;
+            uint256 makingAmount;
+            uint256 lnImpliedRate;
+            uint256 failSafeRate;
+            bytes permit;
+        }
+
+        struct FillOrderParams {
+            Order order;
+            bytes signature;
+            uint256 makingAmount;
+        }
+
+        struct LimitOrderData {
+            address limitRouter;
+            uint256 epsSkipMarket;
+            FillOrderParams[] normalFills;
+            FillOrderParams[] flashFills;
+            bytes optData;
+        }
+
+        function swapExactTokenForPt(
+            address receiver,
+            address market,
+            uint256 minPtOut,
+            ApproxParams calldata guessPtOut,
+            TokenInput calldata input,
+            LimitOrderData calldata limit
+        ) external payable returns (uint256 netPtOut, uint256 netSyFee, uint256 netSyInterm);
+
+        function redeemPyToToken(
+            address receiver,
+            address yt,
+            uint256 netPyIn,
+            TokenOutput calldata output
+        ) external returns (uint256 netTokenOut, uint256 netSyInterm);
     }
 }
 
@@ -346,6 +446,13 @@ pub struct DecodedMorphoMarket {
     pub total_borrow_shares: u128,
     pub last_update_s: u64,
     pub fee: u128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecodedPendleMarketTokens {
+    pub sy: Address,
+    pub pt: Address,
+    pub yt: Address,
 }
 
 // ── Calldata Encoders & Return Decoders ──────────────────────────────────────────────────────
@@ -541,6 +648,115 @@ pub fn decode_morpho_market(raw: &[u8]) -> Result<DecodedMorphoMarket, AbiDecode
         last_update_s,
         fee: r.fee,
     })
+}
+
+pub fn encode_multicall3_get_basefee() -> Bytes {
+    Bytes::from(IMulticall3BlockMeta::getBasefeeCall {}.abi_encode())
+}
+
+pub fn encode_multicall3_get_block_timestamp() -> Bytes {
+    Bytes::from(IMulticall3BlockMeta::getCurrentBlockTimestampCall {}.abi_encode())
+}
+
+pub fn decode_multicall3_u256(call: &'static str, raw: &[u8]) -> Result<U256, AbiDecodeError> {
+    IMulticall3BlockMeta::getBasefeeCall::abi_decode_returns(raw).map_err(|e| {
+        AbiDecodeError::Decode {
+            call,
+            reason: e.to_string(),
+        }
+    })
+}
+
+pub fn encode_pendle_market_read_tokens() -> Bytes {
+    Bytes::from(IPendleMarket::readTokensCall {}.abi_encode())
+}
+
+pub fn decode_pendle_market_tokens(
+    raw: &[u8],
+) -> Result<DecodedPendleMarketTokens, AbiDecodeError> {
+    let r = IPendleMarket::readTokensCall::abi_decode_returns(raw).map_err(|e| {
+        AbiDecodeError::Decode {
+            call: "IPendleMarket::readTokens",
+            reason: e.to_string(),
+        }
+    })?;
+    Ok(DecodedPendleMarketTokens {
+        sy: r.sy,
+        pt: r.pt,
+        yt: r.yt,
+    })
+}
+
+/// Encodes `IPendleRouterV4::swapExactTokenForPt` for 1x unlevered PT acquisition.
+pub fn encode_pendle_swap_exact_token_for_pt(
+    receiver: Address,
+    market: Address,
+    min_pt_out: U256,
+    token_in: Address,
+    net_token_in: U256,
+    token_mint_sy: Address,
+) -> Bytes {
+    let call = IPendleRouterV4::swapExactTokenForPtCall {
+        receiver,
+        market,
+        minPtOut: min_pt_out,
+        guessPtOut: IPendleRouterV4::ApproxParams {
+            guessMin: min_pt_out,
+            guessMax: U256::MAX,
+            guessOffchain: U256::ZERO,
+            maxIteration: U256::from(256u64),
+            eps: U256::from(10_000_000_000_000u64), // 1e13 (0.001% precision)
+        },
+        input: IPendleRouterV4::TokenInput {
+            tokenIn: token_in,
+            netTokenIn: net_token_in,
+            tokenMintSy: token_mint_sy,
+            pendleSwap: Address::ZERO,
+            swapData: IPendleRouterV4::SwapData {
+                swapType: 0,
+                extRouter: Address::ZERO,
+                extCalldata: Bytes::new(),
+                needScale: false,
+            },
+        },
+        limit: IPendleRouterV4::LimitOrderData {
+            limitRouter: Address::ZERO,
+            epsSkipMarket: U256::ZERO,
+            normalFills: Vec::new(),
+            flashFills: Vec::new(),
+            optData: Bytes::new(),
+        },
+    };
+    Bytes::from(call.abi_encode())
+}
+
+/// Encodes `IPendleRouterV4::redeemPyToToken` for post-maturity PT redemption back to loan/underlying.
+pub fn encode_pendle_redeem_py_to_token(
+    receiver: Address,
+    yt: Address,
+    net_py_in: U256,
+    token_out: Address,
+    min_token_out: U256,
+    token_redeem_sy: Address,
+) -> Bytes {
+    let call = IPendleRouterV4::redeemPyToTokenCall {
+        receiver,
+        yt,
+        netPyIn: net_py_in,
+        output: IPendleRouterV4::TokenOutput {
+            tokenOut: token_out,
+            minTokenOut: min_token_out,
+            tokenRedeemSy: token_redeem_sy,
+            pendleSwap: Address::ZERO,
+            swapData: IPendleRouterV4::SwapData {
+                swapType: 0,
+                extRouter: Address::ZERO,
+                extCalldata: Bytes::new(),
+                needScale: false,
+            },
+        },
+    };
+    Bytes::from(call.abi_encode())
 }
 
 // ── Exact Zero-`f64` Integer Yield, Decimal-Normalization & Carry Math ───────────────────────
@@ -757,41 +973,82 @@ pub fn compute_pt_min_out_raw(
     Ok(RawAmount(min_out))
 }
 
-/// Computes conservative holding-period expected gross profit in `UsdE8` for a leveraged
-/// Pendle PT <-> Morpho carry loop over `hold_seconds`, using pure integer arithmetic.
+/// Computes conservative 1x unlevered fixed-yield implied APY directly from a tradable Pendle
+/// SDK swap quote `(loan_in_raw -> pt_out_raw)` over `seconds_to_expiry`, in integer basis points.
+///
+/// Assuming 1 PT redeems to 1 accounting-asset unit at maturity:
+/// - Positive discount (`pt_e18 >= loan_e18`): rounds **DOWN** (`floor`), never overstating yield.
+/// - Negative premium (`pt_e18 < loan_e18`): rounds **UP** in loss magnitude (`-ceil`), never
+///   understating negative yield.
+pub fn pt_quote_implied_apy_bps_floor(
+    loan_in_raw: RawAmount,
+    loan_decimals: u8,
+    pt_out_raw: RawAmount,
+    pt_decimals: u8,
+    seconds_to_expiry: u64,
+) -> Result<i32, MathError> {
+    if seconds_to_expiry == 0 {
+        return Err(MathError::DivisionByZero);
+    }
+    if loan_in_raw.is_zero() || pt_out_raw.is_zero() {
+        return Err(MathError::InsufficientLiquidity);
+    }
+    let loan_e18 = normalize_to_e18_ceil(loan_in_raw, loan_decimals)?;
+    let pt_e18 = normalize_to_e18_floor(pt_out_raw, pt_decimals)?;
+    if loan_e18.is_zero() || pt_e18.is_zero() {
+        return Err(MathError::DivisionByZero);
+    }
+    let denom = loan_e18
+        .checked_mul(U256::from(seconds_to_expiry))
+        .ok_or(MathError::Overflow)?;
+    let annual_bps_num = U256::from(BPS_DENOM_U64)
+        .checked_mul(U256::from(SECONDS_PER_YEAR))
+        .ok_or(MathError::Overflow)?;
+    if pt_e18 >= loan_e18 {
+        let gain = pt_e18 - loan_e18;
+        let bps = mul_div_floor(gain, annual_bps_num, denom)?;
+        i32::try_from(bps).map_err(|_| MathError::Overflow)
+    } else {
+        let loss = loan_e18 - pt_e18;
+        let bps = mul_div_ceil(loss, annual_bps_num, denom)?;
+        let mag = i32::try_from(bps).map_err(|_| MathError::Overflow)?;
+        Ok(-mag)
+    }
+}
+
+/// Exact integer 1x unlevered Pendle PT fixed yield after annualized swap slippage:
+/// `quote_implied_apy_bps - annualized_slippage_bps_ceil(entry_slippage_bps, seconds_to_expiry)`.
+pub fn pendle_net_fixed_apy_bps(
+    quote_implied_apy_bps: i32,
+    entry_slippage_bps: u32,
+    seconds_to_expiry: u64,
+) -> Result<i32, MathError> {
+    let ann_slip = annualized_slippage_bps_ceil(entry_slippage_bps, seconds_to_expiry)?;
+    let ann_slip_i32 = i32::try_from(ann_slip).map_err(|_| MathError::Overflow)?;
+    quote_implied_apy_bps
+        .checked_sub(ann_slip_i32)
+        .ok_or(MathError::Underflow)
+}
+
+/// Computes conservative holding-period expected gross profit in `UsdE8` for an honest **1x
+/// unlevered** Pendle PT fixed-yield carry position over `hold_seconds`, using pure integer math.
 ///
 /// Formula (conservative floor):
-/// `net_roe_bps = implied_apy_bps + floor((leverage_bps - 10_000) * net_unlevered_carry_bps / 10_000)`
-/// `holding_profit = floor(equity_usd_e8 * net_roe_bps * hold_seconds / (10_000 * 31_536_000))`
-pub fn pendle_holding_gross_profit_usd_e8_floor(
+/// `holding_profit = floor(equity_usd_e8 * net_fixed_apy_bps * hold_seconds / (10_000 * 31_536_000))`
+pub fn pendle_unlevered_holding_gross_profit_usd_e8_floor(
     equity_usd_e8: UsdE8,
-    leverage_bps: u32,
-    implied_apy_bps: i32,
-    net_unlevered_carry_bps: i32,
+    net_fixed_apy_bps: i32,
     hold_seconds: u64,
 ) -> Result<UsdE8, MathError> {
     if equity_usd_e8.0 <= 0 {
         return Err(MathError::NegativeAmount);
     }
-    if leverage_bps < 10_000 {
-        return Err(MathError::Underflow);
-    }
-    if net_unlevered_carry_bps <= 0 || implied_apy_bps <= 0 || hold_seconds == 0 {
+    if net_fixed_apy_bps <= 0 || hold_seconds == 0 {
         return Ok(UsdE8::ZERO);
     }
-    let borrow_mult_bps = (leverage_bps - 10_000) as u64;
-    let levered_carry_bps = mul_div_floor(
-        U256::from(borrow_mult_bps),
-        U256::from(net_unlevered_carry_bps as u64),
-        U256::from(BPS_DENOM_U64),
-    )?;
-    let net_roe_bps = U256::from(implied_apy_bps as u64)
-        .checked_add(levered_carry_bps)
-        .ok_or(MathError::Overflow)?;
-    // Apply hold_seconds / SECONDS_PER_YEAR and divide by BPS_DENOM_U64 in two safe steps.
     let annual_usd = mul_div_floor(
         U256::from(equity_usd_e8.0 as u128),
-        net_roe_bps,
+        U256::from(net_fixed_apy_bps as u64),
         U256::from(BPS_DENOM_U64),
     )?;
     let period_usd = mul_div_floor(
@@ -921,5 +1178,84 @@ mod tests {
         // trUSD $0.9985 vs $1.0000 => 15 bps <= 50 bps
         let clean_dev = peg_deviation_bps_ceil(99_850_000, 100_000_000).unwrap();
         assert_eq!(clean_dev, 15);
+    }
+
+    #[test]
+    fn quote_implied_apy_and_unlevered_1x_profit_are_conservative_and_decimal_safe() {
+        // PT-reUSD: $10,000 USDT (6-dec) -> 10,342.614281287280691954 PT (18-dec) over 161.464 days
+        let reusd_apy = pt_quote_implied_apy_bps_floor(
+            RawAmount::from_u128(10_000_000_000),
+            6,
+            RawAmount::from_u128(10_342_614_281_287_280_691_954),
+            18,
+            13_950_529,
+        )
+        .unwrap();
+        assert_eq!(reusd_apy, 774);
+
+        // Stale/mismatched PT-fxSAVE quote ($10k -> 10,097.967 PT over 140.464 days) implies ~254 bps,
+        // NOT 608 bps!
+        let fxsave_stale_apy = pt_quote_implied_apy_bps_floor(
+            RawAmount::from_u128(10_000_000_000),
+            6,
+            RawAmount::from_u128(10_097_967_275_758_009_155_500),
+            18,
+            12_136_129,
+        )
+        .unwrap();
+        assert_eq!(fxsave_stale_apy, 254);
+
+        // 6-dec PT premium (paid $10,000 for 9,900 PT over 90 days) -> negative yield rounded conservatively
+        let neg_apy = pt_quote_implied_apy_bps_floor(
+            RawAmount::from_u128(10_000_000_000),
+            6,
+            RawAmount::from_u128(9_900_000_000),
+            6,
+            90 * SECONDS_PER_DAY,
+        )
+        .unwrap();
+        assert!(neg_apy <= -405);
+
+        // Honest 1x unlevered profit: $2,500 at 740 bps net APY over 30 days = floor($2500 * 0.074 * 30/365) = $15.20547945
+        let profit_1x = pendle_unlevered_holding_gross_profit_usd_e8_floor(
+            UsdE8::from_dollars(2_500),
+            740,
+            30 * SECONDS_PER_DAY,
+        )
+        .unwrap();
+        assert_eq!(profit_1x.0, 1_520_547_945);
+    }
+
+    #[test]
+    fn pendle_router_and_multicall3_meta_encoders_produce_valid_calldata() {
+        let swap_cd = encode_pendle_swap_exact_token_for_pt(
+            Address::repeat_byte(0x11),
+            PENDLE_MARKET_REUSD_20MAY2027,
+            U256::from(2_500u64),
+            USDT_ETH,
+            U256::from(2_500_000_000u64),
+            USDT_ETH,
+        );
+        assert_eq!(&swap_cd[..4], &IPendleRouterV4::swapExactTokenForPtCall::SELECTOR);
+
+        let redeem_cd = encode_pendle_redeem_py_to_token(
+            Address::repeat_byte(0x11),
+            Address::repeat_byte(0x22),
+            U256::from(2_500u64),
+            USDT_ETH,
+            U256::from(2_490_000_000u64),
+            REUSD_UNDERLYING,
+        );
+        assert_eq!(&redeem_cd[..4], &IPendleRouterV4::redeemPyToTokenCall::SELECTOR);
+
+        // Canonical Multicall3 selectors
+        assert_eq!(
+            IMulticall3BlockMeta::getBasefeeCall::SELECTOR,
+            [0x3e, 0x64, 0xa6, 0x96]
+        );
+        assert_eq!(
+            IMulticall3BlockMeta::getCurrentBlockTimestampCall::SELECTOR,
+            [0x0f, 0x28, 0xc9, 0x7d]
+        );
     }
 }
