@@ -107,7 +107,7 @@
   ```
 
 #### 3. Bybit Linear (USDT Perp)
-- **URL (LIVE):** `wss://stream.bybit.com/v5/public/linear`
+- **URL (LIVE):** `wss://stream.bybit.com/v5/public/linear`; `wss://stream.bytick.com/v5/public/linear` carries the identical feed via a separate CloudFront distribution (raced on odd connections, `M-015`).
 - **Subscription:** `{"op":"subscribe","args":["orderbook.1.BTCUSDT","publicTrade.BTCUSDT","tickers.BTCUSDT"]}`
 - **Keepalive:** Client MUST send `{"op":"ping"}` every 20s; server responds `{"op":"pong",...}`.
 - **Compression:** Plain UTF-8 JSON.
@@ -391,7 +391,7 @@
   - `{"type":"subscribe","channel":"v4_trades","id":"BTC-USD"}`
   - `{"type":"subscribe","channel":"v4_markets"}`
 - **Keepalive:** Server RFC6455 Ping (~30s) -> Pong.
-- **Compression:** Plain UTF-8 JSON. Note: initial `v4_markets` (~166 KB) and `v4_trades` (~164 KB) snapshots are large.
+- **Compression:** Plain UTF-8 JSON. Note: initial `v4_markets` (~166 KB) and `v4_trades` (~164 KB) snapshots are large. Cloudflare's Tokyo POP rejects upgrades that do not offer RFC 7692 `permessage-deflate` with `426 Upgrade Required` (Sydney does not); the adapter offers it and messages arrive deflate-compressed (`M-015`).
 - **Symbols:** `BTC-USD` / `ETH-USD` / `SOL-USD`.
 - **Dedup & Timestamps:** **Warning:** `message_id` is per-connection (starts at `0`) and `v4_orderbook` `channel_data` deltas carry **NO timestamp and NO global sequence**! Snapshot uses object arrays `{"price":"...","size":"..."}`, while deltas use 2-element string arrays `["46492","0"]`! `v4_trades` has global `id` (hex string) and `createdAt` (ISO-8601 **ms**) + `createdAtHeight` (block height).
 - **Captured Raw Frames:**

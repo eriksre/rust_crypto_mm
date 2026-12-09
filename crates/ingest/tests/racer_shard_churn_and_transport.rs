@@ -1,0 +1,632 @@
+//! End-to-end `MultiConnRacer` behaviour against local mock venues: adaptive load-balancer shard
+//! churn, alternate-host racing, and `permessage-deflate`-gated endpoints (dYdX from Tokyo).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use mm_core::{
+    EventTimings, FeedStatusKind, MarketEvent, MonotonicClock, NormalizedEvent, SCALE, Side,
+    SymbolRegistry, VenueId, parse_fixed_e8,
+};
+use mm_ingest::venues::DydxV4Adapter;
+use mm_ingest::{
+    MultiConnRacer, ParseOutcome, RaceStatsSnapshot, RacerConfig, ShardChurnConfig, VenueAdapter,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast, mpsc};
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+
+// ---------------------------------------------------------------------------------------------
+// Mock racing venue: one frame per millisecond, fanned out to every socket with a per-socket delay.
+// ---------------------------------------------------------------------------------------------
+
+/// How the mock venue treats the `k`-th accepted socket (a stand-in for the LB shard it lands on).
+#[derive(Clone, Copy)]
+enum Shard {
+    Fast,
+    Slow(Duration),
+    /// Slow, then the venue closes the socket after `after`.
+    SlowThenClosed {
+        delay: Duration,
+        after: Duration,
+    },
+    /// The venue drops the TCP connection before the WS handshake.
+    Refused,
+}
+
+#[derive(Debug, Default, Clone)]
+struct SocketLog {
+    host: String,
+    closed_by_client: bool,
+    closed_by_venue: bool,
+}
+
+#[derive(Default)]
+struct VenueLog {
+    /// Keyed by accept order `k`, the index `Shard` roles are assigned by.
+    sockets: Mutex<BTreeMap<usize, SocketLog>>,
+    refused: Mutex<u32>,
+}
+
+impl VenueLog {
+    fn sockets(&self) -> BTreeMap<usize, SocketLog> {
+        self.sockets.lock().unwrap().clone()
+    }
+}
+
+async fn spawn_racing_venue(shard_for: fn(usize) -> Shard) -> (SocketAddr, Arc<VenueLog>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let log = Arc::new(VenueLog::default());
+    let (frames_tx, _) = broadcast::channel::<(u64, Instant)>(4_096);
+
+    let tick_tx = frames_tx.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(1));
+        let mut seq = 0u64;
+        loop {
+            tick.tick().await;
+            seq += 1;
+            let _ = tick_tx.send((seq, Instant::now()));
+        }
+    });
+
+    let accept_log = log.clone();
+    tokio::spawn(async move {
+        let mut accepted = 0usize;
+        while let Ok((tcp, _)) = listener.accept().await {
+            let k = accepted;
+            accepted += 1;
+            let (delay, close_after) = match shard_for(k) {
+                Shard::Refused => {
+                    *accept_log.refused.lock().unwrap() += 1;
+                    drop(tcp);
+                    continue;
+                }
+                Shard::Fast => (Duration::ZERO, None),
+                Shard::Slow(delay) => (delay, None),
+                Shard::SlowThenClosed { delay, after } => (delay, Some(after)),
+            };
+            let log = accept_log.clone();
+            let frames = frames_tx.subscribe();
+            tokio::spawn(serve_racing_socket(k, tcp, log, frames, delay, close_after));
+        }
+    });
+    (addr, log)
+}
+
+async fn serve_racing_socket(
+    k: usize,
+    tcp: TcpStream,
+    log: Arc<VenueLog>,
+    mut frames: broadcast::Receiver<(u64, Instant)>,
+    delay: Duration,
+    close_after: Option<Duration>,
+) {
+    let host = Arc::new(Mutex::new(String::new()));
+    let host_cb = host.clone();
+    #[expect(
+        clippy::result_large_err,
+        reason = "callback signature is fixed by tungstenite's accept_hdr_async"
+    )]
+    let ws = tokio_tungstenite::accept_hdr_async(tcp, move |req: &Request, resp: Response| {
+        *host_cb.lock().unwrap() = req
+            .headers()
+            .get("host")
+            .map(|h| h.to_str().unwrap().to_string())
+            .unwrap_or_default();
+        Ok(resp)
+    })
+    .await
+    .unwrap();
+    log.sockets.lock().unwrap().insert(
+        k,
+        SocketLog {
+            host: host.lock().unwrap().clone(),
+            ..SocketLog::default()
+        },
+    );
+    let (mut sink, mut stream) = ws.split();
+    let opened = Instant::now();
+    loop {
+        tokio::select! {
+            msg = stream.next() => match msg {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
+                    log.sockets.lock().unwrap().get_mut(&k).unwrap().closed_by_client = true;
+                    return;
+                }
+                Some(Ok(_)) => {}
+            },
+            frame = frames.recv() => match frame {
+                Ok((seq, generated)) => {
+                    if close_after.is_some_and(|after| opened.elapsed() >= after) {
+                        log.sockets.lock().unwrap().get_mut(&k).unwrap().closed_by_venue = true;
+                        let _ = sink.send(Message::Close(None)).await;
+                        return;
+                    }
+                    tokio::time::sleep_until(generated + delay).await;
+                    if sink.send(Message::Text(seq.to_string().into())).await.is_err() {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+        }
+    }
+}
+
+/// Parses the mock venue's `"<seq>"` frames into sequenced BBOs.
+struct SeqBboAdapter {
+    url: String,
+    alt_hosts: &'static [&'static str],
+}
+
+impl VenueAdapter for SeqBboAdapter {
+    fn venue_id(&self) -> VenueId {
+        VenueId::BinanceFutures
+    }
+
+    fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
+        vec![self.url.clone()]
+    }
+
+    fn alt_ws_hosts(&self) -> &'static [&'static str] {
+        self.alt_hosts
+    }
+
+    fn subscribe_messages(&self, _symbols: &[String]) -> Vec<String> {
+        vec!["subscribe".to_string()]
+    }
+
+    fn parse_frame(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        let Some(seq) = std::str::from_utf8(bytes).ok().and_then(|s| s.parse().ok()) else {
+            return ParseOutcome::Error("not a seq frame".to_string());
+        };
+        out.push(NormalizedEvent {
+            venue: VenueId::BinanceFutures,
+            symbol: registry.get("BTC-USDT").unwrap(),
+            seq,
+            timings,
+            payload: MarketEvent::Bbo {
+                bid_px: 100 * SCALE,
+                bid_qty: SCALE,
+                ask_px: 101 * SCALE,
+                ask_qty: SCALE,
+            },
+        });
+        ParseOutcome::Events(1)
+    }
+}
+
+struct RunResult {
+    stats: RaceStatsSnapshot,
+    /// `conn_id`s that reported `Disconnected` before shutdown.
+    disconnected_conns: BTreeSet<u8>,
+    sockets_before_shutdown: BTreeMap<usize, SocketLog>,
+    elapsed: Duration,
+}
+
+async fn run_racer(
+    adapter: Arc<dyn VenueAdapter>,
+    cfg: RacerConfig,
+    log: &VenueLog,
+    run_for: Duration,
+) -> RunResult {
+    let racer = MultiConnRacer::new(
+        cfg,
+        MonotonicClock::new(),
+        Arc::new(SymbolRegistry::with_defaults()),
+        vec!["BTC-USDT".to_string()],
+        vec![adapter],
+    )
+    .unwrap();
+    let started = Instant::now();
+    let (mut rx, handle) = racer.start();
+    let mut disconnected_conns = BTreeSet::new();
+    let deadline = started + run_for;
+    while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+        if let MarketEvent::FeedStatus {
+            conn_id,
+            status: FeedStatusKind::Disconnected,
+        } = ev.payload
+        {
+            disconnected_conns.insert(conn_id);
+        }
+    }
+    let sockets_before_shutdown = log.sockets();
+    let elapsed = started.elapsed();
+    let mut stats = handle.shutdown().await;
+    RunResult {
+        stats: stats.remove(&VenueId::BinanceFutures).unwrap(),
+        disconnected_conns,
+        sockets_before_shutdown,
+        elapsed,
+    }
+}
+
+fn racing_cfg(shard_churn: Option<ShardChurnConfig>) -> RacerConfig {
+    RacerConfig {
+        conns_per_venue: 2,
+        initial_reconnect_backoff: Duration::from_millis(20),
+        max_reconnect_backoff: Duration::from_millis(200),
+        shard_churn,
+        ..RacerConfig::default()
+    }
+}
+
+const EPOCH: Duration = Duration::from_millis(300);
+
+fn fast_churn() -> ShardChurnConfig {
+    ShardChurnConfig {
+        interval: EPOCH,
+        min_contested: 50,
+        loser_ratio: 0.35,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shard_churn_redraws_only_the_slow_loser_and_never_drops_the_winner() {
+    // The first socket lands on a fast shard; every later socket (including the churned
+    // connection's replacements) lands 3 ms behind it.
+    let (addr, log) = spawn_racing_venue(|k| {
+        if k == 0 {
+            Shard::Fast
+        } else {
+            Shard::Slow(Duration::from_millis(3))
+        }
+    })
+    .await;
+    let adapter = Arc::new(SeqBboAdapter {
+        url: format!("ws://{addr}/feed"),
+        alt_hosts: &[],
+    });
+
+    let run = run_racer(
+        adapter,
+        racing_cfg(Some(fast_churn())),
+        &log,
+        Duration::from_millis(1_600),
+    )
+    .await;
+
+    let sockets = &run.sockets_before_shutdown;
+    assert!(
+        !sockets[&0].closed_by_client,
+        "the winning connection's socket must never be churned: {sockets:?}"
+    );
+    assert!(
+        sockets[&1].closed_by_client && sockets.contains_key(&2),
+        "the slow socket must be closed by the racer and replaced: {sockets:?}"
+    );
+    assert_eq!(
+        run.disconnected_conns.len(),
+        1,
+        "only the losing conn_id may ever disconnect: {:?}",
+        run.disconnected_conns
+    );
+    // At most one churn per epoch per venue, so a permanently slow shard cannot storm.
+    let max_churns = run.elapsed.as_millis() as u64 / EPOCH.as_millis() as u64;
+    assert!(
+        (1..=max_churns).contains(&run.stats.shard_churns),
+        "expected 1..={max_churns} churns in {:?}, got {}",
+        run.elapsed,
+        run.stats.shard_churns
+    );
+    assert_eq!(
+        sockets.values().filter(|s| s.closed_by_client).count() as u64,
+        run.stats.shard_churns,
+        "every churn closes exactly one slow socket"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shard_churn_never_fires_while_only_one_connection_is_up() {
+    // The slow socket races (and loses) for 120 ms, then the venue closes it and refuses every
+    // reconnect, so at the first evaluation only the winner is up.
+    let (addr, log) = spawn_racing_venue(|k| match k {
+        0 => Shard::Fast,
+        1 => Shard::SlowThenClosed {
+            delay: Duration::from_millis(3),
+            after: Duration::from_millis(120),
+        },
+        _ => Shard::Refused,
+    })
+    .await;
+    let adapter = Arc::new(SeqBboAdapter {
+        url: format!("ws://{addr}/feed"),
+        alt_hosts: &[],
+    });
+
+    let run = run_racer(
+        adapter,
+        racing_cfg(Some(fast_churn())),
+        &log,
+        Duration::from_millis(1_100),
+    )
+    .await;
+
+    let sockets = &run.sockets_before_shutdown;
+    assert!(
+        sockets[&1].closed_by_venue,
+        "scenario: slow socket must have raced then dropped: {sockets:?}"
+    );
+    assert!(
+        *log.refused.lock().unwrap() > 0,
+        "scenario: its reconnects must be refused"
+    );
+    assert!(
+        run.stats.duplicates_dropped > 0,
+        "scenario: the two sockets must have raced"
+    );
+    assert_eq!(run.stats.shard_churns, 0);
+    assert!(
+        !sockets[&0].closed_by_client,
+        "the only live connection must be kept: {sockets:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn alternate_host_is_dialed_by_odd_connections() {
+    let (addr, log) = spawn_racing_venue(|_| Shard::Fast).await;
+    let adapter = Arc::new(SeqBboAdapter {
+        url: format!("ws://127.0.0.1:{}/feed", addr.port()),
+        alt_hosts: &["localhost"],
+    });
+
+    let run = run_racer(adapter, racing_cfg(None), &log, Duration::from_millis(400)).await;
+
+    let hosts: BTreeSet<String> = run
+        .sockets_before_shutdown
+        .values()
+        .map(|s| s.host.clone())
+        .collect();
+    let expected: BTreeSet<String> = [
+        format!("127.0.0.1:{}", addr.port()),
+        format!("localhost:{}", addr.port()),
+    ]
+    .into();
+    assert_eq!(hosts, expected);
+    assert!(
+        run.stats.duplicates_dropped > 0,
+        "both hosts must carry the raced feed"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// dYdX behind a Cloudflare-style `permessage-deflate` gate (what the Tokyo NRT POP does).
+// ---------------------------------------------------------------------------------------------
+
+/// Real `DydxV4Adapter` pointed at a local URL.
+struct LocalDydx {
+    url: String,
+}
+
+impl VenueAdapter for LocalDydx {
+    fn venue_id(&self) -> VenueId {
+        DydxV4Adapter.venue_id()
+    }
+
+    fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
+        vec![self.url.clone()]
+    }
+
+    fn requires_permessage_deflate(&self) -> bool {
+        DydxV4Adapter.requires_permessage_deflate()
+    }
+
+    fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {
+        DydxV4Adapter.subscribe_messages(symbols)
+    }
+
+    fn parse_frame(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        DydxV4Adapter.parse_frame(bytes, registry, timings, out)
+    }
+}
+
+const GATE_426_BODY: &str = "This WebSocket endpoint requires permessage-deflate compression.";
+
+/// Unmasked server frame.
+fn server_frame(fin: bool, rsv1: bool, opcode: u8, payload: &[u8]) -> Vec<u8> {
+    let mut f = vec![(u8::from(fin) << 7) | (u8::from(rsv1) << 6) | opcode];
+    match payload.len() {
+        n if n < 126 => f.push(n as u8),
+        n if n <= u16::MAX as usize => {
+            f.push(126);
+            f.extend_from_slice(&(n as u16).to_be_bytes());
+        }
+        n => {
+            f.push(127);
+            f.extend_from_slice(&(n as u64).to_be_bytes());
+        }
+    }
+    f.extend_from_slice(payload);
+    f
+}
+
+/// RFC 7692 message compression with context takeover: sync flush, strip the trailing
+/// `00 00 ff ff`.
+fn deflate_message(c: &mut flate2::Compress, msg: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(msg.len() + 64);
+    let before = c.total_in();
+    while (c.total_in() - before) < msg.len() as u64
+        || out.len() < 4
+        || !out.ends_with(&[0, 0, 0xff, 0xff])
+    {
+        out.reserve(256);
+        let consumed = (c.total_in() - before) as usize;
+        c.compress_vec(&msg[consumed..], &mut out, flate2::FlushCompress::Sync)
+            .unwrap();
+    }
+    out.truncate(out.len() - 4);
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dydx_streams_through_a_permessage_deflate_gate() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (offered_tx, mut offered_rx) = mpsc::unbounded_channel::<bool>();
+
+    tokio::spawn(async move {
+        while let Ok((mut tcp, _)) = listener.accept().await {
+            let offered_tx = offered_tx.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    tcp.read_exact(&mut byte).await.unwrap();
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap();
+                let header = |name: &str| {
+                    head.lines().find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.trim()
+                            .eq_ignore_ascii_case(name)
+                            .then(|| v.trim().to_string())
+                    })
+                };
+                let offered = header("sec-websocket-extensions")
+                    .is_some_and(|v| v.contains("permessage-deflate"));
+                offered_tx.send(offered).unwrap();
+                if !offered {
+                    let resp = format!(
+                        "HTTP/1.1 426 Upgrade Required\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{GATE_426_BODY}",
+                        GATE_426_BODY.len()
+                    );
+                    tcp.write_all(resp.as_bytes()).await.unwrap();
+                    return;
+                }
+                let accept = tokio_tungstenite::tungstenite::handshake::derive_accept_key(
+                    header("sec-websocket-key").unwrap().as_bytes(),
+                );
+                let mut c = flate2::Compress::new(flate2::Compression::default(), false);
+
+                // The first compressed message shares the TCP write with the 101 response.
+                let mut first = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n\r\n"
+                )
+                .into_bytes();
+                let connected = br#"{"type":"connected","connection_id":"c-1","message_id":0}"#;
+                first.extend(server_frame(
+                    true,
+                    true,
+                    0x1,
+                    &deflate_message(&mut c, connected),
+                ));
+                tcp.write_all(&first).await.unwrap();
+
+                // Wait for the client's subscriptions before streaming channel data.
+                let mut buf = [0u8; 1024];
+                let _ = tcp.read(&mut buf).await.unwrap();
+
+                // Order book snapshot: compressed, fragmented, with a ping between fragments.
+                let snapshot = br#"{"type":"subscribed","connection_id":"c-1","message_id":1,"channel":"v4_orderbook","id":"BTC-USD","contents":{"bids":[{"price":"46550","size":"4.2028"},{"price":"46549","size":"1"}],"asks":[{"price":"46552","size":"1.5"}]}}"#;
+                let z = deflate_message(&mut c, snapshot);
+                let (z1, z2) = z.split_at(z.len() / 2);
+                let mut burst = server_frame(false, true, 0x1, z1);
+                burst.extend(server_frame(true, false, 0x9, b"ping"));
+                burst.extend(server_frame(true, false, 0x0, z2));
+                // Trade: compressed, back-references the snapshot's dictionary (context takeover).
+                let trade = br#"{"type":"channel_data","connection_id":"c-1","message_id":2,"channel":"v4_trades","id":"BTC-USD","contents":{"trades":[{"id":"06fb09fd0000000200000002","side":"SELL","size":"0.0001","price":"46550","type":"LIMIT","createdAt":"2026-12-08T15:42:47.649Z","createdAtHeight":"117115389"}]}}"#;
+                burst.extend(server_frame(
+                    true,
+                    true,
+                    0x1,
+                    &deflate_message(&mut c, trade),
+                ));
+                // Uncompressed message after negotiation (RFC 7692 allows it).
+                let delta = br#"{"type":"channel_data","connection_id":"c-1","message_id":3,"id":"BTC-USD","channel":"v4_orderbook","version":"1.0.0","contents":{"bids":[["46549","0"]]}}"#;
+                burst.extend(server_frame(true, false, 0x1, delta));
+                tcp.write_all(&burst).await.unwrap();
+                while tcp.read(&mut buf).await.is_ok_and(|n| n > 0) {}
+            });
+        }
+    });
+
+    let cfg = RacerConfig {
+        conns_per_venue: 1,
+        shard_churn: None,
+        ..RacerConfig::default()
+    };
+    let racer = MultiConnRacer::new(
+        cfg,
+        MonotonicClock::new(),
+        Arc::new(SymbolRegistry::with_defaults()),
+        vec!["BTC-USDT".to_string()],
+        vec![Arc::new(LocalDydx {
+            url: format!("ws://{addr}/v4/ws"),
+        })],
+    )
+    .unwrap();
+    let (mut rx, handle) = racer.start();
+
+    let mut market = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while market.len() < 3 {
+        let Ok(Some(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await else {
+            break;
+        };
+        if !matches!(ev.payload, MarketEvent::FeedStatus { .. }) {
+            market.push(ev.payload);
+        }
+    }
+    let stats = handle.shutdown().await;
+
+    assert_eq!(
+        offered_rx.recv().await,
+        Some(true),
+        "first upgrade must offer permessage-deflate"
+    );
+    let px = |s: &[u8]| parse_fixed_e8(s).unwrap();
+    assert_eq!(
+        market.len(),
+        3,
+        "snapshot, trade and delta must all arrive: {market:?}"
+    );
+    let MarketEvent::BookSnapshot { bids, asks } = &market[0] else {
+        panic!("expected snapshot first, got {:?}", market[0]);
+    };
+    assert_eq!((bids.len(), asks.len()), (2, 1));
+    assert_eq!((bids[0].price, bids[0].qty), (px(b"46550"), px(b"4.2028")));
+    assert!(
+        matches!(
+            market[1],
+            MarketEvent::Trade { price, qty, aggressor_side: Side::Ask, .. }
+                if price == px(b"46550") && qty == px(b"0.0001")
+        ),
+        "trade decoded from a context-takeover message: {:?}",
+        market[1]
+    );
+    assert!(matches!(
+        market[2],
+        MarketEvent::BookDelta {
+            side: Side::Bid,
+            qty: 0,
+            ..
+        }
+    ));
+    let s = &stats[&VenueId::DydxV4];
+    assert_eq!(s.parse_errors, 0);
+    // `connected` is a control frame; it arrived compressed in the same segment as the 101.
+    assert_eq!(s.control_frames, 1);
+}

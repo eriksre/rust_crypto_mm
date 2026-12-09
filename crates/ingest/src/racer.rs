@@ -17,11 +17,16 @@ use tokio_rustls::rustls::ClientConfig;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
+use url::Url;
+
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::dedup::{DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStatsSnapshot};
+use crate::shard_churn::{ShardChurnConfig, ShardGroup, run_shard_churn_supervisor};
 use crate::ws::{SocketConfig, connect_ws, default_tls_config};
 
 const WELCOME_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bound on sending the Close frame before dropping a churned socket.
+const CHURN_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_RETAINED_GUNZIP_CAP: usize = 256 * 1024;
 
 /// Configuration for [`MultiConnRacer`].
@@ -34,6 +39,9 @@ pub struct RacerConfig {
     pub event_channel_capacity: usize,
     pub initial_reconnect_backoff: Duration,
     pub max_reconnect_backoff: Duration,
+    /// Adaptive slow load-balancer shard churn (`M-011`), active when `conns_per_venue >= 2`.
+    /// `None` disables it (e.g. for deterministic tests).
+    pub shard_churn: Option<ShardChurnConfig>,
 }
 
 impl Default for RacerConfig {
@@ -44,6 +52,7 @@ impl Default for RacerConfig {
             event_channel_capacity: 16_384,
             initial_reconnect_backoff: Duration::from_millis(250),
             max_reconnect_backoff: Duration::from_secs(10),
+            shard_churn: Some(ShardChurnConfig::default()),
         }
     }
 }
@@ -119,6 +128,9 @@ impl MultiConnRacer {
         if adapters.is_empty() {
             return Err("at least one venue adapter is required".to_string());
         }
+        if let Some(churn) = &cfg.shard_churn {
+            churn.validate()?;
+        }
         Ok(Self {
             cfg,
             clock,
@@ -137,6 +149,7 @@ impl MultiConnRacer {
 
         let mut venue_dedups: HashMap<VenueId, Arc<Mutex<PacketDeduplicator>>> =
             HashMap::with_capacity(self.adapters.len());
+        let mut venue_groups: HashMap<VenueId, Vec<Arc<ShardGroup>>> = HashMap::new();
         let mut tasks = Vec::new();
 
         for adapter in self.adapters {
@@ -154,24 +167,44 @@ impl MultiConnRacer {
             // Dynamic-URL adapters (e.g. KuCoin) return 1 placeholder URL (or empty -> 1 group)
             // and resolve the live endpoint inside `resolve_connection_plan`.
             let url_count = adapter.ws_urls(&symbols).len().max(1);
+            let mut task_cfg = self.cfg.clone();
+            task_cfg.socket.offer_permessage_deflate = adapter.requires_permessage_deflate();
 
             for url_idx in 0..url_count {
+                let shard = Arc::new(ShardGroup::new(self.cfg.conns_per_venue));
+                venue_groups.entry(venue).or_default().push(shard.clone());
                 for conn_id in 0..self.cfg.conns_per_venue {
-                    let task_cfg = ConnTaskParams {
+                    let params = ConnTaskParams {
                         adapter: adapter.clone(),
                         symbols: symbols.clone(),
                         url_idx,
                         conn_id,
-                        cfg: self.cfg.clone(),
+                        cfg: task_cfg.clone(),
                         clock: self.clock,
                         registry: self.registry.clone(),
                         dedup: venue_dedup.clone(),
                         event_tx: event_tx.clone(),
                         shutdown_rx: shutdown_rx.clone(),
                         tls_config: tls_config.clone(),
+                        churn_rx: shard.churn_receiver(conn_id),
+                        shard: shard.clone(),
                     };
-                    tasks.push(tokio::spawn(run_connection_loop(task_cfg)));
+                    tasks.push(tokio::spawn(run_connection_loop(params)));
                 }
+            }
+        }
+
+        if let Some(churn_cfg) = self.cfg.shard_churn.as_ref()
+            && self.cfg.conns_per_venue >= 2
+        {
+            for (venue, groups) in venue_groups {
+                tasks.push(tokio::spawn(run_shard_churn_supervisor(
+                    venue,
+                    groups,
+                    churn_cfg.clone(),
+                    venue_dedups[&venue].clone(),
+                    shutdown_rx.clone(),
+                )));
             }
         }
 
@@ -198,12 +231,19 @@ struct ConnTaskParams {
     event_tx: mpsc::Sender<NormalizedEvent>,
     shutdown_rx: watch::Receiver<bool>,
     tls_config: Arc<ClientConfig>,
+    /// Race score of this connection's group, read by the shard churn supervisor.
+    shard: Arc<ShardGroup>,
+    /// Changes when the supervisor churns this connection.
+    churn_rx: watch::Receiver<u64>,
 }
 
 async fn run_connection_loop(mut p: ConnTaskParams) {
     let venue = p.adapter.venue_id();
     let mut backoff = p.cfg.initial_reconnect_backoff;
     let mut attempt: u32 = 0;
+    // Each churn shifts this connection to the next DNS slot so the redraw covers other edge IPs
+    // as well as other load-balancer shards behind the same IP.
+    let mut churns: usize = 0;
     let mut parsed_buf: Vec<NormalizedEvent> = Vec::with_capacity(16);
     let mut gunzip_buf: Vec<u8> = Vec::with_capacity(4096);
     let mut last_parse_warn_mono_ns: u64 = 0;
@@ -242,7 +282,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
             }
         };
 
-        let Some(url) = plan.urls.get(p.url_idx) else {
+        let Some(plan_url) = plan.urls.get(p.url_idx) else {
             warn!(
                 venue = %venue,
                 conn_id = p.conn_id,
@@ -256,6 +296,23 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
             backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
             continue;
         };
+        let url = match url_for_conn(plan_url, p.adapter.alt_ws_hosts(), p.conn_id) {
+            Ok(url) => url,
+            Err(reason) => {
+                warn!(
+                    venue = %venue,
+                    conn_id = p.conn_id,
+                    url = %plan_url,
+                    reason = %reason,
+                    "cannot apply alternate WS host"
+                );
+                if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                    return;
+                }
+                backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+                continue;
+            }
+        };
 
         // On initial connect (`attempt == 1`), `url_idx + conn_id` assigns each racing socket a
         // distinct canonical DNS IP slot. Subsequent failed reconnect attempts use an odd stride
@@ -267,11 +324,12 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
         } else {
             n_conns
         };
-        let addr_index = p
-            .url_idx
-            .saturating_add(p.conn_id as usize)
-            .saturating_add((attempt.saturating_sub(1) as usize).saturating_mul(stride));
-        let connect_fut = connect_ws(url, &p.cfg.socket, p.tls_config.clone(), addr_index);
+        let addr_index = p.url_idx.saturating_add(p.conn_id as usize).saturating_add(
+            (attempt.saturating_sub(1) as usize)
+                .saturating_add(churns)
+                .saturating_mul(stride),
+        );
+        let connect_fut = connect_ws(&url, &p.cfg.socket, p.tls_config.clone(), addr_index);
         let ws = tokio::select! {
             res = connect_fut => match res {
                 Ok(ws) => ws,
@@ -396,9 +454,13 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
 
         backoff = p.cfg.initial_reconnect_backoff;
         attempt = 0;
+        p.shard.mark_connected(p.conn_id);
+        // A churn requested for the previous socket has already been carried out.
+        p.churn_rx.borrow_and_update();
         info!(
             venue = %venue,
             conn_id = p.conn_id,
+            url = %url,
             peer = %peer_addr.map_or_else(|| "unknown".to_string(), |a| a.to_string()),
             "WS connected and subscribed"
         );
@@ -420,6 +482,26 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                         let _ = sink.send(Message::Close(None)).await;
                         return;
                     }
+                }
+                Ok(()) = p.churn_rx.changed() => {
+                    churns += 1;
+                    info!(
+                        venue = %venue,
+                        conn_id = p.conn_id,
+                        url = %url,
+                        peer = %peer_addr.map_or_else(|| "unknown".to_string(), |a| a.to_string()),
+                        "shard churn: closing slow connection to redraw its load-balancer shard"
+                    );
+                    match timeout(CHURN_CLOSE_TIMEOUT, sink.send(Message::Close(None))).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(err)) => {
+                            debug!(venue = %venue, conn_id = p.conn_id, error = %err, "churn close frame send failed");
+                        }
+                        Err(_) => {
+                            debug!(venue = %venue, conn_id = p.conn_id, "churn close frame send timed out");
+                        }
+                    }
+                    break;
                 }
                 _ = hb.tick(), if hb_enabled => {
                     if let Some(ref ping) = plan.ping_message
@@ -538,6 +620,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
             }
         }
 
+        p.shard.mark_disconnected(p.conn_id);
         emit_status(
             &p.event_tx,
             &p.clock,
@@ -574,10 +657,8 @@ fn process_frame(
             if parsed_buf.len() == 1 {
                 let mut ev = parsed_buf.pop().expect("len == 1");
                 ev.timings.parsed_mono_ns = parsed_mono_ns;
-                let accepted = {
-                    let mut dedup = p.dedup.lock();
-                    matches!(dedup.check_and_record(&ev), DedupOutcome::Accept { .. })
-                };
+                let outcome = p.dedup.lock().check_and_record(&ev);
+                let accepted = score_race(outcome, p);
                 if accepted {
                     ev.timings.deduped_mono_ns = p.clock.now_mono_ns();
                     if p.event_tx.try_send(ev).is_err() {
@@ -589,7 +670,7 @@ fn process_frame(
                     let mut dedup = p.dedup.lock();
                     parsed_buf.retain_mut(|ev| {
                         ev.timings.parsed_mono_ns = parsed_mono_ns;
-                        matches!(dedup.check_and_record(ev), DedupOutcome::Accept { .. })
+                        score_race(dedup.check_and_record(ev), p)
                     });
                 }
                 if !parsed_buf.is_empty() {
@@ -633,6 +714,38 @@ fn process_frame(
             }
         }
     }
+}
+
+/// Feeds a dedup outcome into this connection group's race score; returns `true` to forward the
+/// event downstream.
+///
+/// A duplicate's winner is attributed within this connection's racing group: each URL group
+/// carries its own stream set, so the frame's first copy came from a socket in the same group.
+#[inline]
+fn score_race(outcome: DedupOutcome, p: &ConnTaskParams) -> bool {
+    match outcome {
+        DedupOutcome::Accept { .. } => true,
+        DedupOutcome::Duplicate { winner_conn_id, .. } => {
+            if winner_conn_id != p.conn_id {
+                p.shard.record_contest(winner_conn_id, p.conn_id);
+            }
+            false
+        }
+    }
+}
+
+/// Racing sockets rotate over `[plan host, alt hosts...]` by `conn_id`.
+fn url_for_conn(url: &str, alt_hosts: &[&str], conn_id: u8) -> Result<String, String> {
+    let slot = conn_id as usize % (alt_hosts.len() + 1);
+    if slot == 0 {
+        return Ok(url.to_string());
+    }
+    let alt = alt_hosts[slot - 1];
+    let mut parsed = Url::parse(url).map_err(|e| format!("invalid WS url '{url}': {e}"))?;
+    parsed
+        .set_host(Some(alt))
+        .map_err(|e| format!("invalid alternate host '{alt}': {e}"))?;
+    Ok(parsed.into())
 }
 
 fn emit_status(

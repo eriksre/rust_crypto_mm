@@ -258,7 +258,7 @@ pub fn adapter_for_venue(venue: VenueId) -> Option<Arc<dyn VenueAdapter>> {
     match venue {
         VenueId::BinanceFutures => Some(Arc::new(BinanceFuturesAdapter)),
         VenueId::BinanceSpot => Some(Arc::new(BinanceSpotAdapter)),
-        VenueId::BybitLinear => Some(Arc::new(BybitLinearAdapter)),
+        VenueId::BybitLinear => Some(Arc::new(BybitLinearAdapter::default())),
         VenueId::OkxSwap => Some(Arc::new(OkxSwapAdapter)),
         VenueId::GateFutures => Some(Arc::new(GateFuturesAdapter)),
         VenueId::MexcFutures => Some(Arc::new(MexcFuturesAdapter)),

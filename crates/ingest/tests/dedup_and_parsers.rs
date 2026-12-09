@@ -142,7 +142,7 @@ fn reference_adapters_parse_valid_frames_and_reject_malformed_loudly() {
 
     // Bybit Linear orderbook.1 & subscribe ack
     out.clear();
-    let bybit = BybitLinearAdapter;
+    let bybit = BybitLinearAdapter::default();
     let raw_bybit_ack = br#"{"success":true,"ret_msg":"","conn_id":"abc","op":"subscribe"}"#;
     assert_eq!(
         bybit.parse_frame(raw_bybit_ack, &reg, timings, &mut out),

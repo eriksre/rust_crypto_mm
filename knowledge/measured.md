@@ -287,3 +287,20 @@
 - **Implication:** `aevo` and `extended` are wired as live long-tail venues (`VenueId` 18/19). Re-measure exchange-to-wire
   lag and race savings from the Tokyo node before ranking them. Meridian needs a book-snapshot design decision before an
   adapter (no BBO stream; `L2Book` every ~200–300 ms, `Ticker` ~1/s).
+
+### M-015: dYdX `426` Is a Per-POP `permessage-deflate` Gate; Bybit `orderbook.1` Is Snapshot-Only; `bytick` Mirrors `bybit`; `ws.gateio.ws` Has No Futures
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09
+- **Git SHA:** `1d2a889` (probes + live `mm ingest` runs on `t3/adaptive-shard-churn-bybit-dydx`)
+- **Command / Probe:**
+  - Tokyo host `i-01c6e07671a8d4668` via read-only SSM `curl --http1.1` WS upgrades to `https://indexer.dydx.trade/v4/ws` with and without `Sec-WebSocket-Extensions: permessage-deflate`, plus `GET /v4/height` for geo headers; the same `curl`s from Sydney.
+  - Node read-only WS probes from Sydney: Bybit `orderbook.1` frame-type census (45 s × 2 hosts × 6 symbols; 240 s × 18 symbols incl. illiquid), concurrent `stream.bybit.com` vs `stream.bytick.com` seq/payload diff (20 s), Gate `futures.book_ticker`/`futures.trades` subscribe on `fx-ws.gateio.ws` and three `ws.gateio.ws` paths.
+  - `mm ingest --venues bybit-linear,dydx-v4,binance-futures,gate-futures --conns 2 --seconds 25` from Sydney with deflate support and Bybit alternate-host racing.
+- **Dataset / Vantage:** Tokyo `c7a.xlarge` (`apne1-az4`, Cloudflare `NRT`); Sydney Mac (Cloudflare `SYD`).
+- **Sample Size (N):** dYdX: 2 upgrades per vantage. Bybit: 105,511 `orderbook.1` frames; 3,887 shared seqs + 3,669 shared trades across hosts. Gate: 4 endpoints.
+- **Finding:**
+  - **dYdX:** From Tokyo (`CF-RAY …-NRT`), an upgrade without the extension gets `HTTP/1.1 426 Upgrade Required` (`Content-Length: 401`, `Server: cloudflare`) with body `"This WebSocket endpoint requires permessage-deflate compression. Enable it in your WebSocket client and reconnect: …"`; the same upgrade offering `permessage-deflate` gets `101` with `Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover`. REST geo headers: `geo-origin-country: JP`, `geo-origin-status: ok` (not a geo block). From Sydney (`SYD`) both upgrades get `101`. With deflate offered and inflated client-side, `mm ingest` streamed `dydx-v4` with `0` parse errors (13,665 events / 25 s), and Cloudflare accepted the offer on both sockets.
+  - **Bybit `orderbook.1` (linear):** 100% of 105,511 frames were `type: "snapshot"` with both sides; `0` deltas, `0` one-sided frames, `0` zero-size levels. 13 of 85,591 frames repeated a `seq` (the documented 3 s no-change re-push).
+  - **`stream.bytick.com`:** byte-identical feed to `stream.bybit.com`: `0` payload mismatches over 3,887 shared `orderbook.1` seqs, identical trade sets; first arrival from Sydney split 1,977 (`bybit`) / 1,910 (`bytick`). Live 2-host racing: `0` parse errors, 46.6% dedup ratio.
+  - **Gate:** `fx-ws.gateio.ws/v4/ws/usdt` serves `futures.book_ticker` + `futures.trades`; `ws.gateio.ws` (`/v4/ws/usdt`, `/v4/ws/futures/usdt`, `/v4/`) answers every subscribe with legacy JSON-RPC `{"error":{"code":2,"message":"Unknown method "}}` — it is not a futures endpoint.
+- **Implication:** `DydxV4Adapter` opts into `requires_permessage_deflate` (receive-side RFC 7692 inflate in `crates/ingest/src/ws_deflate.rs`). `BybitLinearAdapter` races `stream.bytick.com` on odd connections. Gate keeps `fx-ws.gateio.ws` only. The Bybit one-sided-delta carry-forward is defensive today (no deltas observed). Whether `bytick` wins more often from Tokyo remains unmeasured there.
