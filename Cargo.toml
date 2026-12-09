@@ -9,6 +9,7 @@ members = [
     "crates/metrics",
     "crates/pricing",
     "crates/execution",
+    "crates/probe",
     "crates/cli",
 ]
 
@@ -27,6 +28,7 @@ mm-risk = { path = "crates/risk" }
 mm-metrics = { path = "crates/metrics" }
 mm-pricing = { path = "crates/pricing" }
 mm-execution = { path = "crates/execution" }
+mm-probe = { path = "crates/probe" }
 
 # Async & networking (semver ranges — never exact pins)
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }

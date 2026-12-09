@@ -163,33 +163,9 @@ pub async fn connect_ws(
     tls_config: Arc<ClientConfig>,
     conn_index: usize,
 ) -> Result<WsStream, WsError> {
-    let url = Url::parse(url_str).map_err(|e| WsError::InvalidUrl {
-        url: url_str.to_string(),
-        reason: e.to_string(),
-    })?;
-
-    let is_tls = match url.scheme() {
-        "wss" => true,
-        "ws" => false,
-        other => {
-            return Err(WsError::InvalidUrl {
-                url: url_str.to_string(),
-                reason: format!("unsupported scheme '{other}'"),
-            });
-        }
-    };
-
-    let host = url
-        .host_str()
-        .ok_or_else(|| WsError::InvalidUrl {
-            url: url_str.to_string(),
-            reason: "missing host".to_string(),
-        })?
-        .to_string();
-    let port = url.port_or_known_default().ok_or_else(|| WsError::InvalidUrl {
-        url: url_str.to_string(),
-        reason: "missing port".to_string(),
-    })?;
+    let target = parse_ws_url(url_str)?;
+    let host = target.host.clone();
+    let port = target.port;
 
     let addrs: Vec<SocketAddr> = timeout(cfg.connect_timeout, lookup_host((host.as_str(), port)))
         .await
@@ -240,7 +216,73 @@ pub async fn connect_ws(
         }
     };
 
-    let transport = if is_tls {
+    finish_ws_handshake(url_str, &target, tcp, cfg, tls_config).await
+}
+
+/// Connects a WebSocket to one explicit socket address (IP pinning) while keeping the URL host
+/// for TLS SNI, certificate verification, and the HTTP `Host` header.
+///
+/// Used to race distinct edge IPs behind the same hostname (round-robin DNS frequently hides a
+/// same-AZ IP next to a cross-AZ one) with byte-identical requests.
+pub async fn connect_ws_at(
+    url_str: &str,
+    addr: SocketAddr,
+    cfg: &SocketConfig,
+    tls_config: Arc<ClientConfig>,
+) -> Result<WsStream, WsError> {
+    let target = parse_ws_url(url_str)?;
+    let tcp = connect_tuned_tcp(addr, cfg).await?;
+    finish_ws_handshake(url_str, &target, tcp, cfg, tls_config).await
+}
+
+struct WsTarget {
+    is_tls: bool,
+    host: String,
+    port: u16,
+}
+
+fn parse_ws_url(url_str: &str) -> Result<WsTarget, WsError> {
+    let url = Url::parse(url_str).map_err(|e| WsError::InvalidUrl {
+        url: url_str.to_string(),
+        reason: e.to_string(),
+    })?;
+
+    let is_tls = match url.scheme() {
+        "wss" => true,
+        "ws" => false,
+        other => {
+            return Err(WsError::InvalidUrl {
+                url: url_str.to_string(),
+                reason: format!("unsupported scheme '{other}'"),
+            });
+        }
+    };
+
+    let host = url
+        .host_str()
+        .ok_or_else(|| WsError::InvalidUrl {
+            url: url_str.to_string(),
+            reason: "missing host".to_string(),
+        })?
+        .to_string();
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| WsError::InvalidUrl {
+            url: url_str.to_string(),
+            reason: "missing port".to_string(),
+        })?;
+    Ok(WsTarget { is_tls, host, port })
+}
+
+async fn finish_ws_handshake(
+    url_str: &str,
+    target: &WsTarget,
+    tcp: TcpStream,
+    cfg: &SocketConfig,
+    tls_config: Arc<ClientConfig>,
+) -> Result<WsStream, WsError> {
+    let host = &target.host;
+    let transport = if target.is_tls {
         let server_name = ServerName::try_from(host.clone()).map_err(|e| WsError::InvalidUrl {
             url: url_str.to_string(),
             reason: format!("invalid TLS server name '{host}': {e}"),
@@ -276,7 +318,12 @@ pub async fn connect_ws(
     Ok(ws_stream)
 }
 
-async fn connect_tuned_tcp(addr: SocketAddr, cfg: &SocketConfig) -> Result<TcpStream, WsError> {
+/// Opens one `socket2`-tuned TCP connection (`TCP_NODELAY`, buffers, keepalive, Linux
+/// `SO_BUSY_POLL`) to `addr`, bounded by `cfg.connect_timeout`.
+///
+/// Public so endpoint probes measure connect RTT with exactly the socket options production
+/// ingest uses.
+pub async fn connect_tuned_tcp(addr: SocketAddr, cfg: &SocketConfig) -> Result<TcpStream, WsError> {
     let domain = match addr {
         SocketAddr::V4(_) => Domain::IPV4,
         SocketAddr::V6(_) => Domain::IPV6,

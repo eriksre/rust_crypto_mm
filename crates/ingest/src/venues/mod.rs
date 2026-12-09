@@ -146,7 +146,7 @@ pub(crate) fn resolve_usd_or_base_symbol(registry: &SymbolRegistry, raw: &str) -
 /// Accepts `YYYY-MM-DDTHH:MM:SS[.fractional](Z|+00:00)` with 0..=9+ fractional digits
 /// (ms, µs, or ns precision). Returns `None` on malformed dates, non-UTC offsets, or overflow.
 #[inline]
-pub(crate) fn parse_iso8601_utc_ns(s: &str) -> Option<i64> {
+pub fn parse_iso8601_utc_ns(s: &str) -> Option<i64> {
     #[inline]
     fn parse_digits(bytes: &[u8]) -> Option<i64> {
         let mut acc: i64 = 0;

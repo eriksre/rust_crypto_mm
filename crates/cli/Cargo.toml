@@ -17,6 +17,7 @@ mm-risk.workspace = true
 mm-metrics.workspace = true
 mm-pricing.workspace = true
 mm-execution.workspace = true
+mm-probe.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 clap.workspace = true

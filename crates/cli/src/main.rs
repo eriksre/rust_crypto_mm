@@ -40,6 +40,8 @@ enum Command {
     Replay(commands::replay::ReplayArgs),
     /// Run live shadow trading against real multi-venue feeds with HardRiskGuard and MarkoutEngine.
     Shadow(commands::shadow::ShadowArgs),
+    /// Endpoint discovery, per-IP fingerprinting, WS racing, market scanning, exec-surface modeling.
+    Probe(commands::probe::ProbeArgs),
 }
 
 #[tokio::main]
@@ -62,5 +64,6 @@ async fn main() -> Result<()> {
         Command::LeadLag(args) => commands::analyze::run_lead_lag(args),
         Command::Replay(args) => commands::replay::run(args),
         Command::Shadow(args) => commands::shadow::run(args).await,
+        Command::Probe(args) => commands::probe::run(args).await,
     }
 }
