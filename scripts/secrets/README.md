@@ -1,0 +1,59 @@
+# Trading credentials for agents
+
+`mmkeys.py` creates, stores, verifies and distributes the venue credentials research agents trade
+with. It never prints a secret: output shows names, lengths and public addresses only.
+
+## What exists and what it can do
+
+| Env var | Venue | Can trade | Can withdraw | Blast radius |
+|---|---|---|---|---|
+| `AGENT_EVM_PRIVATE_KEY` / `AGENT_EVM_ADDRESS` | Any EVM chain, and its own Hyperliquid account | yes | **yes** (it is the wallet) | whatever is sent to this address |
+| `HL_API_WALLET_PRIVATE_KEY` / `HL_API_WALLET_ADDRESS`, `HL_ACCOUNT_ADDRESS` | Hyperliquid (account = the hot wallet) | yes | no | margin in the hot wallet's HL account |
+| `BYBIT_API_KEY` / `BYBIT_API_SECRET`, `BYBIT_SUB_UID` | Bybit **AI sub-account** (OAuth, HMAC key) | yes | no (Bybit-enforced) | funds moved into the AI sub-account (Bybit asset cap) |
+| `BYBIT_OAUTH_*` | Bybit OAuth tokens | — | — | Keychain only, never exported |
+
+The owner's MetaMask wallet, main Hyperliquid account and main Bybit account are **not** here and
+must never be. Capital at risk is set by how much the owner funds the hot wallet and the Bybit AI
+sub-account, plus Bybit's per-sub-account asset cap and leverage limit.
+
+## Where values live
+
+```
+macOS Keychain (service rust_crypto_mm)        source of truth
+  ├─ <repo>/.env.local (0600, gitignored)       mmkeys.py write-env
+  └─ AWS Secrets Manager <host>/trading-keys-*  infra/aws/sync_trading_secrets.sh
+       └─ /etc/mm/trading.env (0640 root:mm)    rendered on the host by its instance role;
+                                                mm-engine.service loads it
+```
+
+Agents on the Mac read `.env.local` (for example `set -a; source .env.local; set +a`). On a host,
+processes running as the `mm` user read `/etc/mm/trading.env`. Never copy values anywhere else, put
+them in argv, configs, logs, commits, or chat.
+
+## Setup and common operations
+
+```bash
+python3 -m venv ~/.local/share/rust_crypto_mm/venv
+~/.local/share/rust_crypto_mm/venv/bin/pip install -r scripts/secrets/requirements.txt
+K=~/.local/share/rust_crypto_mm/venv/bin/python
+
+$K -I scripts/secrets/mmkeys.py status            # what is set, where it is exported
+$K -I scripts/secrets/mmkeys.py verify            # read-only check of every key against its venue
+$K -I scripts/secrets/mmkeys.py write-env         # refresh <repo>/.env.local
+infra/aws/sync_trading_secrets.sh --profile personal --default   # push to AWS + render on host
+```
+
+- **Hot wallet**: `new-evm-wallet` creates it once and refuses to overwrite (a replaced funded key
+  is lost money). Fund it from MetaMask with only what agents may lose.
+- **Hyperliquid API wallet**: `hl-approve-agent` (needs a deposit on the hot wallet's HL account
+  first). Valid 180 days; re-run with `--replace` to rotate.
+- **Bybit**: `bybit-oauth --create` opens a PKCE flow; the owner approves in the browser with 2FA
+  and the key lands in the Keychain via a localhost callback. If the browser blocks the callback,
+  Bybit shows a one-time code on the page: `bybit-oauth-redeem --create` reads it from stdin
+  within 10 minutes (Aside's browser has blocked the callback every time so far, so expect this
+  path). The AI sub-account key has no IP allowlist, so Bybit expires it after 90 days (current
+  key: 2027-03-09). Bybit issued no refresh token, so renewing means another `bybit-oauth` with
+  2FA, then `bybit-fetch --sub-member-id <uid>` while the 24 h access token is valid.
+- **Rotate anywhere**: update the Keychain, then `write-env` and `sync_trading_secrets.sh`.
+- **Revoke**: delete the Bybit AI sub-account, revoke the HL API wallet in the Hyperliquid UI,
+  and sweep the hot wallet back to MetaMask.

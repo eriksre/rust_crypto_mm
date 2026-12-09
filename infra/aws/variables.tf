@@ -198,6 +198,12 @@ variable "allowed_secrets_arns" {
   }
 }
 
+variable "create_trading_secret" {
+  description = "Create an AWS Secrets Manager secret '<name_prefix>/trading-keys-*' that only this host's instance role may read. Terraform owns the container and the IAM grant, never the value: sync_trading_secrets.sh writes the JSON env map from the operator's Keychain, so credentials never land in Terraform state."
+  type        = bool
+  default     = true
+}
+
 variable "housekeeping_cores" {
   description = "CPU core list reserved for OS, NIC IRQs, and R2 shipper (default '0'; on 8-core c7g.2xlarge you can optionally set '0-1'). Remaining cores are isolated via GRUB isolcpus/nohz_full."
   type        = string

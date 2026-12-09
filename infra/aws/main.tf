@@ -26,7 +26,8 @@ locals {
     var.existing_subnet_id != null ? var.existing_subnet_id : data.aws_subnet.default_az[0].id
   )
 
-  has_optional_iam = length(var.allowed_s3_bucket_arns) > 0 || length(var.allowed_secrets_arns) > 0
+  readable_secret_arns = concat(var.allowed_secrets_arns, aws_secretsmanager_secret.trading[*].arn)
+  has_optional_iam     = length(var.allowed_s3_bucket_arns) > 0 || length(local.readable_secret_arns) > 0
 }
 
 data "aws_caller_identity" "current" {}
@@ -313,13 +314,30 @@ data "aws_iam_policy_document" "optional_access" {
   }
 
   dynamic "statement" {
-    for_each = length(var.allowed_secrets_arns) > 0 ? [1] : []
+    for_each = length(local.readable_secret_arns) > 0 ? [1] : []
     content {
       sid       = "ReadConfiguredSecrets"
       effect    = "Allow"
       actions   = ["secretsmanager:GetSecretValue"]
-      resources = var.allowed_secrets_arns
+      resources = local.readable_secret_arns
     }
+  }
+}
+
+# ------------------------------------------------------------------------------
+# Trading credentials: Terraform creates the container and the read grant only.
+# The value (a JSON map of env vars) is written by sync_trading_secrets.sh from the operator's
+# macOS Keychain and rendered on the host to /etc/mm/trading.env, so it never enters tfstate.
+# ------------------------------------------------------------------------------
+resource "aws_secretsmanager_secret" "trading" {
+  count = var.create_trading_secret ? 1 : 0
+
+  name_prefix             = "${var.name_prefix}/trading-keys-"
+  description             = "Venue trading credentials for ${var.name_prefix} (JSON env map). Written by infra/aws/sync_trading_secrets.sh; source of truth is the operator Keychain (scripts/secrets/mmkeys.py)."
+  recovery_window_in_days = 7
+
+  tags = {
+    Name = "${var.name_prefix}-trading-keys"
   }
 }
 

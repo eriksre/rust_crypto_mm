@@ -72,3 +72,8 @@ output "ssm_start_session_command" {
   description = "Ready-to-run SSM Session Manager command (no SSH keys or inbound ports required)."
   value       = "TMPDIR=/tmp aws ssm start-session --target ${aws_instance.mm.id} --region ${var.aws_region}"
 }
+
+output "trading_secret_arn" {
+  description = "Secrets Manager secret holding this host's trading credentials (JSON env map), or null when create_trading_secret = false. Filled by sync_trading_secrets.sh, rendered to /etc/mm/trading.env."
+  value       = var.create_trading_secret ? aws_secretsmanager_secret.trading[0].arn : null
+}

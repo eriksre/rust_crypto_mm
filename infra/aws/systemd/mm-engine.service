@@ -16,6 +16,8 @@ User=mm
 Group=mm
 WorkingDirectory=/var/lib/mm
 EnvironmentFile=/etc/mm/engine.env
+# Venue credentials rendered from Secrets Manager by infra/aws/sync_trading_secrets.sh (optional).
+EnvironmentFile=-/etc/mm/trading.env
 
 # Pin engine to isolated hot cores (cores 2-3 on 4-core c7a.xlarge; override to 2-7 on 8-core c7g.2xlarge)
 CPUAffinity=2 3
