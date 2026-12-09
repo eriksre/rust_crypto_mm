@@ -13,6 +13,11 @@
 //! by starting a new experiment id (new operator sign-off); the engine must exit with
 //! [`RISK_HALT_EXIT_CODE`] so `RestartPreventExitStatus=42` keeps systemd from restarting it.
 //!
+//! Only one process may own an experiment at a time: [`ExperimentRiskLatch::open`] takes an
+//! exclusive non-blocking advisory lock on the sibling `<state file>.lock` and holds it for the
+//! latch's lifetime, so a second engine started on the same experiment fails loudly instead of
+//! racing the first one's writes.
+//!
 //! Every method that changes state persists before returning and performs blocking file I/O
 //! (`fsync`). Call them from `tokio::task::spawn_blocking` or a dedicated risk thread, never
 //! directly on a Tokio I/O worker.
@@ -21,6 +26,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mm_core::SCALE;
@@ -58,6 +64,10 @@ pub enum ExperimentLatchError {
     Corrupt { path: String, reason: String },
     #[error("experiment state file '{path}' does not match this run: {reason}")]
     Mismatch { path: String, reason: String },
+    #[error(
+        "experiment lock '{lock_path}' is held by another process; only one engine may run an experiment at a time"
+    )]
+    Locked { lock_path: String },
     #[error(
         "experiment '{experiment_id}' is permanently HALTED ({reason}); exit with code {RISK_HALT_EXIT_CODE} and start a new signed-off experiment"
     )]
@@ -185,6 +195,8 @@ impl ExperimentLatchStatus {
 #[derive(Debug)]
 pub struct ExperimentRiskLatch {
     path: PathBuf,
+    /// Exclusive advisory lock on `<path>.lock`, released when the latch is dropped.
+    _lock: File,
     state: ExperimentRiskState,
     /// Realized PnL and fees accumulated by earlier process runs, captured at `open()`.
     carried_realized_pnl_e8: i128,
@@ -200,6 +212,7 @@ impl ExperimentRiskLatch {
     pub fn open(cfg: ExperimentLatchConfig) -> Result<Self, ExperimentLatchError> {
         cfg.validate()?;
         let path = cfg.state_path.clone();
+        let lock = acquire_experiment_lock(&path)?;
         let state = match fs::read(&path) {
             Ok(bytes) => {
                 let state = parse_state(&path, &bytes)?;
@@ -258,6 +271,7 @@ impl ExperimentRiskLatch {
         };
         Ok(Self {
             path,
+            _lock: lock,
             carried_realized_pnl_e8: state.cumulative_realized_pnl_e8,
             carried_fees_e8: state.cumulative_fees_e8,
             state,
@@ -311,11 +325,7 @@ impl ExperimentRiskLatch {
         run_fees_e8: i128,
         run_unrealized_pnl_e8: i128,
     ) -> Result<ExperimentLatchStatus, ExperimentLatchError> {
-        self.state.cumulative_realized_pnl_e8 = self
-            .carried_realized_pnl_e8
-            .saturating_add(run_realized_pnl_e8);
-        self.state.cumulative_fees_e8 = self.carried_fees_e8.saturating_add(run_fees_e8);
-        self.state.latest_unrealized_pnl_e8 = run_unrealized_pnl_e8;
+        self.apply_ledger(run_realized_pnl_e8, run_fees_e8, run_unrealized_pnl_e8);
         self.evaluate_and_persist()
     }
 
@@ -327,6 +337,36 @@ impl ExperimentRiskLatch {
     ) -> Result<ExperimentLatchStatus, ExperimentLatchError> {
         self.state.latest_equity_e8 = Some(live_equity_e8);
         self.evaluate_and_persist()
+    }
+
+    /// Records the current run's ledger totals and, when given, exchange-reported equity, then
+    /// evaluates the cap and persists ONCE, so one snapshot never needs two `fsync`s and a ledger
+    /// update can never be written without the equity reading taken with it.
+    pub fn record_pnl_and_equity(
+        &mut self,
+        run_realized_pnl_e8: i128,
+        run_fees_e8: i128,
+        run_unrealized_pnl_e8: i128,
+        live_equity_e8: Option<i128>,
+    ) -> Result<ExperimentLatchStatus, ExperimentLatchError> {
+        self.apply_ledger(run_realized_pnl_e8, run_fees_e8, run_unrealized_pnl_e8);
+        if let Some(equity) = live_equity_e8 {
+            self.state.latest_equity_e8 = Some(equity);
+        }
+        self.evaluate_and_persist()
+    }
+
+    fn apply_ledger(
+        &mut self,
+        run_realized_pnl_e8: i128,
+        run_fees_e8: i128,
+        run_unrealized_pnl_e8: i128,
+    ) {
+        self.state.cumulative_realized_pnl_e8 = self
+            .carried_realized_pnl_e8
+            .saturating_add(run_realized_pnl_e8);
+        self.state.cumulative_fees_e8 = self.carried_fees_e8.saturating_add(run_fees_e8);
+        self.state.latest_unrealized_pnl_e8 = run_unrealized_pnl_e8;
     }
 
     /// Latches HALT with `reason` (the first reason is kept) and persists it.
@@ -393,6 +433,12 @@ fn parse_state(path: &Path, bytes: &[u8]) -> Result<ExperimentRiskState, Experim
             state.schema_version
         )));
     }
+    if state.start_equity_e8 <= 0 {
+        return Err(corrupt(format!(
+            "start_equity_e8 must be > 0, got {}",
+            state.start_equity_e8
+        )));
+    }
     match (state.halted, state.halt_reason.as_deref()) {
         (true, Some(reason)) if !reason.is_empty() => {}
         (false, None) => {}
@@ -405,8 +451,45 @@ fn parse_state(path: &Path, bytes: &[u8]) -> Result<ExperimentRiskState, Experim
     Ok(state)
 }
 
-/// Writes `state` to `path` atomically: `<path>.tmp` (mode `0600`) -> `fsync` -> `rename` ->
-/// `fsync(parent dir)`, so a crash leaves either the old or the new complete file.
+/// Opens (creating if needed, mode `0600`) `<state_path>.lock` and takes an exclusive
+/// non-blocking advisory lock on it. The lock file is never renamed or deleted, so every process
+/// opening the same experiment contends on the same inode; the OS drops the lock when the file
+/// handle closes (latch dropped, process exit, or crash).
+fn acquire_experiment_lock(state_path: &Path) -> Result<File, ExperimentLatchError> {
+    let mut lock_name = OsString::from(state_path.as_os_str());
+    lock_name.push(".lock");
+    let lock_path = PathBuf::from(lock_name);
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let file = opts
+        .open(&lock_path)
+        .map_err(|source| ExperimentLatchError::Io {
+            path: lock_path.display().to_string(),
+            op: "open lock file",
+            source,
+        })?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(ExperimentLatchError::Locked {
+            lock_path: lock_path.display().to_string(),
+        }),
+        Err(fs::TryLockError::Error(source)) => Err(ExperimentLatchError::Io {
+            path: lock_path.display().to_string(),
+            op: "lock",
+            source,
+        }),
+    }
+}
+
+/// Writes `state` to `path` atomically: `<path>.<pid>.<seq>.tmp` (mode `0600`) -> `fsync` ->
+/// `rename` -> `fsync(parent dir)`, so a crash leaves either the old or the new complete file.
+/// The PID + per-process sequence makes every temp name unique, so two writers can never
+/// truncate each other's temp file even if the advisory lock were bypassed.
 fn write_state_atomic(
     path: &Path,
     state: &ExperimentRiskState,
@@ -420,8 +503,13 @@ fn write_state_atomic(
         path: path.display().to_string(),
         reason: format!("serialize state: {e}"),
     })?;
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     let mut tmp_name = OsString::from(path.as_os_str());
-    tmp_name.push(".tmp");
+    tmp_name.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     let tmp_path = PathBuf::from(tmp_name);
 
     let mut opts = OpenOptions::new();

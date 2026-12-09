@@ -76,8 +76,44 @@ async fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             observability::report_failure(&log, &err);
-            ExitCode::FAILURE
+            ExitCode::from(exit_status_for(&err))
         }
+    }
+}
+
+const _: () = assert!(
+    mm_risk::RISK_HALT_EXIT_CODE > 1 && mm_risk::RISK_HALT_EXIT_CODE <= u8::MAX as i32,
+    "RISK_HALT_EXIT_CODE must be a distinct non-failure u8 process status"
+);
+
+/// A live command stopped because a risk kill-switch halted trading. `main` exits with
+/// [`mm_risk::RISK_HALT_EXIT_CODE`] (`42`) so `RestartPreventExitStatus=42` in
+/// `mm-engine.service` keeps a halted engine down instead of restarting it every few seconds.
+#[derive(Debug)]
+pub(crate) struct RiskHaltExit {
+    pub(crate) reason: String,
+}
+
+impl std::fmt::Display for RiskHaltExit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "risk kill-switch halted live trading ({}); exiting with status {} so it is not restarted",
+            self.reason,
+            mm_risk::RISK_HALT_EXIT_CODE
+        )
+    }
+}
+
+impl std::error::Error for RiskHaltExit {}
+
+/// Process status for a failed command: [`mm_risk::RISK_HALT_EXIT_CODE`] for a risk halt
+/// (also when wrapped in context), `1` for every other failure.
+fn exit_status_for(err: &anyhow::Error) -> u8 {
+    if err.downcast_ref::<RiskHaltExit>().is_some() {
+        mm_risk::RISK_HALT_EXIT_CODE as u8
+    } else {
+        1
     }
 }
 
@@ -99,5 +135,30 @@ async fn run(command: Command) -> Result<()> {
         Command::Ledger(args) => commands::ledger::run(args),
         Command::Probe(args) => commands::probe::run(args).await,
         Command::Defi(args) => commands::defi::run(args).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    #[test]
+    fn risk_halts_exit_with_the_systemd_no_restart_status_and_other_failures_with_1() {
+        let halt: anyhow::Error = RiskHaltExit {
+            reason: "daily loss reached $35".into(),
+        }
+        .into();
+        assert_eq!(exit_status_for(&halt), 42);
+
+        let wrapped = Err::<(), _>(halt).context("mm defi run").unwrap_err();
+        assert_eq!(
+            exit_status_for(&wrapped),
+            42,
+            "context must not hide a risk halt"
+        );
+
+        let other = anyhow::anyhow!("RPC connection refused");
+        assert_eq!(exit_status_for(&other), 1);
     }
 }

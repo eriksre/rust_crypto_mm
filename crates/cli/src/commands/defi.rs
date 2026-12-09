@@ -22,10 +22,10 @@ use mm_defi_replay::{
 };
 use mm_defi_rpc::{
     BlockTag, BroadcastConfig, ChainExecutionEndpoints, DefiWsRacer,
-    HYPERLIQUID_MAINNET_EXCHANGE_URL, HedgedRpcClient, HedgedRpcConfig, HttpProviderConfig,
-    LiveEvmExecutor, LiveHyperliquidConfig, LiveHyperliquidExecutor, NonceManager, RpcProbeConfig,
-    TxBroadcaster, WsProviderConfig, WsRacerConfig, WsRacerHandle, format_reqwest_error,
-    probe_rpc, redact_url, scrub_url_secrets,
+    HYPERLIQUID_MAINNET_EXCHANGE_URL, HYPERLIQUID_MAINNET_INFO_URL, HedgedRpcClient,
+    HedgedRpcConfig, HttpProviderConfig, LiveEvmExecutor, LiveHyperliquidConfig,
+    LiveHyperliquidExecutor, NonceManager, RpcProbeConfig, TxBroadcaster, WsProviderConfig,
+    WsRacerConfig, WsRacerHandle, format_reqwest_error, probe_rpc, redact_url, scrub_url_secrets,
 };
 use mm_defi_strategies::dln_evm_filler::{LiveDlnCollectorConfig, fetch_live_dln_events};
 use mm_defi_strategies::erc4626_yield_arb::{
@@ -41,13 +41,10 @@ use mm_defi_strategies::{StrategyId, build_strategy, list_strategies};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use tokio::time::Instant;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 /// Hard daily loss cap enforced by default in `mm defi run` per AGENTS.md ($40.00 in `1e-8` USD).
 const MAX_DEFAULT_LIVE_DAILY_LOSS_E8: i128 = 4_000_000_000;
-
-/// Default Hyperliquid L1 mainnet info API endpoint.
-const DEFAULT_HYPERLIQUID_INFO_URL: &str = "https://api.hyperliquid.xyz/info";
 
 #[derive(Args, Debug)]
 pub struct DefiArgs {
@@ -1054,6 +1051,8 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     let mut price_map: HashMap<String, i64> = HashMap::new();
     let mut out_buf = Vec::new();
     let mut halt_triggered = false;
+    // A failed step still falls through to the emergency cancel below before it is returned.
+    let mut step_error: Option<anyhow::Error> = None;
 
     info!(
         strategy = strategy.id(),
@@ -1095,7 +1094,7 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
             maybe_ev = recv_ws_event(&mut racer), if racer.is_some() => {
                 match maybe_ev {
                     Some(ev) => {
-                        process_event_step(
+                        if let Err(err) = process_event_step(
                             &ev,
                             strategy.as_mut(),
                             &guarded,
@@ -1103,7 +1102,10 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                             &mut price_map,
                             &mut out_buf,
                             &mut metrics,
-                        ).await?;
+                        ).await {
+                            step_error = Some(err);
+                            break;
+                        }
                     }
                     None => {
                         warn!(strategy = strategy.id(), "WS racer stream closed during live run");
@@ -1115,7 +1117,7 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                 let events = poller.poll().await;
                 metrics.polls_completed += 1;
                 for ev in events {
-                    process_event_step(
+                    if let Err(err) = process_event_step(
                         &ev,
                         strategy.as_mut(),
                         &guarded,
@@ -1123,20 +1125,26 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                         &mut price_map,
                         &mut out_buf,
                         &mut metrics,
-                    ).await?;
+                    ).await {
+                        step_error = Some(err);
+                        break;
+                    }
                     if guard.lock().is_halted() {
                         halt_triggered = true;
                         break;
                     }
                 }
+                if step_error.is_some() {
+                    break;
+                }
             }
         }
     }
 
-    // Always cancel pending transactions on halt or graceful shutdown before exiting!
+    // Always cancel pending transactions on halt, failure, or graceful shutdown before exiting!
     for &chain in strategy.required_chains() {
         if let Err(err) = guarded.emergency_cancel_pending(chain).await {
-            warn!(
+            error!(
                 strategy = strategy.id(),
                 chain = %chain,
                 error = %err,
@@ -1160,7 +1168,22 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         metrics.accepted,
         metrics.rejected,
     );
-    Ok(())
+    live_run_result(halt_reason, step_error)
+}
+
+/// Outcome of a finished live run: a risk halt wins over any other failure, because only the
+/// halt exit status keeps systemd from restarting a halted strategy.
+fn live_run_result(halt_reason: Option<String>, step_error: Option<anyhow::Error>) -> Result<()> {
+    if let Some(reason) = halt_reason {
+        if let Some(err) = step_error {
+            error!(error = %format!("{err:#}"), "live loop step failed while the risk guard was halted");
+        }
+        return Err(crate::RiskHaltExit { reason }.into());
+    }
+    match step_error {
+        Some(err) => Err(err.context("live DeFi loop step failed (pending orders were cancelled)")),
+        None => Ok(()),
+    }
 }
 
 struct LiveWiring {
@@ -1404,6 +1427,9 @@ async fn prepare_live_wiring(
             cfg.validate()
                 .map_err(|e| anyhow::anyhow!("hip3_cross_dex config validation failed: {e}"))?;
 
+            // The trading account (not the API agent signer) is what `/info openOrders` reports
+            // on; without it the kill-switch could not see, and so could not cancel, venue orders.
+            let account = hl_account_address_from_env(&cfg.main_address_env)?;
             let hl_key_env = args
                 .hl_agent_key_env
                 .as_deref()
@@ -1421,22 +1447,9 @@ async fn prepare_live_wiring(
                 .http
                 .first()
                 .map(String::as_str)
-                .unwrap_or(DEFAULT_HYPERLIQUID_INFO_URL);
-            let HlAssetMeta {
-                asset_ids,
-                sz_decimals,
-            } = discover_hyperliquid_assets(info_url, &cfg.dexes, false).await?;
-            let hl_cfg = LiveHyperliquidConfig {
-                exchange_url: HYPERLIQUID_MAINNET_EXCHANGE_URL.to_string(),
-                is_mainnet: true,
-                asset_ids,
-                sz_decimals,
-                ..LiveHyperliquidConfig::default()
-            };
-            let hl_exec = Arc::new(
-                LiveHyperliquidExecutor::new(hl_cfg, hl_signer, clock)
-                    .map_err(|e| anyhow::anyhow!("LiveHyperliquidExecutor init failed: {e}"))?,
-            );
+                .unwrap_or(HYPERLIQUID_MAINNET_INFO_URL);
+            let hl_exec =
+                build_hip3_live_executor(&cfg, hl_signer, account, info_url, clock).await?;
             Ok(LiveWiring {
                 evm_executor: None,
                 hl_executor: Some(hl_exec),
@@ -1479,6 +1492,53 @@ async fn prepare_live_wiring(
             })
         }
     }
+}
+
+/// Reads the Hyperliquid trading account address from `env_var` (the strategy config's
+/// `main_address_env`), failing loudly when it is unset, blank, or not an address.
+fn hl_account_address_from_env(env_var: &str) -> Result<Address> {
+    let raw = std::env::var(env_var).map_err(|_| {
+        anyhow::anyhow!(
+            "REFUSING live hip3_cross_dex: env '{env_var}' (strategy config `main_address_env`) must hold the Hyperliquid trading account address (HL_ACCOUNT_ADDRESS, not the API agent signer) so emergency cancels can query /info openOrders"
+        )
+    })?;
+    let raw = raw.trim();
+    if raw.is_empty() {
+        bail!(
+            "REFUSING live hip3_cross_dex: env '{env_var}' (Hyperliquid trading account address) is empty"
+        );
+    }
+    raw.parse::<Address>().with_context(|| {
+        format!("REFUSING live hip3_cross_dex: env '{env_var}' is not a valid 0x account address")
+    })
+}
+
+/// Discovers asset ids / `szDecimals` from `info_url` and builds the live Hyperliquid executor
+/// for `account`, querying the same `info_url` for its emergency-cancel `openOrders`.
+async fn build_hip3_live_executor(
+    cfg: &Hip3CrossDexConfig,
+    signer: Arc<LocalEvmSigner>,
+    account: Address,
+    info_url: &str,
+    clock: MonotonicClock,
+) -> Result<Arc<LiveHyperliquidExecutor>> {
+    let HlAssetMeta {
+        asset_ids,
+        sz_decimals,
+    } = discover_hyperliquid_assets(info_url, &cfg.dexes, false).await?;
+    let hl_cfg = LiveHyperliquidConfig {
+        exchange_url: HYPERLIQUID_MAINNET_EXCHANGE_URL.to_string(),
+        info_url: info_url.to_string(),
+        is_mainnet: true,
+        account_address: Some(account),
+        asset_ids,
+        sz_decimals,
+        ..LiveHyperliquidConfig::default()
+    };
+    Ok(Arc::new(
+        LiveHyperliquidExecutor::new(hl_cfg, signer, clock)
+            .map_err(|e| anyhow::anyhow!("LiveHyperliquidExecutor init failed: {e}"))?,
+    ))
 }
 
 async fn process_event_step<E: DefiExecutor>(
@@ -2059,6 +2119,129 @@ mod tests {
         };
         let err2 = run_live(missing_key).await.unwrap_err();
         assert!(err2.to_string().contains("MM_DEFI_TEST_UNSET_KEY_XYZ"));
+    }
+
+    fn hip3_run_args(config: PathBuf, http: Vec<String>) -> DefiRunArgs {
+        DefiRunArgs {
+            strategy: "hip3_cross_dex".into(),
+            config,
+            risk_config: example_risk_path(),
+            signer_key_env: "MM_DEFI_TEST_UNSET_KEY_XYZ".into(),
+            hl_agent_key_env: None,
+            expected_wallet: None,
+            http,
+            ws: Vec::new(),
+            poll_ms: 1_000,
+            seconds: Some(1),
+            allow_loss_cap_above_40: false,
+            i_accept_live_risk: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn live_hip3_refuses_to_start_without_the_trading_account_address() {
+        let dir = std::env::temp_dir().join(format!("mm-cli-hip3-acct-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("hip3.yaml");
+        std::fs::write(
+            &config,
+            "agent_key_env: MM_DEFI_TEST_UNSET_HL_AGENT_XYZ\nmain_address_env: MM_DEFI_TEST_UNSET_HL_ACCOUNT_XYZ\n",
+        )
+        .unwrap();
+        let args = hip3_run_args(config, Vec::new());
+        let limits = DefiRiskLimits::from_yaml_file(&example_risk_path()).unwrap();
+
+        let err = match prepare_live_wiring(
+            StrategyId::Hip3CrossDex,
+            &args,
+            &limits,
+            None,
+            MonotonicClock::new(),
+        )
+        .await
+        {
+            Ok(_) => panic!("live hip3 must not start without the trading account address"),
+            Err(err) => format!("{err:#}"),
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(err.contains("MM_DEFI_TEST_UNSET_HL_ACCOUNT_XYZ"), "{err}");
+        assert!(err.contains("HL_ACCOUNT_ADDRESS"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn live_hip3_executor_queries_the_trading_account_on_the_configured_info_host() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("perpDexs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                null,
+                { "name": "xyz" }
+            ])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains(r#""meta""#))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "universe": [ { "name": "xyz:NVDA", "szDecimals": 2, "maxLeverage": 10 } ]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("openOrders"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .mount(&server)
+            .await;
+
+        let cfg = Hip3CrossDexConfig {
+            dexes: vec!["xyz".into()],
+            ..Hip3CrossDexConfig::default()
+        };
+        let signer = Arc::new(LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap());
+        let info_url = format!("{}/info", server.uri());
+        let exec =
+            build_hip3_live_executor(&cfg, signer, TEST_ADDR_1, &info_url, MonotonicClock::new())
+                .await
+                .unwrap();
+
+        // The kill-switch path reaches the configured `--http` info host for the trading account
+        // (never the API agent signer, never a hard-coded default host).
+        exec.emergency_cancel_pending(ChainId::HyperEvm)
+            .await
+            .expect("account configured and no open orders: emergency cancel succeeds");
+        let open_orders: Vec<serde_json::Value> = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter_map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).ok())
+            .filter(|body| body["type"] == "openOrders")
+            .collect();
+        assert_eq!(open_orders.len(), 1, "{open_orders:?}");
+        assert_eq!(open_orders[0]["user"], format!("{TEST_ADDR_1:#x}"));
+        assert_eq!(open_orders[0]["dex"], "xyz");
+    }
+
+    #[test]
+    fn a_halted_live_run_returns_the_risk_halt_exit_even_after_a_step_failure() {
+        let halted = live_run_result(
+            Some("daily loss reached cap".into()),
+            Some(anyhow::anyhow!("poll_outcomes failed")),
+        )
+        .unwrap_err();
+        assert!(
+            halted.downcast_ref::<crate::RiskHaltExit>().is_some(),
+            "{halted:#}"
+        );
+
+        let failed =
+            live_run_result(None, Some(anyhow::anyhow!("poll_outcomes failed"))).unwrap_err();
+        assert!(failed.downcast_ref::<crate::RiskHaltExit>().is_none());
+        assert!(format!("{failed:#}").contains("poll_outcomes failed"));
+
+        live_run_result(None, None).unwrap();
     }
 
     #[tokio::test]

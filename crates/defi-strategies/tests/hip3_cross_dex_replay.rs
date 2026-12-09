@@ -344,9 +344,14 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
     let topup_total_e8: i128 = hl_actions
         .iter()
         .filter_map(|a| match a {
-            HyperliquidActionKind::UpdateIsolatedMargin { coin, delta_usd_e8, .. }
-                if coin == "io:NVDA" =>
-            {
+            HyperliquidActionKind::UpdateIsolatedMargin {
+                coin,
+                is_long,
+                delta_usd_e8,
+                ..
+            } if coin == "io:NVDA" => {
+                // The short io:NVDA leg must be topped up as a short (`isBuy: false`).
+                assert!(!is_long, "io:NVDA short-leg top-up carried is_long = true");
                 Some(delta_usd_e8.0)
             }
             _ => None,
@@ -589,7 +594,7 @@ fn eip712_phantom_agent_signs_strategy_emitted_intents_deterministically() {
                 _ => hip3_asset_id(1, 0).unwrap(),
             },
         };
-        let wire = HlExchangeAction::from_core_action(&hl_act.action, asset_id, false).unwrap();
+        let wire = HlExchangeAction::from_core_action(&hl_act.action, asset_id).unwrap();
         let s1 = sign_l1_action(&signer, &wire, None, base_nonce + idx as u64, None, true).unwrap();
         let s2 = sign_l1_action(&signer, &wire, None, base_nonce + idx as u64, None, true).unwrap();
         assert_eq!(s1, s2, "EIP-712 phantom-agent signature must be deterministic");
@@ -1651,6 +1656,7 @@ fn external_clearinghouse_margin_state_event_triggers_automated_topup() {
     let upd = Hip3MarginStateUpdate {
         dex: "io".to_string(),
         coin: "io:NVDA".to_string(),
+        is_long: false,
         equity_usd_e8: 20_000_000_000,   // $200
         notional_usd_e8: 100_000_000_000, // $1,000
     };
@@ -1677,8 +1683,9 @@ fn external_clearinghouse_margin_state_event_triggers_automated_topup() {
         DefiIntent::HyperliquidAction(a)
             if matches!(
                 &a.action,
-                HyperliquidActionKind::UpdateIsolatedMargin { dex, coin, delta_usd_e8 }
-                if dex == "io" && coin == "io:NVDA" && *delta_usd_e8 == UsdE8::from_dollars(200)
+                HyperliquidActionKind::UpdateIsolatedMargin { dex, coin, is_long, delta_usd_e8 }
+                if dex == "io" && coin == "io:NVDA" && !*is_long
+                    && *delta_usd_e8 == UsdE8::from_dollars(200)
             )
     ));
     assert_eq!(

@@ -4,16 +4,25 @@
 //! - the trade size sign decides the fill side;
 //! - an unparseable fee is counted and blocks new orders instead of silently becoming `0`;
 //! - the private WS reconnects after the venue drops it;
-//! - the default REST host is the futures-dedicated `fx-api.gateio.ws`.
+//! - the default REST host is the futures-dedicated `fx-api.gateio.ws`;
+//! - orders the venue finishes (IOC remainder killed in the placement reply, venue-side cancel on
+//!   `futures.orders`) get terminal reports, so the risk guard releases their exposure;
+//! - a cancel only succeeds when the venue confirms every order;
+//! - no order is sent on a socket before its login and subscriptions completed.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use mm_core::{
-    ClientOrderId, ExecutionGateway, GatewayError, MonotonicClock, OrderIntent, OrderStatus, Price,
-    Qty, SCALE, Side, SymbolRegistry, TimeInForce, VenueId,
+    CancelRequest, ClientOrderId, ExecutionGateway, GatewayError, MonotonicClock, OrderIntent,
+    OrderStatus, Price, Qty, SCALE, Side, SymbolRegistry, TimeInForce, VenueId,
 };
-use mm_execution::{GATE_DEFAULT_REST_BASE, GateConfig, GateCredentials, GateExecutionGateway};
+use mm_execution::{
+    GATE_DEFAULT_REST_BASE, GateConfig, GateCredentials, GateExecutionGateway, RiskGuardedGateway,
+};
+use mm_risk::{HaltPolicy, HardRiskGuard, RiskLimits};
+use parking_lot::Mutex;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{WebSocketStream, accept_async};
@@ -55,6 +64,10 @@ async fn push_trade(
 }
 
 fn order(cid: u64, side: Side, qty_e8: i64) -> OrderIntent {
+    order_tif(cid, side, qty_e8, TimeInForce::PostOnly)
+}
+
+fn order_tif(cid: u64, side: Side, qty_e8: i64, tif: TimeInForce) -> OrderIntent {
     OrderIntent {
         client_order_id: ClientOrderId(cid),
         venue: VenueId::GateFutures,
@@ -62,7 +75,7 @@ fn order(cid: u64, side: Side, qty_e8: i64) -> OrderIntent {
         side,
         price: Price::from_raw(95_000 * SCALE),
         qty: Qty::from_raw(qty_e8),
-        tif: TimeInForce::PostOnly,
+        tif,
         reduce_only: false,
         created_mono_ns: 1,
     }
@@ -185,6 +198,13 @@ async fn partial_fills_accumulate_signed_sides_and_bad_fees_block_new_orders() {
         matches!(&blocked, Err(GatewayError::Rejected(msg)) if msg.contains("fee accounting degraded")),
         "{blocked:?}"
     );
+    // Once the queued reports are delivered, the degraded fee accounting surfaces as an
+    // `Internal` error on every poll (a risk wrapper halts on it) instead of staying silent.
+    let degraded = gw.poll_reports().await;
+    assert!(
+        matches!(&degraded, Err(GatewayError::Internal(msg)) if msg.contains("fee accounting degraded")),
+        "{degraded:?}"
+    );
 
     drop(gw);
     server.abort();
@@ -254,4 +274,222 @@ async fn private_ws_reconnects_and_resubscribes_after_the_venue_drops_it() {
         resubscribed,
         "reconnected socket must resubscribe futures.usertrades"
     );
+}
+
+fn guard_limits() -> RiskLimits {
+    RiskLimits {
+        max_order_notional_e8: 2_000 * SCALE as i128,
+        max_symbol_position_notional_e8: 5_000 * SCALE as i128,
+        max_portfolio_gross_notional_e8: 10_000 * SCALE as i128,
+        max_portfolio_net_notional_e8: 10_000 * SCALE as i128,
+        max_daily_loss_e8: 35 * SCALE,
+        max_orders_per_window: 100,
+        rate_window_ns: 1_000_000_000,
+        max_price_deviation_bps: 100,
+        max_market_data_age_ns: 60_000_000_000,
+        heartbeat_timeout_ns: 60_000_000_000,
+        halt_policy: HaltPolicy::RejectAll,
+    }
+}
+
+#[tokio::test]
+async fn venue_finished_orders_release_reserved_exposure_in_the_risk_guard() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (push_tx, mut push_rx) = tokio::sync::mpsc::channel::<String>(4);
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        let mut saw_orders_subscribe = false;
+        let mut batches = 0;
+        loop {
+            tokio::select! {
+                frame = ws.next() => {
+                    let Some(Ok(Message::Text(txt))) = frame else { break };
+                    if txt.contains("futures.login") {
+                        reply_ok(&mut ws, &txt, r#"{"uid":"424242"}"#).await;
+                    } else if txt.contains(r#""channel":"futures.orders""#) {
+                        saw_orders_subscribe = true;
+                    } else if txt.contains("futures.order_batch_place") {
+                        batches += 1;
+                        let result = match batches {
+                            // IOC killed by the venue with nothing filled.
+                            1 => r#"[{"id":9201,"text":"t-70","succeeded":true,"status":"finished","size":10,"left":10,"finish_as":"ioc"}]"#,
+                            // IOC filled 4 of 10, remainder killed.
+                            2 => r#"[{"id":9202,"text":"t-71","succeeded":true,"status":"finished","size":10,"left":6,"finish_as":"ioc"}]"#,
+                            // Resting maker order.
+                            _ => r#"[{"id":9203,"text":"t-72","succeeded":true,"status":"open","size":10,"left":10}]"#,
+                        };
+                        reply_ok(&mut ws, &txt, result).await;
+                        if batches == 2 {
+                            push_trade(&mut ws, 71, 4, "95000", "0.0019").await;
+                        }
+                    }
+                }
+                Some(frame) = push_rx.recv() => {
+                    ws.send(Message::Text(frame.into())).await.unwrap();
+                }
+            }
+        }
+        saw_orders_subscribe
+    });
+
+    let gw = gateway(addr);
+    gw.connect().await.unwrap();
+    let btc = SymbolRegistry::with_defaults().get("BTC-USDT").unwrap();
+    let guard = Arc::new(Mutex::new(HardRiskGuard::try_new(guard_limits()).unwrap()));
+    let guarded = RiskGuardedGateway::new(gw, Arc::clone(&guard), MonotonicClock::new());
+    guarded.update_reference_mid(VenueId::GateFutures, btc, Price::from_raw(95_000 * SCALE));
+
+    // 1. IOC finished in the placement reply with nothing filled: terminal at once.
+    guarded
+        .submit(&[order_tif(70, Side::Bid, SCALE / 100, TimeInForce::Ioc)])
+        .await
+        .unwrap();
+    let reports = guarded.poll_reports().await.unwrap();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports[0].status, OrderStatus::Canceled);
+    assert!(guard.lock().open_order(ClientOrderId(70)).is_none());
+
+    // 2. IOC partially filled: the terminal report carries the partial fill into the position.
+    guarded
+        .submit(&[order_tif(71, Side::Bid, SCALE / 100, TimeInForce::Ioc)])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let reports = guarded.poll_reports().await.unwrap();
+    let terminal = reports
+        .iter()
+        .find(|r| r.status.is_terminal())
+        .expect("partially filled IOC must end with a terminal report");
+    assert_eq!(terminal.status, OrderStatus::Canceled);
+    assert_eq!(terminal.filled_qty, Qty::from_raw(4 * SCALE / 1000));
+    assert!(guard.lock().open_order(ClientOrderId(71)).is_none());
+    assert_eq!(
+        guard
+            .lock()
+            .ledger()
+            .position(VenueId::GateFutures, btc)
+            .unwrap()
+            .qty_e8,
+        (4 * SCALE / 1000) as i128
+    );
+
+    // 3. A resting order the venue later cancels on its own (STP, liquidation, maintenance).
+    guarded
+        .submit(&[order(72, Side::Bid, SCALE / 100)])
+        .await
+        .unwrap();
+    assert!(guard.lock().open_order(ClientOrderId(72)).is_some());
+    push_tx
+        .send(r#"{"channel":"futures.orders","event":"update","result":[{"id":9203,"text":"t-72","contract":"BTC_USDT","status":"finished","size":10,"left":10,"finish_as":"cancelled"}]}"#.to_string())
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let reports = guarded.poll_reports().await.unwrap();
+    assert!(
+        reports
+            .iter()
+            .any(|r| r.client_order_id == ClientOrderId(72) && r.status == OrderStatus::Canceled),
+        "{reports:?}"
+    );
+    assert!(guard.lock().open_order(ClientOrderId(72)).is_none());
+    assert_eq!(guard.lock().open_order_count(), 0);
+
+    drop(guarded);
+    let saw_orders_subscribe = tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        saw_orders_subscribe,
+        "gateway must subscribe futures.orders"
+    );
+}
+
+#[tokio::test]
+async fn cancel_succeeds_only_when_the_venue_confirms_every_order() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        let mut cancels = 0;
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("futures.login") {
+                reply_ok(&mut ws, &txt, r#"{"uid":"424242"}"#).await;
+            } else if txt.contains("futures.order_cancel_ids") {
+                cancels += 1;
+                let result = if cancels == 1 {
+                    r#"[{"id":"t-80","succeeded":true},{"id":"t-81","succeeded":false,"message":"ORDER_NOT_FOUND"}]"#
+                } else {
+                    r#"[{"id":"t-80","succeeded":true},{"id":"t-81","succeeded":true}]"#
+                };
+                reply_ok(&mut ws, &txt, result).await;
+            }
+        }
+    });
+
+    let gw = gateway(addr);
+    gw.connect().await.unwrap();
+    let btc = SymbolRegistry::with_defaults().get("BTC-USDT").unwrap();
+    let cancels = [80, 81].map(|cid| CancelRequest {
+        client_order_id: ClientOrderId(cid),
+        venue: VenueId::GateFutures,
+        symbol: btc,
+    });
+
+    // A transport-level 200 is not a cancel: one unconfirmed order fails the call.
+    let partial = gw.cancel(&cancels).await;
+    assert!(
+        matches!(&partial, Err(GatewayError::Rejected(msg)) if msg.contains("t-81") && msg.contains("ORDER_NOT_FOUND")),
+        "{partial:?}"
+    );
+    gw.cancel(&cancels).await.unwrap();
+
+    drop(gw);
+    server.abort();
+}
+
+#[tokio::test]
+async fn no_order_is_sent_before_login_and_subscriptions_complete() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        let mut logged_in = false;
+        let mut orders_before_login = 0;
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("futures.login") {
+                // A slow login: the gateway must not use the socket meanwhile.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                reply_ok(&mut ws, &txt, r#"{"uid":"424242"}"#).await;
+                logged_in = true;
+            } else if txt.contains("futures.order_batch_place") && !logged_in {
+                orders_before_login += 1;
+            }
+        }
+        orders_before_login
+    });
+
+    let gw = Arc::new(gateway(addr));
+    let connecting = tokio::spawn({
+        let gw = Arc::clone(&gw);
+        async move { gw.connect().await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let early = gw.submit(&[order(90, Side::Bid, SCALE / 100)]).await;
+    assert!(
+        matches!(&early, Err(GatewayError::Connection(_))),
+        "a submit during login must fail as not connected, got {early:?}"
+    );
+    connecting.await.unwrap().unwrap();
+
+    drop(gw);
+    let orders_before_login = tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(orders_before_login, 0);
 }

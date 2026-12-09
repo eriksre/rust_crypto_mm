@@ -112,12 +112,19 @@ fn cumulative_loss_and_halt_latch_survive_process_restarts() {
     assert_eq!(latch.state().cumulative_realized_pnl_e8, -34 * USD);
     assert_eq!(latch.state().cumulative_fees_e8, USD);
 
-    // The atomic write leaves no temp file behind.
-    let names: Vec<String> = std::fs::read_dir(tmp.path())
+    // The atomic write leaves no temp file behind (only the state file and its advisory lock).
+    let mut names: Vec<String> = std::fs::read_dir(tmp.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, vec!["exp_exp-restart-01.risk.json".to_string()]);
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            "exp_exp-restart-01.risk.json".to_string(),
+            "exp_exp-restart-01.risk.json.lock".to_string()
+        ]
+    );
 
     // A new experiment id (new sign-off) gets a fresh budget in its own file.
     let fresh = ExperimentRiskLatch::open(latch_cfg(tmp.path(), "exp-restart-02")).unwrap();
@@ -344,4 +351,125 @@ fn prior_run_losses_count_toward_the_pre_trade_loss_kill_switch() {
         "{decision:?}"
     );
     assert!(guard.is_halted());
+}
+
+#[test]
+fn a_second_engine_cannot_open_an_experiment_another_process_owns() {
+    let tmp = TempDir::new("lock");
+    let cfg = latch_cfg(tmp.path(), "exp-lock-01");
+    let owner = ExperimentRiskLatch::open(cfg.clone()).unwrap();
+
+    // A second open (a separate file description, exactly like another process) is refused
+    // loudly instead of racing the owner's writes.
+    match ExperimentRiskLatch::open(cfg.clone()) {
+        Err(ExperimentLatchError::Locked { lock_path }) => {
+            assert!(
+                lock_path.ends_with("exp_exp-lock-01.risk.json.lock"),
+                "{lock_path}"
+            );
+        }
+        other => panic!("concurrent open must fail with Locked, got {other:?}"),
+    }
+
+    // The owner exiting (or crashing) releases the lock.
+    drop(owner);
+    ExperimentRiskLatch::open(cfg).unwrap();
+}
+
+#[test]
+fn a_state_file_with_a_non_positive_start_equity_is_corrupt() {
+    let tmp = TempDir::new("baseline");
+    let cfg = latch_cfg(tmp.path(), "exp-baseline-01");
+    drop(ExperimentRiskLatch::open(cfg.clone()).unwrap());
+    let text = std::fs::read_to_string(&cfg.state_path).unwrap();
+    let mut state: serde_json::Value = serde_json::from_str(&text).unwrap();
+    state["start_equity_e8"] = serde_json::json!(0);
+    std::fs::write(&cfg.state_path, state.to_string()).unwrap();
+
+    // A zero baseline would make every equity reading look like a gain; never trade on it.
+    assert!(matches!(
+        ExperimentRiskLatch::open(cfg),
+        Err(ExperimentLatchError::Corrupt { .. })
+    ));
+}
+
+#[test]
+fn ledger_and_equity_are_recorded_together_in_one_persisted_snapshot() {
+    let tmp = TempDir::new("combined");
+    let cfg = latch_cfg(tmp.path(), "exp-combined-01");
+    let mut latch = ExperimentRiskLatch::open(cfg.clone()).unwrap();
+
+    // Ledger -$10 realized, -$1 fees; venue equity down $20: the venue is authoritative.
+    let status = latch
+        .record_pnl_and_equity(-10 * USD, USD, 0, Some(980 * USD))
+        .unwrap();
+    assert_eq!(
+        status,
+        ExperimentLatchStatus::Trading {
+            effective_loss_e8: 20 * USD
+        }
+    );
+    drop(latch);
+    let reopened = ExperimentRiskLatch::open(cfg.clone()).unwrap();
+    assert_eq!(reopened.state().cumulative_realized_pnl_e8, -10 * USD);
+    assert_eq!(reopened.state().cumulative_fees_e8, USD);
+    assert_eq!(reopened.state().latest_equity_e8, Some(980 * USD));
+    drop(reopened);
+
+    // A ledger-only update keeps the last equity reading; a breach in either source halts.
+    let mut latch = ExperimentRiskLatch::open(cfg).unwrap();
+    let status = latch
+        .record_pnl_and_equity(-10 * USD, USD, 0, Some(965 * USD))
+        .unwrap();
+    assert!(status.is_halted(), "{status:?}");
+}
+
+#[test]
+fn guard_and_latch_both_halt_at_exactly_the_35_dollar_cap() {
+    // Buy 1 @ $100, sell 1 @ $65: exactly -$35.00 realized.
+    let mut guard = guard_with_mid(100);
+    for (side, px) in [(Side::Bid, 100), (Side::Ask, 65)] {
+        guard.on_fill(&Fill {
+            client_order_id: ClientOrderId(1),
+            exchange_order_id: None,
+            venue: VenueId::GateFutures,
+            symbol: SymbolId(0),
+            side,
+            price: Price::from_raw(px * SCALE),
+            qty: Qty::from_raw(SCALE),
+            fee_e8: 0,
+            is_maker: true,
+            fill_wall_ns: 1,
+        });
+    }
+    assert_eq!(guard.ledger().total_net_pnl_e8(), -35 * USD);
+    assert!(
+        guard.check_loss_kill_switch(),
+        "a loss equal to the cap must halt"
+    );
+    assert!(guard.is_halted());
+
+    // The pre-trade path agrees on the same boundary.
+    let mut fresh = guard_with_mid(100);
+    fresh.carry_prior_session_pnl(-35 * USD);
+    let decision = fresh.check_batch(&[bid(2, 100, 1)], SEC_NS);
+    assert!(
+        matches!(
+            decision,
+            DetailedRiskDecision::Reject {
+                violation: DetailedRiskViolation::DailyLossKillSwitch { .. },
+                ..
+            }
+        ),
+        "{decision:?}"
+    );
+
+    let tmp = TempDir::new("boundary");
+    let mut latch = ExperimentRiskLatch::open(latch_cfg(tmp.path(), "exp-boundary-01")).unwrap();
+    assert!(
+        latch
+            .record_ledger_pnl(-35 * USD, 0, 0)
+            .unwrap()
+            .is_halted()
+    );
 }

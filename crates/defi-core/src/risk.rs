@@ -1291,14 +1291,16 @@ impl DefiRiskGuard {
 
     /// Applies a terminal transaction outcome to pending nonces, gas burn, consecutive reverts,
     /// daily PnL, and open inventory. Latches `HALT` if Gate 8 limits are breached.
+    ///
+    /// Money is booked from the outcome's amounts whatever its status: a `Rejected` outcome can
+    /// still carry a partial fill (e.g. a Hyperliquid IOC that filled 1.5 of 4) whose fee, PnL and
+    /// released inventory are real. Only nonce and revert-streak bookkeeping depend on status.
     pub fn record_tx_outcome(&mut self, outcome: &TxOutcome) {
-        // Rejected intents never acquired an on-chain nonce or burned gas.
-        if matches!(outcome.status, TxStatus::Rejected { .. }) {
-            return;
-        }
-        // Only EVM chain outcomes release EVM pending nonces; Hyperliquid/CEX outcomes
-        // never corrupt EVM chain nonce counters.
-        if let Some(chain) = outcome.venue.evm_chain()
+        let rejected = matches!(outcome.status, TxStatus::Rejected { .. });
+        // Rejected intents never acquired an on-chain nonce. Only EVM chain outcomes release EVM
+        // pending nonces; Hyperliquid/CEX outcomes never corrupt EVM chain nonce counters.
+        if !rejected
+            && let Some(chain) = outcome.venue.evm_chain()
             && let Some(cnt) = self.pending_nonces.get_mut(&chain)
         {
             *cnt = cnt.saturating_sub(1);
@@ -1534,7 +1536,13 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
             }
         }
         for chain in cancel_chains {
-            let _ = self.inner.emergency_cancel_pending(chain).await;
+            if let Err(err) = self.inner.emergency_cancel_pending(chain).await {
+                error!(
+                    chain = %chain,
+                    error = %err,
+                    "emergency_cancel_pending after an outcome-triggered HALT FAILED; orders may still rest on the venue"
+                );
+            }
         }
         Ok(outcomes)
     }

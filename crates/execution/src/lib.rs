@@ -9,10 +9,10 @@ pub use gate::{
     GateContractMeta, GateCredentials, GateExecutionGateway, GateOrderParam, GateRestOpenOrder,
     GateRestPosition, GateWsErrorDetail, GateWsIncomingFrame, base_qty_to_gate_contracts,
     build_gate_cancel_ids_payload, build_gate_login_payload, build_gate_order_batch_payload,
-    build_gate_usertrades_subscribe_payload, format_gate_client_order_id, gate_tif_str,
-    hmac_sha512_hex, is_gate_post_only_reject, parse_gate_client_order_id, sha512_hex,
-    sign_gate_rest, sign_gate_ws_login, sign_gate_ws_order, sign_gate_ws_subscribe,
-    symbol_to_gate_contract, validate_gate_ws_response,
+    build_gate_orders_subscribe_payload, build_gate_usertrades_subscribe_payload,
+    format_gate_client_order_id, gate_tif_str, hmac_sha512_hex, is_gate_post_only_reject,
+    parse_gate_client_order_id, sha512_hex, sign_gate_rest, sign_gate_ws_login, sign_gate_ws_order,
+    sign_gate_ws_subscribe, symbol_to_gate_contract, validate_gate_ws_response,
 };
 pub use guarded::RiskGuardedGateway;
 pub use lighter::{

@@ -39,6 +39,13 @@ pub const LIGHTER_RATE_LIMIT_CODE: i64 = 23_000;
 
 const LIGHTER_GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 const LIGHTER_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
+/// Two missed 20 s heartbeats plus slack: a socket silent this long is treated as dead.
+const LIGHTER_READ_IDLE_TIMEOUT: Duration =
+    Duration::from_secs(2 * LIGHTER_HEARTBEAT_INTERVAL.as_secs() + 10);
+/// `sendtxbatch` acceptance is not execution: after a kill-switch `cancel_all`, re-query active
+/// orders this many times (spaced by the delay) before reporting the market clear.
+const LIGHTER_CANCEL_ALL_VERIFY_ATTEMPTS: u32 = 5;
+const LIGHTER_CANCEL_ALL_VERIFY_DELAY: Duration = Duration::from_millis(100);
 const LIGHTER_AUTH_TOKEN_TTL_SECS: i64 = 600;
 /// Default re-subscription cadence with a fresh auth token (well inside the 600s TTL).
 const LIGHTER_DEFAULT_AUTH_REFRESH: Duration = Duration::from_secs(300);
@@ -1450,11 +1457,26 @@ struct PendingBatchMeta {
     reply: oneshot::Sender<Result<(), GatewayError>>,
 }
 
+/// What a signed transaction awaiting its `account_tx` outcome does to its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LighterTxKind {
+    CreateOrder,
+    CancelOrder,
+}
+
+/// A sent transaction awaiting its `account_tx` outcome.
+#[derive(Debug, Clone, Copy)]
+struct PendingTx {
+    cid: ClientOrderId,
+    symbol: SymbolId,
+    kind: LighterTxKind,
+}
+
 #[derive(Default)]
 struct LighterSharedState {
     outbound_tx: Option<mpsc::Sender<String>>,
     pending_batches: HashMap<String, PendingBatchMeta>,
-    pending_tx_hashes: HashMap<String, (ClientOrderId, SymbolId)>,
+    pending_tx_hashes: HashMap<String, PendingTx>,
     order_index_by_cid: HashMap<ClientOrderId, (i64, u64)>,
     order_index_fifo: VecDeque<(ClientOrderId, u64)>,
     order_index_seq: u64,
@@ -1464,6 +1486,8 @@ struct LighterSharedState {
     markets: HashMap<SymbolId, LighterMarketMeta>,
     reports: VecDeque<ExecutionReport>,
     order_parse_errors: u64,
+    failed_cancel_txs: u64,
+    dropped_reports: u64,
     ws_reconnects: u64,
     auth_refreshes: u64,
     supervisor_running: bool,
@@ -1564,6 +1588,17 @@ impl LighterExecutionGateway {
     }
 
     /// `account_orders` entries dropped because they did not match the documented schema.
+    /// Cancel transactions that failed on-chain (`account_tx` app error): their orders may still
+    /// be resting and stay cancellable.
+    pub fn failed_cancel_txs(&self) -> u64 {
+        self.state.lock().failed_cancel_txs
+    }
+
+    /// Execution reports dropped (oldest first) because nobody drained `poll_reports()`.
+    pub fn dropped_reports(&self) -> u64 {
+        self.state.lock().dropped_reports
+    }
+
     pub fn order_parse_errors(&self) -> u64 {
         self.state.lock().order_parse_errors
     }
@@ -1686,13 +1721,28 @@ impl LighterExecutionGateway {
                         client_order_index,
                     } => {
                         let mapped = st.pending_tx_hashes.remove(&tx_hash);
+                        if let Some(PendingTx {
+                            kind: LighterTxKind::CancelOrder,
+                            cid,
+                            ..
+                        }) = mapped
+                        {
+                            // The terminal `canceled` status arrives on `account_orders`.
+                            debug!(venue = "lighter", client_order_id = %cid, tx_hash = %tx_hash, "Lighter cancel tx executed");
+                            continue;
+                        }
                         let cid = mapped
-                            .map(|(c, _)| c)
+                            .map(|p| p.cid)
                             .or_else(|| client_order_index.map(|u| ClientOrderId(u as u64)));
                         if let (Some(c), Some(oi)) = (cid, exchange_order_index) {
                             insert_order_index(&mut st, c, oi);
                         }
-                        if let Some((c, sym)) = mapped {
+                        if let Some(PendingTx {
+                            cid: c,
+                            symbol: sym,
+                            ..
+                        }) = mapped
+                        {
                             push_report(
                                 &mut st,
                                 ExecutionReport {
@@ -1716,7 +1766,30 @@ impl LighterExecutionGateway {
                         if is_lighter_quota_error(None, &error) {
                             rate_limiter.penalize_quota(quota_cooldown_ns, now_mono_ns);
                         }
-                        if let Some((cid, sym)) = st.pending_tx_hashes.remove(&tx_hash) {
+                        let mapped = st.pending_tx_hashes.remove(&tx_hash);
+                        if let Some(PendingTx {
+                            kind: LighterTxKind::CancelOrder,
+                            cid,
+                            ..
+                        }) = mapped
+                        {
+                            // A failed cancel leaves the order resting: never report it terminal
+                            // (that would release its exposure and forget its order index).
+                            st.failed_cancel_txs = st.failed_cancel_txs.saturating_add(1);
+                            error!(
+                                venue = "lighter",
+                                client_order_id = %cid,
+                                tx_hash = %tx_hash,
+                                error = %error,
+                                failed_cancel_txs = st.failed_cancel_txs,
+                                "Lighter cancel tx FAILED on-chain; the order may still be resting"
+                            );
+                            continue;
+                        }
+                        if let Some(PendingTx {
+                            cid, symbol: sym, ..
+                        }) = mapped
+                        {
                             push_report(
                                 &mut st,
                                 ExecutionReport {
@@ -1753,7 +1826,7 @@ impl LighterExecutionGateway {
         &self,
         batch_id: String,
         msg: &LighterSendTxBatchMsg,
-        tx_tracking: &[(String, ClientOrderId, SymbolId)],
+        tx_tracking: &[(String, PendingTx)],
     ) -> Result<(), GatewayError> {
         let wire = serde_json::to_string(msg)
             .map_err(|e| GatewayError::Internal(format!("serialize Lighter sendtxbatch: {e}")))?;
@@ -1768,9 +1841,9 @@ impl LighterExecutionGateway {
             };
             st.pending_batches
                 .insert(batch_id.clone(), PendingBatchMeta { reply: reply_tx });
-            for (hash, cid, sym) in tx_tracking {
+            for (hash, pending) in tx_tracking {
                 if !hash.is_empty() {
-                    st.pending_tx_hashes.insert(hash.clone(), (*cid, *sym));
+                    st.pending_tx_hashes.insert(hash.clone(), *pending);
                 }
             }
             tx
@@ -1779,7 +1852,7 @@ impl LighterExecutionGateway {
         if let Err(err) = outbound.send(wire).await {
             let mut st = self.state.lock();
             st.pending_batches.remove(&batch_id);
-            for (hash, _, _) in tx_tracking {
+            for (hash, _) in tx_tracking {
                 if !hash.is_empty() {
                     st.pending_tx_hashes.remove(hash);
                 }
@@ -1793,7 +1866,7 @@ impl LighterExecutionGateway {
             Ok(Ok(res)) => {
                 if res.is_err() {
                     let mut st = self.state.lock();
-                    for (hash, _, _) in tx_tracking {
+                    for (hash, _) in tx_tracking {
                         if !hash.is_empty() {
                             st.pending_tx_hashes.remove(hash);
                         }
@@ -1805,7 +1878,7 @@ impl LighterExecutionGateway {
                 {
                     let mut st = self.state.lock();
                     st.pending_batches.remove(&batch_id);
-                    for (hash, _, _) in tx_tracking {
+                    for (hash, _) in tx_tracking {
                         if !hash.is_empty() {
                             st.pending_tx_hashes.remove(hash);
                         }
@@ -1820,7 +1893,7 @@ impl LighterExecutionGateway {
                 {
                     let mut st = self.state.lock();
                     st.pending_batches.remove(&batch_id);
-                    for (hash, _, _) in tx_tracking {
+                    for (hash, _) in tx_tracking {
                         if !hash.is_empty() {
                             st.pending_tx_hashes.remove(hash);
                         }
@@ -1998,6 +2071,32 @@ impl LighterExecutionGateway {
             .unwrap_or_else(|| GatewayError::Internal("Lighter REST retry exhausted".into())))
     }
 
+    /// Confirms on the venue that `market_id` has no active orders left. An accepted
+    /// `sendtxbatch` only means the cancels were queued (they can still fail on-chain), so the
+    /// kill-switch must not treat the market as clear before this passes; it keeps retrying.
+    async fn verify_no_active_orders(&self, market_id: u8) -> Result<(), GatewayError> {
+        let mut remaining = 0usize;
+        for attempt in 0..LIGHTER_CANCEL_ALL_VERIFY_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(LIGHTER_CANCEL_ALL_VERIFY_DELAY).await;
+            }
+            let active = self.reconcile_active_orders(market_id).await?;
+            if active.is_empty() {
+                return Ok(());
+            }
+            remaining = active.len();
+        }
+        error!(
+            venue = "lighter",
+            market_id,
+            remaining,
+            "Lighter cancel_all accepted but orders are still active; reporting failure so the kill-switch retries"
+        );
+        Err(GatewayError::Timeout(format!(
+            "Lighter cancel_all on market {market_id}: {remaining} order(s) still active after the cancels were accepted"
+        )))
+    }
+
     /// Signs and dispatches resolved cancel tuples in exchange-safe chunks of at most
     /// [`LIGHTER_MAX_CANCEL_BATCH_SIZE`], committing nonces per confirmed chunk.
     async fn send_resolved_cancels(
@@ -2020,7 +2119,14 @@ impl LighterExecutionGateway {
                         nonce,
                     })
                     .await?;
-                tracking.push((signed.tx_hash.clone(), cid, sym));
+                tracking.push((
+                    signed.tx_hash.clone(),
+                    PendingTx {
+                        cid,
+                        symbol: sym,
+                        kind: LighterTxKind::CancelOrder,
+                    },
+                ));
                 signed_txs.push(signed);
             }
 
@@ -2039,8 +2145,17 @@ impl ExecutionGateway for LighterExecutionGateway {
         if intents.is_empty() {
             return Ok(Vec::new());
         }
-        // Validate TIF before spending rate-limit tokens or nonces.
+        // Validate TIF and client order ids before spending rate-limit tokens or nonces.
         for intent in intents {
+            let cid = intent.client_order_id.0;
+            if cid == 0 || cid > i64::MAX as u64 {
+                // Lighter's `client_order_index` is a positive i64: `0` means "none" (its
+                // account_orders updates could never be attributed) and larger ids would wrap.
+                return Err(GatewayError::InvalidRequest(format!(
+                    "client_order_id {cid} is outside Lighter's client_order_index range 1..={}",
+                    i64::MAX
+                )));
+            }
             lighter_tif_code(intent.tif).map_err(|err| {
                 GatewayError::InvalidRequest(format!(
                     "client_order_id {}: {err}",
@@ -2098,7 +2213,14 @@ impl ExecutionGateway for LighterExecutionGateway {
                 nonce,
             };
             let signed = self.signer.sign_create_order(sign_req).await?;
-            tracking.push((signed.tx_hash.clone(), intent.client_order_id, intent.symbol));
+            tracking.push((
+                signed.tx_hash.clone(),
+                PendingTx {
+                    cid: intent.client_order_id,
+                    symbol: intent.symbol,
+                    kind: LighterTxKind::CreateOrder,
+                },
+            ));
             signed_txs.push(signed);
         }
 
@@ -2200,7 +2322,8 @@ impl ExecutionGateway for LighterExecutionGateway {
             self.reconcile_nonce().await?;
         }
         // Emergency kill-switch cancel_all intentionally bypasses SendTxRateLimiter and chunks
-        // into exchange-safe batches so risk halts always clear resting orders.
+        // into exchange-safe batches so risk halts always clear resting orders. Success is only
+        // reported once the venue shows the market clear (see `verify_no_active_orders`).
         let resolved: Vec<(u8, i64, ClientOrderId, SymbolId)> = active
             .into_iter()
             .map(|o| {
@@ -2212,7 +2335,8 @@ impl ExecutionGateway for LighterExecutionGateway {
                 (market_id, o.order_index, cid, symbol)
             })
             .collect();
-        self.send_resolved_cancels(&resolved).await
+        self.send_resolved_cancels(&resolved).await?;
+        self.verify_no_active_orders(market_id).await
     }
 
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
@@ -2255,8 +2379,17 @@ fn push_report(state: &mut LighterSharedState, report: ExecutionReport) {
         state.order_index_by_cid.remove(&report.client_order_id);
         state.last_order_state.remove(&report.client_order_id);
     }
-    if state.reports.len() >= MAX_PENDING_REPORTS {
-        state.reports.pop_front();
+    if state.reports.len() >= MAX_PENDING_REPORTS
+        && let Some(dropped) = state.reports.pop_front()
+    {
+        state.dropped_reports = state.dropped_reports.saturating_add(1);
+        error!(
+            venue = "lighter",
+            client_order_id = %dropped.client_order_id,
+            status = ?dropped.status,
+            dropped_reports = state.dropped_reports,
+            "Lighter report queue full; dropped oldest ExecutionReport (poll_reports is not keeping up)"
+        );
     }
     state.reports.push_back(report);
 }
@@ -2340,16 +2473,28 @@ impl LighterWsSession {
             .map_err(|_| {
                 GatewayError::Timeout("Lighter WS greeting frame timed out after 5s".to_string())
             })?;
-        if greeting.is_none() {
-            return Err(GatewayError::Connection(
-                "Lighter WS closed before initial greeting".to_string(),
-            ));
+        match greeting {
+            Some(Ok(Message::Close(frame))) => {
+                return Err(GatewayError::Connection(format!(
+                    "Lighter WS closed by remote instead of greeting: {frame:?}"
+                )));
+            }
+            Some(Ok(_)) => {}
+            Some(Err(err)) => {
+                return Err(GatewayError::Connection(format!(
+                    "Lighter WS read error awaiting greeting: {err}"
+                )));
+            }
+            None => {
+                return Err(GatewayError::Connection(
+                    "Lighter WS closed before initial greeting".to_string(),
+                ));
+            }
         }
 
         let (mut ws_write, mut ws_read) = ws.split();
         let (tx, mut rx) = mpsc::channel::<String>(WS_OUTBOUND_QUEUE_CAP);
         let (closed_tx, closed_rx) = mpsc::channel::<String>(2);
-        self.state.lock().outbound_tx = Some(tx.clone());
 
         let writer_closed = closed_tx.clone();
         let writer = tokio::spawn(async move {
@@ -2393,7 +2538,14 @@ impl LighterWsSession {
         let pong_tx = tx.clone();
         let reader = tokio::spawn(async move {
             let reason = loop {
-                match ws_read.next().await {
+                let Ok(next) =
+                    tokio::time::timeout(LIGHTER_READ_IDLE_TIMEOUT, ws_read.next()).await
+                else {
+                    break format!(
+                        "no frame for {LIGHTER_READ_IDLE_TIMEOUT:?}; socket is silently dead"
+                    );
+                };
+                match next {
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<LighterWsFrame>(&text) {
                             Ok(frame) if frame.msg_type.as_deref() == Some("ping") => {
@@ -2432,6 +2584,9 @@ impl LighterWsSession {
         };
         match self.subscribe_private(&tx).await {
             Ok(()) => {
+                // Published only now: submits/cancels never use a socket before its private
+                // channels (and so its fills and order updates) are subscribed.
+                self.state.lock().outbound_tx = Some(tx);
                 info!(venue = "lighter", conn_id, "Lighter WS connected and subscribed");
                 Ok(conn)
             }

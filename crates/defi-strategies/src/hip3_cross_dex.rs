@@ -516,6 +516,9 @@ pub struct Hip3DexMetaUpdate {
 pub struct Hip3MarginStateUpdate {
     pub dex: String,
     pub coin: String,
+    /// Side of the isolated position (`true` = long, i.e. clearinghouse `szi > 0`); required so a
+    /// top-up is never sent to the wrong side.
+    pub is_long: bool,
     /// Current isolated leg equity in `UsdE8`.
     pub equity_usd_e8: i128,
     /// Current isolated leg notional in `UsdE8` (`> 0`).
@@ -693,6 +696,7 @@ enum PendingIntentRef {
     MarginTopup {
         dex: String,
         coin: String,
+        is_long: bool,
         delta_usd_e8: i128,
     },
 }
@@ -982,24 +986,23 @@ impl Hip3CrossDexStrategy {
 
         if needed_topup <= self.idle_usdc_reserve_e8 {
             self.idle_usdc_reserve_e8 -= needed_topup;
-            // Also reflect top-up on any tracked matching leg.
+            // Also reflect top-up on any tracked leg of the same position side.
             for pos in self.open_positions.values_mut() {
-                if pos.long_leg.coin == upd.coin && pos.long_leg.dex == upd.dex {
-                    pos.long_leg.isolated_margin_usd_e8 = pos
-                        .long_leg
-                        .isolated_margin_usd_e8
-                        .saturating_add(needed_topup);
-                } else if pos.short_leg.coin == upd.coin && pos.short_leg.dex == upd.dex {
-                    pos.short_leg.isolated_margin_usd_e8 = pos
-                        .short_leg
-                        .isolated_margin_usd_e8
-                        .saturating_add(needed_topup);
+                let leg = if upd.is_long {
+                    &mut pos.long_leg
+                } else {
+                    &mut pos.short_leg
+                };
+                if leg.coin == upd.coin && leg.dex == upd.dex {
+                    leg.isolated_margin_usd_e8 =
+                        leg.isolated_margin_usd_e8.saturating_add(needed_topup);
                 }
             }
             self.stats.margin_topups_emitted += 1;
             let intent = self.build_margin_topup_intent(
                 &upd.dex,
                 &upd.coin,
+                upd.is_long,
                 UsdE8(needed_topup),
                 now_mono_ns,
             );
@@ -1466,7 +1469,7 @@ impl Hip3CrossDexStrategy {
             if total_topup > 0 {
                 if total_topup <= self.idle_usdc_reserve_e8 {
                     self.idle_usdc_reserve_e8 -= total_topup;
-                    let mut emitted_topups: Vec<(String, String, UsdE8)> = Vec::new();
+                    let mut emitted_topups: Vec<(String, String, bool, UsdE8)> = Vec::new();
                     if let Some(pos_mut) = self.open_positions.get_mut(&pair_key) {
                         if let Some(amt) = long_topup_e8 {
                             pos_mut.long_leg.isolated_margin_usd_e8 = pos_mut
@@ -1476,6 +1479,7 @@ impl Hip3CrossDexStrategy {
                             emitted_topups.push((
                                 pos_mut.long_leg.dex.clone(),
                                 pos_mut.long_leg.coin.clone(),
+                                pos_mut.long_leg.is_long,
                                 UsdE8(amt),
                             ));
                         }
@@ -1487,13 +1491,20 @@ impl Hip3CrossDexStrategy {
                             emitted_topups.push((
                                 pos_mut.short_leg.dex.clone(),
                                 pos_mut.short_leg.coin.clone(),
+                                pos_mut.short_leg.is_long,
                                 UsdE8(amt),
                             ));
                         }
                     }
-                    for (dex, coin, delta) in emitted_topups {
+                    for (dex, coin, is_long, delta) in emitted_topups {
                         self.stats.margin_topups_emitted += 1;
-                        let intent = self.build_margin_topup_intent(&dex, &coin, delta, now_mono_ns);
+                        let intent = self.build_margin_topup_intent(
+                            &dex,
+                            &coin,
+                            is_long,
+                            delta,
+                            now_mono_ns,
+                        );
                         out.push(intent);
                     }
                 } else {
@@ -2409,6 +2420,7 @@ impl Hip3CrossDexStrategy {
         &mut self,
         dex: &str,
         coin: &str,
+        is_long: bool,
         delta_usd_e8: UsdE8,
         now_mono_ns: u64,
     ) -> DefiIntent {
@@ -2419,6 +2431,7 @@ impl Hip3CrossDexStrategy {
                 PendingIntentRef::MarginTopup {
                     dex: dex.to_string(),
                     coin: coin.to_string(),
+                    is_long,
                     delta_usd_e8: delta_usd_e8.0,
                 },
             );
@@ -2429,6 +2442,7 @@ impl Hip3CrossDexStrategy {
             action: HyperliquidActionKind::UpdateIsolatedMargin {
                 dex: dex.to_string(),
                 coin: coin.to_string(),
+                is_long,
                 delta_usd_e8,
             },
             expected_gross_profit_usd_e8: UsdE8::ZERO,
@@ -2827,21 +2841,20 @@ impl DefiStrategy for Hip3CrossDexStrategy {
             PendingIntentRef::MarginTopup {
                 dex,
                 coin,
+                is_long,
                 delta_usd_e8,
             } => {
                 if !confirmed && delta_usd_e8 > 0 {
                     self.idle_usdc_reserve_e8 =
                         self.idle_usdc_reserve_e8.saturating_add(delta_usd_e8);
                     for pos in self.open_positions.values_mut() {
-                        if pos.long_leg.coin == coin && pos.long_leg.dex == dex {
-                            pos.long_leg.isolated_margin_usd_e8 = pos
-                                .long_leg
-                                .isolated_margin_usd_e8
-                                .saturating_sub(delta_usd_e8)
-                                .max(0);
-                        } else if pos.short_leg.coin == coin && pos.short_leg.dex == dex {
-                            pos.short_leg.isolated_margin_usd_e8 = pos
-                                .short_leg
+                        let leg = if is_long {
+                            &mut pos.long_leg
+                        } else {
+                            &mut pos.short_leg
+                        };
+                        if leg.coin == coin && leg.dex == dex {
+                            leg.isolated_margin_usd_e8 = leg
                                 .isolated_margin_usd_e8
                                 .saturating_sub(delta_usd_e8)
                                 .max(0);
