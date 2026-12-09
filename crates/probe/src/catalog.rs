@@ -181,6 +181,13 @@ const BUILTIN: &[Builtin] = &[
     e(V::Deribit, "https://www.deribit.com/api/v2/public/get_time", R::Primary, "JSON-RPC over HTTP", Some(("/result", U::Ms))),
     e(V::Deribit, "wss://www.deribit.com/ws/api/v2", R::Primary, "JSON-RPC over WS (market data + orders)", None),
     e(V::Deribit, "https://streams.deribit.com/api/v2/public/get_time", R::Speculative, "dedicated streaming host pattern", Some(("/result", U::Ms))),
+    // Aevo (`/time` reports whole seconds only, too coarse for clock offset)
+    e(V::Aevo, "https://api.aevo.xyz/time", R::Primary, "REST", None),
+    e(V::Aevo, "wss://ws.aevo.xyz", R::Primary, "WS (market data + orders)", None),
+    // Extended (REST and WS reject requests without a User-Agent)
+    e(V::Extended, "https://api.starknet.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Primary, "REST", None),
+    e(V::Extended, "wss://api.starknet.extended.exchange/stream.extended.exchange/v1/orderbooks/BTC-USD?depth=1", R::Primary, "public stream WS (stream chosen by path)", None),
+    e(V::Extended, "https://api.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Alternate, "non-Starknet domain", None),
 ];
 
 /// Built-in candidates for `venues` (all venues when empty).
@@ -218,6 +225,8 @@ pub fn venue_domains(venue: VenueId) -> &'static [&'static str] {
         V::Paradex => &["prod.paradex.trade", "paradex.trade"],
         V::Backpack => &["backpack.exchange"],
         V::Deribit => &["deribit.com"],
+        V::Aevo => &["aevo.xyz"],
+        V::Extended => &["extended.exchange"],
     }
 }
 

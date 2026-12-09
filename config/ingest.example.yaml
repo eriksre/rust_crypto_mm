@@ -14,8 +14,8 @@ symbols:
 
 # Accepts presets (`all`, `leaders`, `long-tail`) or explicit venue names (`mm venues`).
 # Leaders (7):   binance-futures, binance-spot, bybit-linear, okx-swap, coinbase-spot, hyperliquid, deribit
-# Long-tail (11): gate-futures, mexc-futures, bitget-futures, kucoin-futures, htx-linear,
-#                 kraken-futures, bingx-swap, lighter, dydx-v4, paradex, backpack
+# Long-tail (13): gate-futures, mexc-futures, bitget-futures, kucoin-futures, htx-linear,
+#                 kraken-futures, bingx-swap, lighter, dydx-v4, paradex, backpack, aevo, extended
 venues:
   - all
 

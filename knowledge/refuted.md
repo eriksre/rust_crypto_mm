@@ -61,3 +61,19 @@
 - **Evidence:** Live probe returned `HTTP 400 Bad Request`: `{"code":40301,"error":"this endpoint requires SBE binary encoding; append ?sbeSchemaId=1&sbeSchemaVersion=3 to the connection URL..."}`.
 - **Why It Failed:** Paradex retired plain JSON market data on `/v1` in favor of hybrid JSON-RPC control frames + Simple Binary Encoding (SBE) market-data frames.
 - **What Replaced It:** `?sbeSchemaId=1&sbeSchemaVersion=3` URL + binary SBE decoder (`docs/venue_ws_specs.md`).
+
+### R-008: Ethereal Public WebSocket at `ws.ethereal.trade`
+- **Status:** `REFUTED`
+- **Original Claim:** Ethereal streams public market data on `wss://ws.ethereal.trade/v1/stream` (Socket.IO), a same-AZ
+  Tokyo feed worth an adapter (`M-012`, `config/long_tail_candidates.yaml`).
+- **Date Refuted:** `2026-12-09` (`M-014`, `git HEAD 45f8430`)
+- **Evidence:** `ws.ethereal.trade`, `ws2.ethereal.trade` and `api.ethereal.trade` answer `HTTP 503 Service Temporarily
+  Unavailable` (`awselb/2.0`) on `/`, `/v1/stream`, `/v1/product`, `/v1/time` and `/socket.io/?EIO=4` (WS upgrade and
+  polling). `docs.ethereal.trade` fails TLS. M-012 recorded no HTTP status for Ethereal (its artifact is not in the repo), so its
+  `1.38 ms warm TTFB` may also have been this 503 from the ALB rather than a live service.
+  `ethereal.trade`'s web bundle links only to Meridian's X/Discord; a community client describes Meridian as
+  "formerly Ethereal".
+- **Why It Failed:** Ethereal rebranded to Meridian and moved to new hosts; the old ALB still resolves but has no
+  healthy targets.
+- **What Replaced It:** Meridian (`wss://ws.meridian.xyz/v1/stream`, `https://api.meridian.xyz/v1`), schema verified live
+  in `docs/venue_ws_specs.md` §3.4; no adapter yet.

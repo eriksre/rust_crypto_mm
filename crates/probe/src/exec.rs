@@ -402,6 +402,11 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                 DERIBIT,
                 "",
             ),
+            VenueId::Aevo | VenueId::Extended => (
+                None,
+                &[],
+                "execution surfaces not catalogued yet; only public market data is wired (crates/ingest)",
+            ),
         };
     VenueExecSpec {
         venue,

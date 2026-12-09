@@ -44,6 +44,8 @@ pub fn default_base_url(venue: VenueId) -> Option<&'static str> {
         VenueId::KrakenFutures => "https://futures.kraken.com",
         VenueId::Deribit => "https://www.deribit.com",
         VenueId::BinanceSpot | VenueId::CoinbaseSpot => return None,
+        // No markets scanner yet; `scan` names the gap if one is requested explicitly.
+        VenueId::Aevo | VenueId::Extended => return None,
     })
 }
 
@@ -428,6 +430,13 @@ pub async fn scan(ctx: &ScanCtx, venue: VenueId, base: &str) -> Result<VenueOutp
         VenueId::DydxV4 => dydx(ctx, base).await,
         VenueId::KrakenFutures => kraken(ctx, base).await,
         VenueId::Deribit => deribit(ctx, base).await,
+        VenueId::Aevo | VenueId::Extended => Err(FetchError {
+            url: String::new(),
+            kind: FetchErrorKind::Api,
+            detail: format!(
+                "{venue} has no markets scanner yet; only its public WS market data is wired"
+            ),
+        }),
         VenueId::BinanceSpot | VenueId::CoinbaseSpot => Err(FetchError {
             url: String::new(),
             kind: FetchErrorKind::Api,

@@ -54,6 +54,8 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **2-way WS race savings:** Live Tokyo racing saves 0.6 ms (Binance) to 95–972 ms p95 (Lighter/Gate/MEXC); `dydx-v4` hits 426 from Tokyo AWS (`M-012`).
 - **Alts vs majors & Kraken bloat:** Long-tail alts give 5–15× major OOS edge (`ZETA` +4.6–9.4 bps); Kraken is 34% of tick volume (`M-013`).
 - **Recorder/lead-lag caveats:** `lead_lag.rs` caps at 500k raw ticks/venue; mid-run slices miss initial `BookSnapshot` for delta venues (`M-013`).
+- **Extended needs User-Agent:** ALB 403s UA-less WS upgrades; its `seq` is per-connection, never dedup on it (`M-014`).
+- **Ethereal is dead:** all hosts 503; successor Meridian `ws.meridian.xyz` is Tokyo, not yet wired (`R-008`).
 
 ## Operator & Trading Constraints (Hard Rules)
 

@@ -13,6 +13,9 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::http::header::USER_AGENT;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
 #[cfg(target_os = "linux")]
@@ -84,6 +87,11 @@ pub enum WsError {
 }
 
 const MAX_HTTP_ERR_BODY_BYTES: usize = 256;
+
+/// `User-Agent` sent on every WebSocket upgrade request. Some venue load balancers reject
+/// UA-less upgrades outright: Extended's AWS ALB answers `403 Forbidden` without one and
+/// `101 Switching Protocols` with one (measured 2026-12-09 UTC).
+pub const WS_USER_AGENT: &str = concat!("mm-ingest/", env!("CARGO_PKG_VERSION"));
 
 impl WsError {
     /// Returns `true` when the server rejected the WebSocket upgrade with HTTP 426 Upgrade
@@ -406,9 +414,19 @@ async fn finish_ws_handshake(
     ws_cfg.max_frame_size = Some(cfg.max_frame_size);
     ws_cfg.max_message_size = Some(cfg.max_frame_size);
 
+    let mut request = url_str
+        .into_client_request()
+        .map_err(|e| WsError::WsHandshake {
+            url: url_str.to_string(),
+            source: Box::new(e),
+        })?;
+    request
+        .headers_mut()
+        .insert(USER_AGENT, HeaderValue::from_static(WS_USER_AGENT));
+
     let (ws_stream, _resp) = timeout(
         cfg.handshake_timeout,
-        client_async_with_config(url_str, transport, Some(ws_cfg)),
+        client_async_with_config(request, transport, Some(ws_cfg)),
     )
     .await
     .map_err(|_| WsError::HandshakeTimeout(cfg.handshake_timeout))?
@@ -772,5 +790,41 @@ mod tests {
             msg.contains("tokio-tungstenite"),
             "expected actionable deflate hint in error: {msg}"
         );
+    }
+
+    /// Extended's ALB returns HTTP 403 to UA-less upgrades, so every handshake must carry one.
+    #[tokio::test]
+    #[allow(clippy::result_large_err)] // tungstenite's `Callback` fixes the error type.
+    async fn ws_handshake_sends_user_agent() {
+        use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (ua_tx, ua_rx) = tokio::sync::oneshot::channel::<Option<String>>();
+        tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let mut ua_tx = Some(ua_tx);
+            let record_ua = |req: &Request, resp: Response| {
+                let ua = req
+                    .headers()
+                    .get(USER_AGENT)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                if let Some(tx) = ua_tx.take() {
+                    let _ = tx.send(ua);
+                }
+                Ok::<Response, ErrorResponse>(resp)
+            };
+            let _ws = tokio_tungstenite::accept_hdr_async(sock, record_ua)
+                .await
+                .unwrap();
+        });
+
+        let url = format!("ws://{addr}/stream.extended.exchange/v1/orderbooks/BTC-USD?depth=1");
+        connect_ws(&url, &SocketConfig::default(), default_tls_config(), 0)
+            .await
+            .expect("local handshake succeeds");
+        let ua = ua_rx.await.unwrap();
+        assert_eq!(ua.as_deref(), Some(WS_USER_AGENT));
     }
 }
