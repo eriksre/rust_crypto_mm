@@ -24,7 +24,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use mm_core::{EventTimings, FeedStatusKind, L2Book, MarketEvent, NormalizedEvent, VenueId};
-use mm_recorder::{RecorderError, SegmentDirReader, TickReader};
+use mm_recorder::{ArchiveHeader, RecorderError, SegmentDirReader, TickReader};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -220,7 +220,8 @@ pub enum WindowPosition {
     After,
 }
 
-/// Symbol name shown for venue-wide events ([`MarketEvent::FeedStatus`]).
+/// Symbol name shown for venue-wide events ([`MarketEvent::FeedStatus`] other than a sequence
+/// gap).
 pub const VENUE_WIDE_SYMBOL: &str = "*";
 
 /// One event delivered by [`Recording::stream`], already matched against the symbol and venue
@@ -229,7 +230,8 @@ pub const VENUE_WIDE_SYMBOL: &str = "*";
 ///
 /// [`MarketEvent::FeedStatus`] events describe a whole venue connection (the racer tags them
 /// with a placeholder symbol id), so they pass any `--symbol` filter and report
-/// [`VENUE_WIDE_SYMBOL`] as their name.
+/// [`VENUE_WIDE_SYMBOL`] as their name. The exception is [`FeedStatusKind::SequenceGap`], which
+/// the racer tags with the symbol whose book stream skipped: it is scoped like market data.
 ///
 /// Invariant: `wire_ns() > 0` (events without a wire timestamp are counted and skipped).
 pub struct ScopedEvent<'a> {
@@ -274,7 +276,12 @@ impl<'a> ScopedEvent<'a> {
 
 #[inline]
 fn is_venue_wide(payload: &MarketEvent) -> bool {
-    matches!(payload, MarketEvent::FeedStatus { .. })
+    match payload {
+        MarketEvent::FeedStatus { status, .. } => {
+            !matches!(status, FeedStatusKind::SequenceGap { .. })
+        }
+        _ => false,
+    }
 }
 
 /// Read-side accounting for one streaming pass.
@@ -363,8 +370,10 @@ impl Recording {
     }
 
     /// Streams every event matching the symbol and venue filter, in recording order, keeping
-    /// one segment open at a time. Reading stops [`REORDER_GUARD_NS`] past the window end, or
-    /// when the callback returns `ControlFlow::Break(())`.
+    /// one segment open at a time. Segments read as one continuous stream: a segment's
+    /// checkpoint frames are skipped when it directly follows the segment before it
+    /// ([`TickReader::open_continuing`]). Reading stops [`REORDER_GUARD_NS`] past the window
+    /// end, or when the callback returns `ControlFlow::Break(())`.
     pub fn stream<F>(
         &self,
         filter: &EventFilter,
@@ -386,11 +395,15 @@ impl Recording {
         let mut stats = StreamStats::default();
         let mut max_wire_ns = i64::MIN;
 
+        let mut previous: Option<ArchiveHeader> = None;
         'segments: for path in &self.segments {
-            let mut reader = TickReader::open(path).map_err(|source| MicroscopeError::Read {
-                path: path.clone(),
-                source,
-            })?;
+            let mut reader =
+                TickReader::open_continuing(path, previous.as_ref()).map_err(|source| {
+                    MicroscopeError::Read {
+                        path: path.clone(),
+                        source,
+                    }
+                })?;
             stats.segments_read += 1;
 
             // Segment-local SymbolId index -> (recording-wide key, kept by the symbol filter).
@@ -475,6 +488,7 @@ impl Recording {
                     break 'segments;
                 }
             }
+            previous = Some(reader.header().clone());
         }
         Ok(stats)
     }
@@ -673,9 +687,9 @@ impl BookTracker {
                 }
             }
             MarketEvent::FeedStatus { status, .. } => {
-                if resets_book(*status) {
-                    for ((_, venue), book) in &mut self.books {
-                        if *venue == ev.venue {
+                if let Some(reset) = book_reset(*status) {
+                    for (&(key, venue), book) in &mut self.books {
+                        if reset.covers(venue, key, ev.venue, symbol) {
                             book.l2.clear();
                             book.seeded = false;
                         }
@@ -688,15 +702,39 @@ impl BookTracker {
     }
 }
 
-/// Statuses after which a venue's L2 books no longer match the exchange (messages were missed)
-/// until the next snapshot. Connect/disconnect statuses are per racing connection and leave the
-/// venue's merged feed intact.
+/// Which books a feed status leaves out of sync with the exchange (messages were missed) until
+/// their next snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BookReset {
+    /// A sequence gap: the one symbol whose book stream skipped (the racer names it).
+    Symbol,
+    /// A resync of the venue's whole feed.
+    Venue,
+}
+
+impl BookReset {
+    /// True when a reset announced for `(status_venue, status_symbol)` covers that book.
+    #[inline]
+    fn covers(
+        self,
+        venue: VenueId,
+        symbol: SymbolKey,
+        status_venue: VenueId,
+        status_symbol: SymbolKey,
+    ) -> bool {
+        venue == status_venue && (self == Self::Venue || symbol == status_symbol)
+    }
+}
+
+/// Connect/disconnect statuses are per racing connection and leave the venue's merged feed
+/// intact; degraded is advisory.
 #[inline]
-fn resets_book(status: FeedStatusKind) -> bool {
-    matches!(
-        status,
-        FeedStatusKind::SequenceGap { .. } | FeedStatusKind::Resyncing
-    )
+fn book_reset(status: FeedStatusKind) -> Option<BookReset> {
+    match status {
+        FeedStatusKind::SequenceGap { .. } => Some(BookReset::Symbol),
+        FeedStatusKind::Resyncing => Some(BookReset::Venue),
+        FeedStatusKind::Connected | FeedStatusKind::Disconnected | FeedStatusKind::Degraded => None,
+    }
 }
 
 fn top_of(book: &L2Book<10>) -> Option<TopOfBook> {

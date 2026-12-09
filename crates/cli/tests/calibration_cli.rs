@@ -6,9 +6,10 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, SCALE, Side, SymbolRegistry, TickSink, VenueId,
+    BookLevel, EventTimings, MarketEvent, NormalizedEvent, SCALE, Side, SymbolRegistry, TickSink,
+    VenueId,
 };
-use mm_recorder::{ArchiveHeader, TickWriter};
+use mm_recorder::{ArchiveHeader, AsyncTickRecorder, RecorderConfig, TickWriter};
 use mm_replay::{
     CalibrationReport, InstrumentSpec, ReplayReport, SHADOW_CAPTURE_FORMAT_VERSION, ShadowCapture,
     ShadowSessionManifest, write_shadow_capture,
@@ -39,36 +40,81 @@ fn e8(v: f64) -> i64 {
     (v * SCALE as f64).round() as i64
 }
 
+const ORIGIN_WALL: i64 = 1_796_800_000_000_000_000;
+
 /// Writes a lead-lag tape (Binance/Bybit lead Gate by ~80ms, Gate then prints through) as a
 /// one-segment capture directory, exactly as `mm shadow --record-out` lays it out.
 fn write_tape(dir: &Path) {
     let registry = SymbolRegistry::from_symbols(&["BTC-USDT"]).expect("registry");
-    let sym = registry.get("BTC-USDT").expect("BTC-USDT");
-    let origin_wall: i64 = 1_796_800_000_000_000_000;
-    let header = ArchiveHeader::from_registry(origin_wall, &registry);
+    let header = ArchiveHeader::from_registry(ORIGIN_WALL, &registry);
     let mut writer =
         TickWriter::create(dir.join("ticks_000000.mmtick.zst"), &header, 3).expect("writer");
+    for ev in lead_lag_events(&registry, false) {
+        writer.write_event(&ev).expect("write event");
+    }
+    writer.finish().expect("finish segment");
+}
 
+/// The lead-lag tape on BTC-USDT. With `eth_l2_book`, every BTC event is followed by a delta of a
+/// snapshot-seeded Lighter ETH-USDT book (which the BTC strategy ignores) so a rotating recorder
+/// has a book to checkpoint.
+fn lead_lag_events(registry: &SymbolRegistry, eth_l2_book: bool) -> Vec<NormalizedEvent> {
+    let sym = registry.get("BTC-USDT").expect("BTC-USDT");
+    let eth = registry.get("ETH-USDT");
+    let mut events = Vec::new();
     let mut seq = 0;
+    let at = |t_ms: u64| {
+        let mono = t_ms * 1_000_000;
+        EventTimings {
+            exchange_ts_ns: ORIGIN_WALL + mono as i64,
+            wire_recv_mono_ns: mono,
+            wire_recv_wall_ns: ORIGIN_WALL + mono as i64,
+            parsed_mono_ns: mono,
+            deduped_mono_ns: mono,
+            winner_conn_id: 0,
+        }
+    };
+    if eth_l2_book {
+        let eth = eth.expect("ETH-USDT in registry");
+        let level = |k: i64, base: f64| BookLevel::new(e8(base) + k * e8(0.01), e8(5.0));
+        events.push(NormalizedEvent {
+            venue: VenueId::Lighter,
+            symbol: eth,
+            seq: 1,
+            timings: at(50),
+            payload: MarketEvent::BookSnapshot {
+                bids: (0..5).map(|k| level(-k, 3_000.0)).collect(),
+                asks: (0..5).map(|k| level(k, 3_000.5)).collect(),
+            },
+        });
+    }
     let mut write = |venue: VenueId, t_ms: u64, payload: MarketEvent| {
         seq += 1;
-        let mono = t_ms * 1_000_000;
-        writer
-            .write_event(&NormalizedEvent {
-                venue,
-                symbol: sym,
-                seq,
-                timings: EventTimings {
-                    exchange_ts_ns: origin_wall + mono as i64,
-                    wire_recv_mono_ns: mono,
-                    wire_recv_wall_ns: origin_wall + mono as i64,
-                    parsed_mono_ns: mono,
-                    deduped_mono_ns: mono,
-                    winner_conn_id: 0,
+        events.push(NormalizedEvent {
+            venue,
+            symbol: sym,
+            seq,
+            timings: at(t_ms),
+            payload,
+        });
+        if eth_l2_book {
+            events.push(NormalizedEvent {
+                venue: VenueId::Lighter,
+                symbol: eth.expect("ETH-USDT in registry"),
+                seq: 1 + seq,
+                timings: at(t_ms),
+                payload: MarketEvent::BookDelta {
+                    side: if seq % 2 == 0 { Side::Bid } else { Side::Ask },
+                    price: if seq % 2 == 0 {
+                        e8(3_000.0)
+                    } else {
+                        e8(3_000.5)
+                    },
+                    qty: e8(1.0) + (seq as i64 % 7) * e8(0.1),
+                    is_last_in_batch: true,
                 },
-                payload,
-            })
-            .expect("write event");
+            });
+        }
     };
     let book = |mid: f64| MarketEvent::Bbo {
         bid_px: e8(mid - 0.01),
@@ -122,7 +168,7 @@ fn write_tape(dir: &Path) {
     for step in 1..=5 {
         write(VenueId::GateFutures, t + step * 500, book(mid));
     }
-    writer.finish().expect("finish segment");
+    events
 }
 
 fn mm(args: &[&str]) -> Output {
@@ -289,4 +335,76 @@ fn calibration_refuses_incomplete_or_mismatched_shadow_captures() {
     let mut other_stream = manifest_for(&report);
     other_stream.events_observed += 1;
     expect_failure(other_stream, "must be the shadow capture's own tick stream");
+}
+
+#[test]
+fn a_rotated_multi_segment_capture_calibrates_against_exactly_the_events_the_shadow_saw() {
+    let registry = SymbolRegistry::from_symbols(&["BTC-USDT", "ETH-USDT"]).expect("registry");
+    let events = lead_lag_events(&registry, true);
+
+    // `mm shadow --record-out` records without checkpoints; a default recorder writes them and
+    // replay must still read the directory as the stream that was recorded.
+    for write_checkpoints in [false, true] {
+        let dir = TempDir::new(if write_checkpoints {
+            "multiseg_checkpoints"
+        } else {
+            "multiseg_shadow"
+        });
+        let mut cfg = RecorderConfig::new(&dir.0);
+        cfg.max_segment_uncompressed_bytes = 2 * 1024;
+        cfg.fsync_on_finalize = false;
+        cfg.write_checkpoints = write_checkpoints;
+        let recorder = AsyncTickRecorder::from_registry(cfg, &registry).expect("recorder");
+        for ev in &events {
+            assert!(recorder.try_record(ev.clone()), "queue sized for the test");
+        }
+        let stats = recorder.finish_blocking().expect("finish recorder");
+        assert!(
+            stats.segments.len() >= 3,
+            "{} segments",
+            stats.segments.len()
+        );
+        assert_eq!(stats.checkpoint_events > 0, write_checkpoints);
+
+        let input = dir.0.to_str().expect("utf8 path");
+        let plain = mm(&replay_args(input, &[]));
+        assert!(
+            plain.status.success(),
+            "{}",
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        let report: ReplayReport = serde_json::from_slice(&plain.stdout).expect("JSON");
+        assert_eq!(report.stats.events_processed, events.len() as u64);
+        assert!(report.fills.len() >= 2, "{} fills", report.fills.len());
+
+        // The shadow session saw every recorded event and produced the replay's fills.
+        let manifest = ShadowSessionManifest {
+            events_observed: events.len() as u64,
+            ..manifest_for(&report)
+        };
+        write_shadow_capture(
+            &dir.0,
+            &ShadowCapture {
+                manifest,
+                fills: report.fills.clone(),
+            },
+        )
+        .expect("write capture");
+        let out = mm(&replay_args(input, &["--calibrate-shadow", input]));
+        assert!(
+            out.status.success(),
+            "write_checkpoints={write_checkpoints}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let calibrated: CalibratedReplay = serde_json::from_slice(&out.stdout).expect("JSON");
+        assert_eq!(calibrated.replay.fills, report.fills);
+        assert_eq!(
+            calibrated.calibration.abs_shadow_minus_replay_fill_rate_pct,
+            Some(0.0)
+        );
+        assert_eq!(
+            calibrated.calibration.abs_shadow_minus_replay_markout_bps,
+            Some(0.0)
+        );
+    }
 }

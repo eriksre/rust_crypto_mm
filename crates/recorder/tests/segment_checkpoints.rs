@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -13,7 +14,10 @@ use mm_core::{
     SymbolId, SymbolRegistry, VenueId,
 };
 use mm_metrics::{EventFilter, Recording, ScanConfig, scan_anomalies};
-use mm_recorder::{AsyncTickRecorder, RecorderConfig, RecorderStats, TickReader};
+use mm_recorder::{
+    AsyncTickRecorder, RecorderConfig, RecorderStats, SegmentDirReader, TickReader,
+    export_to_csv_writer, export_to_parquet, inspect_path,
+};
 
 const BASE_WALL_NS: i64 = 1_796_800_000_000_000_000;
 const STEP_NS: i64 = 1_000_000; // 1 ms between generator steps
@@ -163,11 +167,21 @@ fn delta_only_feed(steps: i64) -> Vec<NormalizedEvent> {
 }
 
 async fn record(dir: &Path, events: &[NormalizedEvent], max_segment_bytes: u64) -> RecorderStats {
+    record_with(dir, events, max_segment_bytes, true).await
+}
+
+async fn record_with(
+    dir: &Path,
+    events: &[NormalizedEvent],
+    max_segment_bytes: u64,
+    write_checkpoints: bool,
+) -> RecorderStats {
     let registry = SymbolRegistry::with_defaults();
     let mut cfg = RecorderConfig::new(dir);
     cfg.max_segment_uncompressed_bytes = max_segment_bytes;
     cfg.max_segment_duration = Duration::from_secs(60);
     cfg.fsync_on_finalize = false;
+    cfg.write_checkpoints = write_checkpoints;
     let recorder = AsyncTickRecorder::from_registry(cfg, &registry).expect("start recorder");
     for e in events {
         assert!(
@@ -404,5 +418,284 @@ async fn a_book_invalidated_by_a_sequence_gap_is_not_checkpointed_until_its_next
         .sum();
     assert_eq!(standalone_total, continuous);
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Step of the first recorded (non-checkpoint) event of a rotated segment.
+fn first_recorded_step(frames: &[NormalizedEvent], checkpoint_events: u64) -> i64 {
+    (frames[checkpoint_events as usize].timings.wire_recv_wall_ns - BASE_WALL_NS) / STEP_NS
+}
+
+#[tokio::test]
+async fn a_long_quiet_book_is_checkpointed_just_before_the_segment_not_at_its_ancient_update() {
+    let dir = unique_test_dir("stale_stamp");
+    // Lighter BTC is seeded once and then stays quiet for an hour (3.6M steps of 1 ms) while
+    // Kraken ETH (L2) and Binance (BBO) stream every millisecond.
+    const HOUR_STEPS: i64 = 3_600_000;
+    let mut events = vec![ev(LIGHTER_BTC.0, LIGHTER_BTC.1, 1_000, 0, snapshot(15, 0))];
+    events.push(ev(
+        KRAKEN_ETH.0,
+        KRAKEN_ETH.1,
+        50_000,
+        HOUR_STEPS,
+        snapshot(15, 0),
+    ));
+    for step in HOUR_STEPS + 1..=HOUR_STEPS + 1_500 {
+        events.push(ev(
+            KRAKEN_ETH.0,
+            KRAKEN_ETH.1,
+            50_000 + (step - HOUR_STEPS) as u64,
+            step,
+            delta(step, 5, true),
+        ));
+        events.push(ev(
+            VenueId::BinanceFutures,
+            SymbolId(0),
+            step as u64,
+            step,
+            MarketEvent::Bbo {
+                bid_px: bid_px(0),
+                bid_qty: SCALE,
+                ask_px: ask_px(0),
+                ask_qty: SCALE,
+            },
+        ));
+    }
+    let stats = record(&dir, &events, 16 * 1024).await;
+    assert!(stats.segments.len() >= 3, "{}", stats.segments.len());
+
+    let lookback_ns: i64 = 1_000_000_000;
+    let mut last_kraken_timings: Option<EventTimings> = None;
+    for (idx, seg) in stats.segments.iter().enumerate() {
+        let frames = read_segment(&seg.path);
+        if idx > 0 {
+            let cps = seg.checkpoint_events as usize;
+            assert_eq!(cps, 2, "segment {idx} checkpoints both books");
+            let first = frames[cps].timings;
+            for cp in &frames[..cps] {
+                let t = cp.timings;
+                assert!(
+                    t.wire_recv_wall_ns <= first.wire_recv_wall_ns,
+                    "segment {idx}: checkpoints precede the segment's events"
+                );
+                if (cp.venue, cp.symbol) == LIGHTER_BTC {
+                    // Synthesized one lookback before the newest arrival, in the recording's own
+                    // clock, never at the snapshot an hour earlier.
+                    assert!(
+                        t.wire_recv_wall_ns >= first.wire_recv_wall_ns - lookback_ns,
+                        "segment {idx}: quiet book stamped {} ns before the segment",
+                        first.wire_recv_wall_ns - t.wire_recv_wall_ns
+                    );
+                    assert_eq!(
+                        t.wire_recv_wall_ns - t.wire_recv_mono_ns as i64,
+                        first.wire_recv_wall_ns - first.wire_recv_mono_ns as i64,
+                        "segment {idx}: wall and monotonic stamps move together"
+                    );
+                    assert_eq!(
+                        (t.exchange_ts_ns, t.parsed_mono_ns, t.deduped_mono_ns),
+                        (0, 0, 0),
+                        "a synthesized arrival carries no exchange, parse or dedup stamp"
+                    );
+                } else {
+                    // A busy book keeps the honest arrival of its last update.
+                    assert_eq!((cp.venue, cp.symbol), KRAKEN_ETH);
+                    assert_eq!(Some(t), last_kraken_timings, "segment {idx}");
+                }
+            }
+
+            // The standalone segment's time span is its own events' plus at most the lookback.
+            let summary = inspect_path(&seg.path).expect("inspect segment");
+            let recorded_min = frames[cps..]
+                .iter()
+                .map(|e| e.timings.wire_recv_wall_ns)
+                .min()
+                .expect("segment has events");
+            let span_stretch = recorded_min - summary.min_wire_wall_ns.expect("events");
+            assert!(
+                (0..=lookback_ns).contains(&span_stretch),
+                "segment {idx} span stretched by {span_stretch} ns"
+            );
+        }
+        last_kraken_timings = frames
+            .iter()
+            .rev()
+            .find(|e| (e.venue, e.symbol) == KRAKEN_ETH)
+            .map(|e| e.timings);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_sequence_gap_unseeds_only_its_own_symbol_while_a_resync_unseeds_the_whole_venue() {
+    let dir = unique_test_dir("gap_isolation");
+    const KRAKEN_BTC: (VenueId, SymbolId) = (VenueId::KrakenFutures, SymbolId(0));
+    const GAP_STEP: i64 = 300;
+    const ETH_RESNAP_STEP: i64 = 700;
+    const RESYNC_STEP: i64 = 1_000;
+    const RESNAP_STEP: i64 = 1_400;
+    const LAST_STEP: i64 = 1_700;
+
+    let mut events = vec![
+        ev(KRAKEN_BTC.0, KRAKEN_BTC.1, 10_000, 0, snapshot(12, 0)),
+        ev(KRAKEN_ETH.0, KRAKEN_ETH.1, 50_000, 0, snapshot(12, 0)),
+    ];
+    let status = |step: i64, status: FeedStatusKind| {
+        // As the racer emits it: the gap names the symbol whose delta stream skipped.
+        ev(
+            KRAKEN_ETH.0,
+            KRAKEN_ETH.1,
+            0,
+            step,
+            MarketEvent::FeedStatus { conn_id: 0, status },
+        )
+    };
+    let (mut btc_seq, mut eth_seq) = (10_000u64, 50_000u64);
+    for step in 1..=LAST_STEP {
+        if step == GAP_STEP {
+            events.push(status(
+                step,
+                FeedStatusKind::SequenceGap {
+                    expected: eth_seq + 1,
+                    got: eth_seq + 3,
+                },
+            ));
+            eth_seq += 2;
+        }
+        if step == RESYNC_STEP {
+            events.push(status(step, FeedStatusKind::Resyncing));
+        }
+        for (book, seq, resnap) in [
+            (KRAKEN_BTC, &mut btc_seq, step == RESNAP_STEP),
+            (
+                KRAKEN_ETH,
+                &mut eth_seq,
+                step == ETH_RESNAP_STEP || step == RESNAP_STEP,
+            ),
+        ] {
+            *seq += 1;
+            let payload = if resnap {
+                snapshot(12, step)
+            } else {
+                delta(step, 5, true)
+            };
+            events.push(ev(book.0, book.1, *seq, step, payload));
+        }
+    }
+    let stats = record(&dir, &events, 12 * 1024).await;
+    assert!(stats.segments.len() >= 6, "{}", stats.segments.len());
+
+    let (mut saw_gap_only, mut saw_resync) = (false, false);
+    for (idx, seg) in stats.segments.iter().enumerate().skip(1) {
+        let frames = read_segment(&seg.path);
+        let checkpointed: Vec<(VenueId, SymbolId)> = frames[..seg.checkpoint_events as usize]
+            .iter()
+            .map(|c| (c.venue, c.symbol))
+            .collect();
+        let step = first_recorded_step(&frames, seg.checkpoint_events);
+        let (btc, eth) = (
+            checkpointed.contains(&KRAKEN_BTC),
+            checkpointed.contains(&KRAKEN_ETH),
+        );
+        if (GAP_STEP + 1..ETH_RESNAP_STEP).contains(&step) {
+            saw_gap_only = true;
+            assert!(btc, "segment {idx} (step {step}): BTC survives ETH's gap");
+            assert!(
+                !eth,
+                "segment {idx} (step {step}): gapped ETH book checkpointed"
+            );
+        } else if (RESYNC_STEP + 1..RESNAP_STEP).contains(&step) {
+            saw_resync = true;
+            assert!(
+                !btc && !eth,
+                "segment {idx} (step {step}): a resync unseeds every Kraken book"
+            );
+        } else if step > RESNAP_STEP || (ETH_RESNAP_STEP + 1..RESYNC_STEP).contains(&step) {
+            assert!(btc && eth, "segment {idx} (step {step}): {checkpointed:?}");
+        }
+    }
+    assert!(
+        saw_gap_only && saw_resync,
+        "test must rotate inside both outages"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_directory_reads_as_the_recorded_stream_with_checkpoints_only_where_a_read_starts() {
+    let dir = unique_test_dir("continuous");
+    let events = delta_only_feed(1_200);
+    let stats = record(&dir, &events, 24 * 1024).await;
+    assert!(stats.segments.len() >= 4, "{}", stats.segments.len());
+    assert!(stats.checkpoint_events > 0);
+
+    let read_all = |mut reader: SegmentDirReader| {
+        let mut out = Vec::new();
+        while let Some(e) = reader.next_event().expect("read") {
+            out.push(e);
+        }
+        out
+    };
+
+    // Reading every segment delivers each recorded event exactly once and nothing synthetic: a
+    // checkpoint replayed mid-stream would overwrite fresher BBO / queue state with the L2 view
+    // at the rotation.
+    assert_eq!(
+        read_all(SegmentDirReader::open(&dir).expect("open")),
+        events
+    );
+    let summary = inspect_path(&dir).expect("inspect dir");
+    assert_eq!(summary.total_events, events.len() as u64);
+    let mut csv = Vec::new();
+    let csv_rows = export_to_csv_writer(&dir, &mut csv).expect("csv");
+    assert_eq!(csv_rows, events.len() as u64);
+    let parquet = export_to_parquet(&dir, dir.join("ticks.parquet")).expect("parquet");
+    assert_eq!(parquet.events, events.len() as u64);
+    let zoom_read = Recording::open(&dir)
+        .expect("open recording")
+        .stream(&EventFilter::default(), |_| ControlFlow::Continue(()))
+        .expect("stream");
+    assert_eq!(zoom_read.events_read, events.len() as u64);
+
+    // Starting mid-recording, the first segment's checkpoints seed the books; later segments
+    // follow it, so theirs are skipped.
+    let paths: Vec<PathBuf> = stats.segments.iter().map(|s| s.path.clone()).collect();
+    let frames_of = |idx: usize| read_segment(&paths[idx]);
+    let recorded_of =
+        |idx: usize| frames_of(idx)[stats.segments[idx].checkpoint_events as usize..].to_vec();
+    let mut expected = frames_of(2);
+    for idx in 3..paths.len() {
+        expected.extend(recorded_of(idx));
+    }
+    assert_eq!(
+        read_all(SegmentDirReader::from_paths(paths[2..].to_vec())),
+        expected
+    );
+
+    // A missing segment breaks the chain: the next one's checkpoints repair the books.
+    let mut with_hole = vec![paths[0].clone()];
+    with_hole.extend(paths[2..].iter().cloned());
+    let mut expected = recorded_of(0);
+    expected.extend(frames_of(2));
+    for idx in 3..paths.len() {
+        expected.extend(recorded_of(idx));
+    }
+    assert_eq!(read_all(SegmentDirReader::from_paths(with_hole)), expected);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_recorder_without_checkpoints_writes_exactly_the_events_it_was_given() {
+    let dir = unique_test_dir("no_checkpoints");
+    let events = delta_only_feed(800);
+    let stats = record_with(&dir, &events, 16 * 1024, false).await;
+    assert!(stats.segments.len() >= 3, "{}", stats.segments.len());
+    assert_eq!(stats.checkpoint_events, 0);
+    let mut on_disk = Vec::new();
+    for seg in &stats.segments {
+        assert_eq!(seg.checkpoint_events, 0);
+        on_disk.extend(read_segment(&seg.path));
+    }
+    assert_eq!(on_disk, events);
     let _ = fs::remove_dir_all(&dir);
 }

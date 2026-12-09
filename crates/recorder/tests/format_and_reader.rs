@@ -204,6 +204,79 @@ fn round_trip_all_market_event_variants_and_symbol_table() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The `v1` header as written before the segment-continuity extension existed.
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+struct PreContinuityHeader {
+    version: u16,
+    created_wall_ns: i64,
+    symbols: Vec<String>,
+}
+
+#[test]
+fn headers_before_and_after_the_continuity_extension_stay_mutually_readable() {
+    let dir = unique_test_dir("header_compat");
+    let registry = SymbolRegistry::with_defaults();
+    let events = sample_events(&registry);
+    let symbols: Vec<String> = vec!["BTC-USDT".to_string(), "ETH-USDT".to_string()];
+
+    // A segment written by an older recorder reads as one that follows nothing and holds no
+    // checkpoints.
+    let old_path = dir.join("old.mmtick.zst");
+    let old_header = PreContinuityHeader {
+        version: FORMAT_VERSION_V1,
+        created_wall_ns: 1_733_673_600_000_000_000,
+        symbols: symbols.clone(),
+    };
+    let mut frames = Vec::new();
+    for ev in &events {
+        let bytes = bincode::serialize(ev).unwrap();
+        frames.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        frames.extend_from_slice(&bytes);
+    }
+    write_raw_zstd_archive(
+        &old_path,
+        &bincode::serialize(&old_header).unwrap(),
+        &frames,
+    );
+    let reader = TickReader::open(&old_path).expect("old header reads");
+    assert_eq!(
+        reader.header(),
+        &ArchiveHeader::new(old_header.created_wall_ns, symbols.clone())
+    );
+    assert_eq!(read_all_strict(&old_path).expect("old events"), events);
+
+    // A header with the extension round-trips, and an older reader (which decodes only the base
+    // fields and tolerates trailing header bytes) still reads it.
+    let new_path = dir.join("new.mmtick.zst");
+    let mut header = ArchiveHeader::new(1_733_673_600_000_000_001, symbols.clone());
+    header.checkpoint_frames = 0;
+    header.follows_segment_created_wall_ns = Some(old_header.created_wall_ns);
+    let mut writer = TickWriter::create(&new_path, &header, 3).unwrap();
+    for ev in &events {
+        writer.write_event(ev).unwrap();
+    }
+    writer.finish().unwrap();
+    assert_eq!(TickReader::read_header(&new_path).unwrap(), header);
+
+    let raw = fs::read(&new_path).unwrap();
+    let mut stream = zstd::stream::read::Decoder::new(&raw[MAGIC_V1.len()..]).unwrap();
+    let mut len = [0u8; 4];
+    std::io::Read::read_exact(&mut stream, &mut len).unwrap();
+    let mut header_bytes = vec![0u8; u32::from_le_bytes(len) as usize];
+    std::io::Read::read_exact(&mut stream, &mut header_bytes).unwrap();
+    let as_seen_by_old_reader: PreContinuityHeader = bincode::deserialize(&header_bytes).unwrap();
+    assert_eq!(
+        as_seen_by_old_reader,
+        PreContinuityHeader {
+            version: FORMAT_VERSION_V1,
+            created_wall_ns: header.created_wall_ns,
+            symbols,
+        }
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn bad_magic_and_unsupported_version_fail_loudly() {
     let dir = unique_test_dir("bad_header");
@@ -231,8 +304,7 @@ fn bad_magic_and_unsupported_version_fail_loudly() {
     let bad_ver_path = dir.join("bad_version.mmtick.zst");
     let future_header = ArchiveHeader {
         version: 99,
-        created_wall_ns: 12345,
-        symbols: vec!["BTC-USDT".to_string()],
+        ..ArchiveHeader::new(12345, vec!["BTC-USDT".to_string()])
     };
     let writer = TickWriter::create(&bad_ver_path, &future_header, 1).unwrap();
     writer.finish().unwrap();
@@ -294,7 +366,11 @@ fn truncated_and_corrupt_frames_fail_loudly_never_silent_eof() {
 
     // Case 4: Valid zstd frame with partial 2-byte trailing length prefix inside stream.
     let partial_len_path = dir.join("partial_len.mmtick.zst");
-    write_raw_zstd_archive(&partial_len_path, &header, &[0x10, 0x00]);
+    write_raw_zstd_archive(
+        &partial_len_path,
+        &bincode::serialize(&header).unwrap(),
+        &[0x10, 0x00],
+    );
     let mut reader = TickReader::open(&partial_len_path).unwrap();
     assert!(matches!(
         reader.next_event(),
@@ -309,7 +385,11 @@ fn truncated_and_corrupt_frames_fail_loudly_never_silent_eof() {
     let mut raw = Vec::new();
     raw.extend_from_slice(&100u32.to_le_bytes());
     raw.extend_from_slice(&[0xAB; 12]);
-    write_raw_zstd_archive(&short_body_path, &header, &raw);
+    write_raw_zstd_archive(
+        &short_body_path,
+        &bincode::serialize(&header).unwrap(),
+        &raw,
+    );
     let mut reader = TickReader::open(&short_body_path).unwrap();
     assert!(matches!(
         reader.next_event(),
@@ -321,7 +401,11 @@ fn truncated_and_corrupt_frames_fail_loudly_never_silent_eof() {
 
     // Case 6: Oversized frame length (u32::MAX) rejected cleanly without OOM.
     let huge_len_path = dir.join("huge_len.mmtick.zst");
-    write_raw_zstd_archive(&huge_len_path, &header, &u32::MAX.to_le_bytes());
+    write_raw_zstd_archive(
+        &huge_len_path,
+        &bincode::serialize(&header).unwrap(),
+        &u32::MAX.to_le_bytes(),
+    );
     let mut reader = TickReader::open(&huge_len_path).unwrap();
     assert!(matches!(
         reader.next_event(),
@@ -333,7 +417,11 @@ fn truncated_and_corrupt_frames_fail_loudly_never_silent_eof() {
     let mut bad_frame = Vec::new();
     bad_frame.extend_from_slice(&6u32.to_le_bytes());
     bad_frame.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-    write_raw_zstd_archive(&bad_bincode_path, &header, &bad_frame);
+    write_raw_zstd_archive(
+        &bad_bincode_path,
+        &bincode::serialize(&header).unwrap(),
+        &bad_frame,
+    );
     let mut reader = TickReader::open(&bad_bincode_path).unwrap();
     assert!(matches!(reader.next_event(), Err(RecorderError::Codec(_))));
 
@@ -349,15 +437,14 @@ fn read_all_strict(path: &PathBuf) -> Result<Vec<NormalizedEvent>, RecorderError
     Ok(out)
 }
 
-fn write_raw_zstd_archive(path: &PathBuf, header: &ArchiveHeader, trailing_payload: &[u8]) {
+fn write_raw_zstd_archive(path: &PathBuf, hdr_bytes: &[u8], trailing_payload: &[u8]) {
     let mut file = File::create(path).unwrap();
     file.write_all(MAGIC_V1).unwrap();
     let mut enc = zstd::stream::write::Encoder::new(file, 1).unwrap();
     enc.include_checksum(true).unwrap();
-    let hdr_bytes = bincode::serialize(header).unwrap();
     enc.write_all(&(hdr_bytes.len() as u32).to_le_bytes())
         .unwrap();
-    enc.write_all(&hdr_bytes).unwrap();
+    enc.write_all(hdr_bytes).unwrap();
     enc.write_all(trailing_payload).unwrap();
     enc.finish().unwrap();
 }

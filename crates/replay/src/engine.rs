@@ -665,7 +665,7 @@ impl fmt::Display for ReplayReport {
         )?;
         writeln!(
             f,
-            "Events: {} | Intents: {} | Cancels: {} | Fills: {} | Rejects(risk={}, rate={}, post_only={}, instrument={})",
+            "Events: {} | Intents: {} | Cancels: {} | Fills: {} | Rejects(risk={}, rate={}, post_only={}, instrument={}, reduce_only={})",
             self.stats.events_processed,
             self.stats.intents_emitted,
             self.stats.cancels_emitted,
@@ -674,6 +674,7 @@ impl fmt::Display for ReplayReport {
             self.stats.sim.orders_rejected_rate_limit,
             self.stats.sim.orders_rejected_post_only,
             self.stats.sim.orders_rejected_instrument,
+            self.stats.sim.orders_rejected_reduce_only,
         )?;
         writeln!(
             f,

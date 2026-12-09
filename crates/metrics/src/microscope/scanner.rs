@@ -16,9 +16,9 @@ use mm_core::{MarketEvent, NormalizedEvent, SCALE, VenueId};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BookTracker, EventFilter, EventKind, MicroscopeError, NS_PER_MS, QuoteUpdate, Recording,
-    ScopedEvent, StreamStats, SymbolKey, TopOfBook, WindowPosition, bps, parse_to_dedup_ns,
-    resets_book, venue_name, venue_names, wire_to_parse_ns,
+    BookReset, BookTracker, EventFilter, EventKind, MicroscopeError, NS_PER_MS, QuoteUpdate,
+    Recording, ScopedEvent, StreamStats, SymbolKey, TopOfBook, WindowPosition, book_reset, bps,
+    parse_to_dedup_ns, venue_name, venue_names, wire_to_parse_ns,
 };
 
 const VENUES: usize = VenueId::COUNT;
@@ -1193,11 +1193,11 @@ impl AnomalyScanner {
             if inside {
                 self.counters.status_events += 1;
             }
-            if resets_book(status) {
+            if let Some(reset) = book_reset(status) {
                 if inside {
                     self.counters.feed_resets += 1;
                 }
-                self.reset_venue(venue, ts, inside);
+                self.reset_quotes(reset, venue, key, ts, inside);
             }
             return;
         }
@@ -1333,12 +1333,23 @@ impl AnomalyScanner {
         }
     }
 
-    /// A sequence gap or resync on `venue`: its books are already discarded by the
-    /// [`BookTracker`]; its quotes go too, closing every window they backed.
-    fn reset_venue(&mut self, venue: usize, now: i64, inside: bool) {
+    /// A sequence gap on `(symbol, venue)` or a resync of `venue`: the affected books are
+    /// already discarded by the [`BookTracker`]; their quotes go too, closing every window they
+    /// backed.
+    fn reset_quotes(
+        &mut self,
+        reset: BookReset,
+        venue: usize,
+        symbol: SymbolKey,
+        now: i64,
+        inside: bool,
+    ) {
         for (idx, st) in self.symbols.iter_mut().enumerate() {
+            let key = SymbolKey(idx as u32);
+            if reset == BookReset::Symbol && key != symbol {
+                continue;
+            }
             if inside {
-                let key = SymbolKey(idx as u32);
                 st.expire_arbs(key, now, self.stale_ns, &mut self.arbs);
                 st.close_arbs_involving(key, venue, now, ArbCloseReason::FeedReset, &mut self.arbs);
             }

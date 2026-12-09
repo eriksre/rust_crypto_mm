@@ -336,6 +336,15 @@ pub struct SimStats {
     /// Orders rejected for violating tick size, lot size, or minimum notional.
     #[serde(default)]
     pub orders_rejected_instrument: u64,
+    /// Reduce-only orders rejected (on submit or arrival) because they could not shrink the
+    /// position: flat, same side, or more than the position left after the reduce-only orders
+    /// already resting on that side.
+    #[serde(default)]
+    pub orders_rejected_reduce_only: u64,
+    /// Resting reduce-only orders cancelled because the position they were reducing closed or
+    /// flipped before they filled.
+    #[serde(default)]
+    pub reduce_only_orders_cancelled: u64,
     pub cancels_submitted: u64,
     pub cancels_rejected_rate_limit: u64,
     pub total_fills: u64,
@@ -538,7 +547,9 @@ struct VenueBook {
 }
 
 /// Displayed levels on `side`: the full L2 side when its top agrees with the latest BBO,
-/// otherwise the BBO level alone (BBO-only venues, or L2 lagging a fresher BBO).
+/// otherwise the BBO level alone (BBO-only venues, or L2 lagging a fresher BBO). Without a valid
+/// BBO the L2 side is shown as is, unless the L2 book is crossed: then it no longer matches the
+/// exchange and nothing is displayed.
 fn displayed_levels<'a>(
     l2: &'a L2Book<10>,
     bbo: &'a Option<(BookLevel, BookLevel)>,
@@ -560,6 +571,7 @@ fn displayed_levels<'a>(
                 std::slice::from_ref(top)
             }
         }
+        None if l2.bbo().is_some_and(|(b, a)| b.price > a.price) => &[],
         None => l2_side,
     }
 }
@@ -569,24 +581,39 @@ impl VenueBook {
         if bid_px <= 0 || ask_px <= 0 || bid_px > ask_px {
             return false;
         }
-        self.bbo = Some((
-            BookLevel::new(bid_px, bid_qty.max(0)),
-            BookLevel::new(ask_px, ask_qty.max(0)),
-        ));
+        let bid = BookLevel::new(bid_px, bid_qty.max(0));
+        let ask = BookLevel::new(ask_px, ask_qty.max(0));
+        // The BBO is the newest size of the L2 top level it shares a price with. Left alone, the
+        // L2 side (displayed whenever its top price matches) would keep the older size for both
+        // aggressive sweeps and passive queue-ahead.
+        for (side, top) in [(Side::Bid, bid), (Side::Ask, ask)] {
+            let l2_top = match side {
+                Side::Bid => self.l2.best_bid(),
+                Side::Ask => self.l2.best_ask(),
+            };
+            if l2_top.is_some_and(|l| l.price == top.price && l.qty != top.qty) {
+                self.l2
+                    .apply_delta(side, top.price, top.qty, self.l2.last_seq());
+            }
+        }
+        self.bbo = Some((bid, ask));
         self.forget_footprints_outside_view();
         true
     }
 
+    /// The L2 view just settled (a snapshot, or the last delta of a batch). Its top becomes the
+    /// BBO; when a side is empty or the book is crossed there is no valid BBO, and the previous
+    /// one must not linger as fillable liquidity.
+    fn settle_l2_view(&mut self) -> bool {
+        let valid = self.l2.bbo().filter(|(b, a)| b.price <= a.price);
+        self.bbo = valid;
+        self.forget_footprints_outside_view();
+        valid.is_some()
+    }
+
     fn apply_snapshot(&mut self, bids: &[BookLevel], asks: &[BookLevel], seq: u64) -> bool {
         self.l2.apply_snapshot(bids, asks, seq);
-        if let Some((b, a)) = self.l2.bbo()
-            && b.price <= a.price
-        {
-            self.bbo = Some((b, a));
-            self.forget_footprints_outside_view();
-            return true;
-        }
-        false
+        self.settle_l2_view()
     }
 
     /// Applies one delta. The displayed view (and therefore footprint expiry) is only settled on
@@ -603,13 +630,15 @@ impl VenueBook {
             return false;
         }
         self.l2.apply_delta(side, price, qty, seq);
+        if is_last_in_batch {
+            return self.settle_l2_view();
+        }
+        // Mid-batch the book may pass through empty or crossed states; only a valid top moves
+        // the BBO until the batch settles.
         if let Some((b, a)) = self.l2.bbo()
             && b.price <= a.price
         {
             self.bbo = Some((b, a));
-            if is_last_in_batch {
-                self.forget_footprints_outside_view();
-            }
             return true;
         }
         false
@@ -717,6 +746,8 @@ struct RestingOrder {
     cum_notional_e16: i128,
     cum_fee_e8: i64,
     accepted_seq: u64,
+    /// May only shrink the position; never fills past it (see [`SimExchange::reducible_qty`]).
+    reduce_only: bool,
     /// Market size resting ahead of this order at its price (FIFO). `None` until the level is
     /// observable; afterwards only ever decreases (prints at our price, or the displayed level
     /// shrinking below it). Passive fills require it to be `Some(0)`, except for the part of a
@@ -1011,6 +1042,15 @@ impl SimExchange {
             return out;
         }
 
+        // 0b. Reduce-only must shrink the position. It is also what exempts an order from the
+        //     minimum notional, so an opening order can never pass as reduce-only.
+        if intent.reduce_only
+            && let Some(reason) = self.reduce_only_violation(&intent)
+        {
+            self.reject_reduce_only(&intent, reason, now_wall_ns, &mut out);
+            return out;
+        }
+
         // 1. Pre-trade HardRiskGuard boundary (identical to live execution).
         let ctx = self
             .risk_guard
@@ -1211,6 +1251,74 @@ impl SimExchange {
         }
     }
 
+    /// Quantity a `side` order can still take off the `(venue, symbol)` position: the position
+    /// on the opposite side (a long is reduced by asks), or `0` when flat or on the same side.
+    fn reducible_qty(&self, venue: VenueId, symbol: SymbolId, side: Side) -> i128 {
+        let pos = self
+            .risk_guard
+            .ledger()
+            .position(venue, symbol)
+            .map_or(0, |p| p.qty_e8);
+        match side {
+            Side::Ask => pos.max(0),
+            Side::Bid => (-pos).max(0),
+        }
+    }
+
+    /// Why `intent` (reduce-only) cannot be accepted now, if it cannot: it must shrink the
+    /// position by no more than what the reduce-only orders already resting on its side leave.
+    fn reduce_only_violation(&self, intent: &OrderIntent) -> Option<String> {
+        let reducible = self.reducible_qty(intent.venue, intent.symbol, intent.side);
+        if reducible == 0 {
+            return Some(format!(
+                "reduce-only {:?} order has no opposite position to reduce on {}",
+                intent.side, intent.venue
+            ));
+        }
+        let resting: i128 = self
+            .active_orders
+            .values()
+            .filter(|o| {
+                o.reduce_only
+                    && o.venue == intent.venue
+                    && o.symbol == intent.symbol
+                    && o.side == intent.side
+            })
+            .map(|o| o.remaining_qty() as i128)
+            .sum();
+        let qty = intent.qty.raw() as i128;
+        (resting + qty > reducible).then(|| {
+            format!(
+                "reduce-only qty {} plus {} already resting exceeds the {} position left to reduce",
+                Qty(intent.qty.raw()),
+                Qty(resting.min(i64::MAX as i128) as i64),
+                Qty(reducible.min(i64::MAX as i128) as i64),
+            )
+        })
+    }
+
+    fn reject_reduce_only(
+        &mut self,
+        intent: &OrderIntent,
+        reason: String,
+        ts_wall_ns: i64,
+        out: &mut SimOutputs,
+    ) {
+        self.stats.orders_rejected_reduce_only += 1;
+        out.reports.push(ExecutionReport {
+            client_order_id: intent.client_order_id,
+            exchange_order_id: None,
+            venue: intent.venue,
+            symbol: intent.symbol,
+            status: OrderStatus::Rejected,
+            filled_qty: Qty::ZERO,
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: Some(reason),
+            ts_wall_ns,
+        });
+    }
+
     fn execute_arrived_order(
         &mut self,
         intent: OrderIntent,
@@ -1218,6 +1326,14 @@ impl SimExchange {
         effective_wall_ns: i64,
         out: &mut SimOutputs,
     ) {
+        // The position may have changed while the order was in flight.
+        if intent.reduce_only
+            && let Some(reason) = self.reduce_only_violation(&intent)
+        {
+            self.reject_reduce_only(&intent, reason, effective_wall_ns, out);
+            return;
+        }
+
         let key = (intent.venue, intent.symbol);
         let would_cross = self.books.get(&key).is_some_and(|book| match intent.side {
             Side::Bid => book
@@ -1453,6 +1569,7 @@ impl SimExchange {
                 cum_notional_e16,
                 cum_fee_e8,
                 accepted_seq,
+                reduce_only: intent.reduce_only,
                 queue_ahead_qty,
             },
         );
@@ -1721,7 +1838,17 @@ impl SimExchange {
             return 0;
         };
         let spec = self.instrument_spec(order.venue, order.symbol);
-        let fill_raw = spec.floor_qty(order.remaining_qty().min(max_qty));
+        let mut fill_cap = order.remaining_qty().min(max_qty);
+        if order.reduce_only {
+            // Other fills may have shrunk the position since this order was accepted.
+            let reducible = self.reducible_qty(order.venue, order.symbol, order.side);
+            if reducible == 0 {
+                self.cancel_unreducible(id, wall_ns, out);
+                return 0;
+            }
+            fill_cap = fill_cap.min(reducible.min(i64::MAX as i128) as i64);
+        }
+        let fill_raw = spec.floor_qty(fill_cap);
         if fill_raw <= 0 {
             return 0;
         }
@@ -1791,6 +1918,30 @@ impl SimExchange {
         });
 
         fill_raw
+    }
+
+    /// Cancels resting reduce-only order `id` once its position closed or flipped: it can no
+    /// longer reduce anything, and filling it would open a position.
+    fn cancel_unreducible(&mut self, id: ClientOrderId, wall_ns: i64, out: &mut SimOutputs) {
+        let Some(order) = self.active_orders.remove(&id) else {
+            return;
+        };
+        self.stats.reduce_only_orders_cancelled += 1;
+        self.stats.orders_canceled += 1;
+        out.reports.push(ExecutionReport {
+            client_order_id: order.client_order_id,
+            avg_fill_price: order.avg_fill_price(),
+            exchange_order_id: Some(order.exchange_order_id),
+            venue: order.venue,
+            symbol: order.symbol,
+            status: OrderStatus::Canceled,
+            filled_qty: order.filled_qty,
+            fee_e8: order.cum_fee_e8,
+            reject_reason: Some(
+                "reduce-only order cancelled: no opposite position left to reduce".to_string(),
+            ),
+            ts_wall_ns: wall_ns,
+        });
     }
 }
 

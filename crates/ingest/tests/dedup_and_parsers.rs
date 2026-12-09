@@ -110,6 +110,60 @@ fn a_socket_trailing_beyond_the_seen_window_is_reported_stale_against_the_leader
 }
 
 #[test]
+fn an_unsequenced_state_update_older_than_the_newest_is_stale_but_trades_may_interleave() {
+    let mut dedup = PacketDeduplicator::default();
+    let venue = VenueId::BybitLinear;
+
+    // Conn 1 delivers the BBO stamped 20_000 first.
+    let newest = make_bbo(venue, 0, 1, 2_000_000, 20_000, 95_001 * SCALE);
+    assert_eq!(
+        dedup.check_and_record(&newest),
+        DedupOutcome::Accept { seq_gap: None }
+    );
+    // Conn 0 then delivers an older BBO the winner's ring never saw: older state, never newer.
+    let older = make_bbo(venue, 0, 0, 2_100_000, 19_000, 95_000 * SCALE);
+    assert_eq!(
+        dedup.check_and_record(&older),
+        DedupOutcome::Stale { leader_conn_id: 1 }
+    );
+    // A different update at the newest timestamp is still news.
+    let same_ts = make_bbo(venue, 0, 0, 2_200_000, 20_000, 95_002 * SCALE);
+    assert_eq!(
+        dedup.check_and_record(&same_ts),
+        DedupOutcome::Accept { seq_gap: None }
+    );
+    // Without an exchange timestamp there is no order to judge by.
+    let unstamped = make_bbo(venue, 0, 0, 2_300_000, 0, 95_003 * SCALE);
+    assert_eq!(
+        dedup.check_and_record(&unstamped),
+        DedupOutcome::Accept { seq_gap: None }
+    );
+
+    // Trades interleave timestamps legitimately: an older, unseen print is accepted.
+    let trade = |ts: i64, trade_id: u64| {
+        let mut ev = make_bbo(venue, 0, 0, 2_400_000, ts, 0);
+        ev.payload = MarketEvent::Trade {
+            price: 95_000 * SCALE,
+            qty: SCALE,
+            aggressor_side: Side::Bid,
+            trade_id,
+        };
+        ev
+    };
+    assert_eq!(
+        dedup.check_and_record(&trade(20_000, 1)),
+        DedupOutcome::Accept { seq_gap: None }
+    );
+    assert_eq!(
+        dedup.check_and_record(&trade(19_000, 2)),
+        DedupOutcome::Accept { seq_gap: None }
+    );
+
+    let snap = dedup.stats_for(venue, 2).unwrap();
+    assert_eq!(snap.duplicates_dropped, 1);
+}
+
+#[test]
 fn deduplicator_hash_fallback_dedups_seq_zero_events_by_ts_and_payload() {
     let mut dedup = PacketDeduplicator::default();
 

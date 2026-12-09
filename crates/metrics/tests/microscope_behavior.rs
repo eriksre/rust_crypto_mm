@@ -1197,22 +1197,31 @@ fn a_bad_delta_on_an_l2_only_venue_unseeds_its_book_so_stale_levels_never_return
 // Feed status
 // -------------------------------------------------------------------------------------------
 
+/// A sequence gap as the racer emits it: tagged with the symbol whose book stream skipped.
+fn gap(venue: VenueId, symbol: SymbolId, offset_ns: i64) -> NormalizedEvent {
+    event(
+        venue,
+        symbol,
+        offset_ns,
+        MarketEvent::FeedStatus {
+            conn_id: 0,
+            status: FeedStatusKind::SequenceGap {
+                expected: 7,
+                got: 9,
+            },
+        },
+    )
+}
+
 #[test]
-fn feed_status_reaches_symbol_filtered_scans_and_a_sequence_gap_resets_the_venue() {
+fn feed_status_reaches_symbol_filtered_scans_and_a_sequence_gap_resets_its_book() {
     let dir = TempDir::new("feed_reset");
     let ok = VenueId::OkxSwap;
     let lt = VenueId::Lighter;
     let events = vec![
         snapshot(ok, ETH, 0, "3.00", "3.01"),
         bbo(lt, ETH, ms(1), ["3.02", "1", "3.03", "1"]), // lt bid crosses ok ask
-        status(
-            ok,
-            ms(50),
-            FeedStatusKind::SequenceGap {
-                expected: 7,
-                got: 9,
-            },
-        ),
+        gap(ok, ETH, ms(50)),
         // OKX's book is unknown until its next snapshot; this delta must not rebuild a quote.
         delta(ok, ETH, ms(60), Side::Ask, e8("3.015"), true),
         bbo(lt, ETH, ms(100), ["3.02", "1", "3.03", "1"]),
@@ -1246,7 +1255,10 @@ fn feed_status_reaches_symbol_filtered_scans_and_a_sequence_gap_resets_the_venue
     )
     .expect("tape");
     let kinds: Vec<EventKind> = tape.rows.iter().map(|r| r.kind()).collect();
-    assert_eq!(tape.rows[2].symbol, VENUE_WIDE_SYMBOL);
+    assert_eq!(
+        tape.rows[2].symbol, "ETH-USDT",
+        "a gap names its own symbol"
+    );
     assert_eq!(
         kinds,
         vec![
@@ -1261,6 +1273,88 @@ fn feed_status_reaches_symbol_filtered_scans_and_a_sequence_gap_resets_the_venue
         panic!("expected L2 delta row");
     };
     assert_eq!(*book, None, "the gap discarded OKX's book");
+}
+
+#[test]
+fn a_sequence_gap_on_one_symbol_spares_the_venues_other_books_but_a_resync_resets_them_all() {
+    let dir = TempDir::new("gap_scope");
+    let ok = VenueId::OkxSwap; // L2 only
+    let lt = VenueId::Lighter;
+    let events = vec![
+        snapshot(ok, BTC, 0, "100.20", "100.30"),
+        bbo(lt, BTC, ms(1), ["100.00", "1", "100.10", "1"]), // ok BTC bid crosses lt ask
+        snapshot(ok, ETH, ms(2), "3.00", "3.01"),
+        bbo(lt, ETH, ms(3), ["3.02", "1", "3.03", "1"]), // lt ETH bid crosses ok ask
+        gap(ok, ETH, ms(50)),
+        // BTC's book is intact: this delta applies (and keeps the BTC window open).
+        delta(ok, BTC, ms(60), Side::Bid, e8("100.19"), true),
+        // ETH's book waits for a snapshot.
+        delta(ok, ETH, ms(70), Side::Ask, e8("3.015"), true),
+        status(ok, ms(100), FeedStatusKind::Resyncing),
+        delta(ok, BTC, ms(110), Side::Bid, e8("100.18"), true),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &EventFilter::default(), scan_cfg()).expect("scan");
+    assert_eq!(report.stats.feed_resets, 2);
+    assert_eq!(
+        report.stats.unseeded_book_deltas, 2,
+        "ETH's delta after its gap and BTC's after the resync"
+    );
+    let mut windows: Vec<(&str, VenueId, VenueId, i64, i64, ArbCloseReason)> = report
+        .crossed_books
+        .top
+        .iter()
+        .map(|w| {
+            (
+                w.symbol.as_str(),
+                w.sell_venue,
+                w.buy_venue,
+                w.open_ns,
+                w.close_ns,
+                w.close_reason,
+            )
+        })
+        .collect();
+    windows.sort_by_key(|w| w.0);
+    assert_eq!(
+        windows,
+        vec![
+            (
+                "BTC-USDT",
+                ok,
+                lt,
+                at(ms(1)),
+                at(ms(100)),
+                ArbCloseReason::FeedReset
+            ),
+            (
+                "ETH-USDT",
+                lt,
+                ok,
+                at(ms(3)),
+                at(ms(50)),
+                ArbCloseReason::FeedReset
+            ),
+        ]
+    );
+
+    // Under a BTC filter the ETH gap is out of scope; the venue-wide resync is not.
+    let tape = extract_window(
+        &rec,
+        &WindowQuery {
+            filter: btc_only(),
+            limit: 20,
+        },
+    )
+    .expect("tape");
+    let statuses: Vec<&str> = tape
+        .rows
+        .iter()
+        .filter(|r| r.kind() == EventKind::Status)
+        .map(|r| r.symbol.as_str())
+        .collect();
+    assert_eq!(statuses, vec![VENUE_WIDE_SYMBOL]);
 }
 
 // -------------------------------------------------------------------------------------------

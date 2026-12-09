@@ -171,16 +171,189 @@ fn orders_off_the_tick_or_lot_grid_or_below_min_notional_are_rejected() {
         "rejected orders never reach the venue"
     );
 
-    // Reduce-only dust can still flatten (venues exempt it from the notional minimum).
-    let mut dust_exit = order(4, Side::Ask, 100.02, 0.04, TimeInForce::PostOnly);
-    dust_exit.reduce_only = true;
-    let legal = order(5, Side::Bid, 99.98, 1.0, TimeInForce::PostOnly);
+    // Reduce-only dust can still flatten an open position (venues exempt it from the notional
+    // minimum).
+    let entry = submit_and_arrive(
+        &mut ex,
+        order(4, Side::Bid, 100.01, 0.1, TimeInForce::Ioc),
+        25 * MS,
+    );
+    assert_eq!(filled_qty(&entry.fills), e8(0.1));
+    let dust_exit = reduce_only(order(5, Side::Ask, 100.02, 0.04, TimeInForce::PostOnly));
+    let legal = order(6, Side::Bid, 99.98, 1.0, TimeInForce::PostOnly);
     for (i, o) in [dust_exit, legal].into_iter().enumerate() {
         let out = submit_and_arrive(&mut ex, o, (30 + i as u64) * MS);
         assert_eq!(out.reports.len(), 1, "{out:?}");
         assert_eq!(out.reports[0].status, OrderStatus::New);
     }
     assert_eq!(ex.stats().orders_rejected_instrument, 3);
+}
+
+// ---------------------------------------------------------------------------
+// Reduce-only
+// ---------------------------------------------------------------------------
+
+fn reduce_only(mut intent: OrderIntent) -> OrderIntent {
+    intent.reduce_only = true;
+    intent
+}
+
+fn position(ex: &SimExchange) -> i128 {
+    ex.risk_guard()
+        .ledger()
+        .position(VENUE, SYM)
+        .map_or(0, |p| p.qty_e8)
+}
+
+fn expect_reduce_only_reject(out: &SimOutputs) {
+    assert_eq!(out.reports.len(), 1, "{out:?}");
+    assert_eq!(out.reports[0].status, OrderStatus::Rejected);
+    let msg = out.reports[0].reject_reason.as_deref().unwrap_or_default();
+    assert!(msg.contains("reduce-only"), "{msg}");
+    assert!(out.fills.is_empty());
+}
+
+#[test]
+fn reduce_only_orders_must_shrink_the_position_without_flipping_it() {
+    let spec = InstrumentSpec {
+        tick_e8: e8(0.01),
+        lot_e8: e8(0.001),
+        min_notional_e8: e8(5.0),
+    };
+    let mut ex = sim(FillModel::Pessimistic, InstrumentConfig::uniform(spec));
+    ex.on_market_event(&bbo(1, 10 * MS, 99.99, 5.0, 100.01, 5.0));
+
+    // Flat: reduce-only cannot open a position, and so cannot smuggle dust past min notional.
+    for (cid, side) in [(1, Side::Ask), (2, Side::Bid)] {
+        let out = ex.submit_order(
+            reduce_only(order(cid, side, 100.00, 0.04, TimeInForce::Ioc)),
+            20 * MS,
+            wall(20 * MS),
+        );
+        expect_reduce_only_reject(&out);
+    }
+    assert_eq!(
+        ex.pending_action_count(),
+        0,
+        "rejected before reaching the venue"
+    );
+
+    // Long 0.1.
+    submit_and_arrive(
+        &mut ex,
+        order(3, Side::Bid, 100.01, 0.1, TimeInForce::Ioc),
+        30 * MS,
+    );
+    assert_eq!(position(&ex), e8(0.1) as i128);
+
+    // Same side (would increase) and larger than the position (would flip) are rejected.
+    for (cid, side, qty) in [(4, Side::Bid, 0.04), (5, Side::Ask, 0.2)] {
+        let out = ex.submit_order(
+            reduce_only(order(cid, side, 100.01, qty, TimeInForce::Ioc)),
+            40 * MS,
+            wall(40 * MS),
+        );
+        expect_reduce_only_reject(&out);
+    }
+
+    // Resting reduce-only asks already claim part of the position.
+    let out = submit_and_arrive(
+        &mut ex,
+        reduce_only(order(6, Side::Ask, 100.05, 0.06, TimeInForce::PostOnly)),
+        50 * MS,
+    );
+    assert_eq!(out.reports[0].status, OrderStatus::New);
+    let out = ex.submit_order(
+        reduce_only(order(7, Side::Ask, 100.05, 0.05, TimeInForce::PostOnly)),
+        60 * MS,
+        wall(60 * MS),
+    );
+    expect_reduce_only_reject(&out);
+    let out = submit_and_arrive(
+        &mut ex,
+        reduce_only(order(8, Side::Ask, 100.06, 0.04, TimeInForce::PostOnly)),
+        70 * MS,
+    );
+    assert_eq!(
+        out.reports[0].status,
+        OrderStatus::New,
+        "0.06 + 0.04 = position"
+    );
+    assert_eq!(ex.stats().orders_rejected_reduce_only, 5);
+    assert_eq!(ex.stats().orders_rejected_instrument, 0);
+}
+
+#[test]
+fn reduce_only_is_rechecked_when_the_order_reaches_the_venue() {
+    let mut ex = sim(FillModel::Pessimistic, InstrumentConfig::default());
+    ex.on_market_event(&bbo(1, 10 * MS, 99.99, 5.0, 100.01, 5.0));
+    submit_and_arrive(
+        &mut ex,
+        order(1, Side::Bid, 100.01, 0.1, TimeInForce::Ioc),
+        20 * MS,
+    );
+
+    // Both accepted on submit against the 0.1 long; the plain sell arrives first and flattens.
+    let plain = ex.submit_order(
+        order(2, Side::Ask, 99.99, 0.1, TimeInForce::Ioc),
+        30 * MS,
+        wall(30 * MS),
+    );
+    let exit = ex.submit_order(
+        reduce_only(order(3, Side::Ask, 99.99, 0.1, TimeInForce::Ioc)),
+        30 * MS,
+        wall(30 * MS),
+    );
+    assert!(plain.reports.is_empty() && exit.reports.is_empty());
+    let arrived = ex.advance_to(31 * MS, wall(31 * MS));
+
+    assert_eq!(
+        filled_qty(&arrived.fills),
+        e8(0.1),
+        "only the plain sell fills"
+    );
+    let exit_report = arrived
+        .reports
+        .iter()
+        .find(|r| r.client_order_id == ClientOrderId(3))
+        .expect("exit report");
+    assert_eq!(exit_report.status, OrderStatus::Rejected);
+    assert_eq!(exit_report.ts_wall_ns, wall(31 * MS));
+    assert_eq!(position(&ex), 0, "never flipped short");
+}
+
+#[test]
+fn a_resting_reduce_only_order_is_cancelled_once_other_fills_close_its_position() {
+    let mut ex = sim(FillModel::Touch, InstrumentConfig::default());
+    ex.on_market_event(&bbo(1, 10 * MS, 99.99, 5.0, 100.01, 5.0));
+    submit_and_arrive(
+        &mut ex,
+        order(1, Side::Bid, 100.01, 0.1, TimeInForce::Ioc),
+        20 * MS,
+    );
+    let out = submit_and_arrive(
+        &mut ex,
+        reduce_only(order(2, Side::Ask, 100.05, 0.1, TimeInForce::PostOnly)),
+        30 * MS,
+    );
+    assert_eq!(out.reports[0].status, OrderStatus::New);
+    // A plain sell closes the long while the reduce-only exit still rests.
+    submit_and_arrive(
+        &mut ex,
+        order(3, Side::Ask, 99.99, 0.1, TimeInForce::Ioc),
+        40 * MS,
+    );
+    assert_eq!(position(&ex), 0);
+
+    // The market trades through the exit's price: it must not open a short.
+    let out = ex.on_market_event(&trade(2, 50 * MS, 100.07, 1.0, Side::Bid));
+    assert!(out.fills.is_empty(), "{:?}", out.fills);
+    assert_eq!(out.reports.len(), 1, "{out:?}");
+    assert_eq!(out.reports[0].client_order_id, ClientOrderId(2));
+    assert_eq!(out.reports[0].status, OrderStatus::Canceled);
+    assert_eq!(ex.active_order_count(), 0);
+    assert_eq!(ex.stats().reduce_only_orders_cancelled, 1);
+    assert_eq!(position(&ex), 0);
 }
 
 #[test]
@@ -327,6 +500,87 @@ fn sweeps_walk_and_deplete_every_l2_level() {
         vec![(e8(100.02), e8(0.5))],
         "only 0.5 remained at 100.02"
     );
+}
+
+#[test]
+fn a_fresher_same_price_bbo_shrinks_the_l2_top_for_sweeps_and_queue_ahead() {
+    let mut ex = sim(FillModel::Touch, InstrumentConfig::default());
+    ex.on_market_event(&snapshot(
+        1,
+        10 * MS,
+        &[(99.99, 5.0), (99.98, 5.0)],
+        &[(100.01, 5.0), (100.02, 5.0)],
+    ));
+    // The BBO stream reports the same top prices with less size left (MEXC Futures publishes
+    // both streams).
+    ex.on_market_event(&bbo(2, 11 * MS, 99.99, 1.0, 100.01, 1.0));
+
+    // A sweep takes only the 1.0 still shown at 100.01, then walks to 100.02.
+    let out = submit_and_arrive(
+        &mut ex,
+        order(1, Side::Bid, 100.01, 2.0, TimeInForce::Ioc),
+        20 * MS,
+    );
+    assert_eq!(filled_qty(&out.fills), e8(1.0));
+
+    // A bid joining 99.99 queues behind 1.0, not the stale 5.0: a 1.5 sell print reaches it.
+    submit_and_arrive(
+        &mut ex,
+        order(2, Side::Bid, 99.99, 1.0, TimeInForce::PostOnly),
+        30 * MS,
+    );
+    let out = ex.on_market_event(&trade(3, 40 * MS, 99.99, 1.5, Side::Ask));
+    assert_eq!(filled_qty(&out.fills), e8(0.5));
+}
+
+#[test]
+fn deleting_the_last_level_of_a_side_leaves_no_stale_quote_to_fill_against() {
+    let mut ex = sim(FillModel::Pessimistic, InstrumentConfig::default());
+    ex.on_market_event(&snapshot(1, 10 * MS, &[(99.99, 5.0)], &[(100.01, 1.0)]));
+    // The last ask level is pulled: there is no ask to buy from.
+    ex.on_market_event(&NormalizedEvent {
+        venue: VENUE,
+        symbol: SYM,
+        seq: 2,
+        timings: timings(11 * MS),
+        payload: MarketEvent::BookDelta {
+            side: Side::Ask,
+            price: e8(100.01),
+            qty: 0,
+            is_last_in_batch: true,
+        },
+    });
+    assert_eq!(ex.bbo(VENUE, SYM), None);
+    let out = submit_and_arrive(
+        &mut ex,
+        order(1, Side::Bid, 100.05, 1.0, TimeInForce::Ioc),
+        20 * MS,
+    );
+    assert_eq!(filled_qty(&out.fills), 0, "{:?}", out.fills);
+
+    // A snapshot with an empty bid side clears the quote the same way.
+    ex.on_market_event(&snapshot(3, 30 * MS, &[(99.99, 5.0)], &[(100.01, 1.0)]));
+    assert!(ex.bbo(VENUE, SYM).is_some());
+    ex.on_market_event(&snapshot(4, 31 * MS, &[], &[(100.01, 1.0)]));
+    assert_eq!(ex.bbo(VENUE, SYM), None);
+    let out = submit_and_arrive(
+        &mut ex,
+        order(2, Side::Ask, 99.90, 1.0, TimeInForce::Ioc),
+        40 * MS,
+    );
+    assert_eq!(filled_qty(&out.fills), 0, "{:?}", out.fills);
+
+    // A crossed book no longer matches the exchange: neither side is fillable.
+    ex.on_market_event(&snapshot(5, 50 * MS, &[(100.03, 5.0)], &[(100.01, 1.0)]));
+    assert_eq!(ex.bbo(VENUE, SYM), None);
+    for (cid, side, px) in [(3, Side::Bid, 100.05), (4, Side::Ask, 99.90)] {
+        let out = submit_and_arrive(
+            &mut ex,
+            order(cid, side, px, 1.0, TimeInForce::Ioc),
+            (60 + 2 * cid) * MS,
+        );
+        assert_eq!(filled_qty(&out.fills), 0, "{side:?}: {:?}", out.fills);
+    }
 }
 
 // ---------------------------------------------------------------------------
