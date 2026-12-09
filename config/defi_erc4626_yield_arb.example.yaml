@@ -8,6 +8,8 @@
 #   - Underlying trUSD (18d):   0xd0580192e98ea6ceb9c7b6191ed2e27560911697
 # - USDC (6d):                  0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
 # - USDT (6d):                  0xdAC17F958D2ee523a2206206994597C13D831ec7
+# - KyberSwap Router V2:        0x6131B5fae19EA4f9D964eAc0408E4408b66337b5
+# - Pendle Router V4:           0x888888888889758F76e7103c6CbF23ABbF58F946
 # - Morpho Blue (Eth):          0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb
 # - Clean Pendle v2 Markets (apyUSD / apxUSD / USD3 hard-blocked in code):
 #   - PT-reUSD-20MAY2027:  mkt 0x081e16e607d66c87066ec56aa82dc98844bcb411 | pt 0x5fa2b8e778eefc416811cd13322fac6eb36f29e0
@@ -17,16 +19,17 @@
 # Mandatory MEV-protected submission RPC (all emitted Ethereum txs enforce BroadcastMode::MevProtectOnly)
 mev_protect_rpc_url: "https://rpc.flashbots.net"
 
-# Public addresses only (replace with your own EOA + 7 distinct weekday cooldown slot addresses/proxies)
+# Public addresses only (replace with your own EOA + 7 distinct weekday cooldown slot addresses)
+# Deterministic weekday mapping: slot_idx = (block_timestamp_s / 86_400) % 7 (0=Thu..6=Wed)
 main_wallet: "0x1000000000000000000000000000000000000001"
 slot_wallets:
-  - "0x1000000000000000000000000000000000000010" # Slot 0 (Thu/Mon rolling)
-  - "0x1000000000000000000000000000000000000011" # Slot 1
-  - "0x1000000000000000000000000000000000000012" # Slot 2
-  - "0x1000000000000000000000000000000000000013" # Slot 3
-  - "0x1000000000000000000000000000000000000014" # Slot 4
-  - "0x1000000000000000000000000000000000000015" # Slot 5
-  - "0x1000000000000000000000000000000000000016" # Slot 6
+  - "0x1000000000000000000000000000000000000010" # Slot 0 (Thu)
+  - "0x1000000000000000000000000000000000000011" # Slot 1 (Fri)
+  - "0x1000000000000000000000000000000000000012" # Slot 2 (Sat)
+  - "0x1000000000000000000000000000000000000013" # Slot 3 (Sun)
+  - "0x1000000000000000000000000000000000000014" # Slot 4 (Mon)
+  - "0x1000000000000000000000000000000000000015" # Slot 5 (Tue)
+  - "0x1000000000000000000000000000000000000016" # Slot 6 (Wed)
 
 # Environment variable names holding signer keys (NEVER commit key material!)
 main_wallet_key_env: "DEFI_YIELD_MAIN_KEY"
@@ -50,27 +53,30 @@ strusd_min_gross_spread_bps: 20                  # Minimum gross USDC-cycle spre
 strusd_min_net_excess_bps: 10                    # Minimum net spread above 7d opportunity carry (bps)
 opportunity_carry_apy_bps: 450                   # 4.50% APY risk-free opportunity benchmark
 
-# ── Leg B: Clean Pendle v2 PT <-> Morpho Blue Carry & Kink Auto-Deleverage ──
-pendle_max_total_equity_usd_e8: 3000000000000    # $30,000.00 max equity across clean Pendle-Morpho loops
-pendle_equity_clip_usd_e8: 250000000000          # $2,500.00 equity clip per clean market
+# ── Leg B: Honest 1x Unlevered Pendle v2 PT Carry & Real Morpho Monitoring ──
+pendle_max_total_equity_usd_e8: 3000000000000    # $30,000.00 max equity across clean 1x PT positions
+pendle_equity_clip_usd_e8: 250000000000          # $2,500.00 unlevered equity clip per clean market
 max_peg_deviation_bps: 50                        # Hard-reject underlying peg deviation > 50 bps (0.50%)
 min_days_to_expiry: 21                           # Hard-reject Pendle PTs with < 21 days to expiry
-min_net_unlevered_carry_bps: 120                 # Minimum net unlevered carry after annualized slippage
-max_entry_morpho_util_bps: 8950                  # Refuse new entry above 89.50% Morpho utilization
-deleverage_morpho_util_bps: 9150                 # Auto-deleverage open position at >= 91.50% utilization
-deleverage_min_spot_carry_bps: 30                # Auto-deleverage open position if spot carry < 30 bps
+max_implied_apy_divergence_bps: 100              # Reject if quote-derived APY vs API APY differs > 100 bps
+min_net_unlevered_carry_bps: 120                 # Minimum 1x excess fixed yield above opportunity APY (bps)
+max_entry_morpho_util_bps: 8950                  # Refuse new entry above 89.50% Morpho market utilization
+deleverage_morpho_util_bps: 9150                 # Auto-deleverage real Morpho debt at >= 91.50% utilization
+deleverage_min_spot_carry_bps: 30                # Auto-deleverage real Morpho debt if spot carry < 30 bps
 deleverage_fraction_bps: 5000                    # Unwind 50% of debt + collateral per deleverage trigger
-ltv_safety_buffer_bps: 800                       # 8.00% safety buffer below Morpho LLTV
-min_morpho_avail_liq_usd_e8: 2500000000000       # $25,000.00 minimum Morpho available borrow liquidity
-profit_horizon_days: 30                          # Conservative 30d holding horizon for Gate 4 profit check
+deleverage_dust_usd_e8: 5000000000               # $50.00 dust sweep so deleverage converges to 0 cleanly
+min_morpho_avail_liq_usd_e8: 2500000000000       # $25,000.00 minimum Morpho available liquidity
+profit_horizon_days: 30                          # Conservative 30d holding horizon for 1x Gate 4 check
 
-# ── Execution & Gas Parameters ──
+# ── Execution & Gas Parameters (All 4 Leg A round-trip legs + Leg B entry/redeem) ──
 max_slippage_bps: 25                             # 25 bps slippage collar on min_out_guard
 max_valid_blocks_ahead: 10                       # Survives +10 Ethereum blocks (~2 min)
 priority_fee_wei: 1000000000                     # 1 gwei priority tip
-max_fee_headroom_bps: 12500                      # 1.25x base-fee headroom
-strusd_cooldown_gas_limit: 240000
-strusd_unstake_gas_limit: 160000
-pendle_entry_gas_limit: 420000
-morpho_deleverage_gas_limit: 260000
-fallback_eth_usd_e8: 300000000000                # $3,000.00 ETH reference price
+max_fee_headroom_bps: 20000                      # 2.0x base-fee headroom across 10-block window
+strusd_buy_swap_gas_limit: 260000                # Leg A Step 1: USDC -> strUSD router swap
+strusd_cooldown_gas_limit: 240000                # Leg A Step 2: strUSD::cooldownShares
+strusd_unstake_gas_limit: 160000                 # Leg A Step 3: strUSD::unstake(slot_wallet)
+strusd_sell_swap_gas_limit: 240000               # Leg A Step 4: trUSD -> USDC router swap
+pendle_entry_gas_limit: 420000                   # Leg B 1x entry: Pendle swapExactTokenForPt
+pendle_redeem_gas_limit: 320000                  # Leg B maturity: Pendle redeemPyToToken
+morpho_deleverage_gas_limit: 260000              # Real Morpho debt repay / withdrawCollateral
