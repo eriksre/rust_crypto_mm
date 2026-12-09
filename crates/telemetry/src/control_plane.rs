@@ -286,7 +286,8 @@ async fn read_bounded_body(resp: &mut reqwest::Response) -> String {
         match resp.chunk().await {
             Ok(Some(chunk)) => {
                 let room = MAX_RESPONSE_BYTES - body.len();
-                if chunk.len() >= room {
+                // A chunk that exactly fills the cap is not truncation; only bytes past it are.
+                if chunk.len() > room {
                     body.extend_from_slice(&chunk[..room]);
                     let mut text = String::from_utf8_lossy(&body).into_owned();
                     text.push_str("…<truncated>");
@@ -468,6 +469,44 @@ mod tests {
         let token = ApiToken::new("  0123456789abcdef0123  ").unwrap();
         assert_eq!(token.bearer(), "Bearer 0123456789abcdef0123");
         assert!(!format!("{token:?}").contains("0123456789abcdef"));
+    }
+
+    #[tokio::test]
+    async fn a_response_exactly_at_the_cap_is_whole_and_one_byte_over_is_marked_truncated() {
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        for (route, len) in [
+            ("/exact", MAX_RESPONSE_BYTES),
+            ("/over", MAX_RESPONSE_BYTES + 1),
+        ] {
+            Mock::given(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_string("a".repeat(len)))
+                .mount(&server)
+                .await;
+        }
+        let client = build_http_client(Duration::from_secs(5)).unwrap();
+        let token = ApiToken::new("0123456789abcdef0123").unwrap();
+        let policy = RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(1),
+        };
+        let body_of = |route: &'static str| {
+            let url = Url::parse(&format!("{}{route}", server.uri())).unwrap();
+            let (client, token) = (&client, &token);
+            async move {
+                post_json(client, &url, token, b"{}".to_vec(), policy, "test")
+                    .await
+                    .unwrap()
+                    .body
+            }
+        };
+
+        let cap = "a".repeat(MAX_RESPONSE_BYTES);
+        assert_eq!(body_of("/exact").await, cap);
+        assert_eq!(body_of("/over").await, format!("{cap}…<truncated>"));
     }
 
     #[test]

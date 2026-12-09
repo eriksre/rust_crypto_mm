@@ -132,9 +132,30 @@ pub struct RaceReport {
     pub same_contender_repeats: u64,
     /// Arrivals for keys already attributed (after the settle window or an eviction).
     pub late_arrivals: u64,
-    /// Contender with the highest win rate over at least 100 contested keys.
+    /// Contender with the strictly highest win rate over at least 100 contested keys. `None` when
+    /// no contender qualifies, none won a key outright, or several share the top rate.
     pub leader: Option<usize>,
     pub contenders: Vec<ContenderReport>,
+}
+
+/// Contested keys a contender must have delivered before it can be named the race leader.
+const MIN_LEADER_CONTESTED_KEYS: u64 = 100;
+
+/// See [`RaceReport::leader`]. Picking one of several tied contenders would report an
+/// arbitrary (input-order) winner, so a tie has no leader.
+fn race_leader(results: &[ContenderResult]) -> Option<usize> {
+    let eligible: Vec<(&ContenderResult, f64)> = results
+        .iter()
+        .filter(|c| c.wins + c.losses + c.ties >= MIN_LEADER_CONTESTED_KEYS)
+        .filter_map(|c| Some((c, c.win_rate?)))
+        .collect();
+    let &(best, best_rate) = eligible.iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let tied = eligible
+        .iter()
+        .filter(|(_, rate)| *rate == best_rate)
+        .count()
+        > 1;
+    (best.wins > 0 && !tied).then_some(best.contender)
 }
 
 struct Arrival {
@@ -212,16 +233,7 @@ pub async fn run_race(
         .map_err(|e| format!("tracker task panicked: {e}"))?;
     let duration_s = clock.now_mono_ns().saturating_sub(started) as f64 / 1e9;
 
-    let leader = summary
-        .contenders
-        .iter()
-        .filter(|c| c.wins + c.losses + c.ties >= 100)
-        .max_by(|a, b| {
-            a.win_rate
-                .unwrap_or(0.0)
-                .total_cmp(&b.win_rate.unwrap_or(0.0))
-        })
-        .map(|c| c.contender);
+    let leader = race_leader(&summary.contenders);
 
     let contenders = specs
         .into_iter()
@@ -794,5 +806,55 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn result(contender: usize, wins: u64, losses: u64, ties: u64) -> ContenderResult {
+        let contested = wins + losses + ties;
+        ContenderResult {
+            contender,
+            keys_seen: contested,
+            wins,
+            losses,
+            ties,
+            solo: 0,
+            late: 0,
+            win_rate: (contested > 0).then(|| wins as f64 / contested as f64),
+            lead: None,
+            lag: None,
+        }
+    }
+
+    #[test]
+    fn leader_is_the_eligible_contender_with_the_strictly_best_win_rate() {
+        let results = [
+            result(0, 30, 70, 0),
+            result(1, 70, 30, 0),
+            // A perfect record over too few contested keys does not qualify.
+            result(2, 99, 0, 0),
+        ];
+        assert_eq!(race_leader(&results), Some(1));
+    }
+
+    #[test]
+    fn a_race_where_every_key_tied_has_no_leader() {
+        let results = [
+            result(0, 0, 0, 150),
+            result(1, 0, 0, 150),
+            result(2, 0, 0, 150),
+        ];
+        assert_eq!(race_leader(&results), None);
+    }
+
+    #[test]
+    fn contenders_tied_for_the_top_win_rate_have_no_leader() {
+        let results = [
+            result(0, 40, 60, 0),
+            result(1, 40, 60, 0),
+            result(2, 20, 80, 0),
+        ];
+        assert_eq!(race_leader(&results), None);
+        // Same rate over different key counts is still a tie.
+        let results = [result(0, 50, 50, 0), result(1, 100, 100, 0)];
+        assert_eq!(race_leader(&results), None);
     }
 }

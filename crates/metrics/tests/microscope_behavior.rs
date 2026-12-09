@@ -1143,6 +1143,56 @@ fn a_delta_with_a_non_positive_price_invalidates_instead_of_refreshing_the_quote
     assert_eq!(report.crossed_books.total_windows, 0);
 }
 
+#[test]
+fn a_bad_delta_on_a_dual_stream_venue_keeps_its_live_bbo_quote_but_unseeds_its_book() {
+    let dir = TempDir::new("bad_delta_dual_stream");
+    let bn = VenueId::BinanceFutures;
+    let db = VenueId::Deribit; // publishes BBO and L2
+    let events = vec![
+        bbo(bn, BTC, 0, ["100.00", "1", "100.10", "1"]),
+        bbo(db, BTC, ms(1), ["100.20", "1", "100.30", "1"]), // db bid crosses bn ask
+        snapshot(db, BTC, ms(2), "100.20", "100.30"),
+        delta(db, BTC, ms(5), Side::Bid, 0, true),
+        delta(db, BTC, ms(10), Side::Ask, e8("100.40"), true), // book missed an update
+        bbo(bn, BTC, ms(20), ["100.25", "1", "100.35", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.stats.invalid_quotes, 0);
+    assert_eq!(report.crossed_books.total_windows, 1);
+    let w = &report.crossed_books.top[0];
+    assert_eq!((w.sell_venue, w.buy_venue), (db, bn));
+    assert_eq!((w.open_ns, w.close_ns), (at(ms(1)), at(ms(20))));
+    assert_eq!(w.close_reason, ArbCloseReason::Uncrossed);
+    assert_eq!(report.stats.unseeded_book_deltas, 1);
+}
+
+#[test]
+fn a_bad_delta_on_an_l2_only_venue_unseeds_its_book_so_stale_levels_never_return() {
+    let dir = TempDir::new("bad_delta_l2_only");
+    let lt = VenueId::Lighter;
+    let ok = VenueId::OkxSwap; // L2 only
+    let events = vec![
+        bbo(lt, BTC, 0, ["100.00", "1", "100.10", "1"]),
+        snapshot(ok, BTC, ms(1), "100.20", "100.30"), // ok bid crosses lt ask
+        delta(ok, BTC, ms(5), Side::Bid, 0, true),
+        // Rebuilt on the old book, this would bring back the 100.20 bid and re-cross lt.
+        delta(ok, BTC, ms(10), Side::Ask, e8("100.40"), true),
+        bbo(lt, BTC, ms(20), ["100.00", "1", "100.10", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.stats.invalid_quotes, 1);
+    assert_eq!(report.crossed_books.total_windows, 1);
+    let w = &report.crossed_books.top[0];
+    assert_eq!((w.sell_venue, w.buy_venue), (ok, lt));
+    assert_eq!((w.open_ns, w.close_ns), (at(ms(1)), at(ms(5))));
+    assert_eq!(w.close_reason, ArbCloseReason::QuoteInvalid);
+    assert_eq!(report.stats.unseeded_book_deltas, 1);
+}
+
 // -------------------------------------------------------------------------------------------
 // Feed status
 // -------------------------------------------------------------------------------------------
