@@ -40,6 +40,9 @@ enum Command {
     Replay(commands::replay::ReplayArgs),
     /// Run live shadow trading against real multi-venue feeds with HardRiskGuard and MarkoutEngine.
     Shadow(commands::shadow::ShadowArgs),
+    /// Zoom into a recording: nanosecond event tape around a moment, or `--anomalies` to rank
+    /// latency spikes, stalls, cross-venue crossed books, and sharp moves with follower order.
+    Zoom(commands::zoom::ZoomArgs),
 }
 
 #[tokio::main]
@@ -62,5 +65,6 @@ async fn main() -> Result<()> {
         Command::LeadLag(args) => commands::analyze::run_lead_lag(args),
         Command::Replay(args) => commands::replay::run(args),
         Command::Shadow(args) => commands::shadow::run(args).await,
+        Command::Zoom(args) => commands::zoom::run(args),
     }
 }

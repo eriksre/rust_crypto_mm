@@ -5,3 +5,4 @@ pub mod replay;
 pub mod shadow;
 pub mod ship;
 pub mod venues;
+pub mod zoom;

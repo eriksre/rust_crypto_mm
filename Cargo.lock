@@ -1044,6 +1044,7 @@ version = "0.2.0"
 dependencies = [
  "hdrhistogram",
  "mm-core",
+ "mm-recorder",
  "serde",
  "serde_json",
  "thiserror",
