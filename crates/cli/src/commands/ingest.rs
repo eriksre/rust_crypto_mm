@@ -7,7 +7,7 @@ use mm_core::{MarketEvent, MonotonicClock, VenueId};
 use mm_ingest::{MultiConnRacer, RacerConfig};
 
 use crate::common::{
-    build_symbol_registry, resolve_venues_and_adapters, shutdown_signal, validate_conns,
+    PinWsArgs, build_symbol_registry, resolve_venues_and_adapters, shutdown_signal, validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
@@ -30,6 +30,9 @@ pub struct IngestArgs {
     pub seconds: u64,
 
     #[command(flatten)]
+    pub pin_ws: PinWsArgs,
+
+    #[command(flatten)]
     pub telemetry: TelemetryArgs,
 }
 
@@ -42,6 +45,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
     let clock = MonotonicClock::new();
     let cfg = RacerConfig {
         conns_per_venue: args.conns,
+        pinned_ws_addrs: args.pin_ws.pinned_ws_addrs()?,
         ..RacerConfig::default()
     };
 

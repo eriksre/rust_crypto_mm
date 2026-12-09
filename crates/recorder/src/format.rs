@@ -92,6 +92,8 @@ pub enum RecorderError {
     InvalidConfig(String),
     #[error("recorder worker failed: {0}")]
     WorkerFailed(String),
+    #[error("parquet error: {0}")]
+    Parquet(#[from] parquet::errors::ParquetError),
 }
 
 /// Statistics returned when finalizing a [`TickWriter`].

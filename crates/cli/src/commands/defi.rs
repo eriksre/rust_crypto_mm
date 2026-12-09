@@ -1422,11 +1422,15 @@ async fn prepare_live_wiring(
                 .first()
                 .map(String::as_str)
                 .unwrap_or(DEFAULT_HYPERLIQUID_INFO_URL);
-            let asset_ids = discover_hyperliquid_asset_ids(info_url, &cfg.dexes, false).await?;
+            let HlAssetMeta {
+                asset_ids,
+                sz_decimals,
+            } = discover_hyperliquid_assets(info_url, &cfg.dexes, false).await?;
             let hl_cfg = LiveHyperliquidConfig {
                 exchange_url: HYPERLIQUID_MAINNET_EXCHANGE_URL.to_string(),
                 is_mainnet: true,
                 asset_ids,
+                sz_decimals,
                 ..LiveHyperliquidConfig::default()
             };
             let hl_exec = Arc::new(
@@ -1865,6 +1869,8 @@ struct HlInfoMetaResp {
 #[derive(Debug, Deserialize)]
 struct HlInfoAsset {
     name: String,
+    #[serde(rename = "szDecimals")]
+    sz_decimals: u8,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1872,14 +1878,22 @@ struct HlPerpDexEntry {
     name: String,
 }
 
-/// Discovers canonical Hyperliquid L1 numeric asset IDs from `/info`:
+/// Order-routing metadata for [`LiveHyperliquidConfig`], discovered from `/info meta`.
+#[derive(Debug)]
+struct HlAssetMeta {
+    asset_ids: HashMap<(String, String), u32>,
+    /// Asset ID -> `szDecimals`; the executor refuses orders on an asset without it.
+    sz_decimals: HashMap<u32, u8>,
+}
+
+/// Discovers canonical Hyperliquid L1 numeric asset IDs and their `szDecimals` from `/info`:
 /// - Core perps (`dex == ""`) -> `0..universe.len()`
 /// - HIP-3 DEXs (`dexes`) -> `100_000 + perp_dex_index * 10_000 + asset_index`
-async fn discover_hyperliquid_asset_ids(
+async fn discover_hyperliquid_assets(
     info_url: &str,
     hip3_dexes: &[String],
     include_core_perps: bool,
-) -> Result<HashMap<(String, String), u32>> {
+) -> Result<HlAssetMeta> {
     let client = reqwest::Client::builder()
         .tcp_nodelay(true)
         .connect_timeout(Duration::from_secs(10))
@@ -1889,6 +1903,7 @@ async fn discover_hyperliquid_asset_ids(
         .map_err(|e| anyhow::anyhow!("failed to build HL info client: {}", format_reqwest_error(e)))?;
 
     let mut asset_ids = HashMap::new();
+    let mut sz_decimals = HashMap::new();
 
     if include_core_perps {
         let resp = client
@@ -1909,6 +1924,7 @@ async fn discover_hyperliquid_asset_ids(
             .context("failed to decode Hyperliquid core meta response")?;
         for (idx, asset) in meta.universe.into_iter().enumerate() {
             asset_ids.insert((String::new(), asset.name), idx as u32);
+            sz_decimals.insert(idx as u32, asset.sz_decimals);
         }
     }
 
@@ -1964,6 +1980,7 @@ async fn discover_hyperliquid_asset_ids(
                 })?;
                 // Store both raw (`"xyz:NVDA"`) and stripped (`"NVDA"`) coin forms for unambiguous lookup.
                 asset_ids.insert((dex.clone(), asset.name.clone()), id);
+                sz_decimals.insert(id, asset.sz_decimals);
                 if let Some((_, stripped)) = asset.name.split_once(':') {
                     asset_ids.insert((dex.clone(), stripped.to_string()), id);
                 }
@@ -1974,7 +1991,10 @@ async fn discover_hyperliquid_asset_ids(
     if asset_ids.is_empty() {
         bail!("Hyperliquid asset ID discovery returned zero assets");
     }
-    Ok(asset_ids)
+    Ok(HlAssetMeta {
+        asset_ids,
+        sz_decimals,
+    })
 }
 
 fn truncate_str(s: &str, max: usize) -> String {
@@ -2039,6 +2059,90 @@ mod tests {
         };
         let err2 = run_live(missing_key).await.unwrap_err();
         assert!(err2.to_string().contains("MM_DEFI_TEST_UNSET_KEY_XYZ"));
+    }
+
+    #[tokio::test]
+    async fn hl_executor_built_from_discovered_assets_places_hip3_orders() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("perpDexs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                null,
+                { "name": "xyz" }
+            ])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains(r#""meta""#))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "universe": [
+                    { "name": "xyz:TSLA", "szDecimals": 3, "maxLeverage": 10 },
+                    { "name": "xyz:XYZ100", "szDecimals": 4, "maxLeverage": 20 },
+                    { "name": "xyz:NVDA", "szDecimals": 2, "maxLeverage": 10 }
+                ]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": {
+                    "type": "order",
+                    "data": { "statuses": [ { "resting": { "oid": 7 } } ] }
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        let HlAssetMeta {
+            asset_ids,
+            sz_decimals,
+        } = discover_hyperliquid_assets(&format!("{}/info", server.uri()), &["xyz".into()], false)
+            .await
+            .unwrap();
+        assert_eq!(asset_ids[&("xyz".to_string(), "NVDA".to_string())], 110_002);
+        assert_eq!(asset_ids[&("xyz".to_string(), "xyz:NVDA".to_string())], 110_002);
+        assert_eq!(sz_decimals[&110_002], 2);
+        assert_eq!(sz_decimals[&110_000], 3);
+
+        let hl_cfg = LiveHyperliquidConfig {
+            exchange_url: format!("{}/exchange", server.uri()),
+            is_mainnet: true,
+            request_timeout: Duration::from_secs(2),
+            asset_ids,
+            sz_decimals,
+            ..LiveHyperliquidConfig::default()
+        };
+        let signer = Arc::new(LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap());
+        let exec = LiveHyperliquidExecutor::new(hl_cfg, signer, MonotonicClock::new()).unwrap();
+        let order = DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 1,
+            strategy_id: "hip3_cross_dex".into(),
+            action: HyperliquidActionKind::PlaceOrder {
+                dex: "xyz".into(),
+                coin: "NVDA".into(),
+                is_buy: true,
+                price_e8: 128 * 100_000_000,
+                size_e8: 150_000_000,
+                post_only: true,
+                reduce_only: false,
+            },
+            expected_gross_profit_usd_e8: UsdE8::from_dollars(2),
+            estimated_fee_usd_e8: UsdE8::from_cents(10),
+            notional_usd_e8: UsdE8::from_dollars(192),
+            slippage_bps: Some(10),
+            max_valid_mono_ns: 0,
+            is_inventory_expanding: true,
+            is_risk_reducing: false,
+        });
+        let ack = exec
+            .submit(&order)
+            .await
+            .expect("discovered szDecimals let the executor encode and place the order");
+        assert_eq!(ack.venue, ExecutionVenue::HyperliquidL1);
     }
 
     #[tokio::test]

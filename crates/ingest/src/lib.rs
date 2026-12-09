@@ -15,5 +15,5 @@ pub use shard_churn::ShardChurnConfig;
 pub use venues::{adapter_for_venue, implemented_venues, parse_iso8601_utc_ns};
 pub use ws::{
     SocketConfig, WsError, WsStream, WsTransport, connect_tuned_tcp, connect_ws, connect_ws_at,
-    default_tls_config,
+    connect_ws_pinned, default_tls_config,
 };

@@ -22,7 +22,7 @@ use parking_lot::Mutex;
 
 use crate::commands::replay::{InstrumentArgs, StrategyArg};
 use crate::common::{
-    adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
+    PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, TelemetryArgs};
@@ -64,6 +64,9 @@ pub struct ShadowArgs {
     /// for `mm replay --input <dir> --calibrate-shadow <dir>` (shadow-vs-replay calibration).
     #[arg(long)]
     pub record_out: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub pin_ws: PinWsArgs,
 
     #[command(flatten)]
     pub telemetry: TelemetryArgs,
@@ -219,6 +222,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
 
     let racer_cfg = RacerConfig {
         conns_per_venue: args.conns,
+        pinned_ws_addrs: args.pin_ws.pinned_ws_addrs()?,
         ..RacerConfig::default()
     };
 

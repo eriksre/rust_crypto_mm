@@ -57,6 +57,7 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Extended needs User-Agent:** ALB 403s UA-less WS upgrades; its `seq` is per-connection, never dedup on it (`M-014`).
 - **Ethereal is dead:** all hosts 503; successor Meridian `ws.meridian.xyz` is Tokyo, not yet wired (`R-008`).
 - **dYdX `426` from Tokyo:** Cloudflare NRT demands `permessage-deflate`; adapters opt in via `requires_permessage_deflate` (`M-015`).
+- **Hyperliquid hosts:** `api-ui` wins 70% of WS races vs `api`; `api2` pings spike to 209 ms (`M-016`).
 
 ## Operator & Trading Constraints (Hard Rules)
 

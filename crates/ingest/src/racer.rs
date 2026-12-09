@@ -1,5 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,13 +23,15 @@ use url::Url;
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::dedup::{DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStatsSnapshot};
 use crate::shard_churn::{ShardChurnConfig, ShardGroup, run_shard_churn_supervisor};
-use crate::ws::{SocketConfig, connect_ws, default_tls_config};
+use crate::ws::{SocketConfig, connect_ws, connect_ws_pinned, default_tls_config};
 
 const WELCOME_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bound on sending the Close frame before dropping a socket (churn or shutdown), so a stalled
 /// peer cannot keep a task alive.
 const CLOSE_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_RETAINED_GUNZIP_CAP: usize = 256 * 1024;
+/// Minimum interval between rate-limited per-connection warnings (parse errors, sequence gaps).
+const WARN_INTERVAL_NS: u64 = 1_000_000_000;
 
 /// Configuration for [`MultiConnRacer`].
 #[derive(Debug, Clone)]
@@ -43,6 +46,12 @@ pub struct RacerConfig {
     /// Adaptive slow load-balancer shard churn (`M-011`), active when `conns_per_venue >= 2`.
     /// `None` disables it (e.g. for deterministic tests).
     pub shard_churn: Option<ShardChurnConfig>,
+    /// Operator-pinned edge addresses per WS hostname (e.g. a measured same-AZ IP, `M-010`).
+    ///
+    /// A racing socket whose URL host (plan host or alternate host) has an entry dials these
+    /// instead of resolving DNS, spread and rotated across reconnects and churns exactly like
+    /// DNS A records. Every key must be a host some adapter dials.
+    pub pinned_ws_addrs: HashMap<String, Vec<SocketAddr>>,
 }
 
 impl Default for RacerConfig {
@@ -54,6 +63,7 @@ impl Default for RacerConfig {
             initial_reconnect_backoff: Duration::from_millis(250),
             max_reconnect_backoff: Duration::from_secs(10),
             shard_churn: Some(ShardChurnConfig::default()),
+            pinned_ws_addrs: HashMap::new(),
         }
     }
 }
@@ -134,6 +144,7 @@ impl MultiConnRacer {
         if let Some(churn) = &cfg.shard_churn {
             churn.validate()?;
         }
+        validate_pinned_ws_addrs(&cfg.pinned_ws_addrs, &adapters, &symbols)?;
         Ok(Self {
             cfg,
             clock,
@@ -230,6 +241,46 @@ impl MultiConnRacer {
     }
 }
 
+/// Rejects pinned addresses that could never be dialed: an empty list, or a key that is not the
+/// host of any adapter URL or alternate host (a typo would otherwise silently fall back to DNS).
+fn validate_pinned_ws_addrs(
+    pinned: &HashMap<String, Vec<SocketAddr>>,
+    adapters: &[Arc<dyn VenueAdapter>],
+    symbols: &[String],
+) -> Result<(), String> {
+    if pinned.is_empty() {
+        return Ok(());
+    }
+    let mut dialed: HashSet<String> = HashSet::new();
+    for adapter in adapters {
+        for url in adapter.ws_urls(symbols) {
+            if let Some(host) = Url::parse(&url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+            {
+                dialed.insert(host);
+            }
+        }
+        dialed.extend(adapter.alt_ws_hosts().iter().map(|h| (*h).to_owned()));
+    }
+    for (host, addrs) in pinned {
+        if addrs.is_empty() {
+            return Err(format!(
+                "pinned_ws_addrs for '{host}' is empty: omit the host to resolve it through DNS"
+            ));
+        }
+        if !dialed.contains(host) {
+            let mut known: Vec<&str> = dialed.iter().map(String::as_str).collect();
+            known.sort_unstable();
+            return Err(format!(
+                "pinned_ws_addrs host '{host}' is not dialed by any selected venue (hosts: {})",
+                known.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
 struct ConnTaskParams {
     adapter: Arc<dyn VenueAdapter>,
     symbols: Arc<Vec<String>>,
@@ -276,10 +327,8 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
     // next DNS slot, so the redraw covers other CDNs and edge IPs as well as other load-balancer
     // shards behind the same IP.
     let mut churns: usize = 0;
-    let mut parsed_buf: Vec<NormalizedEvent> = Vec::with_capacity(16);
+    let mut scratch = FrameScratch::default();
     let mut gunzip_buf: Vec<u8> = Vec::with_capacity(4096);
-    let mut last_parse_warn_mono_ns: u64 = 0;
-    let mut suppressed_parse_warns: u64 = 0;
 
     loop {
         if *p.shutdown_rx.borrow() {
@@ -361,7 +410,16 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                 .saturating_add(churns)
                 .saturating_mul(stride),
         );
-        let connect_fut = connect_ws(&url, &p.cfg.socket, p.tls_config.clone(), addr_index);
+        let pinned_addrs = pinned_addrs_for(&url, &p.cfg.pinned_ws_addrs);
+        let connect_fut = async {
+            match pinned_addrs {
+                Some(addrs) => {
+                    connect_ws_pinned(&url, addrs, &p.cfg.socket, p.tls_config.clone(), addr_index)
+                        .await
+                }
+                None => connect_ws(&url, &p.cfg.socket, p.tls_config.clone(), addr_index).await,
+            }
+        };
         let ws = tokio::select! {
             res = connect_fut => match res {
                 Ok(ws) => ws,
@@ -371,6 +429,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                             venue = %venue,
                             conn_id = p.conn_id,
                             attempt,
+                            url = %url,
                             next_backoff_ms = p.cfg.max_reconnect_backoff.as_millis() as u64,
                             error = %err,
                             "WS endpoint rejected handshake with HTTP 426 Upgrade Required; backing off to max_reconnect_backoff"
@@ -384,6 +443,8 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                         venue = %venue,
                         conn_id = p.conn_id,
                         attempt,
+                        url = %url,
+                        pinned_addrs = ?pinned_addrs,
                         next_backoff_ms = backoff.as_millis() as u64,
                         error = %err,
                         "WS connect failed"
@@ -452,15 +513,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                 backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
                 continue;
             };
-            process_frame(
-                text.as_bytes(),
-                wire_mono_ns,
-                wire_wall_ns,
-                &p,
-                &mut parsed_buf,
-                &mut last_parse_warn_mono_ns,
-                &mut suppressed_parse_warns,
-            );
+            process_frame(text.as_bytes(), wire_mono_ns, wire_wall_ns, &p, &mut scratch);
         }
 
         let mut sub_ok = true;
@@ -497,6 +550,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
             venue = %venue,
             conn_id = p.conn_id,
             url = %url,
+            pinned = pinned_addrs.is_some(),
             peer = %peer_addr.map_or_else(|| "unknown".to_string(), |a| a.to_string()),
             "WS connected and subscribed"
         );
@@ -563,15 +617,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                                 p.dedup.lock().record_control_frame(venue);
                                 continue;
                             }
-                            process_frame(
-                                raw,
-                                wire_mono_ns,
-                                wire_wall_ns,
-                                &p,
-                                &mut parsed_buf,
-                                &mut last_parse_warn_mono_ns,
-                                &mut suppressed_parse_warns,
-                            );
+                            process_frame(raw, wire_mono_ns, wire_wall_ns, &p, &mut scratch);
                         }
                         Some(Ok(Message::Binary(bin))) => {
                             let is_gzip = p.adapter.needs_gzip_decompress();
@@ -585,21 +631,21 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                                     Ok(()) => &gunzip_buf,
                                     Err(err) => {
                                         p.dedup.lock().record_parse_error(venue);
-                                        if wire_mono_ns.saturating_sub(last_parse_warn_mono_ns)
-                                            >= 1_000_000_000
+                                        if wire_mono_ns.saturating_sub(scratch.last_parse_warn_mono_ns)
+                                            >= WARN_INTERVAL_NS
                                         {
                                             warn!(
                                                 venue = %venue,
                                                 conn_id = p.conn_id,
                                                 max_frame_size = max_bytes,
-                                                suppressed = suppressed_parse_warns,
+                                                suppressed = scratch.suppressed_parse_warns,
                                                 error = %err,
                                                 "gzip decompression rejected"
                                             );
-                                            last_parse_warn_mono_ns = wire_mono_ns;
-                                            suppressed_parse_warns = 0;
+                                            scratch.last_parse_warn_mono_ns = wire_mono_ns;
+                                            scratch.suppressed_parse_warns = 0;
                                         } else {
-                                            suppressed_parse_warns += 1;
+                                            scratch.suppressed_parse_warns += 1;
                                         }
                                         continue;
                                     }
@@ -620,15 +666,7 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
                                 continue;
                             }
 
-                            process_frame(
-                                slice,
-                                wire_mono_ns,
-                                wire_wall_ns,
-                                &p,
-                                &mut parsed_buf,
-                                &mut last_parse_warn_mono_ns,
-                                &mut suppressed_parse_warns,
-                            );
+                            process_frame(slice, wire_mono_ns, wire_wall_ns, &p, &mut scratch);
                             if is_gzip {
                                 shrink_gunzip_buf(&mut gunzip_buf, p.cfg.socket.max_frame_size);
                             }
@@ -678,59 +716,103 @@ async fn run_connection_loop(mut p: ConnTaskParams) {
     }
 }
 
+/// Reusable per-connection buffers and warning rate-limit state.
+#[derive(Default)]
+struct FrameScratch {
+    parsed: Vec<NormalizedEvent>,
+    accepted: Vec<NormalizedEvent>,
+    last_parse_warn_mono_ns: u64,
+    suppressed_parse_warns: u64,
+    last_gap_warn_mono_ns: u64,
+    suppressed_gap_warns: u64,
+}
+
 fn process_frame(
     raw: &[u8],
     wire_mono_ns: u64,
     wire_wall_ns: i64,
     p: &ConnTaskParams,
-    parsed_buf: &mut Vec<NormalizedEvent>,
-    last_parse_warn_mono_ns: &mut u64,
-    suppressed_parse_warns: &mut u64,
+    s: &mut FrameScratch,
 ) {
     let venue = p.adapter.venue_id();
-    parsed_buf.clear();
+    s.parsed.clear();
     let timings = EventTimings::from_wire(wire_mono_ns, wire_wall_ns, p.conn_id);
 
-    match p.adapter.parse_frame(raw, &p.registry, timings, parsed_buf) {
+    match p.adapter.parse_frame(raw, &p.registry, timings, &mut s.parsed) {
         ParseOutcome::Events(_) => {
+            if s.parsed.is_empty() {
+                return;
+            }
             let parsed_mono_ns = p.clock.now_mono_ns();
-            // Fast path for single-event frames (99% of BBO/trade updates) and batched lock
-            // acquisition for multi-event frames (Lighter/MEXC/Gate deltas): acquire the
-            // per-venue dedup mutex once per frame and never hold it across `try_send`.
-            if parsed_buf.len() == 1 {
-                let mut ev = parsed_buf.pop().expect("len == 1");
-                ev.timings.parsed_mono_ns = parsed_mono_ns;
-                let outcome = p.dedup.lock().check_and_record(&ev);
-                let accepted = score_race(outcome, p);
-                if accepted {
-                    ev.timings.deduped_mono_ns = p.clock.now_mono_ns();
-                    if p.event_tx.try_send(ev).is_err() {
-                        p.dedup.lock().record_channel_drop(venue);
-                    }
-                }
-            } else if !parsed_buf.is_empty() {
-                {
-                    let mut dedup = p.dedup.lock();
-                    parsed_buf.retain_mut(|ev| {
-                        ev.timings.parsed_mono_ns = parsed_mono_ns;
-                        score_race(dedup.check_and_record(ev), p)
-                    });
-                }
-                if !parsed_buf.is_empty() {
-                    let deduped_mono_ns = p.clock.now_mono_ns();
-                    let mut dropped = 0u64;
-                    for mut ev in parsed_buf.drain(..) {
-                        ev.timings.deduped_mono_ns = deduped_mono_ns;
-                        if p.event_tx.try_send(ev).is_err() {
-                            dropped += 1;
+            let book_seq_contiguous = p.adapter.book_seq_contiguous();
+            let mut first_gap: Option<(SymbolId, u64, u64)> = None;
+            // Acquire the per-venue dedup mutex once per frame (multi-event Lighter/MEXC/Gate
+            // delta frames included) and never hold it across `try_send`.
+            {
+                let mut dedup = p.dedup.lock();
+                for mut ev in s.parsed.drain(..) {
+                    ev.timings.parsed_mono_ns = parsed_mono_ns;
+                    match dedup.check_and_record(&ev) {
+                        DedupOutcome::Accept { seq_gap } => {
+                            // A skipped sequence on a contiguous delta stream means book updates
+                            // were lost: announce it BEFORE the delta so L2 consumers stop
+                            // trusting the book until the next snapshot. A snapshot after a gap
+                            // re-seeds the whole book, so it needs no announcement.
+                            if let Some((expected, got)) = seq_gap
+                                && book_seq_contiguous
+                                && matches!(ev.payload, MarketEvent::BookDelta { .. })
+                            {
+                                first_gap.get_or_insert((ev.symbol, expected, got));
+                                s.accepted
+                                    .push(sequence_gap_status(&ev, p.conn_id, expected, got));
+                            }
+                            s.accepted.push(ev);
+                        }
+                        DedupOutcome::Duplicate { winner_conn_id, .. } => {
+                            record_lost_race(p, winner_conn_id);
+                        }
+                        // Trailing by more than the seen window: the slowest shards land here.
+                        DedupOutcome::Stale { leader_conn_id } => {
+                            record_lost_race(p, leader_conn_id);
                         }
                     }
-                    if dropped > 0 {
-                        let mut dedup = p.dedup.lock();
-                        for _ in 0..dropped {
-                            dedup.record_channel_drop(venue);
-                        }
-                    }
+                }
+            }
+
+            if let Some((symbol, expected, got)) = first_gap {
+                if wire_mono_ns.saturating_sub(s.last_gap_warn_mono_ns) >= WARN_INTERVAL_NS {
+                    warn!(
+                        venue = %venue,
+                        conn_id = p.conn_id,
+                        symbol = %p.registry.name(symbol).unwrap_or("?"),
+                        expected,
+                        got,
+                        missing = got.saturating_sub(expected),
+                        suppressed = s.suppressed_gap_warns,
+                        "book sequence gap: emitted FeedStatus::SequenceGap, book unseeded until next snapshot"
+                    );
+                    s.last_gap_warn_mono_ns = wire_mono_ns;
+                    s.suppressed_gap_warns = 0;
+                } else {
+                    s.suppressed_gap_warns += 1;
+                }
+            }
+
+            if s.accepted.is_empty() {
+                return;
+            }
+            let deduped_mono_ns = p.clock.now_mono_ns();
+            let mut dropped = 0u64;
+            for mut ev in s.accepted.drain(..) {
+                ev.timings.deduped_mono_ns = deduped_mono_ns;
+                if p.event_tx.try_send(ev).is_err() {
+                    dropped += 1;
+                }
+            }
+            if dropped > 0 {
+                let mut dedup = p.dedup.lock();
+                for _ in 0..dropped {
+                    dedup.record_channel_drop(venue);
                 }
             }
         }
@@ -740,43 +822,69 @@ fn process_frame(
         ParseOutcome::Error(reason) => {
             p.dedup.lock().record_parse_error(venue);
             // Rate-limit parse error warnings to at most once per second per connection.
-            if wire_mono_ns.saturating_sub(*last_parse_warn_mono_ns) >= 1_000_000_000 {
+            if wire_mono_ns.saturating_sub(s.last_parse_warn_mono_ns) >= WARN_INTERVAL_NS {
                 let snippet = String::from_utf8_lossy(&raw[..raw.len().min(200)]);
                 warn!(
                     venue = %venue,
                     conn_id = p.conn_id,
                     reason = %reason,
-                    suppressed = *suppressed_parse_warns,
+                    suppressed = s.suppressed_parse_warns,
                     snippet = %snippet,
                     "WS frame parse error"
                 );
-                *last_parse_warn_mono_ns = wire_mono_ns;
-                *suppressed_parse_warns = 0;
+                s.last_parse_warn_mono_ns = wire_mono_ns;
+                s.suppressed_parse_warns = 0;
             } else {
-                *suppressed_parse_warns += 1;
+                s.suppressed_parse_warns += 1;
             }
         }
     }
 }
 
-/// Feeds a dedup outcome into this connection group's race score; returns `true` to forward the
-/// event downstream.
+/// Scores a frame this connection delivered after `winner` already had it (a duplicate, or an
+/// update `winner` had already superseded) in this connection group's race.
 ///
-/// A duplicate's winner is attributed within this connection's racing group: each URL group
-/// carries its own stream set, so the frame's first copy came from a socket in the same group.
+/// The winner is attributed within this connection's racing group: each URL group carries its
+/// own stream set, so the frame's first copy came from a socket in the same group. A connection
+/// re-delivering its own frame is not a race.
 #[inline]
-fn score_race(outcome: DedupOutcome, p: &ConnTaskParams) -> bool {
-    match outcome {
-        DedupOutcome::Accept { .. } => true,
-        DedupOutcome::Duplicate { winner_conn_id, .. } => {
-            if winner_conn_id != p.conn_id
-                && let Some(shard) = &p.shard
-            {
-                shard.group.record_contest(winner_conn_id, p.conn_id);
-            }
-            false
-        }
+fn record_lost_race(p: &ConnTaskParams, winner: u8) {
+    if winner != p.conn_id
+        && let Some(shard) = &p.shard
+    {
+        shard.group.record_contest(winner, p.conn_id);
     }
+}
+
+/// `FeedStatus::SequenceGap` for `ev`'s venue + symbol, stamped with `ev`'s arrival timings.
+fn sequence_gap_status(
+    ev: &NormalizedEvent,
+    conn_id: u8,
+    expected: u64,
+    got: u64,
+) -> NormalizedEvent {
+    NormalizedEvent {
+        venue: ev.venue,
+        symbol: ev.symbol,
+        seq: 0,
+        timings: ev.timings,
+        payload: MarketEvent::FeedStatus {
+            conn_id,
+            status: FeedStatusKind::SequenceGap { expected, got },
+        },
+    }
+}
+
+/// Operator-pinned addresses for `url`'s host, if any.
+fn pinned_addrs_for<'a>(
+    url: &str,
+    pinned: &'a HashMap<String, Vec<SocketAddr>>,
+) -> Option<&'a [SocketAddr]> {
+    if pinned.is_empty() {
+        return None;
+    }
+    let parsed = Url::parse(url).ok()?;
+    pinned.get(parsed.host_str()?).map(Vec::as_slice)
 }
 
 /// Racing sockets rotate over `[plan host, alt hosts...]` by `conn_id`, and each shard churn

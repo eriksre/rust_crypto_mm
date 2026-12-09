@@ -8,7 +8,8 @@ use mm_ingest::{MultiConnRacer, RacerConfig};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 
 use crate::common::{
-    build_symbol_registry, fmt_bytes, resolve_venues_and_adapters, shutdown_signal, validate_conns,
+    PinWsArgs, build_symbol_registry, fmt_bytes, resolve_venues_and_adapters, shutdown_signal,
+    validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
@@ -51,6 +52,9 @@ pub struct RecordArgs {
     pub prefix: String,
 
     #[command(flatten)]
+    pub pin_ws: PinWsArgs,
+
+    #[command(flatten)]
     pub telemetry: TelemetryArgs,
 }
 
@@ -68,8 +72,22 @@ pub async fn run(args: RecordArgs) -> Result<()> {
 
     let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
-    // Fail closed on telemetry misconfiguration before creating any segment files.
+    // Fail closed on telemetry and racer misconfiguration before creating any segment files.
     let telemetry_plan = args.telemetry.plan()?;
+    let clock = MonotonicClock::new();
+    let cfg = RacerConfig {
+        conns_per_venue: args.conns,
+        pinned_ws_addrs: args.pin_ws.pinned_ws_addrs()?,
+        ..RacerConfig::default()
+    };
+    let racer = MultiConnRacer::new(
+        cfg,
+        clock,
+        registry.clone(),
+        canonical_symbols.clone(),
+        adapters,
+    )
+    .map_err(|e| anyhow::anyhow!(e))?;
 
     let mut rec_cfg = RecorderConfig::new(&args.out_dir);
     rec_cfg.file_prefix = args.prefix.clone();
@@ -87,12 +105,6 @@ pub async fn run(args: RecordArgs) -> Result<()> {
         )
     })?;
 
-    let clock = MonotonicClock::new();
-    let cfg = RacerConfig {
-        conns_per_venue: args.conns,
-        ..RacerConfig::default()
-    };
-
     println!(
         "Starting live tick recorder: venues={} symbols=[{}] conns/venue={} out_dir={} rotate={}MiB/{}s zstd={} duration={}",
         venues.len(),
@@ -109,8 +121,6 @@ pub async fn run(args: RecordArgs) -> Result<()> {
         }
     );
 
-    let racer = MultiConnRacer::new(cfg, clock, registry, canonical_symbols, adapters)
-        .map_err(|e| anyhow::anyhow!(e))?;
     // Started after every fallible setup step, so an early error never strands its sender task.
     let mut telemetry = telemetry_plan.map(LiveTelemetry::launch).transpose()?;
     let (mut rx, racer_handle) = racer.start();

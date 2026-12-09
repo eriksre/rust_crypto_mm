@@ -304,3 +304,19 @@
   - **`stream.bytick.com`:** byte-identical feed to `stream.bybit.com`: `0` payload mismatches over 3,887 shared `orderbook.1` seqs, identical trade sets; first arrival from Sydney split 1,977 (`bybit`) / 1,910 (`bytick`). Live 2-host racing: `0` parse errors, 46.6% dedup ratio.
   - **Gate:** `fx-ws.gateio.ws/v4/ws/usdt` serves `futures.book_ticker` + `futures.trades`; `ws.gateio.ws` (`/v4/ws/usdt`, `/v4/ws/futures/usdt`, `/v4/`) answers every subscribe with legacy JSON-RPC `{"error":{"code":2,"message":"Unknown method "}}` — it is not a futures endpoint.
 - **Implication:** `DydxV4Adapter` opts into `requires_permessage_deflate` (receive-side RFC 7692 inflate in `crates/ingest/src/ws_deflate.rs`). `BybitLinearAdapter` races `stream.bytick.com` on odd connections. Gate keeps `fx-ws.gateio.ws` only. The Bybit one-sided-delta carry-forward is defensive today (no deltas observed). Whether `bytick` wins more often from Tokyo remains unmeasured there.
+
+### M-016: Hyperliquid `api-ui` Wins the WS Race and Holds Flat Pings; `api2` Has Tail Spikes
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09
+- **Git SHA:** `53ce853` (Squad 2 WS race data), `86eb1e9` (Wave 2A host stability data)
+- **Command / Probe:**
+  - Squad 2 race: `mm probe ws-race --venue hyperliquid --symbols BTC-USDT --fanout-ips --conns-per-endpoint 2 --alt-hosts api-ui.hyperliquid.xyz --seconds 15` ([`tokyo_ws_race_hyperliquid.json`](../research/cex/raw/squad2/tokyo_ws_race_hyperliquid.json)).
+  - Wave 2A host stability: concurrent 1 Hz WS `{"method":"ping"}` + keep-alive HTTP `POST /info` against `api`, `api-ui` and `api2` for 30 s on a `--cpu 2` Tokyo host ([`tokyo_core2_grvt_hl.json`](../research/cex/raw/wave2/tokyo_core2_grvt_hl.json); write-up in `research/cex/wave2_adversarial_verify.md` §2C).
+- **Dataset / Vantage:** Tokyo `apne1-az4` (`tokyo-apne1a-c7a` for the race, `tokyo-apne1-az4-cpu2` for the stability run). All three hosts are separate CloudFront distributions in front of `nginx/1.30.6` (`api` `NRT57-P7`, `api-ui` `NRT20-P9`, `api2` `NRT12-P8`).
+- **Sample Size (N):** Race: 374 contested BTC keys over 15 s, 8 sockets per host. Stability: 30 WS pings + 30 HTTP `/info` per host.
+- **Finding:**
+  - **WS race:** `api-ui` delivered first on 262 / 374 contested keys (70.1%), `api` on 112 (29.9%).
+  - **WS ping RTT (min / p50 / p95 / max):** `api-ui` 2.35 / 2.55 / 5.90 / 7.32 ms; `api` 3.43 / 4.21 / 14.61 / 30.40 ms; `api2` 2.47 / 6.25 / 143.38 / 209.22 ms (its top four pings were 82.8, 100.2, 143.4 and 209.2 ms). 0 WS errors on any host.
+  - **HTTP `/info` RTT (p50 / p95 / max):** `api-ui` 26.17 / 72.74 / 125.55 ms; `api` 23.09 / 64.99 / 128.72 ms; `api2` 27.83 / 85.10 / 94.39 ms. All 30 / 30 `200` on each host, so REST alone does not separate the hosts in this sample.
+  - This refutes Squad 2's pick of `api2` as the spike-free host, which rested on a handful of `/exchange` timings.
+- **Implication:** The ingest `HyperliquidAdapter` dials `api-ui` with `api` as its raced alternate host, and `LiveHyperliquidConfig` defaults to `https://api-ui.hyperliquid.xyz/{exchange,info}`. `api2` is not raced or used for orders. Both samples are small (one symbol, 15–30 s); re-measure `/exchange` latency per host with live ALO submits before treating the REST choice as settled.
