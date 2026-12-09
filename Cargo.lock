@@ -2563,12 +2563,20 @@ name = "mm-defi-strategies"
 version = "0.2.0"
 dependencies = [
  "alloy-primitives",
+ "alloy-sol-types",
  "mm-core",
  "mm-defi-core",
+ "mm-defi-evm",
  "mm-defi-replay",
+ "parking_lot",
+ "reqwest",
  "serde",
+ "serde_json",
  "serde_yaml",
  "thiserror",
+ "tokio",
+ "tracing",
+ "wiremock",
 ]
 
 [[package]]

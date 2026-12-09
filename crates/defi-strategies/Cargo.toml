@@ -5,12 +5,20 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+mm-core.workspace = true
 mm-defi-core.workspace = true
+mm-defi-evm.workspace = true
 alloy-primitives.workspace = true
+reqwest.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
-mm-core.workspace = true
+alloy-sol-types.workspace = true
 mm-defi-replay.workspace = true
+parking_lot.workspace = true
+wiremock.workspace = true

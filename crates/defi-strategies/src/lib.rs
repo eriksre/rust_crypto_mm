@@ -4,6 +4,7 @@
 //! 1. Their isolated module file `src/<strategy>.rs`
 //! 2. One alphabetical `pub mod <strategy>;` + `StrategyId` variant + `build_strategy` match arm here.
 
+pub mod dln_evm_filler;
 pub mod noop_smoke;
 
 use std::fmt;
@@ -16,21 +17,29 @@ use thiserror::Error;
 /// Canonical identifiers for registered DeFi strategies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyId {
+    DlnEvmFiller,
     NoopSmoke,
 }
 
 impl StrategyId {
-    pub const ALL: &'static [Self] = &[Self::NoopSmoke];
+    pub const ALL: &'static [Self] = &[Self::DlnEvmFiller, Self::NoopSmoke];
 
     #[inline]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::DlnEvmFiller => "dln_evm_filler",
             Self::NoopSmoke => "noop_smoke",
         }
     }
 
     pub fn meta(self) -> StrategyMeta {
         match self {
+            Self::DlnEvmFiller => StrategyMeta {
+                id: "dln_evm_filler",
+                name: "deBridge DLN EVM Intent Filler",
+                summary: "6-chain pure-EVM DLN cross-chain & cross-asset filler with CEX perp delta hedge and batched sendBatchEvmUnlock.",
+                chains: &mm_defi_evm::protocols::dln::DLN_PHASE1_CHAINS,
+            },
             Self::NoopSmoke => StrategyMeta {
                 id: "noop_smoke",
                 name: "No-op Smoke Strategy",
@@ -52,6 +61,7 @@ impl FromStr for StrategyId {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "dln_evm_filler" | "dln-evm-filler" | "dln" => Ok(Self::DlnEvmFiller),
             "noop_smoke" | "noop-smoke" | "smoke" => Ok(Self::NoopSmoke),
             other => Err(StrategyBuildError::UnknownStrategy(other.to_string())),
         }
@@ -95,6 +105,23 @@ pub fn build_strategy(
 ) -> Result<Box<dyn DefiStrategy>, StrategyBuildError> {
     let id = StrategyId::from_str(name)?;
     match id {
+        StrategyId::DlnEvmFiller => {
+            let cfg = match config_path {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(path).map_err(|source| {
+                        StrategyBuildError::ConfigIo {
+                            path: path.display().to_string(),
+                            source,
+                        }
+                    })?;
+                    serde_yaml::from_str(&raw)?
+                }
+                None => dln_evm_filler::DlnEvmFillerConfig::default(),
+            };
+            let strat = dln_evm_filler::DlnEvmFiller::new(cfg)
+                .map_err(|e| StrategyBuildError::InvalidConfig(e.to_string()))?;
+            Ok(Box::new(strat))
+        }
         StrategyId::NoopSmoke => {
             let cfg = match config_path {
                 Some(path) => {
