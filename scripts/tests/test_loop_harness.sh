@@ -1,0 +1,443 @@
+#!/usr/bin/env bash
+# Behavioral tests for scripts/loop/ and the project skills. No network: each case runs the real
+# scripts inside a throwaway git repo (a copy of scripts/ plus fixture knowledge/ and ledger), with
+# the mm CLI replaced by scripts/tests/fakes/mm and cargo by a local double.
+#
+#   scripts/tests/test_loop_harness.sh
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS="$(cd "$HERE/.." && pwd)"
+REPO="$(cd "$SCRIPTS/.." && pwd)"
+T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mm-loop-tests.XXXXXX")" && pwd)"
+trap '[[ -n "${KEEP_TMP:-}" ]] || rm -rf "$T"' EXIT
+unset MM_CONTROL_PLANE_URL MM_TELEMETRY_URL MM_API_TOKEN MM_EXPERIMENTS_DIR MM_RECORDINGS_DIR
+
+passed=0
+failed=0
+ok() { passed=$((passed + 1)); printf 'ok     %s\n' "$1"; }
+not_ok() { failed=$((failed + 1)); printf 'NOT OK %s\n' "$1"; }
+check() { # check <description> <command...>
+  local desc="$1"; shift
+  if "$@"; then ok "$desc"; else not_ok "$desc"; fi
+}
+jq_true() { jq -e "$@" >/dev/null; }
+count_lines() { if [[ -f "$1" ]]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+git_quiet() { git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@" >/dev/null; }
+
+# ================================================================================================
+# Fixture repo: real scripts, fixture knowledge base, one commit at a known time
+# ================================================================================================
+R="$T/repo"
+mkdir -p "$R/scripts" "$R/knowledge" "$R/experiments"
+cp -R "$SCRIPTS/lib" "$SCRIPTS/loop" "$R/scripts/"
+cp "$SCRIPTS/run_research_cycle.sh" "$R/scripts/"
+
+cat > "$R/knowledge/hypotheses.md" <<'EOF'
+# Hypotheses
+
+### H-101: Leader impulse follow on thin perps
+- **Status:** `HYPOTHESIS`
+- **Mechanism:** slower makers re-quote late.
+- **Falsification Criterion:** net markout 95% CI lower bound <= 0 bps on >= 300 events -> REFUTE.
+
+### H-102: Naive passive MM on majors
+- **Status:** `REFUTED`
+- **Falsification Criterion:** Sharpe < 1.
+
+### H-103: Funding drift with no kill threshold yet
+- **Status:** `HYPOTHESIS`
+- **Mechanism:** settlement flows.
+EOF
+cat > "$R/knowledge/refuted.md" <<'EOF'
+# Refuted
+
+### R-001: Heavy EWMA smoothing on fair value
+- **Status:** `REFUTED`
+EOF
+cat > "$R/knowledge/idea_tree.yaml" <<'EOF'
+schema_version: 1
+operator_constraints:
+  status: "not an item"   # outside categories: ignored
+categories:
+  - id: lead_lag
+    name: "Lead-lag"
+    status: active
+    subcategories:
+      - id: lead_lag.multi_leader
+        name: "Multi-leader consensus"
+        status: active
+      - id: lead_lag.dead_end
+        name: "Killed branch"
+        status: refuted   # see R-001
+  - id: funding
+    name: "Funding"
+    status: refuted
+    subcategories:
+      - id: funding.drift
+        name: "Settlement drift"
+        status: active
+EOF
+mkdir -p "$R/crates/strategy/src"
+echo 'pub const EDGE_BPS: i64 = 4;' > "$R/crates/strategy/src/lib.rs"
+LEDGER="$R/experiments/ledger.jsonl"
+SHA_USED_H101="1111111111111111111111111111111111111111111111111111111111111111"
+SHA_USED_TARGET="2222222222222222222222222222222222222222222222222222222222222222"
+SHA_FRESH="3333333333333333333333333333333333333333333333333333333333333333"
+ledger_entry() { # ledger_entry <ts> <verdict> <venue> <symbol> <dataset sha> <notes>
+  jq -nc --arg ts "$1" --arg v "$2" --arg venue "$3" --arg symbol "$4" --arg sha "$5" --arg notes "$6" \
+    '{run_id: "run-\($sha[0:6])-\($ts)", ts_utc: $ts, git_sha: "abc", git_dirty: false, command: "x",
+      dataset: "d (1 segments, index sha256:\($sha[0:12]))", venue: $venue, symbol: $symbol,
+      metrics_json: {cycle_verdict: "REJECT", dataset_index_sha256: $sha,
+                     metrics: {replay_stress: {strategy: "lead-lag-maker"}}},
+      verdict: $v, notes: $notes}'
+}
+{
+  ledger_entry 2026-12-01T00:00:00Z refuted gate-futures ETH-USDT "$SHA_USED_H101" "H-101 first look | run_dir=x"
+  ledger_entry 2026-12-01T01:00:00Z refuted lighter BTC-USDT "$SHA_USED_TARGET" "untagged baseline | run_dir=y"
+  ledger_entry 2026-12-01T02:00:00Z refuted gate-futures SOL-USDT "$SHA_FRESH" "H-101/H-103 second look"
+} > "$LEDGER"
+# SHA_FRESH was used, but only for gate-futures SOL-USDT under H-101/H-103: fresh for others.
+SHA_NEW="4444444444444444444444444444444444444444444444444444444444444444"
+# The ledger is committed, as in the real repo, so every later run leaves it modified.
+COMMIT_S=1796000000
+COMMIT_NS=1796000000000000000
+(cd "$R" && git init -q && git_quiet add -A \
+  && GIT_AUTHOR_DATE="@$COMMIT_S +0000" GIT_COMMITTER_DATE="@$COMMIT_S +0000" git_quiet commit -m "fixture")
+
+DIGEST="$R/scripts/loop/context_digest.py"
+digest() { python3 "$DIGEST" "$@" > "$T/digest.out" 2> "$T/digest.err"; }
+
+# ================================================================================================
+# context_digest.py
+# ================================================================================================
+digest && rc=0 || rc=$?
+check "digest: plain run exits 0 and stays under the 2 KB default" \
+  test "$rc" -eq 0 -a "$(wc -c < "$T/digest.out" | tr -d ' ')" -le 2048
+check "digest: names refuted IDs, active hypotheses and the per-hypothesis ledger N" \
+  bash -c "grep -q 'R-001' '$T/digest.out' && grep -q 'Active hypotheses (2): H-101 H-103' '$T/digest.out' \
+    && grep -q 'N by hypothesis: H-101 2, H-103 1' '$T/digest.out'"
+digest --json && rc=0 || rc=$?
+check "digest: idea-tree leaves under a refuted category or refuted themselves are not active" \
+  test "$(jq -c '[.idea_tree.active_leaves, .idea_tree.inactive_leaves]' "$T/digest.out")" = \
+    '[["lead_lag.multi_leader"],{"funding.drift":"refuted","lead_lag.dead_end":"refuted"}]'
+
+digest --check-pre-reg H-999 "$SHA_NEW" && rc=0 || rc=$?
+check "digest gate: an unregistered hypothesis is blocked (exit 3) by name" \
+  bash -c "[[ $rc -eq 3 ]] && grep -q 'H-999 is not pre-registered' '$T/digest.err'"
+digest --check-pre-reg H-102 "$SHA_NEW" && rc=0 || rc=$?
+check "digest gate: a REFUTED hypothesis is blocked until a new H-XXX replaces it" \
+  bash -c "[[ $rc -eq 3 ]] && grep -q 'H-102 has status REFUTED' '$T/digest.err'"
+digest --check-pre-reg H-103 "$SHA_NEW" && rc=0 || rc=$?
+check "digest gate: a hypothesis without a kill threshold is blocked" \
+  bash -c "[[ $rc -eq 3 ]] && grep -q 'H-103 has no Falsification Criterion' '$T/digest.err'"
+digest --json --check-pre-reg H-101 "$SHA_USED_H101" && rc=0 || rc=$?
+check "digest gate: a dataset hash already in the ledger for the same hypothesis is blocked as re-tuning" \
+  bash -c "[[ $rc -eq 3 ]] && grep -q 're-testing on seen data is re-tuning' '$T/digest.err' \
+    && [[ \$(jq -r '.gate.pre_registration.prior_dataset_uses[0].match' '$T/digest.out') == hypothesis ]]"
+digest --check-pre-reg H-101 "$SHA_USED_TARGET" --venue lighter --symbol BTC-USDT && rc=0 || rc=$?
+check "digest gate: a dataset already used on the same venue/symbol under another label is blocked" \
+  bash -c "[[ $rc -eq 3 ]] && grep -q 'already used by 1 ledger run' '$T/digest.err'"
+digest --check-pre-reg H-101 "$SHA_USED_TARGET" --venue lighter --symbol ETH-USDT && rc=0 || rc=$?
+check "digest gate: the same dataset on another venue/symbol and hypothesis is not a reuse" test "$rc" -eq 0
+digest --json --check-pre-reg H-101 "$SHA_USED_H101" --exploratory && rc=0 || rc=$?
+check "digest gate: --exploratory lets a reused dataset run but never as promotable" \
+  test "$rc:$(jq -c '[.gate.blocked, .gate.promotable]' "$T/digest.out")" = '0:[false,false]'
+digest --json --check-pre-reg H-101 "$SHA_NEW" --venue lighter --symbol BTC-USDT --leaf lead_lag.multi_leader && rc=0 || rc=$?
+check "digest gate: a registered hypothesis on a never-used dataset and an active leaf passes as promotable" \
+  test "$rc:$(jq -c '[.gate.blocked, .gate.promotable, .gate.pre_registration.ledger_n_hypothesis]' "$T/digest.out")" = '0:[false,true,2]'
+leaf_rcs=""
+for leaf in lead_lag.dead_end funding.drift lead_lag no.such.leaf; do
+  digest --leaf "$leaf" && rc=0 || rc=$?
+  leaf_rcs="$leaf_rcs$rc"
+done
+check "digest gate: refuted leaves, leaves under a refuted category, categories and unknown ids are blocked" \
+  test "$leaf_rcs" = 3333
+
+cp "$LEDGER" "$T/ledger.bak"
+printf '{"run_id": "half-written\n' >> "$LEDGER"
+digest && rc=0 || rc=$?
+check "digest: a malformed ledger line fails loudly (exit 1) with its line number" \
+  bash -c "[[ $rc -eq 1 ]] && grep -q 'ledger.jsonl:4: not JSON' '$T/digest.err'"
+cp "$T/ledger.bak" "$LEDGER"
+cp "$R/knowledge/idea_tree.yaml" "$T/tree.bak"
+printf '      - id: lead_lag.no_status\n        name: "x"\n' >> "$R/knowledge/idea_tree.yaml"
+digest && rc=0 || rc=$?
+check "digest: an idea-tree item without a status fails loudly instead of counting as active" \
+  bash -c "[[ $rc -eq 1 ]] && grep -q 'item lead_lag.no_status has no status' '$T/digest.err'"
+cp "$T/tree.bak" "$R/knowledge/idea_tree.yaml"
+
+# A long history must still fit the cap, and a hard cut must say so.
+BIG="$T/big"
+mkdir -p "$BIG/knowledge"
+cp "$R/knowledge/hypotheses.md" "$R/knowledge/idea_tree.yaml" "$BIG/knowledge/"
+{ echo "# Refuted"; for i in $(seq 100 399); do printf '### R-%s: A long refuted idea title number %s\n' "$i" "$i"; done; } > "$BIG/knowledge/refuted.md"
+(cd "$BIG" && git init -q && git_quiet add -A && git_quiet commit -m "$(printf 'x%.0s' $(seq 1 200))")
+python3 "$DIGEST" --repo "$BIG" --experiments-dir "$BIG/experiments" > "$T/big.out" 2>/dev/null && rc=0 || rc=$?
+check "digest: an oversized digest is cut to --max-bytes with an explicit truncation marker" \
+  bash -c "[[ $rc -eq 0 && \$(wc -c < '$T/big.out' | tr -d ' ') -le 2048 ]] && tail -n 1 '$T/big.out' | grep -q '^\[digest truncated'"
+
+# ================================================================================================
+# track_a_cycle.sh
+# ================================================================================================
+cat > "$T/mm" <<EOF
+#!/usr/bin/env bash
+# fakes/mm plus the inspect field the holdout reads.
+set -euo pipefail
+if [[ "\${1:-}" == inspect && " \$* " != *" --help "* ]]; then
+  "$HERE/fakes/mm" "\$@" | jq -c --argjson w "\${FAKE_MIN_WIRE_WALL_NS:-null}" '. + {min_wire_wall_ns: \$w}'
+else
+  exec "$HERE/fakes/mm" "\$@"
+fi
+EOF
+chmod +x "$T/mm"
+export FAKE_MM_LOG="$T/mm.log"
+: > "$FAKE_MM_LOG"
+TRACK_A="$R/scripts/loop/track_a_cycle.sh"
+new_input() { # new_input <name>: a recording tree whose dataset hash (segment names + sizes) is new
+  mkdir -p "$T/rec/$1/ticks/host"
+  printf 'MMTICK01a' > "$T/rec/$1/ticks/host/seg_$1_000001.mmtick.zst"
+  printf 'MMTICK01bb' > "$T/rec/$1/ticks/host/seg_$1_000002.mmtick.zst"
+  echo "$T/rec/$1"
+}
+track_a() { # track_a <input> [extra args...]; verdict JSON -> $T/a.json
+  local input="$1"; shift
+  "$TRACK_A" --leaf lead_lag.multi_leader --hypothesis H-101 --input "$input" --venue lighter \
+    --symbol BTC-USDT --mm-bin "$T/mm" "$@" > "$T/a.json" 2> "$T/a.err"
+}
+verdict() { jq -r '.verdict' "$T/a.json"; }
+
+ledger_before="$(count_lines "$LEDGER")"
+"$TRACK_A" --leaf lead_lag.multi_leader --hypothesis H-999 --input "$(new_input blocked)" --venue lighter \
+  --symbol BTC-USDT --mm-bin "$T/mm" > "$T/a.json" 2> "$T/a.err" && rc=0 || rc=$?
+check "track_a: an unregistered hypothesis is BLOCKED (exit 3) before mm runs or the ledger grows" \
+  test "$rc:$(verdict):$(count_lines "$FAKE_MM_LOG"):$(count_lines "$LEDGER")" = "3:BLOCKED:0:$ledger_before"
+"$TRACK_A" --leaf lead_lag.dead_end --hypothesis H-101 --input "$(new_input deadleaf)" --venue lighter \
+  --symbol BTC-USDT --mm-bin "$T/mm" > "$T/a.json" 2> "$T/a.err" && rc=0 || rc=$?
+check "track_a: a refuted idea-tree leaf is BLOCKED" \
+  bash -c "[[ $rc -eq 3 && \$(jq -r '.reasons[0]' '$T/a.json') == *'lead_lag.dead_end is refuted'* ]]"
+
+FAKE_MM_VERDICT=reject FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$(new_input reject)" && rc=0 || rc=$?
+check "track_a: a REJECT is reported as REJECT with exit 0" test "$rc:$(verdict)" = "0:REJECT"
+check "track_a: the verdict printed is the one kept in experiments/loops/<loop>/verdict.json" \
+  bash -c "diff <(jq -S . '$T/a.json') <(jq -S . \"$R/experiments/loops/\$(jq -r .loop_id '$T/a.json')/verdict.json\") >/dev/null"
+
+# The ledger is now modified (tracked) and a hypothesis is being drafted: neither is code.
+printf '\n<!-- H-104 draft -->\n' >> "$R/knowledge/hypotheses.md"
+FRESH_INPUT="$(new_input fresh)"
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$FRESH_INPUT" --require-post-commit && rc=0 || rc=$?
+check "track_a: PASS on a never-used dataset starting 1 ns after the commit is PROMOTION_CANDIDATE" \
+  test "$rc:$(verdict):$(jq -c '[.holdout.post_commit, .holdout.commit_ts_ns, .holdout.code_dirty, .dataset.fresh]' "$T/a.json")" = \
+    "0:PROMOTION_CANDIDATE:[true,$COMMIT_NS,false,true]"
+check "track_a: the ledger entry is tagged with the hypothesis and leaf, and N counts every run" \
+  bash -c "tail -n 1 '$LEDGER' | jq -e '.notes | startswith(\"H-101 leaf=lead_lag.multi_leader track_a\")' >/dev/null \
+    && [[ \$(jq -c '.ledger_n | [.hypothesis, .venue_symbol]' '$T/a.json') == '[4,3]' ]]"
+check "track_a: the gate's dataset hash matches the one the cycle froze" \
+  test "$(jq -r '.dataset.index_sha256 == .dataset.cycle_index_sha256' "$T/a.json")" = true
+check "track_a: only offline analysis subcommands ran (no trade, shadow or defi path)" \
+  bash -c "! awk '{print \$1}' '$FAKE_MM_LOG' | grep -vxE 'inspect|profile|zoom|lead-lag|signal-mine|replay|ledger' >/dev/null"
+
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$FRESH_INPUT" && rc=0 || rc=$?
+check "track_a: re-running the same dataset for the same hypothesis is BLOCKED as re-tuning" \
+  bash -c "[[ $rc -eq 3 && \$(jq -r .verdict '$T/a.json') == BLOCKED ]] && grep -q 're-tuning' '$T/a.json'"
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$FRESH_INPUT" --exploratory && rc=0 || rc=$?
+check "track_a: --exploratory on that dataset runs, but the PASS is not promotable" \
+  bash -c "[[ $rc -eq 0 && \$(jq -r .verdict '$T/a.json') == PASS_NOT_PROMOTABLE ]] \
+    && jq -e '.reasons | index(\"exploratory run\") != null' '$T/a.json' >/dev/null"
+
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS="$COMMIT_NS" track_a "$(new_input at_commit)" --require-post-commit && rc=0 || rc=$?
+check "track_a: --require-post-commit fails (exit 4) for data starting exactly at the commit time" \
+  test "$rc:$(verdict):$(jq -r '.holdout.post_commit' "$T/a.json")" = "4:HOLDOUT_FAIL:false"
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS - 1 )) track_a "$(new_input pre_commit)" && rc=0 || rc=$?
+check "track_a: without --require-post-commit, a PASS on pre-commit data is PASS_NOT_PROMOTABLE (exit 0)" \
+  test "$rc:$(verdict)" = "0:PASS_NOT_PROMOTABLE"
+
+echo 'pub const EDGE_BPS: i64 = 5; // tuned' > "$R/crates/strategy/src/lib.rs"
+: > "$FAKE_MM_LOG"
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$(new_input dirty)" --require-post-commit && rc=0 || rc=$?
+check "track_a: uncommitted code fails --require-post-commit (exit 4) before the cycle runs" \
+  bash -c "[[ $rc -eq 4 && \$(jq -r .verdict '$T/a.json') == HOLDOUT_FAIL && ! -s '$FAKE_MM_LOG' ]] \
+    && jq -r '.reasons[0]' '$T/a.json' | grep -q 'crates/strategy/src/lib.rs'"
+FAKE_MM_VERDICT=pass FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$(new_input dirty_soft)" && rc=0 || rc=$?
+check "track_a: uncommitted code makes a PASS not promotable even on post-commit data" \
+  bash -c "[[ $rc -eq 0 && \$(jq -r .verdict '$T/a.json') == PASS_NOT_PROMOTABLE ]] \
+    && [[ \$(jq -c '.holdout | [.post_commit, .code_dirty]' '$T/a.json') == '[null,true]' ]]"
+git -C "$R" checkout -q -- crates/strategy/src/lib.rs
+
+track_a "$(new_input no_inspect)" --require-post-commit --steps replay-stress && rc=0 || rc=$?
+check "track_a: --require-post-commit without the inspect step is refused before running" \
+  bash -c "[[ $rc -eq 1 ]] && grep -q 'needs the inspect step' '$T/a.err'"
+FAKE_MM_FAIL=signal-mine FAKE_MIN_WIRE_WALL_NS=$(( COMMIT_NS + 1 )) track_a "$(new_input error)" && rc=0 || rc=$?
+check "track_a: a failed step makes the verdict ERROR (exit 1) with the step's reason" \
+  bash -c "[[ $rc -eq 1 && \$(jq -r .verdict '$T/a.json') == ERROR ]] && jq -r '.reasons[0]' '$T/a.json' | grep -q 'step signal-mine failed'"
+
+# ================================================================================================
+# track_b_hygiene.sh (cargo double: metadata, clippy, test, bench with Criterion estimates)
+# ================================================================================================
+cat > "$T/cargo" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+echo "\$*" >> "$T/cargo.log"
+case "\$1" in
+  metadata)
+    jq -nc --arg t "$T/target" '{target_directory: \$t, packages: [
+      {name: "mm-core", targets: [{name: "mm_core", kind: ["lib"]}, {name: "core_hotpath", kind: ["bench"]}]},
+      {name: "mm-risk", targets: [{name: "mm_risk", kind: ["lib"]}]}]}' ;;
+  clippy) [[ ",\${FAKE_CARGO_FAIL:-}," != *",clippy,"* ]] || { echo "error: unused variable"; exit 101; } ;;
+  test)
+    [[ -z "\${FAKE_CARGO_HANG:-}" ]] || sleep 120
+    [[ ",\${FAKE_CARGO_FAIL:-}," != *",test,"* ]] || { echo "test result: FAILED. 1 failed"; exit 101; } ;;
+  bench)
+    for b in parse_fixed_e8/typical l2_book/apply_delta; do
+      mkdir -p "$T/target/criterion/\$b/new" "$T/target/criterion/\$b/m009"
+      echo '{"median": {"point_estimate": 100.0}}' > "$T/target/criterion/\$b/m009/estimates.json"
+    done
+    echo "{\"median\": {\"point_estimate\": \${FAKE_BENCH_NEW_NS:-100.0}}}" > "$T/target/criterion/parse_fixed_e8/typical/new/estimates.json"
+    echo '{"median": {"point_estimate": 101.0}}' > "$T/target/criterion/l2_book/apply_delta/new/estimates.json" ;;
+esac
+EOF
+chmod +x "$T/cargo"
+TRACK_B="$R/scripts/loop/track_b_hygiene.sh"
+track_b() { "$TRACK_B" --cargo "$T/cargo" "$@" > "$T/b.json" 2> "$T/b.err"; }
+
+track_b --crates mm-core && rc=0 || rc=$?
+check "track_b: clean clippy and tests give status OK (exit 0) scoped to the named crate" \
+  bash -c "[[ $rc -eq 0 && \$(jq -r .status '$T/b.json') == OK ]] && grep -q '^clippy -p mm-core --all-targets -- -D warnings$' '$T/cargo.log'"
+FAKE_CARGO_FAIL=clippy track_b && rc=0 || rc=$?
+check "track_b: a clippy failure fails the pass but the tests still run and are reported" \
+  test "$rc:$(jq -c '[.status, [.steps[] | [.name, .status]]]' "$T/b.json")" = '1:["FAIL",[["clippy","failed"],["test","ok"]]]'
+track_b --crates mm-nope && rc=0 || rc=$?
+check "track_b: an unknown --crates name is rejected before any step" \
+  bash -c "[[ $rc -eq 1 ]] && grep -q \"'mm-nope' is not a workspace package\" '$T/b.err'"
+FAKE_BENCH_NEW_NS=120.0 track_b --bench m009 --bench-threshold 15 && rc=0 || rc=$?
+check "track_b: a bench median 20% slower than the baseline fails, a 1% drift does not" \
+  test "$rc:$(jq -c '[.bench.compared, [.bench.regressions[] | [.bench, .change_pct]]]' "$T/b.json")" = '1:[2,[["parse_fixed_e8/typical",20]]]'
+check "track_b: benches run per bench target with the named baseline" \
+  grep -q '^bench -p mm-core --bench core_hotpath -- .*--baseline m009$' "$T/cargo.log"
+FAKE_BENCH_NEW_NS=110.0 track_b --bench m009 && rc=0 || rc=$?
+check "track_b: a regression within the threshold passes" test "$rc:$(jq -r .status "$T/b.json")" = "0:OK"
+FAKE_CARGO_HANG=1 track_b --step-timeout 2 --crates mm-risk && rc=0 || rc=$?
+check "track_b: a step over its time cap is killed and reported as timeout" \
+  test "$rc:$(jq -c '[.status, [.steps[] | select(.name == "test") | .status][0]]' "$T/b.json")" = '1:["FAIL","timeout"]'
+
+# ================================================================================================
+# triage_mistakes.py
+# ================================================================================================
+TR="$T/triage"
+mkdir -p "$TR/experiments" "$TR/.claude/skills/demo" "$TR/logs/a" "$TR/logs/b"
+printf -- '---\nname: demo\ndescription: Use when touching crates/ingest.\n---\nRules for crates/ingest.\n' > "$TR/.claude/skills/demo/SKILL.md"
+commit_file() { # commit_file <message> <path> <content>
+  mkdir -p "$(dirname "$TR/$2")"
+  printf '%s\n' "$3" >> "$TR/$2"
+  (cd "$TR" && git_quiet add -A && git_quiet commit -m "$1")
+}
+(cd "$TR" && git init -q)
+commit_file "base" README.md "base"
+commit_file "ingest: fix review findings in parser" crates/ingest/tests/parser.rs "#[test] fn gap() {}"
+mkdir -p "$TR/crates/ingest/src" && printf 'fn b() {}\n#[test]\nfn inline() {}\n' > "$TR/crates/ingest/src/b.rs"
+(cd "$TR" && git_quiet add -A && git_quiet commit -m "Fix Review 2 findings in ingest dedup")
+commit_file "scripts: fix review finding in sync" scripts/sync.sh "echo a"
+commit_file "Fix cross-model review findings in probe script" scripts/probe.sh "echo b"
+commit_file "risk: fix one review finding" crates/risk/src/guard.rs "fn g() {}"
+commit_file "ingest: new venue adapter" crates/ingest/src/c.rs "fn c() {}"
+commit_file "docs: fix review findings in docs" docs/a.md "text"
+commit_file "docs: more review findings" docs/b.md "text"
+recent="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+tr_entry() { # tr_entry <run_id> <verdict> <failed step or -> <warning or -> <venue>
+  jq -nc --arg id "$1" --arg ts "$recent" --arg v "$2" --arg step "$3" --arg warn "$4" --arg venue "$5" \
+    '{run_id: $id, ts_utc: $ts, verdict: $v, venue: $venue, symbol: "BTC-USDT", notes: "H-101 x",
+      metrics_json: {steps: ({inspect: "ok"} + (if $step == "-" then {} else {($step): "failed"} end)),
+                     verdict_reasons: ["step \($step) failed (exit 2): insufficient samples"],
+                     warnings: (if $warn == "-" then [] else [$warn] end),
+                     metrics: {replay_stress: {strategy: "lead-lag-maker"}}}}'
+}
+{
+  tr_entry inv-1 invalid signal-mine - lighter
+  tr_entry inv-2 invalid signal-mine "signal-mine report lacks .verdict.x" lighter
+  tr_entry inv-3 invalid zoom "signal-mine report lacks .verdict.x" lighter
+  tr_entry ref-1 refuted - - gate-futures
+  tr_entry ref-2 refuted - - gate-futures
+  jq -nc '{run_id: "old", ts_utc: "2020-01-01T00:00:00Z", verdict: "invalid", metrics_json: {steps: {zoom: "failed"}}}'
+} > "$TR/experiments/ledger.jsonl"
+tool_error() { # tool_error <ts> <text>
+  jq -nc --arg ts "$1" --arg text "$2" \
+    '{type: "user", timestamp: $ts, message: {content: [{type: "tool_result", is_error: true, content: $text}]}}'
+}
+tool_error "$recent" $'Exit code 2\nerror: unknown flag --sinc at /Users/a/repo/scripts/sync.sh line 12' > "$TR/logs/a/s1.jsonl"
+tool_error "$recent" 'Exit code 1' >> "$TR/logs/a/s1.jsonl"
+tool_error "$recent" $'Exit code 2\nerror: unknown flag --sinc at /tmp/wt/scripts/sync.sh line 99' > "$TR/logs/b/s2.jsonl"
+tool_error "$recent" $'Exit code 2\nerror: unknown flag --sinc at /tmp/wt/scripts/sync.sh line 7' >> "$TR/logs/b/s2.jsonl"
+tool_error "$recent" 'error: only once' >> "$TR/logs/b/s2.jsonl"
+# Two different Python exceptions share only the traceback header: not one mistake.
+tool_error "$recent" $'Traceback (most recent call last):\n  File "a.py", line 3\nKeyError: \'venue\'' >> "$TR/logs/a/s1.jsonl"
+tool_error "$recent" $'Traceback (most recent call last):\n  File "b.py", line 9\nValueError: bad symbol' >> "$TR/logs/b/s2.jsonl"
+
+skills_tree() { (cd "$TR/.claude" && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort | shasum -a 256); }
+skills_before="$(skills_tree)"
+triage() { python3 "$TR/../repo/scripts/loop/triage_mistakes.py" --repo "$TR" "$@" > "$T/t.out" 2> "$T/t.err"; }
+triage --json --logs-dir "$TR/logs" && rc=0 || rc=$?
+keys() { jq -c '[.recurring[] | [.source, .key, .occurrences, .route]] | sort' "$T/t.out"; }
+check "triage: exits 0 and reports only groups with >= 2 independent occurrences" \
+  test "$rc:$(jq '[.recurring[] | select(.occurrences < 2)] | length' "$T/t.out")" = "0:0"
+check "triage: review fixes cluster by code area; docs and one-off areas are not clusters" \
+  test "$(jq -c '[.recurring[] | select(.source == "git") | .key] | sort' "$T/t.out")" = '["crates/ingest","scripts"]'
+check "triage: fixes that came with tests (test dir or inline #[test]) route to judgment, untested ones to mechanical" \
+  test "$(jq -c '[.recurring[] | select(.source == "git") | [.key, .route]] | sort' "$T/t.out")" = '[["crates/ingest","judgment"],["scripts","mechanical"]]'
+check "triage: a judgment cluster lists the existing skills that already cover the area" \
+  test "$(jq -c '[.recurring[] | select(.key == "crates/ingest") | .skills][0]' "$T/t.out")" = '["demo"]'
+check "triage: invalid runs cluster by failing step and repeated report warnings by text, both mechanical" \
+  test "$(jq -c '[.recurring[] | select(.source == "ledger" and .route == "mechanical") | [.key, .occurrences]] | sort' "$T/t.out")" = \
+    '[["invalid: failed step(s) signal-mine",2],["warning: signal-mine report lacks .verdict.x",2]]'
+check "triage: repeated refuted runs route to research (kill rule), not to code or skills" \
+  test "$(jq -c '[.recurring[] | select(.route == "research") | .key] | sort' "$T/t.out")" = \
+    '["refuted: H-101","refuted: lead-lag-maker","refuted: lead-lag-maker gate-futures/BTC-USDT"]'
+check "triage: the same tool error in two sessions clusters despite different paths and line numbers; different tracebacks do not" \
+  test "$(jq -c '[.recurring[] | select(.source == "logs") | [.key, .occurrences]]' "$T/t.out")" = \
+    '[["error: unknown flag --sinc at …/sync.sh line N",2]]'
+check "triage: tool errors with no output are counted, not clustered" \
+  test "$(jq -c '.sources.logs | [.errors, .errors_without_output]' "$T/t.out")" = '[7,1]'
+triage --json --logs-dir "$TR/logs" --min-occurrences 3 && rc=0 || rc=$?
+check "triage: --min-occurrences raises the recurrence bar" test "$(jq '.recurring | length' "$T/t.out")" -eq 0
+triage --logs-dir "$TR/logs" && rc=0 || rc=$?
+check "triage: the markdown brief separates mechanical fixes, judgment rules and research actions" \
+  bash -c "grep -q '^## Mechanical fixes' '$T/t.out' && grep -q '^## Judgment rules (project skill candidates): 1' '$T/t.out' && grep -q '^## Research actions' '$T/t.out'"
+triage --out "$TR/.claude/skills/demo/triage.md" && rc=0 || rc=$?
+check "triage: --out inside .claude/skills is refused" \
+  bash -c "[[ $rc -eq 2 && ! -e '$TR/.claude/skills/demo/triage.md' ]] && grep -q 'skills change only by reviewed edits' '$T/t.err'"
+check "triage: no run changed any skill file" test "$(skills_tree)" = "$skills_before"
+
+# ================================================================================================
+# Project skills: valid frontmatter, short, and mirrored for Codex/Antigravity via .agents/skills
+# ================================================================================================
+skill_count=0
+for skill_md in "$REPO"/.claude/skills/*/SKILL.md; do
+  [[ -f "$skill_md" ]] || continue
+  skill_count=$((skill_count + 1))
+  dir="$(dirname "$skill_md")"
+  name="$(basename "$dir")"
+  if command -v ruby >/dev/null 2>&1; then
+    ruby -ryaml -rjson -e 'm = File.read(ARGV[0]).match(/\A---\n(.*?)\n---\n/m) or abort "no frontmatter"
+      puts JSON.dump(YAML.safe_load(m[1]))' "$skill_md" > "$T/fm.json" 2> "$T/yaml.err" || echo null > "$T/fm.json"
+    check "skill $name: frontmatter is YAML with only name/description/license/allowed-tools/metadata" \
+      jq_true 'type == "object" and ((keys - ["name","description","license","allowed-tools","metadata"]) | length == 0)' "$T/fm.json"
+    # shellcheck disable=SC2016  # $n is a jq variable
+    check "skill $name: name matches its directory; description is 1..1024 chars without angle brackets" \
+      jq_true --arg n "$name" '.name == $n and ($n | test("^[a-z0-9]+(-[a-z0-9]+)*$"))
+        and (.description | type == "string" and length > 0 and length <= 1024 and (test("[<>]") | not))' "$T/fm.json"
+  else
+    printf 'SKIP   skill %s frontmatter YAML checks (ruby not found)\n' "$name"
+  fi
+  check "skill $name: under 80 lines" test "$(wc -l < "$skill_md" | tr -d ' ')" -lt 80
+  link="$REPO/.agents/skills/$name"
+  check "skill $name: .agents/skills/$name is a relative symlink to the same directory" \
+    bash -c "[[ -L '$link' && \$(readlink '$link') != /* && \$(cd '$link' && pwd -P) == \$(cd '$dir' && pwd -P) ]]"
+done
+check "skills: the three repo skills exist" test "$skill_count" -ge 3
+dangling=0
+for link in "$REPO"/.agents/skills/*; do
+  [[ -e "$link/SKILL.md" ]] || dangling=$((dangling + 1))
+done
+check "skills: every .agents/skills entry resolves to a SKILL.md" test "$dangling" -eq 0
+
+printf '\n%d passed, %d failed\n' "$passed" "$failed"
+(( failed == 0 ))
