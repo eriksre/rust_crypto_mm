@@ -452,6 +452,9 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
                 }
             }
         }
+        // Per-connection parser state (e.g. Bybit's carried-forward top of book) belongs to the
+        // socket that just closed; the reconnect must start from its own snapshot.
+        p.adapter.on_disconnect(p.idx);
         if shutting_down {
             break;
         }

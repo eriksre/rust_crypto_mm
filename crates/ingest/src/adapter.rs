@@ -95,6 +95,12 @@ pub trait VenueAdapter: Send + Sync {
         })
     }
 
+    /// Called when connection `conn_id`'s socket closes (remote close, error, shard churn, or
+    /// shutdown), before that `conn_id` reconnects. Adapters that keep per-connection parser state
+    /// (for example a carried-forward top of book) must drop it here: the next socket on the same
+    /// `conn_id` is a new session, and state from the old one would be emitted as if current.
+    fn on_disconnect(&self, _conn_id: u8) {}
+
     /// Parses one raw (already decompressed) WS frame into `out`.
     /// Must use typed/zero-copy deserialization — never `serde_json::Value` on the hot path.
     fn parse_frame(

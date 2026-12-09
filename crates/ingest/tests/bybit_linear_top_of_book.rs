@@ -256,3 +256,180 @@ fn each_racing_connection_keeps_its_own_book_and_duplicates_still_dedup() {
         }
     ));
 }
+
+const SUBSCRIBE_ACK: &[u8] = br#"{"success":true,"ret_msg":"","conn_id":"d30fdpbboasp1pjbe7r0","req_id":"","op":"subscribe"}"#;
+
+#[test]
+fn a_reconnected_connection_never_completes_a_delta_with_the_previous_sessions_book() {
+    for enc in ENCODINGS {
+        let registry = SymbolRegistry::with_defaults();
+        let adapter = BybitLinearAdapter::default();
+        let c0 = Conn {
+            adapter: &adapter,
+            registry: &registry,
+            conn_id: 0,
+        };
+        let c1 = Conn {
+            adapter: &adapter,
+            registry: &registry,
+            conn_id: 1,
+        };
+        let snapshot = frame(enc, "snapshot", 13_000, &[("100", "1")], &[("101", "1")]);
+        let ask_delta = frame(enc, "delta", 13_001, &[], &[("100.5", "2")]);
+        c0.bbo(&snapshot);
+        c1.bbo(&snapshot);
+
+        // Conn 0's socket closes; its replacement on the same conn_id has seen no snapshot.
+        adapter.on_disconnect(0);
+        let reason = c0.withheld(&ask_delta);
+        assert!(reason.contains("bid side unknown"), "{enc:?}: {reason}");
+
+        // Conn 1 is a different socket and keeps its book.
+        assert_eq!(
+            c1.bbo(&ask_delta).payload,
+            bbo("100", "1", "100.5", "2"),
+            "{enc:?}"
+        );
+
+        // A subscription ack opens a new session on that connection too (for callers that
+        // parse frames without the racer's disconnect hook).
+        let (outcome, out) = c1.feed(SUBSCRIBE_ACK);
+        assert_eq!((outcome, out.len()), (ParseOutcome::Control, 0), "{enc:?}");
+        let reason = c1.withheld(&frame(enc, "delta", 13_002, &[], &[("100.6", "1")]));
+        assert!(reason.contains("bid side unknown"), "{enc:?}: {reason}");
+    }
+}
+
+#[test]
+fn non_positive_prices_and_negative_sizes_are_rejected_without_touching_the_book() {
+    for enc in ENCODINGS {
+        let registry = SymbolRegistry::with_defaults();
+        let adapter = BybitLinearAdapter::default();
+        let c = Conn {
+            adapter: &adapter,
+            registry: &registry,
+            conn_id: 0,
+        };
+        c.bbo(&frame(
+            enc,
+            "snapshot",
+            15_000,
+            &[("100", "1")],
+            &[("101", "1")],
+        ));
+
+        let bad: [(&[Level<'_>], &[Level<'_>]); 5] = [
+            (&[("0", "1")], &[]),
+            (&[("-10", "1")], &[]),
+            (&[], &[("101", "-1")]),
+            (&[("100", "-1")], &[]),
+            (&[("100.1", "1")], &[("0", "2")]),
+        ];
+        for (seq, (bids, asks)) in (15_001..).zip(bad) {
+            for kind in ["delta", "snapshot"] {
+                let reason = c.withheld(&frame(enc, kind, seq, bids, asks));
+                assert!(
+                    reason.contains("invalid bybit") && reason.contains("price > 0"),
+                    "{enc:?} {kind} {bids:?} {asks:?}: {reason}"
+                );
+            }
+        }
+
+        // Nothing above changed the book: an ask-only delta still carries the original bid.
+        let ev = c.bbo(&frame(enc, "delta", 15_100, &[], &[("101", "2")]));
+        assert_eq!(ev.payload, bbo("100", "1", "101", "2"), "{enc:?}");
+    }
+}
+
+#[test]
+fn multi_level_deltas_take_the_best_level_and_apply_every_removal() {
+    for enc in ENCODINGS {
+        let registry = SymbolRegistry::with_defaults();
+        let adapter = BybitLinearAdapter::default();
+        let c = Conn {
+            adapter: &adapter,
+            registry: &registry,
+            conn_id: 0,
+        };
+        c.bbo(&frame(
+            enc,
+            "snapshot",
+            17_000,
+            &[("100", "1")],
+            &[("101", "1")],
+        ));
+
+        // Bid levels listed best-first: the highest price is the new best bid.
+        let ev = c.bbo(&frame(
+            enc,
+            "delta",
+            17_001,
+            &[("100.5", "1"), ("100.2", "2")],
+            &[],
+        ));
+        assert_eq!(ev.payload, bbo("100.5", "1", "101", "1"), "{enc:?}");
+
+        // Ask levels listed best-first: the lowest price is the new best ask.
+        let ev = c.bbo(&frame(
+            enc,
+            "delta",
+            17_002,
+            &[],
+            &[("100.7", "4"), ("100.9", "3")],
+        ));
+        assert_eq!(ev.payload, bbo("100.5", "1", "100.7", "4"), "{enc:?}");
+
+        // A snapshot listing several levels per side keeps the best of each.
+        let ev = c.bbo(&frame(
+            enc,
+            "snapshot",
+            17_003,
+            &[("99", "5"), ("100.4", "6")],
+            &[("100.8", "7"), ("100.6", "8")],
+        ));
+        assert_eq!(ev.payload, bbo("100.4", "6", "100.6", "8"), "{enc:?}");
+
+        // The cached best bid is the second of two removed levels: it must not survive.
+        let reason = c.withheld(&frame(
+            enc,
+            "delta",
+            17_004,
+            &[("99", "0"), ("100.4", "0")],
+            &[],
+        ));
+        assert!(reason.contains("bid side unknown"), "{enc:?}: {reason}");
+    }
+}
+
+#[test]
+fn a_cross_blames_the_side_without_a_new_best_even_if_the_frame_removed_a_level_there() {
+    for enc in ENCODINGS {
+        let registry = SymbolRegistry::with_defaults();
+        let adapter = BybitLinearAdapter::default();
+        let c = Conn {
+            adapter: &adapter,
+            registry: &registry,
+            conn_id: 0,
+        };
+        c.bbo(&frame(
+            enc,
+            "snapshot",
+            19_000,
+            &[("100", "1")],
+            &[("101", "1")],
+        ));
+
+        // The bid list only removes an unrelated level; the new ask crosses the carried bid.
+        let reason = c.withheld(&frame(
+            enc,
+            "delta",
+            19_001,
+            &[("98", "0")],
+            &[("99.5", "2")],
+        ));
+        assert!(reason.contains("stale side: bid"), "{enc:?}: {reason}");
+        // The fresh ask was kept, so a fresh bid completes the book.
+        let ev = c.bbo(&frame(enc, "delta", 19_002, &[("99.4", "3")], &[]));
+        assert_eq!(ev.payload, bbo("99.4", "3", "99.5", "2"), "{enc:?}");
+    }
+}
