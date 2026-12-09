@@ -1,0 +1,3266 @@
+{
+  "fetched_at_utc": "2026-12-09T11:21:47.599415+00:00",
+  "prices": {
+    "ETH": 1441.9698615,
+    "WETH": 1441.9698615,
+    "WBTC": 48590.9514279,
+    "CBBTC": 48590.9514279,
+    "USDC": 0.9998597133,
+    "USDT": 0.99939,
+    "SOL": 60.44,
+    "BNB": 448.12,
+    "AVAX": 5.6955236099999995,
+    "POL": null,
+    "SUI": 0.587241564,
+    "HYPE": 61.52,
+    "JUP": 0.19787922000000002,
+    "RAY": 1.175082762,
+    "BONK": 1.89084588e-06,
+    "WIF": 0.115029789,
+    "JTO": 0.1518536705,
+    "PYTH": 0.040775112,
+    "FARTCOIN": 0.0569852178,
+    "POPCAT": 0.0248274238,
+    "fetched_at_utc": "2026-12-09T11:20:21.479778+00:00"
+  },
+  "cross_chain_quotes": [
+    {
+      "tier": "T1_major",
+      "route": "arbitrum:USDC->base:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.21,
+            "relayer_fee_usd": 0.1208,
+            "relayer_fee_bps": 1.21,
+            "gas_fee_usd": 0.0025,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.78,
+            "op_expense_usd": 0.1787,
+            "op_expense_bps": 1.79,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.57,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.00293315,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.04,
+            "relayer_fee_usd": 0.5208,
+            "relayer_fee_bps": 1.04,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.36,
+            "op_expense_usd": 0.1786,
+            "op_expense_bps": 0.36,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.55,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.00293315,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.01,
+            "relayer_fee_usd": 2.5206,
+            "relayer_fee_bps": 1.01,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.00",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.31,
+            "op_expense_usd": 0.7688,
+            "op_expense_bps": 0.31,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.54,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.00293315,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T1_major",
+      "route": "ethereum:USDC->arbitrum:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.22,
+            "relayer_fee_usd": 0.1218,
+            "relayer_fee_bps": 1.22,
+            "gas_fee_usd": 0.0208,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.92,
+            "op_expense_usd": 0.192,
+            "op_expense_bps": 1.92,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.45,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.03496063,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.04,
+            "relayer_fee_usd": 0.5217,
+            "relayer_fee_bps": 1.04,
+            "gas_fee_usd": 0.0203,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 24
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.38,
+            "op_expense_usd": 0.1924,
+            "op_expense_bps": 0.38,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.17,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.03496063,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.01,
+            "relayer_fee_usd": 2.5216,
+            "relayer_fee_bps": 1.01,
+            "gas_fee_usd": 0.0203,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 24
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.32,
+            "op_expense_usd": 0.7982,
+            "op_expense_bps": 0.32,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 13
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.11,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.03496063,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T1_major",
+      "route": "arbitrum:WETH->optimism:WETH",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 5.2,
+            "relayer_fee_usd": 0.5203,
+            "relayer_fee_bps": 5.2,
+            "gas_fee_usd": 0.0077,
+            "relay_reported_impact_pct": "-0.05",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 83.11,
+            "op_expense_usd": 0.18,
+            "op_expense_bps": 1.8,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 23.93,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.0030539599999999997,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 5.04,
+            "relayer_fee_usd": 2.5216,
+            "relayer_fee_bps": 5.04,
+            "gas_fee_usd": 0.0076,
+            "relay_reported_impact_pct": "-0.05",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 92.66,
+            "op_expense_usd": 0.1814,
+            "op_expense_bps": 0.36,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 31.98,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.0030539599999999997,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 56.48,
+            "relayer_fee_usd": 20.0087,
+            "relayer_fee_bps": 8.0,
+            "gas_fee_usd": 0.0076,
+            "relay_reported_impact_pct": "-0.56",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 79.74,
+            "op_expense_usd": 0.7682,
+            "op_expense_bps": 0.31,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 15.81,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.00305444,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T2_solana",
+      "route": "arbitrum:USDC->solana:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 3.2,
+            "relayer_fee_usd": 0.3203,
+            "relayer_fee_bps": 3.2,
+            "gas_fee_usd": 0.0025,
+            "relay_reported_impact_pct": "-0.03",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 13.39,
+            "op_expense_usd": 0.539,
+            "op_expense_bps": 5.39,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 3.04,
+            "relayer_fee_usd": 1.5202,
+            "relayer_fee_bps": 3.04,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.03",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.08,
+            "op_expense_usd": 0.539,
+            "op_expense_bps": 1.08,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 3.01,
+            "relayer_fee_usd": 7.5198,
+            "relayer_fee_bps": 3.01,
+            "gas_fee_usd": 0.0025,
+            "relay_reported_impact_pct": "-0.02",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.53,
+            "op_expense_usd": 1.3317,
+            "op_expense_bps": 0.53,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T2_solana",
+      "route": "base:USDC->solana:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 4.95,
+            "relayer_fee_usd": 0.495,
+            "relayer_fee_bps": 4.95,
+            "gas_fee_usd": 0.001,
+            "relay_reported_impact_pct": "-0.05",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 13.37,
+            "op_expense_usd": 0.5368,
+            "op_expense_bps": 5.37,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 4.79,
+            "relayer_fee_usd": 2.3958,
+            "relayer_fee_bps": 4.79,
+            "gas_fee_usd": 0.001,
+            "relay_reported_impact_pct": "-0.05",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.07,
+            "op_expense_usd": 0.5368,
+            "op_expense_bps": 1.07,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 4.78,
+            "relayer_fee_usd": 11.9546,
+            "relayer_fee_bps": 4.78,
+            "gas_fee_usd": 0.001,
+            "relay_reported_impact_pct": "-0.05",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.53,
+            "op_expense_usd": 1.3263,
+            "op_expense_bps": 0.53,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 5
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T2_solana",
+      "route": "solana:USDC->arbitrum:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 2.47,
+            "relayer_fee_usd": 0.2468,
+            "relayer_fee_bps": 2.47,
+            "gas_fee_usd": 0.0018,
+            "relay_reported_impact_pct": "-0.02",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 13.61,
+            "op_expense_usd": 0.5607,
+            "op_expense_bps": 5.61,
+            "dln_fix_fee_raw": "15000000",
+            "eta_s": 9
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 2.29,
+            "relayer_fee_usd": 1.1467,
+            "relayer_fee_bps": 2.29,
+            "gas_fee_usd": 0.0018,
+            "relay_reported_impact_pct": "-0.02",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.12,
+            "op_expense_usd": 0.5607,
+            "op_expense_bps": 1.12,
+            "dln_fix_fee_raw": "15000000",
+            "eta_s": 9
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 2.26,
+            "relayer_fee_usd": 5.6468,
+            "relayer_fee_bps": 2.26,
+            "gas_fee_usd": 0.0015,
+            "relay_reported_impact_pct": "-0.03",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.43,
+            "op_expense_usd": 1.0912,
+            "op_expense_bps": 0.44,
+            "dln_fix_fee_raw": "15000000",
+            "eta_s": 9
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T2_solana",
+      "route": "solana:USDC->ethereum:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.17,
+            "relayer_fee_usd": 0.1169,
+            "relayer_fee_bps": 1.17,
+            "gas_fee_usd": 0.0018,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 4
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 13.78,
+            "op_expense_usd": 0.5783,
+            "op_expense_bps": 5.78,
+            "dln_fix_fee_raw": "15000000",
+            "eta_s": 21
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 0.87,
+            "relayer_fee_usd": 0.4365,
+            "relayer_fee_bps": 0.87,
+            "gas_fee_usd": 0.0018,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 4
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.16,
+            "op_expense_usd": 0.5808,
+            "op_expense_bps": 1.16,
+            "dln_fix_fee_raw": "15000000",
+            "eta_s": 21
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 0.81,
+            "relayer_fee_usd": 2.0365,
+            "relayer_fee_bps": 0.81,
+            "gas_fee_usd": 0.0015,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 4
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.44,
+            "op_expense_usd": 1.116,
+            "op_expense_bps": 0.45,
+            "dln_fix_fee_raw": "15000000",
+            "eta_s": 21
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T2_solana",
+      "route": "bnb:USDT->solana:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 14.69,
+            "relayer_fee_usd": 1.3201,
+            "relayer_fee_bps": 13.2,
+            "gas_fee_usd": 0.0021,
+            "relay_reported_impact_pct": "-0.14",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 21.68,
+            "op_expense_usd": 0.5382,
+            "op_expense_bps": 5.38,
+            "dln_fix_fee_raw": "5000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"ROUTE_NOT_FOUND\",\"msg\":\"Swift v2 is only avilable from sdk 13.0.0 upwards\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 14.54,
+            "relayer_fee_usd": 6.5189,
+            "relayer_fee_bps": 13.04,
+            "gas_fee_usd": 0.0022,
+            "relay_reported_impact_pct": "-0.14",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 17.38,
+            "op_expense_usd": 0.5382,
+            "op_expense_bps": 1.08,
+            "dln_fix_fee_raw": "5000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"ROUTE_NOT_FOUND\",\"msg\":\"Swift v2 is only avilable from sdk 13.0.0 upwards\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 14.54,
+            "relayer_fee_usd": 32.5134,
+            "relayer_fee_bps": 13.01,
+            "gas_fee_usd": 0.0022,
+            "relay_reported_impact_pct": "-0.13",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 16.92,
+            "op_expense_usd": 1.3287,
+            "op_expense_bps": 0.53,
+            "dln_fix_fee_raw": "5000000000000000",
+            "eta_s": 4
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"ROUTE_NOT_FOUND\",\"msg\":\"Swift v2 is only avilable from sdk 13.0.0 upwards\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T2_solana",
+      "route": "polygon:USDC->solana:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 3.2,
+            "relayer_fee_usd": 0.3202,
+            "relayer_fee_bps": 3.2,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.03",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 13.37,
+            "op_expense_usd": 0.5376,
+            "op_expense_bps": 5.38,
+            "dln_fix_fee_raw": "500000000000000000",
+            "eta_s": 24
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 3.04,
+            "relayer_fee_usd": 1.5203,
+            "relayer_fee_bps": 3.04,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.03",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.07,
+            "op_expense_usd": 0.5376,
+            "op_expense_bps": 1.08,
+            "dln_fix_fee_raw": "500000000000000000",
+            "eta_s": 42
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 3.01,
+            "relayer_fee_usd": 7.5202,
+            "relayer_fee_bps": 3.01,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.03",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.53,
+            "op_expense_usd": 1.3282,
+            "op_expense_bps": 0.53,
+            "dln_fix_fee_raw": "500000000000000000",
+            "eta_s": 148
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "arbitrum:USDC->hyperevm:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.22,
+            "relayer_fee_usd": 0.1219,
+            "relayer_fee_bps": 1.22,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 11.74,
+            "op_expense_usd": 0.374,
+            "op_expense_bps": 3.74,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 5.64,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.11042741,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.04,
+            "relayer_fee_usd": 0.5223,
+            "relayer_fee_bps": 1.04,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.75,
+            "op_expense_usd": 0.374,
+            "op_expense_bps": 0.75,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.76,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.11042741,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.01,
+            "relayer_fee_usd": 2.5224,
+            "relayer_fee_bps": 1.01,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.65,
+            "op_expense_usd": 1.6259,
+            "op_expense_bps": 0.65,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.58,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.11040086,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "hyperevm:USDC->arbitrum:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.22,
+            "relayer_fee_usd": 1.0217,
+            "relayer_fee_bps": 10.22,
+            "gas_fee_usd": 0.0023,
+            "relay_reported_impact_pct": "-0.10",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.8,
+            "op_expense_usd": 0.1804,
+            "op_expense_bps": 1.8,
+            "dln_fix_fee_raw": "50000000000000000",
+            "eta_s": 3
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.04,
+            "relayer_fee_usd": 5.0217,
+            "relayer_fee_bps": 10.04,
+            "gas_fee_usd": 0.0029,
+            "relay_reported_impact_pct": "-0.10",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.36,
+            "op_expense_usd": 0.1803,
+            "op_expense_bps": 0.36,
+            "dln_fix_fee_raw": "50000000000000000",
+            "eta_s": 7
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.01,
+            "relayer_fee_usd": 25.0215,
+            "relayer_fee_bps": 10.01,
+            "gas_fee_usd": 0.0029,
+            "relay_reported_impact_pct": "-0.10",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.31,
+            "op_expense_usd": 0.7679,
+            "op_expense_bps": 0.31,
+            "dln_fix_fee_raw": "50000000000000000",
+            "eta_s": 11
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "base:USDC->hyperevm:HYPE",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 32.93,
+            "relayer_fee_usd": 1.7948,
+            "relayer_fee_bps": 17.95,
+            "gas_fee_usd": 0.001,
+            "relay_reported_impact_pct": "-0.42",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 55.19,
+            "op_expense_usd": 0.3747,
+            "op_expense_bps": 3.75,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.6,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.36078573999999997,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 28.42,
+            "relayer_fee_usd": 8.8939,
+            "relayer_fee_bps": 17.79,
+            "gas_fee_usd": 0.001,
+            "relay_reported_impact_pct": "-0.37",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 52.21,
+            "op_expense_usd": 0.3748,
+            "op_expense_bps": 0.75,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": -0.5,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.36069896,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.0,
+            "relayer_fee_usd": 44.4942,
+            "relayer_fee_bps": 17.8,
+            "gas_fee_usd": 0.001,
+            "relay_reported_impact_pct": "-0.18",
+            "eta_s": 2
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 52.11,
+            "op_expense_usd": 1.6365,
+            "op_expense_bps": 0.65,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 6
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": -5.98,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.36069896,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "arbitrum:USDC->monad:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.2,
+            "relayer_fee_usd": 0.1201,
+            "relayer_fee_bps": 1.2,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.05,
+            "op_expense_usd": 0.0052,
+            "op_expense_bps": 0.05,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.04,
+            "relayer_fee_usd": 0.5201,
+            "relayer_fee_bps": 1.04,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.01,
+            "op_expense_usd": 0.0052,
+            "op_expense_bps": 0.01,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.01,
+            "relayer_fee_usd": 2.5201,
+            "relayer_fee_bps": 1.01,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.0,
+            "op_expense_usd": 0.0159,
+            "op_expense_bps": 0.01,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "monad:USDC->arbitrum:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.12,
+            "relayer_fee_usd": 0.1117,
+            "relayer_fee_bps": 1.12,
+            "gas_fee_usd": 0.0001,
+            "relay_reported_impact_pct": "-0.02",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.8,
+            "op_expense_usd": 0.1798,
+            "op_expense_bps": 1.8,
+            "dln_fix_fee_raw": "2000000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 0.94,
+            "relayer_fee_usd": 0.4717,
+            "relayer_fee_bps": 0.94,
+            "gas_fee_usd": 0.0001,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.36,
+            "op_expense_usd": 0.1798,
+            "op_expense_bps": 0.36,
+            "dln_fix_fee_raw": "2000000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 0.91,
+            "relayer_fee_usd": 2.2717,
+            "relayer_fee_bps": 0.91,
+            "gas_fee_usd": 0.0001,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.3,
+            "op_expense_usd": 0.7665,
+            "op_expense_bps": 0.31,
+            "dln_fix_fee_raw": "2000000000000000000",
+            "eta_s": 3
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP bridge limit not available\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "base:ETH->megaeth:ETH",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 101.15,
+            "relayer_fee_usd": 10.1102,
+            "relayer_fee_bps": 101.1,
+            "gas_fee_usd": 0.0004,
+            "relay_reported_impact_pct": "-1.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 100.99,
+            "relayer_fee_usd": 50.4704,
+            "relayer_fee_bps": 100.94,
+            "gas_fee_usd": 0.0004,
+            "relay_reported_impact_pct": "-1.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 100.96,
+            "relayer_fee_usd": 252.2717,
+            "relayer_fee_bps": 100.91,
+            "gas_fee_usd": 0.0004,
+            "relay_reported_impact_pct": "-1.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "megaeth:ETH->base:ETH",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 12.2,
+            "relayer_fee_usd": 1.2197,
+            "relayer_fee_bps": 12.2,
+            "gas_fee_usd": 0.0002,
+            "relay_reported_impact_pct": "-0.12",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 12.04,
+            "relayer_fee_usd": 6.0174,
+            "relayer_fee_bps": 12.03,
+            "gas_fee_usd": 0.0002,
+            "relay_reported_impact_pct": "-0.12",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 12.01,
+            "relayer_fee_usd": 30.0059,
+            "relayer_fee_bps": 12.0,
+            "gas_fee_usd": 0.0002,
+            "relay_reported_impact_pct": "-0.12",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "arbitrum:USDC->unichain:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.2,
+            "relayer_fee_usd": 0.12,
+            "relayer_fee_bps": 1.2,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.55,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.0007471400000000001,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.04,
+            "relayer_fee_usd": 0.52,
+            "relayer_fee_bps": 1.04,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.54,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.0007471400000000001,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 1.01,
+            "relayer_fee_usd": 2.52,
+            "relayer_fee_bps": 1.01,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.01",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.54,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.0007471400000000001,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "linea:USDC->base:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.21,
+            "relayer_fee_usd": 1.0208,
+            "relayer_fee_bps": 10.21,
+            "gas_fee_usd": 0.0088,
+            "relay_reported_impact_pct": "-0.10",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 15.87,
+            "op_expense_usd": 0.1871,
+            "op_expense_bps": 1.87,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"ROUTE_NOT_FOUND\",\"msg\":\"Swift v2 is only avilable from sdk 13.0.0 upwards\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.04,
+            "relayer_fee_usd": 5.0205,
+            "relayer_fee_bps": 10.04,
+            "gas_fee_usd": 0.0089,
+            "relay_reported_impact_pct": "-0.10",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 14.38,
+            "op_expense_usd": 0.191,
+            "op_expense_bps": 0.38,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 5
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"ROUTE_NOT_FOUND\",\"msg\":\"Swift v2 is only avilable from sdk 13.0.0 upwards\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 10.01,
+            "relayer_fee_usd": 25.021,
+            "relayer_fee_bps": 10.01,
+            "gas_fee_usd": 0.0089,
+            "relay_reported_impact_pct": "-0.10",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 14.32,
+            "op_expense_usd": 0.7999,
+            "op_expense_bps": 0.32,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 11
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"ROUTE_NOT_FOUND\",\"msg\":\"Swift v2 is only avilable from sdk 13.0.0 upwards\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_frontier",
+      "route": "avalanche:USDC->arbitrum:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 4.22,
+            "relayer_fee_usd": 0.4217,
+            "relayer_fee_bps": 4.22,
+            "gas_fee_usd": 0.004,
+            "relay_reported_impact_pct": "-0.05",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 9.84,
+            "op_expense_usd": 0.1843,
+            "op_expense_bps": 1.84,
+            "dln_fix_fee_raw": "50000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 3.35,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.03464128,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 4.04,
+            "relayer_fee_usd": 2.0217,
+            "relayer_fee_bps": 4.04,
+            "gas_fee_usd": 0.004,
+            "relay_reported_impact_pct": "-0.04",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.37,
+            "op_expense_usd": 0.1845,
+            "op_expense_bps": 0.37,
+            "dln_fix_fee_raw": "50000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 3.07,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.03464128,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 4.01,
+            "relayer_fee_usd": 10.0214,
+            "relayer_fee_bps": 4.01,
+            "gas_fee_usd": 0.004,
+            "relay_reported_impact_pct": "-0.04",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 8.31,
+            "op_expense_usd": 0.7778,
+            "op_expense_bps": 0.31,
+            "dln_fix_fee_raw": "50000000000000000",
+            "eta_s": 5
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 3.01,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.03473107,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_xasset",
+      "route": "arbitrum:USDC->solana:SOL",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 36.41,
+            "relayer_fee_usd": 1.7174,
+            "relayer_fee_bps": 17.17,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.35",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 53.64,
+            "op_expense_usd": 0.539,
+            "op_expense_bps": 5.39,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 32.93,
+            "relayer_fee_usd": 8.5076,
+            "relayer_fee_bps": 17.02,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.31",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 49.35,
+            "op_expense_usd": 0.539,
+            "op_expense_bps": 1.08,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 32.25,
+            "relayer_fee_usd": 42.4625,
+            "relayer_fee_bps": 16.98,
+            "gas_fee_usd": 0.0025,
+            "relay_reported_impact_pct": "-0.31",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 48.8,
+            "op_expense_usd": 1.3317,
+            "op_expense_bps": 0.53,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_xasset",
+      "route": "base:WETH->solana:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 23.93,
+            "relayer_fee_usd": 0.9146,
+            "relayer_fee_bps": 9.15,
+            "gas_fee_usd": 0.0027,
+            "relay_reported_impact_pct": "-0.19",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 44.32,
+            "op_expense_usd": 0.5375,
+            "op_expense_bps": 5.37,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 23.85,
+            "relayer_fee_usd": 4.492,
+            "relayer_fee_bps": 8.98,
+            "gas_fee_usd": 0.0027,
+            "relay_reported_impact_pct": "-0.19",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 43.03,
+            "op_expense_usd": 0.5364,
+            "op_expense_bps": 1.07,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 1
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 24.21,
+            "relayer_fee_usd": 22.3786,
+            "relayer_fee_bps": 8.95,
+            "gas_fee_usd": 0.0028,
+            "relay_reported_impact_pct": "-0.19",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 44.61,
+            "op_expense_usd": 1.3239,
+            "op_expense_bps": 0.53,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 5
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_xasset",
+      "route": "arbitrum:WBTC->base:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 48.77,
+            "relayer_fee_usd": 0.7166,
+            "relayer_fee_bps": 7.17,
+            "gas_fee_usd": 0.045,
+            "relay_reported_impact_pct": "-0.19",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 80.75,
+            "op_expense_usd": 0.1788,
+            "op_expense_bps": 1.79,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "token_not_in_mayan_list"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 53.33,
+            "relayer_fee_usd": 3.4993,
+            "relayer_fee_bps": 7.0,
+            "gas_fee_usd": 0.0843,
+            "relay_reported_impact_pct": "-0.24",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 85.26,
+            "op_expense_usd": 0.1788,
+            "op_expense_bps": 0.36,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "token_not_in_mayan_list"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 60.92,
+            "relayer_fee_usd": 17.4129,
+            "relayer_fee_bps": 6.97,
+            "gas_fee_usd": 0.12,
+            "relay_reported_impact_pct": "-0.31",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 91.49,
+            "op_expense_usd": 0.7532,
+            "op_expense_bps": 0.3,
+            "dln_fix_fee_raw": "1000000000000000",
+            "eta_s": 2
+          },
+          "mayan": {
+            "ok": false,
+            "reason": "token_not_in_mayan_list"
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_xasset",
+      "route": "polygon:USDC->avalanche:AVAX",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 16.09,
+            "relayer_fee_usd": 1.6584,
+            "relayer_fee_bps": 16.58,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.16",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 60.46,
+            "op_expense_usd": 0.0647,
+            "op_expense_bps": 0.65,
+            "dln_fix_fee_raw": "500000000000000000",
+            "eta_s": 25
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": -0.29,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.04183846,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 18.38,
+            "relayer_fee_usd": 8.0578,
+            "relayer_fee_bps": 16.12,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.19",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 64.48,
+            "op_expense_usd": 0.0615,
+            "op_expense_bps": 0.12,
+            "dln_fix_fee_raw": "500000000000000000",
+            "eta_s": 44
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": -2.49,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.04183164,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": true,
+            "spread_vs_spot_bps": 17.61,
+            "relayer_fee_usd": 40.0853,
+            "relayer_fee_bps": 16.03,
+            "gas_fee_usd": 0.0024,
+            "relay_reported_impact_pct": "-0.19",
+            "eta_s": 1
+          },
+          "debridge": {
+            "ok": true,
+            "spread_vs_spot_bps": 75.54,
+            "op_expense_usd": 0.2155,
+            "op_expense_bps": 0.09,
+            "dln_fix_fee_raw": "500000000000000000",
+            "eta_s": 150
+          },
+          "mayan": {
+            "ok": true,
+            "type": "FAST_MCTP",
+            "spread_vs_spot_bps": 4.59,
+            "bridge_fee": 0,
+            "relayer_fee_usd": 0.04183164,
+            "eta_s": 35,
+            "n_quotes": 1
+          }
+        }
+      }
+    },
+    {
+      "tier": "T3_xasset",
+      "route": "arbitrum:USDC->sui:USDC",
+      "sizes": {
+        "1000": {
+          "relay": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "5000": {
+          "relay": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        },
+        "25000": {
+          "relay": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "debridge": {
+            "ok": false,
+            "reason": "unsupported_chain"
+          },
+          "mayan": {
+            "ok": false,
+            "status": 406,
+            "error": "{\"code\":\"BRIDGE_LIMIT_EXCEEDED\",\"msg\":\"CCTP does not have enough capacity for this amount. Max per swap: 0\"}"
+          }
+        }
+      }
+    }
+  ],
+  "debridge_live_orders": {
+    "n_orders_scanned": 250,
+    "state_counts": {
+      "Fulfilled": 122,
+      "ClaimedUnlock": 124,
+      "SentUnlock": 3,
+      "ClaimedOrderCancel": 1
+    },
+    "top_chain_corridors": [
+      [
+        "7565164->4663",
+        53
+      ],
+      [
+        "7565164->56",
+        18
+      ],
+      [
+        "1->7565164",
+        13
+      ],
+      [
+        "7565164->100000026",
+        10
+      ],
+      [
+        "7565164->1",
+        10
+      ],
+      [
+        "137->1",
+        9
+      ],
+      [
+        "4663->7565164",
+        8
+      ],
+      [
+        "137->56",
+        8
+      ],
+      [
+        "56->7565164",
+        8
+      ],
+      [
+        "42161->7565164",
+        8
+      ],
+      [
+        "1->8453",
+        7
+      ],
+      [
+        "1->42161",
+        7
+      ],
+      [
+        "100000026->1",
+        7
+      ],
+      [
+        "8453->7565164",
+        7
+      ],
+      [
+        "1->56",
+        6
+      ]
+    ],
+    "n_detailed_fulfilled": 61,
+    "unique_fulfillers": 6,
+    "fulfiller_hhi": 0.4002,
+    "top_10_fulfillers": [
+      [
+        "0x663dc15d3c1ac63ff12e45ab68fea3f0a883c251",
+        35
+      ],
+      [
+        "0x555ce236c0220695b68341bc48c68d52210cc35b",
+        15
+      ],
+      [
+        "2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS",
+        5
+      ],
+      [
+        "THkZi2uEBzBFKZeGKKGR2vSUsTq4tqQtUx",
+        3
+      ],
+      [
+        "TUd7GMCiV1ZdBXthuYsK7PdgKGeqB4G93S",
+        2
+      ],
+      [
+        "TRsqznGXF7mSYhRxU49L3HY13QW1v9yBZa",
+        1
+      ]
+    ],
+    "p50_fill_latency_s": null,
+    "p95_fill_latency_s": null,
+    "corridors": {
+      "7565164->4663": {
+        "n": 15,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 713.77
+      },
+      "7565164->56": {
+        "n": 8,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 772.3
+      },
+      "1->100000026": {
+        "n": 4,
+        "unique_fulfillers": 2,
+        "top_fulfiller_share": 0.5,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 17.06
+      },
+      "4663->7565164": {
+        "n": 3,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "100000026->43114": {
+        "n": 3,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 76.28
+      },
+      "1->8453": {
+        "n": 2,
+        "unique_fulfillers": 2,
+        "top_fulfiller_share": 0.5,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 247.88
+      },
+      "7565164->100000026": {
+        "n": 2,
+        "unique_fulfillers": 2,
+        "top_fulfiller_share": 0.5,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 194.01
+      },
+      "1->42161": {
+        "n": 2,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 1.97
+      },
+      "56->8453": {
+        "n": 2,
+        "unique_fulfillers": 2,
+        "top_fulfiller_share": 0.5,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 1.02
+      },
+      "7565164->8453": {
+        "n": 2,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 207.47
+      },
+      "100000026->1": {
+        "n": 2,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 1.93
+      },
+      "100000019->1": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "100000022->42161": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "100000022->8453": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "56->7565164": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 512.55
+      },
+      "137->56": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "42161->56": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "7565164->42161": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 5.5
+      },
+      "7565164->1": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 9.01
+      },
+      "42161->4663": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 21.05
+      },
+      "42161->1": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 815.97
+      },
+      "1->7565164": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "137->42161": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": null
+      },
+      "137->1": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 55.72
+      },
+      "56->43114": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 2.98
+      },
+      "56->42161": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 0.15
+      },
+      "1->137": {
+        "n": 1,
+        "unique_fulfillers": 1,
+        "top_fulfiller_share": 1.0,
+        "p50_lat_s": null,
+        "p95_lat_s": null,
+        "p50_op_expense_bps": 108.67
+      }
+    }
+  },
+  "uniswapx_orderbooks": {
+    "Ethereum": {
+      "chainId": 1,
+      "n_orders": 50,
+      "status_counts": {
+        "filled": 49,
+        "cancelled": 1
+      },
+      "type_counts": {
+        "Dutch_V2": 50
+      },
+      "fill_rate_pct": 98.0,
+      "expired_rate_pct": 0.0,
+      "decay_width_bps_p50": 50.0,
+      "decay_width_bps_p90": 50.0,
+      "fill_decay_from_start_bps_p50": -21.09,
+      "fill_decay_from_start_bps_p90": 0.0
+    },
+    "Arbitrum": {
+      "chainId": 42161,
+      "n_orders": 50,
+      "status_counts": {
+        "filled": 39,
+        "expired": 11
+      },
+      "type_counts": {
+        "Dutch_V3": 50
+      },
+      "fill_rate_pct": 78.0,
+      "expired_rate_pct": 22.0,
+      "decay_width_bps_p50": 250.0,
+      "decay_width_bps_p90": 250.0,
+      "fill_decay_from_start_bps_p50": -23.05,
+      "fill_decay_from_start_bps_p90": -15.34
+    },
+    "Base": {
+      "chainId": 8453,
+      "n_orders": 50,
+      "status_counts": {
+        "filled": 50
+      },
+      "type_counts": {
+        "Dutch_V3": 50
+      },
+      "fill_rate_pct": 100.0,
+      "expired_rate_pct": 0.0,
+      "decay_width_bps_p50": 250.0,
+      "decay_width_bps_p90": 250.0,
+      "fill_decay_from_start_bps_p50": -22.57,
+      "fill_decay_from_start_bps_p90": -6.15
+    },
+    "Unichain": {
+      "chainId": 130,
+      "n_orders": 50,
+      "status_counts": {
+        "expired": 5,
+        "cancelled": 1,
+        "filled": 44
+      },
+      "type_counts": {
+        "Priority": 49,
+        "Dutch_V3": 1
+      },
+      "fill_rate_pct": 88.0,
+      "expired_rate_pct": 10.0,
+      "decay_width_bps_p50": 0.0,
+      "decay_width_bps_p90": 0.0,
+      "fill_decay_from_start_bps_p50": null,
+      "fill_decay_from_start_bps_p90": null
+    },
+    "Polygon": {
+      "chainId": 137,
+      "n_orders": 50,
+      "status_counts": {
+        "filled": 48,
+        "expired": 2
+      },
+      "type_counts": {
+        "Dutch": 50
+      },
+      "fill_rate_pct": 96.0,
+      "expired_rate_pct": 4.0,
+      "decay_width_bps_p50": 98.83,
+      "decay_width_bps_p90": 131.4,
+      "fill_decay_from_start_bps_p50": 16.51,
+      "fill_decay_from_start_bps_p90": 51.2
+    }
+  },
+  "jupiter_quotes": [
+    {
+      "symbol": "SOL",
+      "mint": "So11111111111111111111111111111111111111112",
+      "spot_usd": 60.44,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "ZeroFi"
+            ],
+            "spread_vs_spot_bps": 10.88,
+            "price_impact_pct": "-0.0002769539799976185",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 999.515228212642
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi"
+            ],
+            "spread_vs_spot_bps": 9.09,
+            "price_impact_pct": "0.0000746098241708175050766304",
+            "in_usd": "999.7175303061006795700648",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 4.53,
+          "rev_router": "jupiterz"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 10.2,
+            "price_impact_pct": "-0.00020953937044046955",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4997.913144041809
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Deriverse",
+              "Scorch",
+              "BisonFi"
+            ],
+            "spread_vs_spot_bps": 9.33,
+            "price_impact_pct": "0.0001376784407702123758011812",
+            "in_usd": "4998.2723739995694029252056",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 4.26,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 10.61,
+            "price_impact_pct": "-0.00025071982138926807",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24988.536422945366
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch",
+              "Whirlpool",
+              "BisonFi"
+            ],
+            "spread_vs_spot_bps": 9.37,
+            "price_impact_pct": "0.0000838703958365023204248679",
+            "in_usd": "24992.7067914869960513251371",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 4.03,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "CBBTC",
+      "mint": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+      "spot_usd": 48590.9514279,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "ZeroFi"
+            ],
+            "spread_vs_spot_bps": -12.26,
+            "price_impact_pct": "-0.000817375389002668",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 998.9749191439423
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": -20.46,
+            "price_impact_pct": "0",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 18.91,
+          "rev_router": "metis"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": -12.21,
+            "price_impact_pct": "-0.0008219336176196415",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4994.851809314345
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": -20.97,
+            "price_impact_pct": "0",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 19.95,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": -11.95,
+            "price_impact_pct": "-0.0008482937567272518",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24973.600180084628
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Scorch",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": -19.62,
+            "price_impact_pct": "0.0000829186801651326664539896",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 19.74,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "JUP",
+      "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      "spot_usd": 0.19787922000000002,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": -0.71,
+            "price_impact_pct": "0.00003229775301296011",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 999.8244156598313
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": 6.67,
+            "price_impact_pct": "0.0007061562131811956698619572",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 13.71,
+          "rev_router": "metis"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 1.08,
+            "price_impact_pct": "-0.00014707432106318455",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4998.225404363966
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Raydium CLMM",
+              "Whirlpool",
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": 12.33,
+            "price_impact_pct": "0.0012722606826317025416086534",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 20.2,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "ZeroFi",
+              "Whirlpool",
+              "Scorch",
+              "ZeroFi"
+            ],
+            "spread_vs_spot_bps": 5.56,
+            "price_impact_pct": "-0.0005955883879282988",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24979.916501023992
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Meteora DLMM",
+              "Whirlpool",
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": 31.62,
+            "price_impact_pct": "0.0030733616314162431309455537",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 30.44,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "RAY",
+      "mint": "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+      "spot_usd": 1.175082762,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "BisonFi",
+              "ZeroFi",
+              "Whirlpool",
+              "Raydium CLMM"
+            ],
+            "spread_vs_spot_bps": 23.55,
+            "price_impact_pct": "-0.0021756632289113608",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 997.6169136586335
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Whirlpool",
+              "Raydium CLMM"
+            ],
+            "spread_vs_spot_bps": 14.74,
+            "price_impact_pct": "0.0012951014573542465613565165",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 34.06,
+          "rev_router": "metis"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 34.22,
+            "price_impact_pct": "-0.003242918994061868",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4982.7493987484
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Raydium CLMM",
+              "Scorch",
+              "BisonFi",
+              "Raydium CLMM"
+            ],
+            "spread_vs_spot_bps": 23.37,
+            "price_impact_pct": "0.0021574720330521566832763598",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 52.09,
+          "rev_router": "metis"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 52.83,
+            "price_impact_pct": "-0.005104720357897366",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24867.211635212727
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Deriverse",
+              "BisonFi",
+              "Raydium",
+              "Raydium CLMM",
+              "Raydium"
+            ],
+            "spread_vs_spot_bps": 59.63,
+            "price_impact_pct": "0.0057847997312307547432761118",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 96.32,
+          "rev_router": "metis"
+        }
+      }
+    },
+    {
+      "symbol": "JTO",
+      "mint": "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL",
+      "spot_usd": 0.1518536705,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 61.83,
+            "price_impact_pct": "-0.004027124459545387",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 995.765837301205
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "JupLend AMM",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 100.97,
+            "price_impact_pct": "0.0079496014009662308578439213",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 70.14,
+          "rev_router": "metis"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 69.63,
+            "price_impact_pct": "-0.004808442557650996",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4974.9234080994775
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "JupLend AMM",
+              "Whirlpool",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 172.62,
+            "price_impact_pct": "0.0151298922165654831156791033",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 151.87,
+          "rev_router": "okx"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "BisonFi",
+              "Meteora DLMM",
+              "JupLend AMM",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 572.78,
+            "price_impact_pct": "-0.055232892319601455",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 23614.267846489096
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Meteora DLMM",
+              "JupLend AMM",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 563.54,
+            "price_impact_pct": "0.0543071367602131792005473441",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 990.42,
+          "rev_router": "okx"
+        }
+      }
+    },
+    {
+      "symbol": "PYTH",
+      "mint": "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",
+      "spot_usd": 0.040775112,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 14.75,
+            "price_impact_pct": "-0.001259029966175245",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 998.5333563758825
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 43.56,
+            "price_impact_pct": "0.0041412375817281137406699408",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 32.81,
+          "rev_router": "metis"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 14.29,
+            "price_impact_pct": "-0.001213565209413516",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4992.894058408204
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch",
+              "Raydium CLMM",
+              "BisonFi",
+              "Raydium CLMM",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 71.93,
+            "price_impact_pct": "0.0070672019625124870142931594",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 36.69,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "BisonFi",
+              "HumidiFi",
+              "Raydium CLMM",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 224.83,
+            "price_impact_pct": "-0.022271983888441146",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24438.11926323457
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch",
+              "Whirlpool",
+              "BisonFi",
+              "Whirlpool",
+              "Raydium CLMM"
+            ],
+            "spread_vs_spot_bps": 215.16,
+            "price_impact_pct": "0.0213921544767691677400643626",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 258.51,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "BONK",
+      "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      "spot_usd": 1.89084588e-06,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": -4.42,
+            "price_impact_pct": "-0.0008226005646440008",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 998.9696950544864
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": -8.88,
+            "price_impact_pct": "0.0003764328457352014508642462",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 27.59,
+          "rev_router": "jupiterz"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": -1.22,
+            "price_impact_pct": "-0.00114173198825067",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4993.253149852228
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "PancakeSwap",
+              "Whirlpool",
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": 20.12,
+            "price_impact_pct": "0.0032734465187391873109890045",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 33.95,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 14.75,
+            "price_impact_pct": "-0.0027368768991068034",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24926.395416273564
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Meteora DLMM",
+              "Whirlpool",
+              "Whirlpool",
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": 66.31,
+            "price_impact_pct": "0.0078865813807720089711026824",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 65.75,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "WIF",
+      "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+      "spot_usd": 0.115029789,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 46.04,
+            "price_impact_pct": "-0.0010460391018285045",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 998.7463029646725
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Whirlpool",
+              "Raydium"
+            ],
+            "spread_vs_spot_bps": 80.99,
+            "price_impact_pct": "0.0045530294141499977016625598",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 33.62,
+          "rev_router": "jupiterz"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 47.04,
+            "price_impact_pct": "-0.001145741023609975",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 4993.23310884233
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch",
+              "Whirlpool",
+              "BisonFi",
+              "Raydium",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 101.08,
+            "price_impact_pct": "0.0065696393610314870357630158",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 38.58,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "metis",
+            "amms": [
+              "HumidiFi",
+              "ZeroFi",
+              "Whirlpool",
+              "Raydium",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 221.11,
+            "price_impact_pct": "-0.018615543607862044",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24529.511268151295
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Whirlpool",
+              "BisonFi",
+              "Scorch",
+              "Whirlpool",
+              "Raydium",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 211.83,
+            "price_impact_pct": "0.0176837303998814387784738288",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 219.36,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "POPCAT",
+      "mint": "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+      "spot_usd": 0.0248274238,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": -1.51,
+            "price_impact_pct": "0.0037758584392554597",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 1003.5671981519763
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch",
+              "Whirlpool",
+              "Raydium"
+            ],
+            "spread_vs_spot_bps": 39.71,
+            "price_impact_pct": "0.000360499985235562282985987",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 32.83,
+          "rev_router": "jupiterz"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 1.22,
+            "price_impact_pct": "0.0035017489447493923",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 5016.465728190427
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Raydium",
+              "BisonFi",
+              "Raydium"
+            ],
+            "spread_vs_spot_bps": 70.43,
+            "price_impact_pct": "0.003443896739841066472057815",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 41.92,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 39.2,
+            "price_impact_pct": "-0.0003098536833555243",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 24987.05838370806
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Raydium",
+              "BisonFi",
+              "Raydium"
+            ],
+            "spread_vs_spot_bps": 227.3,
+            "price_impact_pct": "0.0245733256521471908580257995",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 111.32,
+          "rev_router": "jupiterz"
+        }
+      }
+    },
+    {
+      "symbol": "FARTCOIN",
+      "mint": "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+      "spot_usd": 0.0569852178,
+      "sizes": {
+        "1000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 11.85,
+            "price_impact_pct": "0.001265251316509081",
+            "in_usd": 999.792124620726,
+            "out_usd_jup": 1001.0571129226378
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch"
+            ],
+            "spread_vs_spot_bps": 32.04,
+            "price_impact_pct": "0.0007585932080594680477139648",
+            "in_usd": "999.792124620726000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 25.97,
+          "rev_router": "jupiterz"
+        },
+        "5000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 13.05,
+            "price_impact_pct": "0.0011456548659716955",
+            "in_usd": 4998.9606231036305,
+            "out_usd_jup": 5004.68770666629
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "BisonFi",
+              "Whirlpool",
+              "Raydium"
+            ],
+            "spread_vs_spot_bps": 62.22,
+            "price_impact_pct": "0.003783525420595002207745284",
+            "in_usd": "4998.960623103630000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 28.49,
+          "rev_router": "jupiterz"
+        },
+        "25000": {
+          "ultra": {
+            "ok": true,
+            "router": "jupiterz",
+            "amms": [
+              "JupiterZ"
+            ],
+            "spread_vs_spot_bps": 17.33,
+            "price_impact_pct": "0.0007165338345502503",
+            "in_usd": 24994.80311551815,
+            "out_usd_jup": 25012.71273763834
+          },
+          "swap_v1": {
+            "ok": true,
+            "router": null,
+            "amms": [
+              "Scorch",
+              "BisonFi",
+              "Raydium",
+              "Whirlpool"
+            ],
+            "spread_vs_spot_bps": 98.86,
+            "price_impact_pct": "0.0074564674060240669406803062",
+            "in_usd": "24994.803115518150000",
+            "out_usd_jup": null
+          },
+          "round_trip_ultra_bps": 34.88,
+          "rev_router": "jupiterz"
+        }
+      }
+    }
+  ]
+}

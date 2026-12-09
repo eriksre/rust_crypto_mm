@@ -1,0 +1,103 @@
+{
+  "hyperevm_ws_race": {
+    "chain": "hyperevm",
+    "utc_start": "2026-12-09T11:18:26.261900+00:00",
+    "utc_end": "2026-12-09T11:19:02.021471+00:00",
+    "duration_s": 35,
+    "total_unique_heads": 36,
+    "contested_heads": 35,
+    "race_lead_over_runner_up_ms": {
+      "p50": 440.387,
+      "p95": 638.74,
+      "max": 721.197
+    },
+    "providers": {
+      "purroofgroup": {
+        "provider": "purroofgroup",
+        "url": "wss://rpc.purroofgroup.com",
+        "connected": true,
+        "connect_ms": 740.25,
+        "sub_ack_ms": 133.642,
+        "heads_received": 36,
+        "disconnects": 0,
+        "errors": [],
+        "wins": 35,
+        "win_pct": 100.0,
+        "lead_p50_ms": 440.387,
+        "lead_p95_ms": 638.74,
+        "lag_p50_ms": null,
+        "lag_p95_ms": null
+      },
+      "drpc": {
+        "provider": "drpc",
+        "url": "wss://hyperliquid.drpc.org",
+        "connected": true,
+        "connect_ms": 613.304,
+        "sub_ack_ms": 122.6,
+        "heads_received": 35,
+        "disconnects": 0,
+        "errors": [],
+        "wins": 0,
+        "win_pct": 0.0,
+        "lead_p50_ms": null,
+        "lead_p95_ms": null,
+        "lag_p50_ms": 440.387,
+        "lag_p95_ms": 638.74
+      }
+    }
+  },
+  "hyperliquid_l1_trades_race": {
+    "chain": "hyperliquid-l1-ws-trades",
+    "url": "wss://api.hyperliquid.xyz/ws",
+    "coins": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "HYPE"
+    ],
+    "conns": 3,
+    "utc_start": "2026-12-09T11:18:26.262039+00:00",
+    "utc_end": "2026-12-09T11:19:01.530448+00:00",
+    "duration_s": 35,
+    "unique_trades": 545,
+    "contested": 545,
+    "wins": {
+      "conn-0": 376,
+      "conn-1": 147,
+      "conn-2": 22
+    },
+    "race_lead_over_runner_up_ms": {
+      "p50": 13.088,
+      "p95": 45.89,
+      "max": 87.56
+    },
+    "race_lead_over_slowest_ms": {
+      "p50": 25.598,
+      "p95": 99.271,
+      "max": 153.561
+    },
+    "connections": {
+      "conn-0": {
+        "conn_id": 0,
+        "connected": true,
+        "connect_ms": 405.035,
+        "trades_received": 545,
+        "errors": []
+      },
+      "conn-1": {
+        "conn_id": 1,
+        "connected": true,
+        "connect_ms": 399.033,
+        "trades_received": 545,
+        "errors": []
+      },
+      "conn-2": {
+        "conn_id": 2,
+        "connected": true,
+        "connect_ms": 433.202,
+        "trades_received": 545,
+        "errors": []
+      }
+    }
+  }
+}

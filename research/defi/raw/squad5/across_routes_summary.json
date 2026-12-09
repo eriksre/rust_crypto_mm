@@ -1,0 +1,119 @@
+{
+  "fetched_at_utc": "2026-12-09T11:14:38.553222+00:00",
+  "prices": {
+    "ETH": 1447.1342605999998,
+    "WETH": 1447.1342605999998,
+    "WBTC": 48623.3174162,
+    "USDC": 0.99983967,
+    "USDT": 0.99934,
+    "SOL": 60.493,
+    "fetched_at_utc": "2026-12-09T11:13:12.689043+00:00"
+  },
+  "n_chains": 24,
+  "chains": [
+    {
+      "chainId": 1,
+      "name": "Ethereum"
+    },
+    {
+      "chainId": 4326,
+      "name": "MegaETH"
+    },
+    {
+      "chainId": 10,
+      "name": "Optimism"
+    },
+    {
+      "chainId": 137,
+      "name": "Polygon"
+    },
+    {
+      "chainId": 42161,
+      "name": "Arbitrum"
+    },
+    {
+      "chainId": 43114,
+      "name": "Avalanche"
+    },
+    {
+      "chainId": 324,
+      "name": "zkSync"
+    },
+    {
+      "chainId": 8453,
+      "name": "Base"
+    },
+    {
+      "chainId": 59144,
+      "name": "Linea"
+    },
+    {
+      "chainId": 480,
+      "name": "World Chain"
+    },
+    {
+      "chainId": 57073,
+      "name": "Ink"
+    },
+    {
+      "chainId": 1868,
+      "name": "Soneium"
+    },
+    {
+      "chainId": 130,
+      "name": "Unichain"
+    },
+    {
+      "chainId": 56,
+      "name": "BNB Smart Chain"
+    },
+    {
+      "chainId": 34268394551451,
+      "name": "Solana"
+    },
+    {
+      "chainId": 999,
+      "name": "HyperEVM"
+    },
+    {
+      "chainId": 9745,
+      "name": "Plasma"
+    },
+    {
+      "chainId": 143,
+      "name": "Monad"
+    },
+    {
+      "chainId": 4217,
+      "name": "Tempo"
+    },
+    {
+      "chainId": 728126428,
+      "name": "TRON"
+    },
+    {
+      "chainId": 4663,
+      "name": "Robinhood"
+    },
+    {
+      "chainId": 5042,
+      "name": "ARC"
+    },
+    {
+      "chainId": 1337,
+      "name": "HyperCore"
+    },
+    {
+      "chainId": 2337,
+      "name": "Lighter"
+    }
+  ],
+  "n_available_routes": 1041,
+  "n_corridors_probed": 360,
+  "ticket_sizes_usd": [
+    1000,
+    5000,
+    25000,
+    100000
+  ]
+}

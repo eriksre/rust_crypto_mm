@@ -1,0 +1,970 @@
+{
+  "timestamp_utc": "2026-12-09T11:18:13Z",
+  "liquidate_topic0": "0x8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962",
+  "chains": [
+    {
+      "chain": "Monad",
+      "chain_id": 143,
+      "rpc": "https://rpc.monad.xyz",
+      "factory": "0xba4Dd672062dE8FeeDb665DD4410658864483f1E",
+      "vaults_total": 164,
+      "active_borrow_vaults": [
+        {
+          "vault": "0xe4522663752ac47516e39ad11d3780a116850eaf",
+          "symbol": "eWMON-16",
+          "decimals": 18,
+          "total_borrows_tokens": 940.1782,
+          "total_assets_tokens": 940.2593,
+          "utilization": 0.9999,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 10,
+          "collateral_vaults_sample": [
+            "0xd81d3e243760ed23ac3def2b08d4989ba2790dfe",
+            "0x5ab09a3edbb0937db454f54e6cf04dd982c40948",
+            "0xa44220ee57cb879bd842a24696df06e398601d8f",
+            "0x066e1eb375369a00e324cf18eb014b9ab0507690",
+            "0x8db5baa62968f8ff971889f07c52e6bd7835ad16"
+          ]
+        }
+      ],
+      "liquidation_logs": {
+        "topic0": "0x8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962",
+        "blocks_scanned": 0,
+        "est_hours_covered": 0.0,
+        "vaults_watched": 1,
+        "events_found": 0,
+        "unique_liquidators": 0,
+        "top_liquidators": [],
+        "by_vault": [],
+        "sample_txs": []
+      },
+      "head_block": 129281055
+    },
+    {
+      "chain": "Avalanche",
+      "chain_id": 43114,
+      "rpc": "https://avalanche-c-chain-rpc.publicnode.com",
+      "factory": "0xaf4B4c18B17F6a2B32F6c398a3910bdCD7f26181",
+      "vaults_total": 251,
+      "active_borrow_vaults": [
+        {
+          "vault": "0xa446938b0204aa4055cdfed68ddf0e0d1bab3e9e",
+          "symbol": "eUSDt-3",
+          "decimals": 6,
+          "total_borrows_tokens": 17510298.5871,
+          "total_assets_tokens": 17510300.0334,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 15,
+          "collateral_vaults_sample": [
+            "0x6fc9b3a52944a577cd8971fd8fde0819001bc595",
+            "0x5030183b3dd0105d69d7d45595c120fc4b542ec3",
+            "0x03ef14425cf0d7af62cdb8d6e0acb0b0512ae35c",
+            "0xe91841f707936faf515ff6d478624a325a4f9199",
+            "0x38ea4c0724b20b02e5fde235f657a3afc184f5ac"
+          ]
+        },
+        {
+          "vault": "0x2137568666f12fc5a026f5430ae7194f1c1362ab",
+          "symbol": "eAUSD-2",
+          "decimals": 6,
+          "total_borrows_tokens": 7965409.3313,
+          "total_assets_tokens": 7965409.355,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 15,
+          "collateral_vaults_sample": [
+            "0x6c718a70239fa548c0bd268fe88f37ebe8b6e2ea",
+            "0x38a559c2b6ef3ff7cdc40a800d6351a2b70b2243",
+            "0xb52a9c3aea75939a78287f81b53a9e965e058eec",
+            "0x7485484dab196c615ae21453c3abd732977562f2",
+            "0x4ec5b9a4d4fd9e35d4f881d35aab9877bfda5803"
+          ]
+        },
+        {
+          "vault": "0x39de0f00189306062d79edec6dca5bb6bfd108f9",
+          "symbol": "eUSDC-2",
+          "decimals": 6,
+          "total_borrows_tokens": 7815629.6191,
+          "total_assets_tokens": 7818646.363,
+          "utilization": 0.9996,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 19,
+          "collateral_vaults_sample": [
+            "0x6c718a70239fa548c0bd268fe88f37ebe8b6e2ea",
+            "0x38a559c2b6ef3ff7cdc40a800d6351a2b70b2243",
+            "0xb52a9c3aea75939a78287f81b53a9e965e058eec",
+            "0x7485484dab196c615ae21453c3abd732977562f2",
+            "0x4ec5b9a4d4fd9e35d4f881d35aab9877bfda5803"
+          ]
+        },
+        {
+          "vault": "0x8f23da78e3f31ab5deb75dc3282198bed630ffde",
+          "symbol": "eUSDC-15",
+          "decimals": 6,
+          "total_borrows_tokens": 6150162.1867,
+          "total_assets_tokens": 6223776.7219,
+          "utilization": 0.9882,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 8,
+          "collateral_vaults_sample": [
+            "0x175d85246fa2232edbc3c32a88dbf88df0980f6a",
+            "0xea534105c2ccc0582d82b285aa47a6b446383d44",
+            "0x67e0ac01425fa296169dbb5157349e668f6b4438",
+            "0xb032772229b2af29eaa026d1648bb9bc42bb0592",
+            "0x5fdb07efb2dafac9186c8a7902332ce0f4b764c6"
+          ]
+        },
+        {
+          "vault": "0xa45189636c04388adbb4d865100dd155e55682ec",
+          "symbol": "edeUSD-1",
+          "decimals": 18,
+          "total_borrows_tokens": 2619213.1781,
+          "total_assets_tokens": 2637968.973,
+          "utilization": 0.9929,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 8,
+          "collateral_vaults_sample": [
+            "0xfecebf56f150a68ddd197c3a6101da35c46693ac",
+            "0xaba9d2d4b6b93c3dc8976d8eb0690cca56431fe4",
+            "0x39de0f00189306062d79edec6dca5bb6bfd108f9",
+            "0x2137568666f12fc5a026f5430ae7194f1c1362ab",
+            "0x72f92a966f1874f74e1b601bee7cf57031b53a03"
+          ]
+        },
+        {
+          "vault": "0xaba9d2d4b6b93c3dc8976d8eb0690cca56431fe4",
+          "symbol": "eUSDt-2",
+          "decimals": 6,
+          "total_borrows_tokens": 154289.3404,
+          "total_assets_tokens": 154375.879,
+          "utilization": 0.9994,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 10,
+          "collateral_vaults_sample": [
+            "0x6c718a70239fa548c0bd268fe88f37ebe8b6e2ea",
+            "0x38a559c2b6ef3ff7cdc40a800d6351a2b70b2243",
+            "0xb52a9c3aea75939a78287f81b53a9e965e058eec",
+            "0x7485484dab196c615ae21453c3abd732977562f2",
+            "0x4ec5b9a4d4fd9e35d4f881d35aab9877bfda5803"
+          ]
+        },
+        {
+          "vault": "0xa4284e26ae6469aee8ec38aa9db96fc62d6315a1",
+          "symbol": "eEURC-1",
+          "decimals": 6,
+          "total_borrows_tokens": 145215.3358,
+          "total_assets_tokens": 145215.3358,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 3,
+          "collateral_vaults_sample": [
+            "0xa446938b0204aa4055cdfed68ddf0e0d1bab3e9e",
+            "0x6fc9b3a52944a577cd8971fd8fde0819001bc595",
+            "0xe91841f707936faf515ff6d478624a325a4f9199"
+          ]
+        },
+        {
+          "vault": "0x6fc9b3a52944a577cd8971fd8fde0819001bc595",
+          "symbol": "eUSDC-5",
+          "decimals": 6,
+          "total_borrows_tokens": 57358.1807,
+          "total_assets_tokens": 57783.8716,
+          "utilization": 0.9926,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 12,
+          "collateral_vaults_sample": [
+            "0xa446938b0204aa4055cdfed68ddf0e0d1bab3e9e",
+            "0x5030183b3dd0105d69d7d45595c120fc4b542ec3",
+            "0x03ef14425cf0d7af62cdb8d6e0acb0b0512ae35c",
+            "0xe91841f707936faf515ff6d478624a325a4f9199",
+            "0x38ea4c0724b20b02e5fde235f657a3afc184f5ac"
+          ]
+        },
+        {
+          "vault": "0xe1e549c965a4a0514d9bf80161d32924b8694822",
+          "symbol": "edeUSD-3",
+          "decimals": 18,
+          "total_borrows_tokens": 33078.7345,
+          "total_assets_tokens": 40985.2058,
+          "utilization": 0.8071,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xb9cc370a8f19322fc4bf69da80c6c39ff8f2db90"
+          ]
+        },
+        {
+          "vault": "0x37ca03ad51b8ff79aad35fadacba4cedf0c3e74e",
+          "symbol": "eUSDC-19",
+          "decimals": 6,
+          "total_borrows_tokens": 17373.8029,
+          "total_assets_tokens": 41759.268,
+          "utilization": 0.416,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 10,
+          "collateral_vaults_sample": [
+            "0x3f96e387ec6462dfbe9f05838943d19307dd2752",
+            "0xf983f92bd962a94eac85a8c58237c1cc1cdfbbba",
+            "0xbac3983342b805e66f8756e265b3b0ddf4b685fc",
+            "0x5497210b19f91be6446092c38d4cb6116d52578e",
+            "0x6b640affde7cfa8322ca5c7f8bb7d276de3d30a3"
+          ]
+        },
+        {
+          "vault": "0x902714c7661697c873c76dec426b63b2593ecc0a",
+          "symbol": "eUTY-1",
+          "decimals": 18,
+          "total_borrows_tokens": 4379.9393,
+          "total_assets_tokens": 24054.3216,
+          "utilization": 0.1821,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0x76de251bee4a3b902857f6a0fce8a320c4167e40"
+          ]
+        },
+        {
+          "vault": "0xe91841f707936faf515ff6d478624a325a4f9199",
+          "symbol": "eWAVAX-5",
+          "decimals": 18,
+          "total_borrows_tokens": 1947.1846,
+          "total_assets_tokens": 1947.1846,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 7,
+          "collateral_vaults_sample": [
+            "0x6fc9b3a52944a577cd8971fd8fde0819001bc595",
+            "0xa446938b0204aa4055cdfed68ddf0e0d1bab3e9e",
+            "0x5030183b3dd0105d69d7d45595c120fc4b542ec3",
+            "0x03ef14425cf0d7af62cdb8d6e0acb0b0512ae35c",
+            "0x38ea4c0724b20b02e5fde235f657a3afc184f5ac"
+          ]
+        },
+        {
+          "vault": "0xa9b21f76a3cd97f3e886bf299abc5f7ccca58d5f",
+          "symbol": "eUSDC-26",
+          "decimals": 6,
+          "total_borrows_tokens": 130.5929,
+          "total_assets_tokens": 506.0677,
+          "utilization": 0.2581,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0x5db7b0dbcda67e4ff1b4d9b17a1cf2e6416bcc81"
+          ]
+        },
+        {
+          "vault": "0x03ef14425cf0d7af62cdb8d6e0acb0b0512ae35c",
+          "symbol": "eWETH.e-5",
+          "decimals": 18,
+          "total_borrows_tokens": 6.2304,
+          "total_assets_tokens": 6.2304,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 9,
+          "collateral_vaults_sample": [
+            "0x6fc9b3a52944a577cd8971fd8fde0819001bc595",
+            "0xa446938b0204aa4055cdfed68ddf0e0d1bab3e9e",
+            "0x5030183b3dd0105d69d7d45595c120fc4b542ec3",
+            "0xe91841f707936faf515ff6d478624a325a4f9199",
+            "0x38ea4c0724b20b02e5fde235f657a3afc184f5ac"
+          ]
+        },
+        {
+          "vault": "0x6072a6d18446278bb5a43eb747de8f61e34cb77f",
+          "symbol": "eBTC.b-5",
+          "decimals": 8,
+          "total_borrows_tokens": 5.9071,
+          "total_assets_tokens": 5.9101,
+          "utilization": 0.9995,
+          "max_liq_discount_bps": 5450,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 8,
+          "collateral_vaults_sample": [
+            "0x6fc9b3a52944a577cd8971fd8fde0819001bc595",
+            "0xa446938b0204aa4055cdfed68ddf0e0d1bab3e9e",
+            "0x5030183b3dd0105d69d7d45595c120fc4b542ec3",
+            "0x03ef14425cf0d7af62cdb8d6e0acb0b0512ae35c",
+            "0xe91841f707936faf515ff6d478624a325a4f9199"
+          ]
+        }
+      ],
+      "liquidation_logs": {
+        "topic0": "0x8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962",
+        "blocks_scanned": 0,
+        "est_hours_covered": 0.0,
+        "vaults_watched": 15,
+        "events_found": 0,
+        "unique_liquidators": 0,
+        "top_liquidators": [],
+        "by_vault": [],
+        "sample_txs": []
+      },
+      "head_block": 102653919
+    },
+    {
+      "chain": "Sonic",
+      "chain_id": 146,
+      "rpc": "https://rpc.soniclabs.com",
+      "factory": "0xF075cC8660B51D0b8a4474e3f47eDAC5fA034cFB",
+      "vaults_total": 174,
+      "active_borrow_vaults": [],
+      "liquidation_logs": {},
+      "head_block": 83852389
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "rpc": "https://ethereum-rpc.publicnode.com",
+      "factory": "0x29a56a1b8214D9Cf7c5561811750D5cBDb45CC8e",
+      "vaults_total": 915,
+      "active_borrow_vaults": [
+        {
+          "vault": "0xd001f0a15d272542687b2677ba627f48a4333b5d",
+          "symbol": "eUSD0-4",
+          "decimals": 18,
+          "total_borrows_tokens": 4127291.4066,
+          "total_assets_tokens": 17393608.2459,
+          "utilization": 0.2373,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xf037eeeba7729c39114b9711c75fbccca4a343c8"
+          ]
+        },
+        {
+          "vault": "0x797dd80692c3b2dadabce8e30c07fde5307d48a9",
+          "symbol": "eUSDC-2",
+          "decimals": 6,
+          "total_borrows_tokens": 748909.452,
+          "total_assets_tokens": 1419947.7744,
+          "utilization": 0.5274,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 42,
+          "collateral_vaults_sample": [
+            "0xb3b36220fa7d12f7055dab5c9fd18e860e9a6bf8",
+            "0xf6e2efdf175e7a91c8847dade42f2d39a9ae57d4",
+            "0x2343b4bcb96ec35d8653fb154461fc673cb20a7e",
+            "0xd8b27cf359b7d15710a5be299af6e7bf904984c2",
+            "0xbc4b4ac47582c3e38ce5940b80da65401f4628f1"
+          ]
+        },
+        {
+          "vault": "0x2a356443fee07703266066c6bb1b11b82d8246ad",
+          "symbol": "eUSDC-69",
+          "decimals": 6,
+          "total_borrows_tokens": 342423.3729,
+          "total_assets_tokens": 357859.8653,
+          "utilization": 0.9569,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 13,
+          "collateral_vaults_sample": [
+            "0xc11d6b78d8c609a6cbf66e89dbfea06b011b0aef",
+            "0x49d9fd20f1d61648fa9434a8c0c33174f5614eb8",
+            "0xf75d18f76859764abe4d13ca2ebaceff0b90b262",
+            "0x797dd80692c3b2dadabce8e30c07fde5307d48a9",
+            "0x313603fa690301b0caeef8069c065862f9162162"
+          ]
+        },
+        {
+          "vault": "0xba98fc35c9dfd69178ad5dce9fa29c64554783b5",
+          "symbol": "ePYUSD-6",
+          "decimals": 6,
+          "total_borrows_tokens": 187776.6548,
+          "total_assets_tokens": 210224.2243,
+          "utilization": 0.8932,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 7,
+          "collateral_vaults_sample": [
+            "0xab2726daf820aa9270d14db9b18c8d187cbf2f30",
+            "0x660750b98c3a53dd1303f2e43f543ef037d3f625",
+            "0xdb6165bd1f90cb507f30abdb42c4596ce4d894f4",
+            "0xae412543a3c78b420e0fc6b50734e7e7aeac63bf",
+            "0xdc3f589dc09cc120a1ccf359a3fed22b053eceb7"
+          ]
+        },
+        {
+          "vault": "0x313603fa690301b0caeef8069c065862f9162162",
+          "symbol": "eUSDT-2",
+          "decimals": 6,
+          "total_borrows_tokens": 132570.6571,
+          "total_assets_tokens": 225853.9051,
+          "utilization": 0.587,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 42,
+          "collateral_vaults_sample": [
+            "0xb3b36220fa7d12f7055dab5c9fd18e860e9a6bf8",
+            "0xf6e2efdf175e7a91c8847dade42f2d39a9ae57d4",
+            "0xb93d4928f39fbcd6c89a7dfbf0a867e6344561be",
+            "0xd8b27cf359b7d15710a5be299af6e7bf904984c2",
+            "0xbc4b4ac47582c3e38ce5940b80da65401f4628f1"
+          ]
+        },
+        {
+          "vault": "0xcbc9b61177444a793b85442d3a953b90f6170b7d",
+          "symbol": "eUSDC-19",
+          "decimals": 6,
+          "total_borrows_tokens": 108293.6027,
+          "total_assets_tokens": 108293.6027,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1000,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 13,
+          "collateral_vaults_sample": [
+            "0x9f12d29c7cc72bb3d237e2d042a6d890421f9899",
+            "0x3a8992754e2ef51d8f90620d2766278af5c59b90",
+            "0x797dd80692c3b2dadabce8e30c07fde5307d48a9",
+            "0xc60400289b32e840909795a063aeccfb093e0b47",
+            "0x7f1d29e70c644c387ded640b28e106e29e349074"
+          ]
+        },
+        {
+          "vault": "0xab2726daf820aa9270d14db9b18c8d187cbf2f30",
+          "symbol": "eUSDC-80",
+          "decimals": 6,
+          "total_borrows_tokens": 101552.8945,
+          "total_assets_tokens": 136658.4438,
+          "utilization": 0.7431,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 7,
+          "collateral_vaults_sample": [
+            "0xba98fc35c9dfd69178ad5dce9fa29c64554783b5",
+            "0x660750b98c3a53dd1303f2e43f543ef037d3f625",
+            "0xdb6165bd1f90cb507f30abdb42c4596ce4d894f4",
+            "0xae412543a3c78b420e0fc6b50734e7e7aeac63bf",
+            "0xdc3f589dc09cc120a1ccf359a3fed22b053eceb7"
+          ]
+        },
+        {
+          "vault": "0x3a8992754e2ef51d8f90620d2766278af5c59b90",
+          "symbol": "eUSR-1",
+          "decimals": 18,
+          "total_borrows_tokens": 35157.1588,
+          "total_assets_tokens": 117510.8109,
+          "utilization": 0.2992,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 14,
+          "collateral_vaults_sample": [
+            "0xe11a462235a39c90921c4a59d4e8b2707330bcf2",
+            "0xa2038a5b7ce1c195f0c52b77134c5369ccfe0148",
+            "0xc605471ae09e0b7daa9e8813707d0ddbf9429ad2",
+            "0x797dd80692c3b2dadabce8e30c07fde5307d48a9",
+            "0x81fa50cbe6c7ed61961fe601b7c5ac334c2c84bb"
+          ]
+        },
+        {
+          "vault": "0xc6137bc1378c2396051e06417704d31615f77cb9",
+          "symbol": "eUSDC-42",
+          "decimals": 6,
+          "total_borrows_tokens": 17620.1682,
+          "total_assets_tokens": 21157.5687,
+          "utilization": 0.8328,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 4,
+          "collateral_vaults_sample": [
+            "0xec91b109817b20d4ebd364a181666327194763f0",
+            "0xc1c51c5c9efaf0c485aa1097ae9690b5e102975a",
+            "0x5e4cfce564d741373bd0078cb256e94696354c46",
+            "0x5bca378719ad01bb8e490d09e2326edfee66b954"
+          ]
+        },
+        {
+          "vault": "0x9f12d29c7cc72bb3d237e2d042a6d890421f9899",
+          "symbol": "ewstUSR-1",
+          "decimals": 18,
+          "total_borrows_tokens": 2114.1513,
+          "total_assets_tokens": 17861.6786,
+          "utilization": 0.1184,
+          "max_liq_discount_bps": 1000,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 2,
+          "collateral_vaults_sample": [
+            "0x81fa50cbe6c7ed61961fe601b7c5ac334c2c84bb",
+            "0x7f1d29e70c644c387ded640b28e106e29e349074"
+          ]
+        },
+        {
+          "vault": "0x63ba834bff27dd1d80533a56ca27aa058aaa1130",
+          "symbol": "eUSDC-98",
+          "decimals": 6,
+          "total_borrows_tokens": 1328.0453,
+          "total_assets_tokens": 2027.9605,
+          "utilization": 0.6549,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 3,
+          "collateral_vaults_sample": [
+            "0xcee57c0f5060063f6875cff54225f814db604150",
+            "0x0f3cc0af08538a9ec551af53e4f0a19fd7273ed9",
+            "0xfcf0461dd3e6aa8eb3fe45d87f20d44a7115ea97"
+          ]
+        },
+        {
+          "vault": "0x430eb890cff3b68a6146943c27689e81113fa1df",
+          "symbol": "eUSDC-10",
+          "decimals": 6,
+          "total_borrows_tokens": 535.2859,
+          "total_assets_tokens": 1034.1249,
+          "utilization": 0.5176,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xd8b27cf359b7d15710a5be299af6e7bf904984c2"
+          ]
+        },
+        {
+          "vault": "0x5108b9a91132a3052963271cbc5c7c1484da428e",
+          "symbol": "eUSDC-125",
+          "decimals": 6,
+          "total_borrows_tokens": 425.1781,
+          "total_assets_tokens": 425.1783,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0x99b42158986476dc72d7688861bb9be21993ebbb"
+          ]
+        },
+        {
+          "vault": "0xd8b27cf359b7d15710a5be299af6e7bf904984c2",
+          "symbol": "eWETH-2",
+          "decimals": 18,
+          "total_borrows_tokens": 379.4962,
+          "total_assets_tokens": 483.1697,
+          "utilization": 0.7854,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 39,
+          "collateral_vaults_sample": [
+            "0xf6e2efdf175e7a91c8847dade42f2d39a9ae57d4",
+            "0xb93d4928f39fbcd6c89a7dfbf0a867e6344561be",
+            "0x2343b4bcb96ec35d8653fb154461fc673cb20a7e",
+            "0xbc4b4ac47582c3e38ce5940b80da65401f4628f1",
+            "0x797dd80692c3b2dadabce8e30c07fde5307d48a9"
+          ]
+        },
+        {
+          "vault": "0xbc4b4ac47582c3e38ce5940b80da65401f4628f1",
+          "symbol": "ewstETH-2",
+          "decimals": 18,
+          "total_borrows_tokens": 211.6016,
+          "total_assets_tokens": 660.8137,
+          "utilization": 0.3202,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 38,
+          "collateral_vaults_sample": [
+            "0xb3b36220fa7d12f7055dab5c9fd18e860e9a6bf8",
+            "0xb93d4928f39fbcd6c89a7dfbf0a867e6344561be",
+            "0x2343b4bcb96ec35d8653fb154461fc673cb20a7e",
+            "0xd8b27cf359b7d15710a5be299af6e7bf904984c2",
+            "0x797dd80692c3b2dadabce8e30c07fde5307d48a9"
+          ]
+        }
+      ],
+      "liquidation_logs": {
+        "topic0": "0x8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962",
+        "blocks_scanned": 0,
+        "est_hours_covered": 0.0,
+        "vaults_watched": 15,
+        "events_found": 0,
+        "unique_liquidators": 0,
+        "top_liquidators": [],
+        "by_vault": [],
+        "sample_txs": []
+      },
+      "head_block": 26592285
+    },
+    {
+      "chain": "Base",
+      "chain_id": 8453,
+      "rpc": "https://base-rpc.publicnode.com",
+      "factory": "0x7F321498A801A191a93C840750ed637149dDf8D0",
+      "vaults_total": 484,
+      "active_borrow_vaults": [
+        {
+          "vault": "0x4c1aeda9b43efcf1da1d1755b18802aabe90f61e",
+          "symbol": "eUSDC-49",
+          "decimals": 6,
+          "total_borrows_tokens": 465520.5092,
+          "total_assets_tokens": 468110.6075,
+          "utilization": 0.9945,
+          "max_liq_discount_bps": 600,
+          "liq_cooloff_sec": 3,
+          "collateral_vault_count": 8,
+          "collateral_vaults_sample": [
+            "0x81744b5b5527852832f2dd3554c191d3b1342108",
+            "0x67af8ff5b13e9e697aa461e866fe0f41f68493c3",
+            "0xb5a2fda01456aee7437e740b73ae8fb77fb135db",
+            "0xc572516b2ea4613d1f206b1f47309d310fa452ac",
+            "0xd54d33da9c326aee7513cefdeda5c93a41809cad"
+          ]
+        },
+        {
+          "vault": "0x91a9ed5d4368499b1fe41f721ab13e64760b3f05",
+          "symbol": "eUSDC-91",
+          "decimals": 6,
+          "total_borrows_tokens": 240941.5804,
+          "total_assets_tokens": 406788.6221,
+          "utilization": 0.5923,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 6,
+          "collateral_vaults_sample": [
+            "0x60c61a47804283a514bfcdf163138b7528720d0f",
+            "0xdc4efb20ce286b421f6361734a2a006a1f24af8d",
+            "0x6d6021ff46b0d4b800c210aab3ad10b9e3e53113",
+            "0x82d49919d3ea4323cd96f9c6e41d9386f36439b2",
+            "0x779225f3d7b6fed3ae3b140815fd338ba974e2c6"
+          ]
+        },
+        {
+          "vault": "0x0a1a3b5f2041f33522c4efc754a7d096f880ee16",
+          "symbol": "eUSDC-1",
+          "decimals": 6,
+          "total_borrows_tokens": 138187.3892,
+          "total_assets_tokens": 229527.2709,
+          "utilization": 0.6021,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 15,
+          "collateral_vaults_sample": [
+            "0x859160db5841e5cfb8d3f144c6b3381a85a4b410",
+            "0x7b181d6509deabfbd1a23af1e65fd46e89572609",
+            "0x358f25f82644eabb441d0df4af8746614fb9ea49",
+            "0xd4a805261b28f375fc9c3d89ecd2c952cd130d14",
+            "0x9ecd9fbbda32b81dee51adaed28c5c5039c87117"
+          ]
+        },
+        {
+          "vault": "0x21538a78c26886be9f09adc1286b54b4e9bba255",
+          "symbol": "eUSDC-81",
+          "decimals": 6,
+          "total_borrows_tokens": 95867.486,
+          "total_assets_tokens": 95867.486,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xa3402c00e73ed71a0e1882ef26b73a76aff55d78"
+          ]
+        },
+        {
+          "vault": "0xeef57677c2fc1a930eed234e3545e750c88f6743",
+          "symbol": "eUSDC-102",
+          "decimals": 6,
+          "total_borrows_tokens": 68964.8505,
+          "total_assets_tokens": 97646.8946,
+          "utilization": 0.7063,
+          "max_liq_discount_bps": 1000,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 6,
+          "collateral_vaults_sample": [
+            "0xc64fd6138f980a5587412dac75e04363046ae32e",
+            "0x13632ed686495b1f5e7f81dcc5977ab55aab98a4",
+            "0x6ae4ecc3c9467c587aa4953365e0d8454fe77ef1",
+            "0xcf8f0e47cd510938fdd445cf1a24108a681743a6",
+            "0x9f876520f1937d4b4f6f4defe29fa5ea6d4526d0"
+          ]
+        },
+        {
+          "vault": "0xae120fab8475eeb08d6e6bfc9143d099d3a4ae73",
+          "symbol": "eUSDC-46",
+          "decimals": 6,
+          "total_borrows_tokens": 65790.7721,
+          "total_assets_tokens": 65790.7721,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xa3402c00e73ed71a0e1882ef26b73a76aff55d78"
+          ]
+        },
+        {
+          "vault": "0xc063c3b3625df5f362f60f35b0bcd98e0fa650fb",
+          "symbol": "eUSDC-3",
+          "decimals": 6,
+          "total_borrows_tokens": 22654.5553,
+          "total_assets_tokens": 22654.5553,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 3,
+          "collateral_vaults_sample": [
+            "0x29dbce367f5157b924af5093617bb128477d7a5c",
+            "0xedcc195ca09c9fcc1dd30b152c0b82045ff2f91f",
+            "0x596dbb33131fa2991cf5651cb57e4b15682c7f93"
+          ]
+        },
+        {
+          "vault": "0xbf1cbd22f85319a81ffbf3c2e5bc35055da1c244",
+          "symbol": "eARGt-3",
+          "decimals": 18,
+          "total_borrows_tokens": 9604.611,
+          "total_assets_tokens": 446555.611,
+          "utilization": 0.0215,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0x9b5b6e5cbc873e9292fe9af661ee136c1f3c681a"
+          ]
+        },
+        {
+          "vault": "0x692b9f0c2701699b7a352c9331dfae6a6a163294",
+          "symbol": "eUSDC-21",
+          "decimals": 6,
+          "total_borrows_tokens": 8421.6705,
+          "total_assets_tokens": 8421.6905,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0x313b550f8d851ccc2ff7e459904e25ee1958b4f6"
+          ]
+        },
+        {
+          "vault": "0x085178078796da17b191f9081b5e2fccc79a7ee7",
+          "symbol": "eUSDC-29",
+          "decimals": 6,
+          "total_borrows_tokens": 4828.1824,
+          "total_assets_tokens": 5368.5268,
+          "utilization": 0.8993,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 2,
+          "collateral_vaults_sample": [
+            "0x990d616ca6e7192625d1b7c41fb67b5758df7cf2",
+            "0x24d633664aea3f551b2fa34fa66dd1ba52a33933"
+          ]
+        },
+        {
+          "vault": "0xdc4efb20ce286b421f6361734a2a006a1f24af8d",
+          "symbol": "eWETH-36",
+          "decimals": 18,
+          "total_borrows_tokens": 1509.8489,
+          "total_assets_tokens": 1509.8548,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 3,
+          "collateral_vaults_sample": [
+            "0x60c61a47804283a514bfcdf163138b7528720d0f",
+            "0x91a9ed5d4368499b1fe41f721ab13e64760b3f05",
+            "0x6d6021ff46b0d4b800c210aab3ad10b9e3e53113"
+          ]
+        },
+        {
+          "vault": "0xe4de200c57aafcdc9f60495470d2cf7daa5e3cf8",
+          "symbol": "eGHOST-2",
+          "decimals": 6,
+          "total_borrows_tokens": 1215.0686,
+          "total_assets_tokens": 25005.0686,
+          "utilization": 0.0486,
+          "max_liq_discount_bps": 500,
+          "liq_cooloff_sec": 300,
+          "collateral_vault_count": 2,
+          "collateral_vaults_sample": [
+            "0xcdf89d7a56395becf33d7984460e7a5aa1685e7d",
+            "0x0a1a3b5f2041f33522c4efc754a7d096f880ee16"
+          ]
+        },
+        {
+          "vault": "0x29dbce367f5157b924af5093617bb128477d7a5c",
+          "symbol": "eUSR-2",
+          "decimals": 18,
+          "total_borrows_tokens": 1177.129,
+          "total_assets_tokens": 22929.3625,
+          "utilization": 0.0513,
+          "max_liq_discount_bps": 2000,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 5,
+          "collateral_vaults_sample": [
+            "0x34abb4501419b1e5f836567c58300c861164101a",
+            "0x1e2f1e8a97e96a2fdd6a8da427603ed1c8b3847f",
+            "0x3f131ac9d408926a8b36c1e03ce105f44dcd26af",
+            "0xedcc195ca09c9fcc1dd30b152c0b82045ff2f91f",
+            "0x596dbb33131fa2991cf5651cb57e4b15682c7f93"
+          ]
+        },
+        {
+          "vault": "0x2f202dd2e2ac3fc36f50ecedbcc5470f7ba0d397",
+          "symbol": "eUSDC-82",
+          "decimals": 6,
+          "total_borrows_tokens": 1008.5093,
+          "total_assets_tokens": 1008.5093,
+          "utilization": 1.0,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xa3402c00e73ed71a0e1882ef26b73a76aff55d78"
+          ]
+        },
+        {
+          "vault": "0x8fbf4659e6effc569b05c112bd5a62c028af91e4",
+          "symbol": "eUSDC-141",
+          "decimals": 6,
+          "total_borrows_tokens": 728.3009,
+          "total_assets_tokens": 733.3009,
+          "utilization": 0.9932,
+          "max_liq_discount_bps": 0,
+          "liq_cooloff_sec": 0,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xa3402c00e73ed71a0e1882ef26b73a76aff55d78"
+          ]
+        },
+        {
+          "vault": "0xcdf89d7a56395becf33d7984460e7a5aa1685e7d",
+          "symbol": "ePIGGY-2",
+          "decimals": 18,
+          "total_borrows_tokens": 635.396,
+          "total_assets_tokens": 5030.1012,
+          "utilization": 0.1263,
+          "max_liq_discount_bps": 200,
+          "liq_cooloff_sec": 300,
+          "collateral_vault_count": 2,
+          "collateral_vaults_sample": [
+            "0xe4de200c57aafcdc9f60495470d2cf7daa5e3cf8",
+            "0x0a1a3b5f2041f33522c4efc754a7d096f880ee16"
+          ]
+        },
+        {
+          "vault": "0xcf8f0e47cd510938fdd445cf1a24108a681743a6",
+          "symbol": "eZRO-3",
+          "decimals": 18,
+          "total_borrows_tokens": 100.2508,
+          "total_assets_tokens": 1124.7514,
+          "utilization": 0.0891,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 2,
+          "collateral_vaults_sample": [
+            "0xeef57677c2fc1a930eed234e3545e750c88f6743",
+            "0xc64fd6138f980a5587412dac75e04363046ae32e"
+          ]
+        },
+        {
+          "vault": "0x859160db5841e5cfb8d3f144c6b3381a85a4b410",
+          "symbol": "eWETH-1",
+          "decimals": 18,
+          "total_borrows_tokens": 93.9039,
+          "total_assets_tokens": 115.4777,
+          "utilization": 0.8132,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 14,
+          "collateral_vaults_sample": [
+            "0x7b181d6509deabfbd1a23af1e65fd46e89572609",
+            "0x358f25f82644eabb441d0df4af8746614fb9ea49",
+            "0xd4a805261b28f375fc9c3d89ecd2c952cd130d14",
+            "0x0a1a3b5f2041f33522c4efc754a7d096f880ee16",
+            "0x9ecd9fbbda32b81dee51adaed28c5c5039c87117"
+          ]
+        },
+        {
+          "vault": "0xc64fd6138f980a5587412dac75e04363046ae32e",
+          "symbol": "eWETH-38",
+          "decimals": 18,
+          "total_borrows_tokens": 35.4082,
+          "total_assets_tokens": 41.9139,
+          "utilization": 0.8448,
+          "max_liq_discount_bps": 1000,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 6,
+          "collateral_vaults_sample": [
+            "0xeef57677c2fc1a930eed234e3545e750c88f6743",
+            "0x13632ed686495b1f5e7f81dcc5977ab55aab98a4",
+            "0x6ae4ecc3c9467c587aa4953365e0d8454fe77ef1",
+            "0xcf8f0e47cd510938fdd445cf1a24108a681743a6",
+            "0x9f876520f1937d4b4f6f4defe29fa5ea6d4526d0"
+          ]
+        },
+        {
+          "vault": "0xf3bb6b0a9beaf9240d7f4a91341d5df6bf37caea",
+          "symbol": "eWETH-20",
+          "decimals": 18,
+          "total_borrows_tokens": 1.0907,
+          "total_assets_tokens": 2.0852,
+          "utilization": 0.5231,
+          "max_liq_discount_bps": 1300,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 1,
+          "collateral_vaults_sample": [
+            "0xf4480166d66cfb9c5e12c843a8f844f512989289"
+          ]
+        },
+        {
+          "vault": "0x358f25f82644eabb441d0df4af8746614fb9ea49",
+          "symbol": "ecbETH-1",
+          "decimals": 18,
+          "total_borrows_tokens": 0.5417,
+          "total_assets_tokens": 29.6962,
+          "utilization": 0.0182,
+          "max_liq_discount_bps": 1500,
+          "liq_cooloff_sec": 1,
+          "collateral_vault_count": 14,
+          "collateral_vaults_sample": [
+            "0x859160db5841e5cfb8d3f144c6b3381a85a4b410",
+            "0x7b181d6509deabfbd1a23af1e65fd46e89572609",
+            "0xd4a805261b28f375fc9c3d89ecd2c952cd130d14",
+            "0x0a1a3b5f2041f33522c4efc754a7d096f880ee16",
+            "0x9ecd9fbbda32b81dee51adaed28c5c5039c87117"
+          ]
+        }
+      ],
+      "liquidation_logs": {
+        "topic0": "0x8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962",
+        "blocks_scanned": 0,
+        "est_hours_covered": 0.0,
+        "vaults_watched": 21,
+        "events_found": 0,
+        "unique_liquidators": 0,
+        "top_liquidators": [],
+        "by_vault": [],
+        "sample_txs": []
+      },
+      "head_block": 68124449
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "rpc": "https://rpc.hyperliquid.xyz/evm",
+      "factory": "0xcF5552580fD364cdBBFcB5Ae345f75674c59273A",
+      "vaults_total": 60,
+      "active_borrow_vaults": [],
+      "liquidation_logs": {},
+      "head_block": 53434177
+    }
+  ]
+}

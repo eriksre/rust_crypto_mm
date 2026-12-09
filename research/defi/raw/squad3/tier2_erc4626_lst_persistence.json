@@ -1,0 +1,1111 @@
+{
+  "ts_start_utc": "2026-12-09T11:21:00.597484+00:00",
+  "ts_end_utc": "2026-12-09T11:23:23.383118+00:00",
+  "verified_count": 24,
+  "verified": [
+    {
+      "chain": "ethereum",
+      "label": "wstETH",
+      "symbol": "wstETH",
+      "token": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+      "dec": 18,
+      "quote_und": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "quote_und_dec": 18,
+      "quote_und_sym": "WETH",
+      "approx_usd": 1450.0,
+      "rate_src": "stEthPerToken",
+      "rate_contract": null,
+      "method": "stEthPerToken",
+      "primary_rate": 1.25139816,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 8.47,
+      "buy_exchanges": [
+        "ekubo-v3",
+        "metric-propamm/uniswapv3"
+      ],
+      "mint_sell_dex_25k_bps": -10.0,
+      "sell_exchanges": [
+        "fluid-dex-t1"
+      ],
+      "gas_usd": 0.155
+    },
+    {
+      "chain": "ethereum",
+      "label": "weETH",
+      "symbol": "weETH",
+      "token": "0xcd5fe23c85820f7b72d0926fc9b05b43e359b7ee",
+      "dec": 18,
+      "quote_und": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "quote_und_dec": 18,
+      "quote_und_sym": "WETH",
+      "approx_usd": 1450.0,
+      "rate_src": "getRate",
+      "rate_contract": null,
+      "method": "getRate",
+      "primary_rate": 1.11016566,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 9.58,
+      "buy_exchanges": [
+        "fluid-dex-t1"
+      ],
+      "mint_sell_dex_25k_bps": -11.73,
+      "sell_exchanges": [
+        "curve-stable-ng",
+        "ekubo-v3"
+      ],
+      "gas_usd": 0.062
+    },
+    {
+      "chain": "ethereum",
+      "label": "rETH",
+      "symbol": "rETH",
+      "token": "0xae78736cd615f374d3085123a210448e74fc6393",
+      "dec": 18,
+      "quote_und": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "quote_und_dec": 18,
+      "quote_und_sym": "WETH",
+      "approx_usd": 1450.0,
+      "rate_src": "getExchangeRate",
+      "rate_contract": null,
+      "method": "getExchangeRate",
+      "primary_rate": 1.17739809,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 259.25,
+      "buy_exchanges": [
+        "fluid-dex-t1",
+        "curve-stable-ng"
+      ],
+      "mint_sell_dex_25k_bps": -268.31,
+      "sell_exchanges": [
+        "ekubo-v3",
+        "curve-stable-ng",
+        "fluid-dex-t1"
+      ],
+      "gas_usd": 0.062
+    },
+    {
+      "chain": "ethereum",
+      "label": "pufETH",
+      "symbol": "pufETH",
+      "token": "0xd9a442856c234a39a81a089c06451ebaa4306a72",
+      "dec": 18,
+      "quote_und": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "quote_und_dec": 18,
+      "quote_und_sym": "WETH",
+      "approx_usd": 1450.0,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": null,
+      "method": "erc4626",
+      "primary_rate": 1.08911111,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 9.81,
+      "buy_exchanges": [
+        "ekubo-v3",
+        "curve-stable-ng",
+        "metric-propamm/uniswapv3"
+      ],
+      "mint_sell_dex_25k_bps": -18.51,
+      "sell_exchanges": [
+        "curve-stable-ng",
+        "ekubo-v3",
+        "fluid-dex-t1"
+      ],
+      "gas_usd": 0.186
+    },
+    {
+      "chain": "ethereum",
+      "label": "osETH",
+      "symbol": "osETH",
+      "token": "0xf1c9acdc66974dfb6decb12aa385b9cd01190e38",
+      "dec": 18,
+      "quote_und": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "quote_und_dec": 18,
+      "quote_und_sym": "WETH",
+      "approx_usd": 1450.0,
+      "rate_src": "sy_or_custom",
+      "rate_contract": "0x2a261e60fb14586b474c208b1b7ac6d0f5000306",
+      "method": "sy_or_custom",
+      "primary_rate": 1.08467118,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 46.42,
+      "buy_exchanges": [
+        "fluid-dex-t1"
+      ],
+      "mint_sell_dex_25k_bps": -52.31,
+      "sell_exchanges": [
+        "fluid-dex-t1"
+      ],
+      "gas_usd": 0.043
+    },
+    {
+      "chain": "base",
+      "label": "wsuperOETHb",
+      "symbol": "wsuperOETHb",
+      "token": "0x7fcd174e80f264448ebee8c88a7c4476aaf58ea6",
+      "dec": 18,
+      "quote_und": "0x4200000000000000000000000000000000000006",
+      "quote_und_dec": 18,
+      "quote_und_sym": "WETH",
+      "approx_usd": 1450.0,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": null,
+      "method": "erc4626",
+      "primary_rate": 1.11517694,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -9999.72,
+      "buy_exchanges": [
+        "scale",
+        "uniswapv3",
+        "uniswap-v4"
+      ],
+      "mint_sell_dex_25k_bps": -8729.02,
+      "sell_exchanges": [
+        "uniswap-v4",
+        "kipseli-prop",
+        "pancake-v3"
+      ],
+      "gas_usd": 0.012
+    },
+    {
+      "chain": "ethereum",
+      "label": "siUSD",
+      "symbol": "siUSD",
+      "token": "0xdbdc1ef57537e34680b898e1febd3d68c7389bcb",
+      "dec": 18,
+      "quote_und": "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+      "quote_und_dec": 18,
+      "quote_und_sym": "iUSD",
+      "approx_usd": 0.99937865304288,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x9f30507c264cc6eb5be35b18ff9ad7b4539aa920",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.10507395,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 0.0,
+      "buy_exchanges": [
+        "infinifi"
+      ],
+      "mint_sell_dex_25k_bps": 0.0,
+      "sell_exchanges": [
+        "infinifi"
+      ],
+      "gas_usd": 0.042
+    },
+    {
+      "chain": "ethereum",
+      "label": "reUSD",
+      "symbol": "reUSD",
+      "token": "0x5086bf358635b81d8c47c66d1c8b9e567db70c72",
+      "dec": 18,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.99984258,
+      "rate_src": "pendle_sy.exchangeRate",
+      "rate_contract": "0x9487bd5a3b16ecb5f3184453e3ee75b800141648",
+      "method": "erc4626_or_sy",
+      "primary_rate": 0.0,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -10000.0,
+      "buy_exchanges": [
+        "lite-psm",
+        "uniswap-v4",
+        "fluid-dex-t1"
+      ],
+      "mint_sell_dex_25k_bps": null,
+      "sell_exchanges": null,
+      "gas_usd": 0.082
+    },
+    {
+      "chain": "ethereum",
+      "label": "sUSDfr",
+      "symbol": "sUSDfr",
+      "token": "0xaf559d1d59b33ca4b950ab2091372af8a773e234",
+      "dec": 24,
+      "quote_und": "0xcc07e7c4e5e35affd47b351e420a22c667d7f83d",
+      "quote_und_dec": 18,
+      "quote_und_sym": "USDfr",
+      "approx_usd": 1.0013996791912323,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0xa6e23d9a6f7f4fb5ec305b50b29418dd119eb692",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.05070473,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -4913.74,
+      "buy_exchanges": [
+        "uniswap-v4",
+        "uniswap"
+      ],
+      "mint_sell_dex_25k_bps": -998.93,
+      "sell_exchanges": [
+        "uniswap",
+        "uniswap-v4"
+      ],
+      "gas_usd": 0.047
+    },
+    {
+      "chain": "ethereum",
+      "label": "USD3",
+      "symbol": "USD3",
+      "token": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+      "dec": 6,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.99984258,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0xea3bc608f32847b97965c5e1648bdfcd4c2c40d0",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.195023,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 84.23,
+      "buy_exchanges": [
+        "aero-cl",
+        "curve-stable-ng"
+      ],
+      "mint_sell_dex_25k_bps": -131.9,
+      "sell_exchanges": [
+        "curve-stable-ng",
+        "metric-propamm/aero-cl"
+      ],
+      "gas_usd": 0.094
+    },
+    {
+      "chain": "ethereum",
+      "label": "reUSDe",
+      "symbol": "reUSDe",
+      "token": "0xddc0f880ff6e4e22e4b74632fbb43ce4df6ccc5a",
+      "dec": 18,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.99974992,
+      "rate_src": "pendle_sy.exchangeRate",
+      "rate_contract": "0x47dfd0c8eee949748c1d5cb6b695a4aba5fe7379",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.457047,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 402.45,
+      "buy_exchanges": [
+        "uniswap-v4"
+      ],
+      "mint_sell_dex_25k_bps": -4249.8,
+      "sell_exchanges": [
+        "uniswap-v4"
+      ],
+      "gas_usd": 0.044
+    },
+    {
+      "chain": "ethereum",
+      "label": "sUSDe",
+      "symbol": "sUSDe",
+      "token": "0x9d39a5de30e57443bff2a8307a4256c8797a3497",
+      "dec": 18,
+      "quote_und": "0x4c9edd5852cd905f086c759e8383e09bff1e68b3",
+      "quote_und_dec": 18,
+      "quote_und_sym": "USDe",
+      "approx_usd": 0.99974992,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0xbf98480425a29197e5d99d003017f63a1e595d02",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.26250307,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -0.92,
+      "buy_exchanges": [
+        "metric-propamm",
+        "curve-stable-ng",
+        "ekubo-v3",
+        "uniswap-v4",
+        "fluid-dex-t1",
+        "uniswap-v4-fairflow",
+        "curve-stable-plain"
+      ],
+      "mint_sell_dex_25k_bps": -1.12,
+      "sell_exchanges": [
+        "curve-stable-ng",
+        "metric-propamm",
+        "fluid-dex-t1",
+        "tempest-prop",
+        "ekubo-v3"
+      ],
+      "gas_usd": 0.342
+    },
+    {
+      "chain": "ethereum",
+      "label": "strUSD",
+      "symbol": "strUSD",
+      "token": "0x280839980a7ed0d7717f64125fe241012e5f5815",
+      "dec": 18,
+      "quote_und": "0xd0580192e98ea6ceb9c7b6191ed2e27560911697",
+      "quote_und_dec": 18,
+      "quote_und_sym": "trUSD",
+      "approx_usd": 0.99848943530875,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x7e8a16e87fa6b0f2e657db47f3dbfe2e981ef211",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.04622792,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 44.94,
+      "buy_exchanges": [
+        "curve-stable-ng"
+      ],
+      "mint_sell_dex_25k_bps": -57.61,
+      "sell_exchanges": [
+        "curve-stable-ng"
+      ],
+      "gas_usd": 0.037
+    },
+    {
+      "chain": "ethereum",
+      "label": "sUSDx",
+      "symbol": "sUSDx",
+      "token": "0xeb892628d1e58bc475a6dcb7f5dbc4f591632aa4",
+      "dec": 18,
+      "quote_und": "0xa1fa7777974312f7d801a8880714a218f76233f8",
+      "quote_und_dec": 18,
+      "quote_und_sym": "USDx",
+      "approx_usd": 0.99984258,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x3b184870f40ca026341593cedb37ab09e611e928",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.05930106,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 2.24,
+      "buy_exchanges": [
+        "curve-stable-ng"
+      ],
+      "mint_sell_dex_25k_bps": -9.21,
+      "sell_exchanges": [
+        "curve-stable-ng"
+      ],
+      "gas_usd": 0.037
+    },
+    {
+      "chain": "ethereum",
+      "label": "apyUSD",
+      "symbol": "apyUSD",
+      "token": "0x38eeb52f0771140d10c4e9a9a72349a329fe8a6a",
+      "dec": 18,
+      "quote_und": "0x98a878b1cd98131b271883b390f68d2c90674665",
+      "quote_und_dec": 18,
+      "quote_und_sym": "apxUSD",
+      "approx_usd": 0.89517805888302,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x04f8dca7bccd8997ac57ca6fef7c705e17d6bcb6",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.47168487,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 173.99,
+      "buy_exchanges": [
+        "pancake-v3",
+        "curve-stable-ng",
+        "uniswap-v4"
+      ],
+      "mint_sell_dex_25k_bps": -220.0,
+      "sell_exchanges": [
+        "curve-stable-ng",
+        "uniswap-v4"
+      ],
+      "gas_usd": 0.074
+    },
+    {
+      "chain": "ethereum",
+      "label": "mAPOLLO",
+      "symbol": "mAPOLLO",
+      "token": "0x7cf9dec92ca9fd46f8d86e7798b72624bc116c05",
+      "dec": 18,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.99984258,
+      "rate_src": "pendle_sy.exchangeRate",
+      "rate_contract": "0xe1e22d55e23900f30599d8bee74a0801f09b4e58",
+      "method": "erc4626_or_sy",
+      "primary_rate": 0.0,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -10000.0,
+      "buy_exchanges": [
+        "midas"
+      ],
+      "mint_sell_dex_25k_bps": null,
+      "sell_exchanges": null,
+      "gas_usd": 0.058
+    },
+    {
+      "chain": "ethereum",
+      "label": "sUSN",
+      "symbol": "sUSN",
+      "token": "0xe24a3dc889621612422a64e6388927901608b91d",
+      "dec": 18,
+      "quote_und": "0xda67b4284609d2d48e5d10cfac411572727dc1ed",
+      "quote_und_dec": 18,
+      "quote_und_sym": "USN",
+      "approx_usd": 0.99892742445894,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0xa0a2c8c94bf30227f84af6e054025945a51d0eff",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.24294226,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 1.58,
+      "buy_exchanges": [
+        "uniswapv3"
+      ],
+      "mint_sell_dex_25k_bps": -11.31,
+      "sell_exchanges": [
+        "uniswapv3"
+      ],
+      "gas_usd": 0.038
+    },
+    {
+      "chain": "ethereum",
+      "label": "fxSAVE",
+      "symbol": "fxSAVE",
+      "token": "0x7743e50f534a7f9f1791dde7dcd89f7783eefc39",
+      "dec": 18,
+      "quote_und": "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+      "quote_und_dec": 18,
+      "quote_und_sym": "fxSP",
+      "approx_usd": 1.011908624156575,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x7ca334286e9519de99703ab49d4eff6e5559499f",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.12224801,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -9999.03,
+      "buy_exchanges": [
+        "uniswap-v4",
+        "aero-cl",
+        "curve-stable-ng"
+      ],
+      "mint_sell_dex_25k_bps": null,
+      "sell_exchanges": null,
+      "gas_usd": 0.148
+    },
+    {
+      "chain": "ethereum",
+      "label": "sUSD3",
+      "symbol": "sUSD3",
+      "token": "0xf689555121e529ff0463e191f9bd9d1e496164a7",
+      "dec": 6,
+      "quote_und": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USD3",
+      "approx_usd": 0.99984258,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x77d2bc95ab51b75960ec3a01e112460ea7bafb20",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.132855,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -7782.86,
+      "buy_exchanges": [
+        "uniswap-v4",
+        "kyberswap-limit-order-v2",
+        "uniswapv3",
+        "ekubo-v3",
+        "kyberswap"
+      ],
+      "mint_sell_dex_25k_bps": -7305.58,
+      "sell_exchanges": [
+        "uniswap-v4",
+        "kipseli-prop",
+        "uniswap-v4-fairflow",
+        "lista-v3",
+        "kyberswap-limit-order-v2"
+      ],
+      "gas_usd": 0.211
+    },
+    {
+      "chain": "ethereum",
+      "label": "sUSDD",
+      "symbol": "sUSDD",
+      "token": "0xc5d6a7b61d18afa11435a889557b068bb9f29930",
+      "dec": 18,
+      "quote_und": "0x4f8e5de400de08b164e7421b3ee387f461becd1a",
+      "quote_und_dec": 18,
+      "quote_und_sym": "USDD",
+      "approx_usd": 0.9969,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0xff29dba59980cdab8c1c8320edd9bcd575ecbbda",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.07549335,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -8613.0,
+      "buy_exchanges": [
+        "uniswap-v4",
+        "uniswap-v4-fairflow"
+      ],
+      "mint_sell_dex_25k_bps": -313.01,
+      "sell_exchanges": [
+        "uniswap-v4",
+        "lite-psm"
+      ],
+      "gas_usd": 0.156
+    },
+    {
+      "chain": "ethereum",
+      "label": "stcUSD",
+      "symbol": "stcUSD",
+      "token": "0x88887be419578051ff9f4eb6c858a951921d8888",
+      "dec": 18,
+      "quote_und": "0xcccc62962d17b8914c62d74ffb843d73b2a3cccc",
+      "quote_und_dec": 18,
+      "quote_und_sym": "cUSD",
+      "approx_usd": 0.99984258,
+      "rate_src": "erc4626.convertToAssets",
+      "rate_contract": "0x25fc71c5db3feee24c404883b77c6a30fae93246",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.09472612,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": -9984.97,
+      "buy_exchanges": [
+        "cusd",
+        "dodo-dpp",
+        "uniswap-v4"
+      ],
+      "mint_sell_dex_25k_bps": -7912.07,
+      "sell_exchanges": [
+        "uniswap-v4",
+        "uniswapv3",
+        "ekubo-v3",
+        "cusd"
+      ],
+      "gas_usd": 0.143
+    },
+    {
+      "chain": "ethereum",
+      "label": "trUSD",
+      "symbol": "trUSD",
+      "token": "0xd0580192e98ea6ceb9c7b6191ed2e27560911697",
+      "dec": 18,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.99848943530875,
+      "rate_src": "pendle_sy.exchangeRate",
+      "rate_contract": "0xa09482f2f6cb5f2177b05144bc276d06b8b818eb",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.0,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 12.4,
+      "buy_exchanges": [
+        "uniswap-v4-fairflow",
+        "curve-stable-ng",
+        "fluid-dex-t1"
+      ],
+      "mint_sell_dex_25k_bps": -14.73,
+      "sell_exchanges": [
+        "fluid-dex-t1"
+      ],
+      "gas_usd": 0.157
+    },
+    {
+      "chain": "ethereum",
+      "label": "USDat",
+      "symbol": "USDat",
+      "token": "0x23238f20b894f29041f48d88ee91131c395aaa71",
+      "dec": 6,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.9996576091227001,
+      "rate_src": "pendle_sy.exchangeRate",
+      "rate_contract": "0x7a7de491e1be5287874904e2b7c8488249a4d0a9",
+      "method": "erc4626_or_sy",
+      "primary_rate": 1.0,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": 0.0,
+      "buy_exchanges": [
+        "saturn-usdat"
+      ],
+      "mint_sell_dex_25k_bps": -3.06,
+      "sell_exchanges": [
+        "curve-stable-ng"
+      ],
+      "gas_usd": 0.047
+    },
+    {
+      "chain": "ethereum",
+      "label": "NGI+",
+      "symbol": "NGI+",
+      "token": "0xf252c5bd43907a6cab079e990845a37a7c5730d9",
+      "dec": 18,
+      "quote_und": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "quote_und_dec": 6,
+      "quote_und_sym": "USDC",
+      "approx_usd": 0.99984258,
+      "rate_src": "pendle_sy.exchangeRate",
+      "rate_contract": "0xcad69479358c1ef3560f29f278966df772abf42f",
+      "method": "erc4626_or_sy",
+      "primary_rate": 0.99947237,
+      "cooldown_days": null,
+      "buy_dex_redeem_25k_bps": null,
+      "buy_exchanges": null,
+      "mint_sell_dex_25k_bps": -8868.21,
+      "sell_exchanges": [
+        "uniswap-v4",
+        "tempest-prop",
+        "ekubo-v3",
+        "goliath-prop"
+      ],
+      "gas_usd": 0.299
+    }
+  ],
+  "persistence_4snaps": [
+    {
+      "snap": 0,
+      "ts_utc": "2026-12-09T11:22:16.042724+00:00",
+      "rows": [
+        {
+          "chain": "ethereum",
+          "symbol": "reUSDe",
+          "buy_dex_redeem_25k_bps": 402.45,
+          "gas_usd": 0.046,
+          "exchanges": [
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "rETH",
+          "buy_dex_redeem_25k_bps": 259.25,
+          "gas_usd": 0.061,
+          "exchanges": [
+            "fluid-dex-t1",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "apyUSD",
+          "buy_dex_redeem_25k_bps": 173.99,
+          "gas_usd": 0.072,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "USD3",
+          "buy_dex_redeem_25k_bps": 84.23,
+          "gas_usd": 0.098,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "osETH",
+          "buy_dex_redeem_25k_bps": 46.42,
+          "gas_usd": 0.043,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "strUSD",
+          "buy_dex_redeem_25k_bps": 44.94,
+          "gas_usd": 0.039,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "trUSD",
+          "buy_dex_redeem_25k_bps": 12.4,
+          "gas_usd": 0.156,
+          "exchanges": [
+            "uniswap-v4-fairflow",
+            "curve-stable-ng",
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "pufETH",
+          "buy_dex_redeem_25k_bps": 9.81,
+          "gas_usd": 0.183,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "weETH",
+          "buy_dex_redeem_25k_bps": 9.58,
+          "gas_usd": 0.061,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "wstETH",
+          "buy_dex_redeem_25k_bps": 8.47,
+          "gas_usd": 0.152,
+          "exchanges": [
+            "ekubo-v3",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "hyperevm",
+          "symbol": "kHYPE",
+          "primary_rate": null,
+          "pool_discounts_bps": {}
+        }
+      ]
+    },
+    {
+      "snap": 1,
+      "ts_utc": "2026-12-09T11:22:36.047203+00:00",
+      "rows": [
+        {
+          "chain": "ethereum",
+          "symbol": "reUSDe",
+          "buy_dex_redeem_25k_bps": 402.45,
+          "gas_usd": 0.044,
+          "exchanges": [
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "rETH",
+          "buy_dex_redeem_25k_bps": 259.25,
+          "gas_usd": 0.058,
+          "exchanges": [
+            "fluid-dex-t1",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "apyUSD",
+          "buy_dex_redeem_25k_bps": 173.99,
+          "gas_usd": 0.069,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "USD3",
+          "buy_dex_redeem_25k_bps": 84.23,
+          "gas_usd": 0.096,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "osETH",
+          "buy_dex_redeem_25k_bps": 46.42,
+          "gas_usd": 0.041,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "strUSD",
+          "buy_dex_redeem_25k_bps": 44.94,
+          "gas_usd": 0.037,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "trUSD",
+          "buy_dex_redeem_25k_bps": 12.4,
+          "gas_usd": 0.149,
+          "exchanges": [
+            "uniswap-v4-fairflow",
+            "curve-stable-ng",
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "pufETH",
+          "buy_dex_redeem_25k_bps": 9.81,
+          "gas_usd": 0.174,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "weETH",
+          "buy_dex_redeem_25k_bps": 9.58,
+          "gas_usd": 0.058,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "wstETH",
+          "buy_dex_redeem_25k_bps": 8.47,
+          "gas_usd": 0.145,
+          "exchanges": [
+            "ekubo-v3",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "hyperevm",
+          "symbol": "kHYPE",
+          "primary_rate": 1.029529,
+          "pool_discounts_bps": {
+            "nest_1bps": 4.49,
+            "prjx_1bps": 5.21,
+            "ramses_0.1bps": 5.18
+          }
+        }
+      ]
+    },
+    {
+      "snap": 2,
+      "ts_utc": "2026-12-09T11:22:56.050619+00:00",
+      "rows": [
+        {
+          "chain": "ethereum",
+          "symbol": "reUSDe",
+          "buy_dex_redeem_25k_bps": 402.45,
+          "gas_usd": 0.046,
+          "exchanges": [
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "rETH",
+          "buy_dex_redeem_25k_bps": 259.25,
+          "gas_usd": 0.061,
+          "exchanges": [
+            "fluid-dex-t1",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "apyUSD",
+          "buy_dex_redeem_25k_bps": 173.99,
+          "gas_usd": 0.073,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "USD3",
+          "buy_dex_redeem_25k_bps": 84.23,
+          "gas_usd": 0.1,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "osETH",
+          "buy_dex_redeem_25k_bps": 46.42,
+          "gas_usd": 0.043,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "strUSD",
+          "buy_dex_redeem_25k_bps": 44.94,
+          "gas_usd": 0.039,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "trUSD",
+          "buy_dex_redeem_25k_bps": 12.4,
+          "gas_usd": 0.156,
+          "exchanges": [
+            "uniswap-v4-fairflow",
+            "curve-stable-ng",
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "pufETH",
+          "buy_dex_redeem_25k_bps": 9.81,
+          "gas_usd": 0.183,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "weETH",
+          "buy_dex_redeem_25k_bps": 9.58,
+          "gas_usd": 0.061,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "wstETH",
+          "buy_dex_redeem_25k_bps": 8.47,
+          "gas_usd": 0.152,
+          "exchanges": [
+            "ekubo-v3",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "hyperevm",
+          "symbol": "kHYPE",
+          "primary_rate": 1.029529,
+          "pool_discounts_bps": {
+            "nest_1bps": 4.49,
+            "prjx_1bps": 5.21,
+            "ramses_0.1bps": 5.18
+          }
+        }
+      ]
+    },
+    {
+      "snap": 3,
+      "ts_utc": "2026-12-09T11:23:16.055481+00:00",
+      "rows": [
+        {
+          "chain": "ethereum",
+          "symbol": "reUSDe",
+          "buy_dex_redeem_25k_bps": 402.45,
+          "gas_usd": 0.049,
+          "exchanges": [
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "rETH",
+          "buy_dex_redeem_25k_bps": 259.25,
+          "gas_usd": 0.065,
+          "exchanges": [
+            "fluid-dex-t1",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "apyUSD",
+          "buy_dex_redeem_25k_bps": 173.99,
+          "gas_usd": 0.078,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "USD3",
+          "buy_dex_redeem_25k_bps": 84.23,
+          "gas_usd": 0.103,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "osETH",
+          "buy_dex_redeem_25k_bps": 46.42,
+          "gas_usd": 0.046,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "strUSD",
+          "buy_dex_redeem_25k_bps": 44.94,
+          "gas_usd": 0.04,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "trUSD",
+          "buy_dex_redeem_25k_bps": 12.4,
+          "gas_usd": 0.123,
+          "exchanges": [
+            "uniswap-v4-fairflow",
+            "curve-stable-ng",
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "pufETH",
+          "buy_dex_redeem_25k_bps": 9.81,
+          "gas_usd": 0.187,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "weETH",
+          "buy_dex_redeem_25k_bps": 9.58,
+          "gas_usd": 0.062,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        {
+          "chain": "ethereum",
+          "symbol": "wstETH",
+          "buy_dex_redeem_25k_bps": 8.47,
+          "gas_usd": 0.155,
+          "exchanges": [
+            "ekubo-v3",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        {
+          "chain": "hyperevm",
+          "symbol": "kHYPE",
+          "primary_rate": 1.029529,
+          "pool_discounts_bps": {
+            "nest_1bps": 4.49,
+            "prjx_1bps": 5.21,
+            "ramses_0.1bps": 5.18
+          }
+        }
+      ]
+    }
+  ]
+}

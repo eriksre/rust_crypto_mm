@@ -1,0 +1,129 @@
+{
+  "timestamp_utc": "2026-12-09T11:24:02Z",
+  "chain": "Monad",
+  "chain_id": 143,
+  "rpc": "https://rpc.monad.xyz",
+  "factory": "0xba4Dd672062dE8FeeDb665DD4410658864483f1E",
+  "top_active_vaults": [
+    {
+      "vault": "0x502e4a0b61deba3015eb9e51116b832003b22c2c",
+      "symbol": "eWETH-3",
+      "decimals": 18,
+      "total_borrows_tokens": 3081.5769,
+      "total_assets_tokens": 3448.2009,
+      "utilization": 0.8937,
+      "max_liq_discount_bps": 1500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0x61788859b923989dfeb995b8de5cbbcd719475e9",
+          "symbol": "ewstETH-2"
+        },
+        {
+          "vault": "0x1e4d67c666c2ccf27a0af980fe6c8e0f05ac8949",
+          "symbol": "eUSDC-5"
+        }
+      ]
+    },
+    {
+      "vault": "0x7b4bcaeac5eb67ae947903f24bba660ee06a5231",
+      "symbol": "eWMON-6",
+      "decimals": 18,
+      "total_borrows_tokens": 916433.5852,
+      "total_assets_tokens": 959866.7952,
+      "utilization": 0.9548,
+      "max_liq_discount_bps": 1500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0xb6a4db1fef7831f65827d9af2cb1e69f764ec123",
+          "symbol": "eshMON-2"
+        },
+        {
+          "vault": "0x5792753b66eb5213e416755546abbcc1aef1008a",
+          "symbol": "eUSDC-7"
+        }
+      ]
+    },
+    {
+      "vault": "0x1905eddf5943ef6c92ccf1469bd40fc2cb4a77b0",
+      "symbol": "eUSDC-12",
+      "decimals": 6,
+      "total_borrows_tokens": 1232532.584,
+      "total_assets_tokens": 1366062.3287,
+      "utilization": 0.9023,
+      "max_liq_discount_bps": 1500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0x144290085da25e3078425c6f4a477fd8cab0c43e",
+          "symbol": "eFXRP-1"
+        }
+      ]
+    },
+    {
+      "vault": "0x9e3500649e16ebe295277ec030e42fabacfa870e",
+      "symbol": "eAUSD-16",
+      "decimals": 6,
+      "total_borrows_tokens": 3484360.9399,
+      "total_assets_tokens": 3836677.7292,
+      "utilization": 0.9082,
+      "max_liq_discount_bps": 1500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0xd8ec5b4917fef9058545e7d1dc2ac17f1d26305d",
+          "symbol": "evUSD-2"
+        }
+      ]
+    },
+    {
+      "vault": "0x4a798ef3a5846af8e04de317dd7f3612a47ffa99",
+      "symbol": "eAUSD-17",
+      "decimals": 6,
+      "total_borrows_tokens": 10728481.7227,
+      "total_assets_tokens": 12156740.5289,
+      "utilization": 0.8825,
+      "max_liq_discount_bps": 1500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0xe04dc24524df8b25f341b9b451b89c91253baa7a",
+          "symbol": "egAUSD-1"
+        }
+      ]
+    },
+    {
+      "vault": "0xa5b409b5a930afc49d016da10bbfccc183396ca2",
+      "symbol": "eWETH-7",
+      "decimals": 18,
+      "total_borrows_tokens": 3711.9396,
+      "total_assets_tokens": 6410.2666,
+      "utilization": 0.5791,
+      "max_liq_discount_bps": 500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0xb4f2bcd6dd41ce350d3c80d99f5a965867fbdff1",
+          "symbol": "eweETH-2"
+        }
+      ]
+    },
+    {
+      "vault": "0x06047833d9aac144f7f4e9b8234d2c7dda1a8baf",
+      "symbol": "eUSDC-17",
+      "decimals": 6,
+      "total_borrows_tokens": 1985113.2348,
+      "total_assets_tokens": 2136189.291,
+      "utilization": 0.9293,
+      "max_liq_discount_bps": 1500,
+      "cooloff_sec": 1,
+      "collateral_vaults": [
+        {
+          "vault": "0xb9bb31debce3f6a7a7d916aef2e49810c9685cee",
+          "symbol": "ePT-USDat-14JAN2027-1"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,3355 @@
+{
+  "meta": {
+    "script": "research/defi/scripts/squad1/01_defillama_census.py",
+    "started_utc": "2026-12-09T11:10:18.148488+00:00",
+    "endpoints": [
+      {
+        "url": "https://api.llama.fi/v2/chains",
+        "status": 200,
+        "bytes": 58310,
+        "elapsed_ms": 182.6,
+        "fetched_utc": "2026-12-09T11:10:18.331762+00:00"
+      },
+      {
+        "url": "https://api.llama.fi/overview/dexs?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true",
+        "status": 200,
+        "bytes": 2712218,
+        "elapsed_ms": 924.2,
+        "fetched_utc": "2026-12-09T11:10:19.267031+00:00"
+      },
+      {
+        "url": "https://api.llama.fi/protocols",
+        "status": 200,
+        "bytes": 9831530,
+        "elapsed_ms": 4241.9,
+        "fetched_utc": "2026-12-09T11:10:23.558506+00:00"
+      }
+    ]
+  },
+  "total_chains_returned": 425,
+  "evm_chains_count": 69,
+  "evm_chains": [
+    {
+      "name": "Ethereum",
+      "chainId": 1,
+      "tokenSymbol": "ETH",
+      "gecko_id": "ethereum",
+      "is_evm": true,
+      "tvl_usd": 32379425340.58,
+      "dex_vol_24h_usd": 1477709591.46,
+      "vol_to_tvl": 0.0456,
+      "active_dex_count": 101,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 662963133,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 220611320,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 110127700,
+          "total7d_all_chains": 2109024962
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 100817853,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 88113478,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "Fluid DEX",
+          "slug": "fluid-dex",
+          "vol_24h": 66860845,
+          "total7d_all_chains": 309454697
+        },
+        {
+          "name": "Pendle V2",
+          "slug": "pendle-v2",
+          "vol_24h": 44357784,
+          "total7d_all_chains": 323286434
+        },
+        {
+          "name": "FermiSwap",
+          "slug": "fermiswap",
+          "vol_24h": 31592338,
+          "total7d_all_chains": 690601936
+        }
+      ]
+    },
+    {
+      "name": "Base",
+      "chainId": 8453,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 3636767742.51,
+      "dex_vol_24h_usd": 889604484.72,
+      "vol_to_tvl": 0.2446,
+      "active_dex_count": 110,
+      "top_dexes": [
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 517349762,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 128261124,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Aerodrome Slipstream",
+          "slug": "aerodrome-slipstream",
+          "vol_24h": 67048910,
+          "total7d_all_chains": 536801177
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 53060826,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "PancakeSwap AMM V3",
+          "slug": "pancakeswap-amm-v3",
+          "vol_24h": 52815521,
+          "total7d_all_chains": 4741574327
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 43039294,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Kipseli",
+          "slug": "kipseli",
+          "vol_24h": 7245428,
+          "total7d_all_chains": 206288719
+        },
+        {
+          "name": "ElfomoFi",
+          "slug": "elfomofi",
+          "vol_24h": 4583823,
+          "total7d_all_chains": 82736507
+        }
+      ]
+    },
+    {
+      "name": "BSC",
+      "chainId": 56,
+      "tokenSymbol": "BNB",
+      "gecko_id": "binancecoin",
+      "is_evm": true,
+      "tvl_usd": 3622616387.11,
+      "dex_vol_24h_usd": 622158890.77,
+      "vol_to_tvl": 0.1717,
+      "active_dex_count": 136,
+      "top_dexes": [
+        {
+          "name": "PancakeSwap AMM V3",
+          "slug": "pancakeswap-amm-v3",
+          "vol_24h": 281398118,
+          "total7d_all_chains": 4741574327
+        },
+        {
+          "name": "PancakeSwap Infinity",
+          "slug": "pancakeswap-infinity",
+          "vol_24h": 123940793,
+          "total7d_all_chains": 1190211789
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 34319384,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 33722734,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 33520222,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "PancakeSwap AMM",
+          "slug": "pancakeswap-amm",
+          "vol_24h": 21026357,
+          "total7d_all_chains": 218974028
+        },
+        {
+          "name": "Predict Fun",
+          "slug": "predict-fun",
+          "vol_24h": 19928045,
+          "total7d_all_chains": 141255996
+        },
+        {
+          "name": "Lista DEX",
+          "slug": "lista-dex",
+          "vol_24h": 15277035,
+          "total7d_all_chains": 288334180
+        }
+      ]
+    },
+    {
+      "name": "Hyperliquid L1",
+      "chainId": null,
+      "tokenSymbol": "HYPE",
+      "gecko_id": "hyperliquid",
+      "is_evm": true,
+      "tvl_usd": 2175967918.26,
+      "dex_vol_24h_usd": 254676066.9,
+      "vol_to_tvl": 0.117,
+      "active_dex_count": 72,
+      "top_dexes": [
+        {
+          "name": "Hyperliquid Spot Orderbook",
+          "slug": "hyperliquid-spot-orderbook",
+          "vol_24h": 96370934,
+          "total7d_all_chains": 2562086145
+        },
+        {
+          "name": "Project X",
+          "slug": "project-x",
+          "vol_24h": 54471854,
+          "total7d_all_chains": 890233822
+        },
+        {
+          "name": "Unit",
+          "slug": "unit",
+          "vol_24h": 52126908,
+          "total7d_all_chains": 1479579168
+        },
+        {
+          "name": "Outcome.xyz Outcome",
+          "slug": "outcome.xyz-outcome",
+          "vol_24h": 14597441,
+          "total7d_all_chains": 99392020
+        },
+        {
+          "name": "Hyperliquid Outcomes",
+          "slug": "hyperliquid-outcomes",
+          "vol_24h": 8354514,
+          "total7d_all_chains": 58186476
+        },
+        {
+          "name": "nest CL",
+          "slug": "nest-cl",
+          "vol_24h": 7731722,
+          "total7d_all_chains": 123564937
+        },
+        {
+          "name": "Ramses CL V2",
+          "slug": "ramses-cl-v2",
+          "vol_24h": 4413976,
+          "total7d_all_chains": 173959729
+        },
+        {
+          "name": "Kittenswap Algebra",
+          "slug": "kittenswap-algebra",
+          "vol_24h": 3593429,
+          "total7d_all_chains": 46780198
+        }
+      ]
+    },
+    {
+      "name": "Arbitrum",
+      "chainId": 42161,
+      "tokenSymbol": "ARB",
+      "gecko_id": "arbitrum",
+      "is_evm": true,
+      "tvl_usd": 1059260262.69,
+      "dex_vol_24h_usd": 111274074.45,
+      "vol_to_tvl": 0.105,
+      "active_dex_count": 77,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 51227290,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 20609678,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 16092306,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 4190915,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "Fluid DEX",
+          "slug": "fluid-dex",
+          "vol_24h": 3619873,
+          "total7d_all_chains": 309454697
+        },
+        {
+          "name": "PancakeSwap AMM V3",
+          "slug": "pancakeswap-amm-v3",
+          "vol_24h": 3302881,
+          "total7d_all_chains": 4741574327
+        },
+        {
+          "name": "WOOFi Swap",
+          "slug": "woofi-swap",
+          "vol_24h": 2830295,
+          "total7d_all_chains": 157159122
+        },
+        {
+          "name": "GMX AMM",
+          "slug": "gmx-amm",
+          "vol_24h": 2772215,
+          "total7d_all_chains": 42512872
+        }
+      ]
+    },
+    {
+      "name": "Robinhood Chain",
+      "chainId": 4663,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 922251633.74,
+      "dex_vol_24h_usd": 282691827.59,
+      "vol_to_tvl": 0.3065,
+      "active_dex_count": 73,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 113206037,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 67445433,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 42651878,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 18640849,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "0x",
+          "slug": "0x",
+          "vol_24h": 8529902,
+          "total7d_all_chains": 228594879
+        },
+        {
+          "name": "Ramses CL V2",
+          "slug": "ramses-cl-v2",
+          "vol_24h": 7921468,
+          "total7d_all_chains": 173959729
+        },
+        {
+          "name": "Uniswap V2",
+          "slug": "uniswap-v2",
+          "vol_24h": 5540593,
+          "total7d_all_chains": 212361997
+        },
+        {
+          "name": "Rialto Prop AMM",
+          "slug": "rialto-prop-amm",
+          "vol_24h": 4572090,
+          "total7d_all_chains": 27820914
+        }
+      ]
+    },
+    {
+      "name": "Monad",
+      "chainId": 143,
+      "tokenSymbol": "MON",
+      "gecko_id": "monad",
+      "is_evm": true,
+      "tvl_usd": 640368281.85,
+      "dex_vol_24h_usd": 31643898.79,
+      "vol_to_tvl": 0.0494,
+      "active_dex_count": 29,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 14759087,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Hanji Protocol",
+          "slug": "hanji-protocol",
+          "vol_24h": 4993073,
+          "total7d_all_chains": 77719684
+        },
+        {
+          "name": "Kuru CLOB",
+          "slug": "kuru-clob",
+          "vol_24h": 4484129,
+          "total7d_all_chains": 41043084
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 4057974,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 1121858,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "Mento V3",
+          "slug": "mento-v3",
+          "vol_24h": 476580,
+          "total7d_all_chains": 2822860
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 431664,
+          "total7d_all_chains": 2109024962
+        },
+        {
+          "name": "Pendle V2",
+          "slug": "pendle-v2",
+          "vol_24h": 339081,
+          "total7d_all_chains": 323286434
+        }
+      ]
+    },
+    {
+      "name": "Polygon",
+      "chainId": 137,
+      "tokenSymbol": "POL",
+      "gecko_id": "polygon-ecosystem-token",
+      "is_evm": true,
+      "tvl_usd": 623633406.67,
+      "dex_vol_24h_usd": 84693523.43,
+      "vol_to_tvl": 0.1358,
+      "active_dex_count": 82,
+      "top_dexes": [
+        {
+          "name": "Polymarket International",
+          "slug": "polymarket-international",
+          "vol_24h": 32225224,
+          "total7d_all_chains": 332399788
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 18357010,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 9037639,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 8811622,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Ramses CL V2",
+          "slug": "ramses-cl-v2",
+          "vol_24h": 2473456,
+          "total7d_all_chains": 173959729
+        },
+        {
+          "name": "Quickswap Dex",
+          "slug": "quickswap-dex",
+          "vol_24h": 1854974,
+          "total7d_all_chains": 20746976
+        },
+        {
+          "name": "Betmoar.fun",
+          "slug": "betmoar.fun",
+          "vol_24h": 1767595,
+          "total7d_all_chains": 21047071
+        },
+        {
+          "name": "Quickswap V3",
+          "slug": "quickswap-v3",
+          "vol_24h": 1531833,
+          "total7d_all_chains": 38502966
+        }
+      ]
+    },
+    {
+      "name": "Ink",
+      "chainId": 57073,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 592672966.55,
+      "dex_vol_24h_usd": 6845585.35,
+      "vol_to_tvl": 0.0116,
+      "active_dex_count": 14,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 5158115,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 838997,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Nado Spot",
+          "slug": "nado-spot",
+          "vol_24h": 369515,
+          "total7d_all_chains": 6115134
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 306467,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 141017,
+          "total7d_all_chains": 5340627
+        },
+        {
+          "name": "Calamari",
+          "slug": "calamari",
+          "vol_24h": 17767,
+          "total7d_all_chains": 260613
+        },
+        {
+          "name": "InkySwap",
+          "slug": "inkyswap",
+          "vol_24h": 10579,
+          "total7d_all_chains": 292117
+        },
+        {
+          "name": "Tsunami",
+          "slug": "tsunami",
+          "vol_24h": 1766,
+          "total7d_all_chains": 6619
+        }
+      ]
+    },
+    {
+      "name": "Arc",
+      "chainId": 5042,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 564566403.94,
+      "dex_vol_24h_usd": 23635844.82,
+      "vol_to_tvl": 0.0419,
+      "active_dex_count": 19,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 15959364,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 6161054,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 1466700,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Topaz CL",
+          "slug": "topaz-cl",
+          "vol_24h": 29051,
+          "total7d_all_chains": 41473338
+        },
+        {
+          "name": "Peach Launchpad",
+          "slug": "peach-launchpad",
+          "vol_24h": 11522,
+          "total7d_all_chains": 83007
+        },
+        {
+          "name": "GMGN",
+          "slug": "gmgn",
+          "vol_24h": 4679,
+          "total7d_all_chains": 82445069
+        },
+        {
+          "name": "Ave.ai",
+          "slug": "ave.ai",
+          "vol_24h": 1000,
+          "total7d_all_chains": 7255936
+        },
+        {
+          "name": "Synthra Core",
+          "slug": "synthra-core",
+          "vol_24h": 692,
+          "total7d_all_chains": 11829.29
+        }
+      ]
+    },
+    {
+      "name": "Avalanche",
+      "chainId": 43114,
+      "tokenSymbol": "AVAX",
+      "gecko_id": "avalanche-2",
+      "is_evm": true,
+      "tvl_usd": 404742270.57,
+      "dex_vol_24h_usd": 44573058.06,
+      "vol_to_tvl": 0.1101,
+      "active_dex_count": 50,
+      "top_dexes": [
+        {
+          "name": "Pharaoh V3",
+          "slug": "pharaoh-v3",
+          "vol_24h": 23907334,
+          "total7d_all_chains": 224670230
+        },
+        {
+          "name": "Pharaoh DLMM",
+          "slug": "pharaoh-dlmm",
+          "vol_24h": 8595055,
+          "total7d_all_chains": 88675855
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 3850094,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Blackhole CLMM",
+          "slug": "blackhole-clmm",
+          "vol_24h": 2557523,
+          "total7d_all_chains": 27489907
+        },
+        {
+          "name": "WOOFi Swap",
+          "slug": "woofi-swap",
+          "vol_24h": 1850692,
+          "total7d_all_chains": 157159122
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 1276687,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "DODO AMM",
+          "slug": "dodo-amm",
+          "vol_24h": 683129,
+          "total7d_all_chains": 64614534
+        },
+        {
+          "name": "AllBlue V3",
+          "slug": "allblue-v3",
+          "vol_24h": 518486,
+          "total7d_all_chains": 10839774
+        }
+      ]
+    },
+    {
+      "name": "OP Mainnet",
+      "chainId": 10,
+      "tokenSymbol": "OP",
+      "gecko_id": "optimism",
+      "is_evm": true,
+      "tvl_usd": 361798029.1,
+      "dex_vol_24h_usd": 14248655.24,
+      "vol_to_tvl": 0.0394,
+      "active_dex_count": 25,
+      "top_dexes": [
+        {
+          "name": "EtherFi Cash Liquid",
+          "slug": "etherfi-cash-liquid",
+          "vol_24h": 5064918,
+          "total7d_all_chains": 36937882
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 4060086,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 2355481,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "WOOFi Swap",
+          "slug": "woofi-swap",
+          "vol_24h": 1748770,
+          "total7d_all_chains": 157159122
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 268649,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Solidly V3",
+          "slug": "solidly-v3",
+          "vol_24h": 167630,
+          "total7d_all_chains": 17570034
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 150857,
+          "total7d_all_chains": 5340627
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 115725,
+          "total7d_all_chains": 2109024962
+        }
+      ]
+    },
+    {
+      "name": "Plasma",
+      "chainId": 9745,
+      "tokenSymbol": "XPL",
+      "gecko_id": "plasma",
+      "is_evm": true,
+      "tvl_usd": 351970609.65,
+      "dex_vol_24h_usd": 3604828.5,
+      "vol_to_tvl": 0.0102,
+      "active_dex_count": 7,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 1849179,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Plasma One",
+          "slug": "plasma-one",
+          "vol_24h": 1478324,
+          "total7d_all_chains": 10173283
+        },
+        {
+          "name": "Fluid DEX",
+          "slug": "fluid-dex",
+          "vol_24h": 149487,
+          "total7d_all_chains": 309454697
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 124390,
+          "total7d_all_chains": 2109024962
+        },
+        {
+          "name": "Lithos",
+          "slug": "lithos",
+          "vol_24h": 2000,
+          "total7d_all_chains": 137012
+        },
+        {
+          "name": "DyorSwap AMM",
+          "slug": "dyorswap-amm",
+          "vol_24h": 1447,
+          "total7d_all_chains": 10540
+        },
+        {
+          "name": "Ionex",
+          "slug": "ionex",
+          "vol_24h": 1.5,
+          "total7d_all_chains": 46.17
+        }
+      ]
+    },
+    {
+      "name": "Stable",
+      "chainId": 988,
+      "tokenSymbol": "STABLE",
+      "gecko_id": "stable-2",
+      "is_evm": true,
+      "tvl_usd": 249429692.15,
+      "dex_vol_24h_usd": 854.11,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "GASSSS",
+          "slug": "gassss",
+          "vol_24h": 606,
+          "total7d_all_chains": 39953
+        },
+        {
+          "name": "DyorSwap Launchpad",
+          "slug": "dyorswap-launchpad",
+          "vol_24h": 154,
+          "total7d_all_chains": 562
+        },
+        {
+          "name": "Stable Swap V3",
+          "slug": "stable-swap-v3",
+          "vol_24h": 94.11,
+          "total7d_all_chains": 1993.68
+        }
+      ]
+    },
+    {
+      "name": "Pharos",
+      "chainId": 1672,
+      "tokenSymbol": "PROS",
+      "gecko_id": "pharos-network",
+      "is_evm": true,
+      "tvl_usd": 140368268.12,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "Flare",
+      "chainId": null,
+      "tokenSymbol": "FLR",
+      "gecko_id": "flare-networks",
+      "is_evm": true,
+      "tvl_usd": 97950952.52,
+      "dex_vol_24h_usd": 3821560.79,
+      "vol_to_tvl": 0.039,
+      "active_dex_count": 9,
+      "top_dexes": [
+        {
+          "name": "SparkDEX V4",
+          "slug": "sparkdex-v4",
+          "vol_24h": 1445547,
+          "total7d_all_chains": 25461288
+        },
+        {
+          "name": "SparkDEX V3.1",
+          "slug": "sparkdex-v3.1",
+          "vol_24h": 1045575,
+          "total7d_all_chains": 17312149
+        },
+        {
+          "name": "Enosys AMM V3",
+          "slug": "enosys-amm-v3",
+          "vol_24h": 803708,
+          "total7d_all_chains": 21820156
+        },
+        {
+          "name": "MEV-X Homelander",
+          "slug": "mev-x-homelander",
+          "vol_24h": 514580,
+          "total7d_all_chains": 26290749
+        },
+        {
+          "name": "Spectra V2",
+          "slug": "spectra-v2",
+          "vol_24h": 11509,
+          "total7d_all_chains": 879039
+        },
+        {
+          "name": "Enosys AMM V2",
+          "slug": "enosys-amm-v2",
+          "vol_24h": 597,
+          "total7d_all_chains": 12854
+        },
+        {
+          "name": "SparkDEX V2",
+          "slug": "sparkdex-v2",
+          "vol_24h": 24.8,
+          "total7d_all_chains": 314.73
+        },
+        {
+          "name": "SparkDEX V3",
+          "slug": "sparkdex-v3",
+          "vol_24h": 19.34,
+          "total7d_all_chains": 637.06
+        }
+      ]
+    },
+    {
+      "name": "Gnosis",
+      "chainId": 100,
+      "tokenSymbol": "GNO",
+      "gecko_id": "gnosis",
+      "is_evm": true,
+      "tvl_usd": 65898325.31,
+      "dex_vol_24h_usd": 6195402.0,
+      "vol_to_tvl": 0.094,
+      "active_dex_count": 13,
+      "top_dexes": [
+        {
+          "name": "Balancer V2",
+          "slug": "balancer-v2",
+          "vol_24h": 4067008,
+          "total7d_all_chains": 16098715
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 1350922,
+          "total7d_all_chains": 2109024962
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 496523,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Swapr V3",
+          "slug": "swapr-v3",
+          "vol_24h": 125009,
+          "total7d_all_chains": 1383648
+        },
+        {
+          "name": "Gnosis Pay",
+          "slug": "gnosis-pay",
+          "vol_24h": 88799,
+          "total7d_all_chains": 732508
+        },
+        {
+          "name": "SushiSwap V3",
+          "slug": "sushiswap-v3",
+          "vol_24h": 45873,
+          "total7d_all_chains": 157433956
+        },
+        {
+          "name": "SushiSwap",
+          "slug": "sushiswap",
+          "vol_24h": 9150,
+          "total7d_all_chains": 7374544
+        },
+        {
+          "name": "Honeyswap",
+          "slug": "honeyswap",
+          "vol_24h": 6286,
+          "total7d_all_chains": 150693
+        }
+      ]
+    },
+    {
+      "name": "Tempo",
+      "chainId": 4217,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 63818865.37,
+      "dex_vol_24h_usd": 110688.04,
+      "vol_to_tvl": 0.0017,
+      "active_dex_count": 4,
+      "top_dexes": [
+        {
+          "name": "Tempo Stablecoin Dex",
+          "slug": "tempo-stablecoin-dex",
+          "vol_24h": 108563,
+          "total7d_all_chains": 360632
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 2118,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Tempo Fee AMM",
+          "slug": "tempo-fee-amm",
+          "vol_24h": 6.17,
+          "total7d_all_chains": 89.93
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 0.87,
+          "total7d_all_chains": 11643048113
+        }
+      ]
+    },
+    {
+      "name": "Cronos",
+      "chainId": 25,
+      "tokenSymbol": "CRO",
+      "gecko_id": "crypto-com-chain",
+      "is_evm": true,
+      "tvl_usd": 63195597.63,
+      "dex_vol_24h_usd": 870346.67,
+      "vol_to_tvl": 0.0138,
+      "active_dex_count": 13,
+      "top_dexes": [
+        {
+          "name": "VVS Standard",
+          "slug": "vvs-standard",
+          "vol_24h": 542526,
+          "total7d_all_chains": 12833052
+        },
+        {
+          "name": "VVS Flawless",
+          "slug": "vvs-flawless",
+          "vol_24h": 272288,
+          "total7d_all_chains": 3697559
+        },
+        {
+          "name": "MM Finance Cronos",
+          "slug": "mm-finance-cronos",
+          "vol_24h": 25892,
+          "total7d_all_chains": 751998
+        },
+        {
+          "name": "cro.trade Spot",
+          "slug": "cro.trade-spot",
+          "vol_24h": 15779,
+          "total7d_all_chains": 194475
+        },
+        {
+          "name": "Ferro",
+          "slug": "ferro",
+          "vol_24h": 9159,
+          "total7d_all_chains": 322831
+        },
+        {
+          "name": "CronaSwap",
+          "slug": "cronaswap",
+          "vol_24h": 2921,
+          "total7d_all_chains": 104179
+        },
+        {
+          "name": "Ebisus Bay DEX",
+          "slug": "ebisus-bay-dex",
+          "vol_24h": 768,
+          "total7d_all_chains": 10424
+        },
+        {
+          "name": "Bored Candy City",
+          "slug": "bored-candy-city",
+          "vol_24h": 466,
+          "total7d_all_chains": 5535
+        }
+      ]
+    },
+    {
+      "name": "Mantle",
+      "chainId": 5000,
+      "tokenSymbol": "MNT",
+      "gecko_id": "mantle",
+      "is_evm": true,
+      "tvl_usd": 51551085.77,
+      "dex_vol_24h_usd": 1956727.16,
+      "vol_to_tvl": 0.038,
+      "active_dex_count": 11,
+      "top_dexes": [
+        {
+          "name": "Agni Finance",
+          "slug": "agni-finance",
+          "vol_24h": 1287406,
+          "total7d_all_chains": 14496620
+        },
+        {
+          "name": "Fluxion Network",
+          "slug": "fluxion-network",
+          "vol_24h": 521380,
+          "total7d_all_chains": 9450204
+        },
+        {
+          "name": "Merchant Moe Liquidity Book",
+          "slug": "merchant-moe-liquidity-book",
+          "vol_24h": 143802,
+          "total7d_all_chains": 4884507
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 1816,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Merchant Moe DEX",
+          "slug": "merchant-moe-dex",
+          "vol_24h": 1196,
+          "total7d_all_chains": 54475
+        },
+        {
+          "name": "FusionX V2",
+          "slug": "fusionx-v2",
+          "vol_24h": 333,
+          "total7d_all_chains": 1229.76
+        },
+        {
+          "name": "Butter.xyz",
+          "slug": "butter.xyz",
+          "vol_24h": 329,
+          "total7d_all_chains": 7629.79
+        },
+        {
+          "name": "iZiSwap",
+          "slug": "iziswap",
+          "vol_24h": 281,
+          "total7d_all_chains": 1035469
+        }
+      ]
+    },
+    {
+      "name": "Rootstock",
+      "chainId": 30,
+      "tokenSymbol": "RIF",
+      "gecko_id": "rif-token",
+      "is_evm": true,
+      "tvl_usd": 42025540.1,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "BOT Chain",
+      "chainId": 677,
+      "tokenSymbol": "BOT",
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 34537455.61,
+      "dex_vol_24h_usd": 1205710.0,
+      "vol_to_tvl": 0.0349,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "BDEX V3",
+          "slug": "bdex-v3",
+          "vol_24h": 1177195,
+          "total7d_all_chains": 8938433
+        },
+        {
+          "name": "BDEX V2",
+          "slug": "bdex-v2",
+          "vol_24h": 28515,
+          "total7d_all_chains": 276806
+        }
+      ]
+    },
+    {
+      "name": "Berachain",
+      "chainId": 80094,
+      "tokenSymbol": "BERA",
+      "gecko_id": "berachain-bera",
+      "is_evm": true,
+      "tvl_usd": 21044712.5,
+      "dex_vol_24h_usd": 862994.62,
+      "vol_to_tvl": 0.041,
+      "active_dex_count": 7,
+      "top_dexes": [
+        {
+          "name": "Kodiak V3",
+          "slug": "kodiak-v3",
+          "vol_24h": 843587,
+          "total7d_all_chains": 8969540
+        },
+        {
+          "name": "BEX",
+          "slug": "bex",
+          "vol_24h": 10635,
+          "total7d_all_chains": 246182
+        },
+        {
+          "name": "BrownFi V3",
+          "slug": "brownfi-v3",
+          "vol_24h": 8223,
+          "total7d_all_chains": 1754570
+        },
+        {
+          "name": "WinnieSwap",
+          "slug": "winnieswap",
+          "vol_24h": 344,
+          "total7d_all_chains": 19425
+        },
+        {
+          "name": "Kodiak V2",
+          "slug": "kodiak-v2",
+          "vol_24h": 180,
+          "total7d_all_chains": 8537
+        },
+        {
+          "name": "BurrBear",
+          "slug": "burrbear",
+          "vol_24h": 19.1,
+          "total7d_all_chains": 311.89
+        },
+        {
+          "name": "Sablier Lockup",
+          "slug": "sablier-lockup",
+          "vol_24h": 6.52,
+          "total7d_all_chains": 3131593
+        }
+      ]
+    },
+    {
+      "name": "Katana",
+      "chainId": 747474,
+      "tokenSymbol": "KAT",
+      "gecko_id": "katana-network-token",
+      "is_evm": true,
+      "tvl_usd": 20951020.35,
+      "dex_vol_24h_usd": 768160.0,
+      "vol_to_tvl": 0.0367,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "SushiSwap V3",
+          "slug": "sushiswap-v3",
+          "vol_24h": 768160,
+          "total7d_all_chains": 157433956
+        }
+      ]
+    },
+    {
+      "name": "World Chain",
+      "chainId": 480,
+      "tokenSymbol": "WLD",
+      "gecko_id": "worldcoin-wld",
+      "is_evm": true,
+      "tvl_usd": 20216320.84,
+      "dex_vol_24h_usd": 46859.63,
+      "vol_to_tvl": 0.0023,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 44003,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 2847,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "HumanFi",
+          "slug": "humanfi",
+          "vol_24h": 9.63,
+          "total7d_all_chains": 79.45
+        }
+      ]
+    },
+    {
+      "name": "Hedera",
+      "chainId": 295,
+      "tokenSymbol": "HBAR",
+      "gecko_id": "hedera-hashgraph",
+      "is_evm": true,
+      "tvl_usd": 17931573.23,
+      "dex_vol_24h_usd": 1096733.13,
+      "vol_to_tvl": 0.0612,
+      "active_dex_count": 4,
+      "top_dexes": [
+        {
+          "name": "SaucerSwap V2",
+          "slug": "saucerswap-v2",
+          "vol_24h": 1006974,
+          "total7d_all_chains": 19506088
+        },
+        {
+          "name": "HbarSuite",
+          "slug": "hbarsuite",
+          "vol_24h": 56775,
+          "total7d_all_chains": 424812
+        },
+        {
+          "name": "SaucerSwap V1",
+          "slug": "saucerswap-v1",
+          "vol_24h": 32917,
+          "total7d_all_chains": 658377
+        },
+        {
+          "name": "HeliSwap",
+          "slug": "heliswap",
+          "vol_24h": 67.13,
+          "total7d_all_chains": 1806.38
+        }
+      ]
+    },
+    {
+      "name": "Unichain",
+      "chainId": 130,
+      "tokenSymbol": "-",
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 16488013.74,
+      "dex_vol_24h_usd": 10630324.02,
+      "vol_to_tvl": 0.6447,
+      "active_dex_count": 6,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 6874599,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 3753857,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "EulerSwap",
+          "slug": "eulerswap",
+          "vol_24h": 1643,
+          "total7d_all_chains": 9567
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 207,
+          "total7d_all_chains": 5340627
+        },
+        {
+          "name": "UniDerp",
+          "slug": "uniderp",
+          "vol_24h": 18,
+          "total7d_all_chains": 584
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 0.02,
+          "total7d_all_chains": 2109024962
+        }
+      ]
+    },
+    {
+      "name": "Linea",
+      "chainId": 59144,
+      "tokenSymbol": "LINEA",
+      "gecko_id": "linea",
+      "is_evm": true,
+      "tvl_usd": 15170738.07,
+      "dex_vol_24h_usd": 250461.33,
+      "vol_to_tvl": 0.0165,
+      "active_dex_count": 23,
+      "top_dexes": [
+        {
+          "name": "Etherex CL",
+          "slug": "etherex-cl",
+          "vol_24h": 59859,
+          "total7d_all_chains": 1110424
+        },
+        {
+          "name": "MetaMask Card",
+          "slug": "metamask-card",
+          "vol_24h": 44050,
+          "total7d_all_chains": 512870
+        },
+        {
+          "name": "SyncSwap",
+          "slug": "syncswap",
+          "vol_24h": 43284,
+          "total7d_all_chains": 6962067
+        },
+        {
+          "name": "Lynex V2",
+          "slug": "lynex-v2",
+          "vol_24h": 43202,
+          "total7d_all_chains": 451918
+        },
+        {
+          "name": "BrownFi V3",
+          "slug": "brownfi-v3",
+          "vol_24h": 23399,
+          "total7d_all_chains": 1754570
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 14304,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "PancakeSwap AMM V3",
+          "slug": "pancakeswap-amm-v3",
+          "vol_24h": 9525,
+          "total7d_all_chains": 4741574327
+        },
+        {
+          "name": "Dyson Finance",
+          "slug": "dyson-finance",
+          "vol_24h": 4538,
+          "total7d_all_chains": 61852
+        }
+      ]
+    },
+    {
+      "name": "Etherlink",
+      "chainId": 42793,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 14746044.31,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "Sei",
+      "chainId": null,
+      "tokenSymbol": "SEI",
+      "gecko_id": "sei-network",
+      "is_evm": true,
+      "tvl_usd": 14727966.4,
+      "dex_vol_24h_usd": 5778664.0,
+      "vol_to_tvl": 0.3924,
+      "active_dex_count": 6,
+      "top_dexes": [
+        {
+          "name": "Saphyre V3",
+          "slug": "saphyre-v3",
+          "vol_24h": 5767654,
+          "total7d_all_chains": 48892728
+        },
+        {
+          "name": "Carbon Defi",
+          "slug": "carbon-defi",
+          "vol_24h": 6083,
+          "total7d_all_chains": 134988
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 3138,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Saphyre V2",
+          "slug": "saphyre-v2",
+          "vol_24h": 1486,
+          "total7d_all_chains": 18618
+        },
+        {
+          "name": "Yaka V3",
+          "slug": "yaka-v3",
+          "vol_24h": 205,
+          "total7d_all_chains": 1931.66
+        },
+        {
+          "name": "Yaka V2",
+          "slug": "yaka-v2",
+          "vol_24h": 98,
+          "total7d_all_chains": 1673
+        }
+      ]
+    },
+    {
+      "name": "Fraxtal",
+      "chainId": 252,
+      "tokenSymbol": "FRAX",
+      "gecko_id": "frax-share",
+      "is_evm": true,
+      "tvl_usd": 13870207.54,
+      "dex_vol_24h_usd": 292059.34,
+      "vol_to_tvl": 0.0211,
+      "active_dex_count": 5,
+      "top_dexes": [
+        {
+          "name": "Frax Swap",
+          "slug": "frax-swap",
+          "vol_24h": 176483,
+          "total7d_all_chains": 4040787
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 115258,
+          "total7d_all_chains": 2109024962
+        },
+        {
+          "name": "Balancer V2",
+          "slug": "balancer-v2",
+          "vol_24h": 168,
+          "total7d_all_chains": 16098715
+        },
+        {
+          "name": "Velodrome V2",
+          "slug": "velodrome-v2",
+          "vol_24h": 107,
+          "total7d_all_chains": 1620548
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 43.34,
+          "total7d_all_chains": 5340627
+        }
+      ]
+    },
+    {
+      "name": "Elysium",
+      "chainId": 99901,
+      "tokenSymbol": "KNTQ",
+      "gecko_id": "kinetiq",
+      "is_evm": true,
+      "tvl_usd": 12395222.44,
+      "dex_vol_24h_usd": 33431148.02,
+      "vol_to_tvl": 2.6971,
+      "active_dex_count": 23,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 10413101,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Montra",
+          "slug": "montra",
+          "vol_24h": 7163603,
+          "total7d_all_chains": 83494312
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 5169436,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 3483383,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "Ramses CL V2",
+          "slug": "ramses-cl-v2",
+          "vol_24h": 2824100,
+          "total7d_all_chains": 173959729
+        },
+        {
+          "name": "GMGN",
+          "slug": "gmgn",
+          "vol_24h": 1253202,
+          "total7d_all_chains": 82445069
+        },
+        {
+          "name": "Ascend Launchpad",
+          "slug": "ascend-launchpad",
+          "vol_24h": 1115678,
+          "total7d_all_chains": 15228942
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 1018958,
+          "total7d_all_chains": 11643048113
+        }
+      ]
+    },
+    {
+      "name": "Celo",
+      "chainId": 42220,
+      "tokenSymbol": "CELO",
+      "gecko_id": "celo",
+      "is_evm": true,
+      "tvl_usd": 11824684.92,
+      "dex_vol_24h_usd": 1927104.61,
+      "vol_to_tvl": 0.163,
+      "active_dex_count": 14,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 1103777,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Textile FX",
+          "slug": "textile-fx",
+          "vol_24h": 619404,
+          "total7d_all_chains": 19172761
+        },
+        {
+          "name": "Mento V3",
+          "slug": "mento-v3",
+          "vol_24h": 162088,
+          "total7d_all_chains": 2822860
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 12662,
+          "total7d_all_chains": 5340627
+        },
+        {
+          "name": "Ubeswap V3",
+          "slug": "ubeswap-v3",
+          "vol_24h": 8997,
+          "total7d_all_chains": 81528
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 7990,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Mento V2",
+          "slug": "mento-v2",
+          "vol_24h": 3808,
+          "total7d_all_chains": 5001.17
+        },
+        {
+          "name": "Ubeswap V2",
+          "slug": "ubeswap-v2",
+          "vol_24h": 2718,
+          "total7d_all_chains": 154230
+        }
+      ]
+    },
+    {
+      "name": "Immutable zkEVM",
+      "chainId": 13371,
+      "tokenSymbol": "IMX",
+      "gecko_id": "immutable-x",
+      "is_evm": true,
+      "tvl_usd": 10737434.39,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "Sonic",
+      "chainId": 146,
+      "tokenSymbol": "S",
+      "gecko_id": "sonic-3",
+      "is_evm": true,
+      "tvl_usd": 10071000.51,
+      "dex_vol_24h_usd": 856414.29,
+      "vol_to_tvl": 0.085,
+      "active_dex_count": 18,
+      "top_dexes": [
+        {
+          "name": "Shadow Exchange CLMM",
+          "slug": "shadow-exchange-clmm",
+          "vol_24h": 352251,
+          "total7d_all_chains": 4946524
+        },
+        {
+          "name": "Metropolis DLMM",
+          "slug": "metropolis-dlmm",
+          "vol_24h": 204482,
+          "total7d_all_chains": 2246469
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 161546,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Beets DEX",
+          "slug": "beets-dex",
+          "vol_24h": 52478,
+          "total7d_all_chains": 1215946
+        },
+        {
+          "name": "SwapX Algebra",
+          "slug": "swapx-algebra",
+          "vol_24h": 33584,
+          "total7d_all_chains": 945909
+        },
+        {
+          "name": "2THICK",
+          "slug": "2thick",
+          "vol_24h": 31534,
+          "total7d_all_chains": 635488
+        },
+        {
+          "name": "Solidly V3",
+          "slug": "solidly-v3",
+          "vol_24h": 5083,
+          "total7d_all_chains": 17570034
+        },
+        {
+          "name": "Equalizer Exchange",
+          "slug": "equalizer-exchange",
+          "vol_24h": 3901,
+          "total7d_all_chains": 41909
+        }
+      ]
+    },
+    {
+      "name": "ReyaChain",
+      "chainId": 1729,
+      "tokenSymbol": "REYA",
+      "gecko_id": "reya",
+      "is_evm": true,
+      "tvl_usd": 9807894.26,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "Soneium",
+      "chainId": 1868,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 9120421.22,
+      "dex_vol_24h_usd": 64498.35,
+      "vol_to_tvl": 0.0071,
+      "active_dex_count": 8,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 33656,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Kyo Finance",
+          "slug": "kyo-finance",
+          "vol_24h": 24499,
+          "total7d_all_chains": 551036
+        },
+        {
+          "name": "Sonex",
+          "slug": "sonex",
+          "vol_24h": 3333,
+          "total7d_all_chains": 52352
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 1875,
+          "total7d_all_chains": 5340627
+        },
+        {
+          "name": "Quickswap V4",
+          "slug": "quickswap-v4",
+          "vol_24h": 521,
+          "total7d_all_chains": 12053914
+        },
+        {
+          "name": "SoneFi AMM",
+          "slug": "sonefi-amm",
+          "vol_24h": 319,
+          "total7d_all_chains": 10199
+        },
+        {
+          "name": "MEV-X Homelander",
+          "slug": "mev-x-homelander",
+          "vol_24h": 256,
+          "total7d_all_chains": 26290749
+        },
+        {
+          "name": "Velodrome V2",
+          "slug": "velodrome-v2",
+          "vol_24h": 39.35,
+          "total7d_all_chains": 1620548
+        }
+      ]
+    },
+    {
+      "name": "Kava",
+      "chainId": null,
+      "tokenSymbol": "KAVA",
+      "gecko_id": "kava",
+      "is_evm": true,
+      "tvl_usd": 8570076.93,
+      "dex_vol_24h_usd": 34809.0,
+      "vol_to_tvl": 0.0041,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "HARD Swap",
+          "slug": "hard-swap",
+          "vol_24h": 32096,
+          "total7d_all_chains": 393652
+        },
+        {
+          "name": "Kava Swap",
+          "slug": "kava-swap",
+          "vol_24h": 2574,
+          "total7d_all_chains": 83654
+        },
+        {
+          "name": "Equilibre",
+          "slug": "equilibre",
+          "vol_24h": 139,
+          "total7d_all_chains": 5466.95
+        }
+      ]
+    },
+    {
+      "name": "ZKsync Era",
+      "chainId": 324,
+      "tokenSymbol": "ZK",
+      "gecko_id": "zksync",
+      "is_evm": true,
+      "tvl_usd": 8389321.8,
+      "dex_vol_24h_usd": 674876.75,
+      "vol_to_tvl": 0.0804,
+      "active_dex_count": 15,
+      "top_dexes": [
+        {
+          "name": "SyncSwap",
+          "slug": "syncswap",
+          "vol_24h": 482479,
+          "total7d_all_chains": 6962067
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 64158,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "PancakeSwap AMM V3",
+          "slug": "pancakeswap-amm-v3",
+          "vol_24h": 41742,
+          "total7d_all_chains": 4741574327
+        },
+        {
+          "name": "zkSwap V2",
+          "slug": "zkswap-v2",
+          "vol_24h": 26490,
+          "total7d_all_chains": 243312
+        },
+        {
+          "name": "SpaceFi zkSync",
+          "slug": "spacefi-zksync",
+          "vol_24h": 20228,
+          "total7d_all_chains": 379681
+        },
+        {
+          "name": "Koi Finance AMM",
+          "slug": "koi-finance-amm",
+          "vol_24h": 18161,
+          "total7d_all_chains": 2445218
+        },
+        {
+          "name": "iZiSwap",
+          "slug": "iziswap",
+          "vol_24h": 10395,
+          "total7d_all_chains": 1035469
+        },
+        {
+          "name": "Maverick V2",
+          "slug": "maverick-v2",
+          "vol_24h": 9188,
+          "total7d_all_chains": 7268139
+        }
+      ]
+    },
+    {
+      "name": "MegaETH",
+      "chainId": 4326,
+      "tokenSymbol": "MEGA",
+      "gecko_id": "megaeth",
+      "is_evm": true,
+      "tvl_usd": 7458056.27,
+      "dex_vol_24h_usd": 150248.0,
+      "vol_to_tvl": 0.0201,
+      "active_dex_count": 5,
+      "top_dexes": [
+        {
+          "name": "Kumbaya",
+          "slug": "kumbaya",
+          "vol_24h": 111795,
+          "total7d_all_chains": 1178537
+        },
+        {
+          "name": "Canonic",
+          "slug": "canonic",
+          "vol_24h": 31184,
+          "total7d_all_chains": 424353
+        },
+        {
+          "name": "DLMM KING Pools",
+          "slug": "dlmm-king-pools",
+          "vol_24h": 6157,
+          "total7d_all_chains": 2096329
+        },
+        {
+          "name": "NOXA DEX V3",
+          "slug": "noxa-dex-v3",
+          "vol_24h": 709,
+          "total7d_all_chains": 21132
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 403,
+          "total7d_all_chains": 9076071684
+        }
+      ]
+    },
+    {
+      "name": "Flow",
+      "chainId": 747,
+      "tokenSymbol": "FLOW",
+      "gecko_id": "flow",
+      "is_evm": true,
+      "tvl_usd": 7176977.24,
+      "dex_vol_24h_usd": 116980.15,
+      "vol_to_tvl": 0.0163,
+      "active_dex_count": 5,
+      "top_dexes": [
+        {
+          "name": "FlowSwap V3",
+          "slug": "flowswap-v3",
+          "vol_24h": 98845,
+          "total7d_all_chains": 1301328
+        },
+        {
+          "name": "KittyPunch PunchSwap",
+          "slug": "kittypunch-punchswap",
+          "vol_24h": 7653,
+          "total7d_all_chains": 138012
+        },
+        {
+          "name": "KittyPunch StableKitty",
+          "slug": "kittypunch-stablekitty",
+          "vol_24h": 7564,
+          "total7d_all_chains": 113981
+        },
+        {
+          "name": "Increment Swap",
+          "slug": "increment-swap",
+          "vol_24h": 2900,
+          "total7d_all_chains": 61330
+        },
+        {
+          "name": "KittyPunch PunchSwap V3",
+          "slug": "kittypunch-punchswap-v3",
+          "vol_24h": 18.15,
+          "total7d_all_chains": 446.1
+        }
+      ]
+    },
+    {
+      "name": "Ronin",
+      "chainId": 2020,
+      "tokenSymbol": "RON",
+      "gecko_id": "ronin",
+      "is_evm": true,
+      "tvl_usd": 6928042.03,
+      "dex_vol_24h_usd": 244398.0,
+      "vol_to_tvl": 0.0353,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "Katana DEX",
+          "slug": "katana-dex",
+          "vol_24h": 208188,
+          "total7d_all_chains": 3337499
+        },
+        {
+          "name": "Katana DEX V3",
+          "slug": "katana-dex-v3",
+          "vol_24h": 36210,
+          "total7d_all_chains": 765281
+        }
+      ]
+    },
+    {
+      "name": "Citrea",
+      "chainId": 4114,
+      "tokenSymbol": "CTR",
+      "gecko_id": "citrea",
+      "is_evm": true,
+      "tvl_usd": 6665180.83,
+      "dex_vol_24h_usd": 30045.0,
+      "vol_to_tvl": 0.0045,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Satsuma",
+          "slug": "satsuma",
+          "vol_24h": 30045,
+          "total7d_all_chains": 354998
+        }
+      ]
+    },
+    {
+      "name": "Fluent",
+      "chainId": 25363,
+      "tokenSymbol": "BLEND",
+      "gecko_id": "fluent-network",
+      "is_evm": true,
+      "tvl_usd": 6182258.26,
+      "dex_vol_24h_usd": 233.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "FluxFlow V3",
+          "slug": "fluxflow-v3",
+          "vol_24h": 233,
+          "total7d_all_chains": 563603
+        }
+      ]
+    },
+    {
+      "name": "Merlin",
+      "chainId": null,
+      "tokenSymbol": "MERL",
+      "gecko_id": "merlin-chain",
+      "is_evm": true,
+      "tvl_usd": 5816891.59,
+      "dex_vol_24h_usd": 426.9,
+      "vol_to_tvl": 0.0001,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "MerlinSwap",
+          "slug": "merlinswap",
+          "vol_24h": 412,
+          "total7d_all_chains": 47266
+        },
+        {
+          "name": "BitGenie AMM",
+          "slug": "bitgenie-amm",
+          "vol_24h": 14.9,
+          "total7d_all_chains": 7103.9
+        }
+      ]
+    },
+    {
+      "name": "Kaia",
+      "chainId": 8217,
+      "tokenSymbol": "KAIA",
+      "gecko_id": "kaia",
+      "is_evm": true,
+      "tvl_usd": 4612746.46,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "KUB",
+      "chainId": 96,
+      "tokenSymbol": "KUB",
+      "gecko_id": "bitkub-coin",
+      "is_evm": true,
+      "tvl_usd": 4052228.16,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "Scroll",
+      "chainId": 534352,
+      "tokenSymbol": "SCR",
+      "gecko_id": "scroll",
+      "is_evm": true,
+      "tvl_usd": 3980024.55,
+      "dex_vol_24h_usd": 625166.74,
+      "vol_to_tvl": 0.1571,
+      "active_dex_count": 16,
+      "top_dexes": [
+        {
+          "name": "SyncSwap",
+          "slug": "syncswap",
+          "vol_24h": 337507,
+          "total7d_all_chains": 6962067
+        },
+        {
+          "name": "Honeypop DEX",
+          "slug": "honeypop-dex",
+          "vol_24h": 141229,
+          "total7d_all_chains": 161871
+        },
+        {
+          "name": "SushiSwap V3",
+          "slug": "sushiswap-v3",
+          "vol_24h": 42721,
+          "total7d_all_chains": 157433956
+        },
+        {
+          "name": "iZiSwap",
+          "slug": "iziswap",
+          "vol_24h": 21654,
+          "total7d_all_chains": 1035469
+        },
+        {
+          "name": "Skydrome",
+          "slug": "skydrome",
+          "vol_24h": 21393,
+          "total7d_all_chains": 49932
+        },
+        {
+          "name": "Zebra V2",
+          "slug": "zebra-v2",
+          "vol_24h": 16671,
+          "total7d_all_chains": 38593
+        },
+        {
+          "name": "Ambient",
+          "slug": "ambient",
+          "vol_24h": 14791,
+          "total7d_all_chains": 268359
+        },
+        {
+          "name": "SpaceFi Scroll",
+          "slug": "spacefi-scroll",
+          "vol_24h": 14039,
+          "total7d_all_chains": 35142
+        }
+      ]
+    },
+    {
+      "name": "BOB",
+      "chainId": 60808,
+      "tokenSymbol": "BOB",
+      "gecko_id": "bob-build-on-bitcoin",
+      "is_evm": true,
+      "tvl_usd": 3434298.75,
+      "dex_vol_24h_usd": 353.03,
+      "vol_to_tvl": 0.0001,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 339,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Velodrome V2",
+          "slug": "velodrome-v2",
+          "vol_24h": 14.03,
+          "total7d_all_chains": 1620548
+        }
+      ]
+    },
+    {
+      "name": "Aurora",
+      "chainId": 1313161554,
+      "tokenSymbol": "AURORA",
+      "gecko_id": "aurora-near",
+      "is_evm": true,
+      "tvl_usd": 3162126.95,
+      "dex_vol_24h_usd": 79640.53,
+      "vol_to_tvl": 0.0252,
+      "active_dex_count": 7,
+      "top_dexes": [
+        {
+          "name": "Trisolaris",
+          "slug": "trisolaris",
+          "vol_24h": 69238,
+          "total7d_all_chains": 1274091
+        },
+        {
+          "name": "AuroraSwap",
+          "slug": "auroraswap",
+          "vol_24h": 8651,
+          "total7d_all_chains": 159434
+        },
+        {
+          "name": "WannaSwap",
+          "slug": "wannaswap",
+          "vol_24h": 1539,
+          "total7d_all_chains": 39533
+        },
+        {
+          "name": "Nearpad",
+          "slug": "nearpad",
+          "vol_24h": 168,
+          "total7d_all_chains": 4032
+        },
+        {
+          "name": "DODO AMM",
+          "slug": "dodo-amm",
+          "vol_24h": 30.93,
+          "total7d_all_chains": 64614534
+        },
+        {
+          "name": "iZiSwap",
+          "slug": "iziswap",
+          "vol_24h": 13.05,
+          "total7d_all_chains": 1035469
+        },
+        {
+          "name": "Polaris Finance",
+          "slug": "polaris-finance",
+          "vol_24h": 0.55,
+          "total7d_all_chains": 50.17
+        }
+      ]
+    },
+    {
+      "name": "Movement",
+      "chainId": 3073,
+      "tokenSymbol": "MOVE",
+      "gecko_id": "movement",
+      "is_evm": true,
+      "tvl_usd": 2790532.71,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "Manta",
+      "chainId": 169,
+      "tokenSymbol": "MANTA",
+      "gecko_id": "manta-network",
+      "is_evm": true,
+      "tvl_usd": 2514590.49,
+      "dex_vol_24h_usd": 44311.18,
+      "vol_to_tvl": 0.0176,
+      "active_dex_count": 6,
+      "top_dexes": [
+        {
+          "name": "Quickswap V3",
+          "slug": "quickswap-v3",
+          "vol_24h": 42941,
+          "total7d_all_chains": 38502966
+        },
+        {
+          "name": "ApertureSwap",
+          "slug": "apertureswap",
+          "vol_24h": 649,
+          "total7d_all_chains": 14780
+        },
+        {
+          "name": "iZiSwap",
+          "slug": "iziswap",
+          "vol_24h": 532,
+          "total7d_all_chains": 1035469
+        },
+        {
+          "name": "GullNetwork AMM",
+          "slug": "gullnetwork-amm",
+          "vol_24h": 168,
+          "total7d_all_chains": 3678
+        },
+        {
+          "name": "firefly",
+          "slug": "firefly",
+          "vol_24h": 17.78,
+          "total7d_all_chains": 359.61
+        },
+        {
+          "name": "PacificSwap V2",
+          "slug": "pacificswap-v2",
+          "vol_24h": 3.4,
+          "total7d_all_chains": 96.22
+        }
+      ]
+    },
+    {
+      "name": "Somnia Tokyo",
+      "chainId": 50321,
+      "tokenSymbol": "SOMI",
+      "gecko_id": "somnia",
+      "is_evm": true,
+      "tvl_usd": 2498000.84,
+      "dex_vol_24h_usd": 0.0,
+      "vol_to_tvl": 0.0,
+      "active_dex_count": 0,
+      "top_dexes": []
+    },
+    {
+      "name": "GateLayer",
+      "chainId": 10088,
+      "tokenSymbol": "GT",
+      "gecko_id": "gatechain-token",
+      "is_evm": true,
+      "tvl_usd": 2334303.72,
+      "dex_vol_24h_usd": 101054.29,
+      "vol_to_tvl": 0.0433,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "Gate Swap Spot",
+          "slug": "gate-swap-spot",
+          "vol_24h": 101029,
+          "total7d_all_chains": 953834
+        },
+        {
+          "name": "Gate Fun",
+          "slug": "gate-fun",
+          "vol_24h": 25.29,
+          "total7d_all_chains": 547.95
+        }
+      ]
+    },
+    {
+      "name": "Fantom",
+      "chainId": 250,
+      "tokenSymbol": "FTM",
+      "gecko_id": "fantom",
+      "is_evm": true,
+      "tvl_usd": 2189351.96,
+      "dex_vol_24h_usd": 4575.18,
+      "vol_to_tvl": 0.0021,
+      "active_dex_count": 21,
+      "top_dexes": [
+        {
+          "name": "Beets DEX",
+          "slug": "beets-dex",
+          "vol_24h": 2195,
+          "total7d_all_chains": 1215946
+        },
+        {
+          "name": "SpiritSwap AMM",
+          "slug": "spiritswap-amm",
+          "vol_24h": 1372,
+          "total7d_all_chains": 10244.59
+        },
+        {
+          "name": "WigoSwap",
+          "slug": "wigoswap",
+          "vol_24h": 470,
+          "total7d_all_chains": 12441
+        },
+        {
+          "name": "SpookySwap V2",
+          "slug": "spookyswap-v2",
+          "vol_24h": 177,
+          "total7d_all_chains": 15841
+        },
+        {
+          "name": "PyreSwap",
+          "slug": "pyreswap",
+          "vol_24h": 128,
+          "total7d_all_chains": 443.39
+        },
+        {
+          "name": "E3",
+          "slug": "e3",
+          "vol_24h": 126,
+          "total7d_all_chains": 71698
+        },
+        {
+          "name": "ProtoFi",
+          "slug": "protofi",
+          "vol_24h": 42.72,
+          "total7d_all_chains": 588.99
+        },
+        {
+          "name": "SpookySwap V3",
+          "slug": "spookyswap-v3",
+          "vol_24h": 30.72,
+          "total7d_all_chains": 10420.21
+        }
+      ]
+    },
+    {
+      "name": "Telos",
+      "chainId": 40,
+      "tokenSymbol": "TLOS",
+      "gecko_id": "telos",
+      "is_evm": true,
+      "tvl_usd": 1810011.93,
+      "dex_vol_24h_usd": 1108.32,
+      "vol_to_tvl": 0.0006,
+      "active_dex_count": 4,
+      "top_dexes": [
+        {
+          "name": "Alcor Exchange",
+          "slug": "alcor-exchange",
+          "vol_24h": 1082,
+          "total7d_all_chains": 1408488
+        },
+        {
+          "name": "Meridian Swap",
+          "slug": "meridian-swap",
+          "vol_24h": 15.78,
+          "total7d_all_chains": 234.84
+        },
+        {
+          "name": "Symmetric",
+          "slug": "symmetric",
+          "vol_24h": 8.6,
+          "total7d_all_chains": 27.45
+        },
+        {
+          "name": "Archly V2",
+          "slug": "archly-v2",
+          "vol_24h": 1.94,
+          "total7d_all_chains": 11.78
+        }
+      ]
+    },
+    {
+      "name": "Abstract",
+      "chainId": 2741,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 1772097.81,
+      "dex_vol_24h_usd": 37705.0,
+      "vol_to_tvl": 0.0213,
+      "active_dex_count": 4,
+      "top_dexes": [
+        {
+          "name": "SakuraSwap CLMM",
+          "slug": "sakuraswap-clmm",
+          "vol_24h": 19605,
+          "total7d_all_chains": 251107
+        },
+        {
+          "name": "Aborean CL",
+          "slug": "aborean-cl",
+          "vol_24h": 11911,
+          "total7d_all_chains": 87810
+        },
+        {
+          "name": "Aborean AMM",
+          "slug": "aborean-amm",
+          "vol_24h": 4946,
+          "total7d_all_chains": 63655
+        },
+        {
+          "name": "SakuraSwap AMM",
+          "slug": "sakuraswap-amm",
+          "vol_24h": 1243,
+          "total7d_all_chains": 17214
+        }
+      ]
+    },
+    {
+      "name": "Metis",
+      "chainId": 1088,
+      "tokenSymbol": "METIS",
+      "gecko_id": "metis-token",
+      "is_evm": true,
+      "tvl_usd": 1446889.35,
+      "dex_vol_24h_usd": 59288.85,
+      "vol_to_tvl": 0.041,
+      "active_dex_count": 7,
+      "top_dexes": [
+        {
+          "name": "NetSwap",
+          "slug": "netswap",
+          "vol_24h": 38888,
+          "total7d_all_chains": 358392
+        },
+        {
+          "name": "Hercules V3",
+          "slug": "hercules-v3",
+          "vol_24h": 12715,
+          "total7d_all_chains": 143380
+        },
+        {
+          "name": "Tethys AMM",
+          "slug": "tethys-amm",
+          "vol_24h": 4998,
+          "total7d_all_chains": 42696
+        },
+        {
+          "name": "Maia CL",
+          "slug": "maia-cl",
+          "vol_24h": 1801,
+          "total7d_all_chains": 17417
+        },
+        {
+          "name": "WAGMI",
+          "slug": "wagmi",
+          "vol_24h": 818,
+          "total7d_all_chains": 51411
+        },
+        {
+          "name": "Hercules V2",
+          "slug": "hercules-v2",
+          "vol_24h": 66,
+          "total7d_all_chains": 1311.88
+        },
+        {
+          "name": "Elk",
+          "slug": "elk",
+          "vol_24h": 2.85,
+          "total7d_all_chains": 9361
+        }
+      ]
+    },
+    {
+      "name": "Boba",
+      "chainId": 288,
+      "tokenSymbol": "BOBA",
+      "gecko_id": "boba-network",
+      "is_evm": true,
+      "tvl_usd": 1439527.09,
+      "dex_vol_24h_usd": 1227.19,
+      "vol_to_tvl": 0.0009,
+      "active_dex_count": 4,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 691,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "OolongSwap",
+          "slug": "oolongswap",
+          "vol_24h": 526,
+          "total7d_all_chains": 15677
+        },
+        {
+          "name": "Gin Finance",
+          "slug": "gin-finance",
+          "vol_24h": 7.77,
+          "total7d_all_chains": 244.29
+        },
+        {
+          "name": "Koyo Finance",
+          "slug": "koyo-finance",
+          "vol_24h": 2.42,
+          "total7d_all_chains": 55.28
+        }
+      ]
+    },
+    {
+      "name": "Filecoin",
+      "chainId": 314,
+      "tokenSymbol": "FIL",
+      "gecko_id": "filecoin",
+      "is_evm": true,
+      "tvl_usd": 1383120.58,
+      "dex_vol_24h_usd": 27304.0,
+      "vol_to_tvl": 0.0197,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 27304,
+          "total7d_all_chains": 11643048113
+        }
+      ]
+    },
+    {
+      "name": "Beam",
+      "chainId": 4337,
+      "tokenSymbol": "BEAM",
+      "gecko_id": "beam-2",
+      "is_evm": true,
+      "tvl_usd": 1345655.79,
+      "dex_vol_24h_usd": 34527.0,
+      "vol_to_tvl": 0.0257,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Beam Swap",
+          "slug": "beam-swap",
+          "vol_24h": 34527,
+          "total7d_all_chains": 865495
+        }
+      ]
+    },
+    {
+      "name": "Dexalot",
+      "chainId": 432204,
+      "tokenSymbol": "ALOT",
+      "gecko_id": "dexalot",
+      "is_evm": true,
+      "tvl_usd": 1257584.87,
+      "dex_vol_24h_usd": 44540110.0,
+      "vol_to_tvl": 35.4172,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Dexalot DEX",
+          "slug": "dexalot-dex",
+          "vol_24h": 44540110,
+          "total7d_all_chains": 647271752
+        }
+      ]
+    },
+    {
+      "name": "Doma",
+      "chainId": 97477,
+      "tokenSymbol": null,
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 1212319.21,
+      "dex_vol_24h_usd": 736023.0,
+      "vol_to_tvl": 0.6071,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Doma DEX V3",
+          "slug": "doma-dex-v3",
+          "vol_24h": 736023,
+          "total7d_all_chains": 3865505
+        }
+      ]
+    },
+    {
+      "name": "ENI",
+      "chainId": 173,
+      "tokenSymbol": "ENI",
+      "gecko_id": null,
+      "is_evm": true,
+      "tvl_usd": 1153594.87,
+      "dex_vol_24h_usd": 54489.99,
+      "vol_to_tvl": 0.0472,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "Dswap",
+          "slug": "dswap",
+          "vol_24h": 54481,
+          "total7d_all_chains": 391208
+        },
+        {
+          "name": "EGAS swap",
+          "slug": "egas-swap",
+          "vol_24h": 8.99,
+          "total7d_all_chains": 10519.98
+        }
+      ]
+    },
+    {
+      "name": "ApeChain",
+      "chainId": 33139,
+      "tokenSymbol": "APE",
+      "gecko_id": "apecoin",
+      "is_evm": true,
+      "tvl_usd": 1067334.28,
+      "dex_vol_24h_usd": 128532.36,
+      "vol_to_tvl": 0.1204,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "Camelot V3",
+          "slug": "camelot-v3",
+          "vol_24h": 128526,
+          "total7d_all_chains": 14715342
+        },
+        {
+          "name": "Camelot V2",
+          "slug": "camelot-v2",
+          "vol_24h": 6.36,
+          "total7d_all_chains": 598727
+        }
+      ]
+    },
+    {
+      "name": "Somnia",
+      "chainId": 5031,
+      "tokenSymbol": "SOMI",
+      "gecko_id": "somnia",
+      "is_evm": true,
+      "tvl_usd": 991435.34,
+      "dex_vol_24h_usd": 182900.0,
+      "vol_to_tvl": 0.1845,
+      "active_dex_count": 5,
+      "top_dexes": [
+        {
+          "name": "Quickswap V4",
+          "slug": "quickswap-v4",
+          "vol_24h": 83197,
+          "total7d_all_chains": 12053914
+        },
+        {
+          "name": "MEV-X Homelander",
+          "slug": "mev-x-homelander",
+          "vol_24h": 80320,
+          "total7d_all_chains": 26290749
+        },
+        {
+          "name": "Somnia Exchange",
+          "slug": "somnia-exchange",
+          "vol_24h": 18273,
+          "total7d_all_chains": 80005
+        },
+        {
+          "name": "Somnex DEX",
+          "slug": "somnex-dex",
+          "vol_24h": 921,
+          "total7d_all_chains": 3649.04
+        },
+        {
+          "name": "Somnex V3",
+          "slug": "somnex-v3",
+          "vol_24h": 189,
+          "total7d_all_chains": 742.16
+        }
+      ]
+    },
+    {
+      "name": "Hemi",
+      "chainId": 43111,
+      "tokenSymbol": "HEMI",
+      "gecko_id": "hemi",
+      "is_evm": true,
+      "tvl_usd": 696216.94,
+      "dex_vol_24h_usd": 100565.0,
+      "vol_to_tvl": 0.1444,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "BrownFi CLAMM",
+          "slug": "brownfi-clamm",
+          "vol_24h": 56203,
+          "total7d_all_chains": 611279
+        },
+        {
+          "name": "SushiSwap V3",
+          "slug": "sushiswap-v3",
+          "vol_24h": 44174,
+          "total7d_all_chains": 157433956
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 188,
+          "total7d_all_chains": 11643048113
+        }
+      ]
+    },
+    {
+      "name": "Peaq",
+      "chainId": 3338,
+      "tokenSymbol": "PEAQ",
+      "gecko_id": "peaq-2",
+      "is_evm": true,
+      "tvl_usd": 373362.43,
+      "dex_vol_24h_usd": 125523.0,
+      "vol_to_tvl": 0.3362,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "MachineX CL",
+          "slug": "machinex-cl",
+          "vol_24h": 123940,
+          "total7d_all_chains": 374817
+        },
+        {
+          "name": "MachineX Legacy",
+          "slug": "machinex-legacy",
+          "vol_24h": 1583,
+          "total7d_all_chains": 23215
+        }
+      ]
+    },
+    {
+      "name": "Optimism",
+      "chainId": 10,
+      "tokenSymbol": "OP",
+      "gecko_id": "optimism",
+      "is_evm": true,
+      "tvl_usd": 0.0,
+      "dex_vol_24h_usd": 14248655.24,
+      "vol_to_tvl": null,
+      "active_dex_count": 25,
+      "top_dexes": [
+        {
+          "name": "EtherFi Cash Liquid",
+          "slug": "etherfi-cash-liquid",
+          "vol_24h": 5064918,
+          "total7d_all_chains": 36937882
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 4060086,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 2355481,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "WOOFi Swap",
+          "slug": "woofi-swap",
+          "vol_24h": 1748770,
+          "total7d_all_chains": 157159122
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 268649,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Solidly V3",
+          "slug": "solidly-v3",
+          "vol_24h": 167630,
+          "total7d_all_chains": 17570034
+        },
+        {
+          "name": "Velodrome V3",
+          "slug": "velodrome-v3",
+          "vol_24h": 150857,
+          "total7d_all_chains": 5340627
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 115725,
+          "total7d_all_chains": 2109024962
+        }
+      ]
+    }
+  ],
+  "unmatched_dex_chains_gt500k": [
+    {
+      "dex_chain_key": "off_chain",
+      "dex_vol_24h_usd": 698025710.0,
+      "active_dex_count": 9,
+      "top_dexes": [
+        {
+          "name": "Kalshi",
+          "slug": "kalshi",
+          "vol_24h": 598641167,
+          "total7d_all_chains": 4824803878
+        },
+        {
+          "name": "Polymarket US",
+          "slug": "polymarket-us",
+          "vol_24h": 88805123,
+          "total7d_all_chains": 802574214
+        },
+        {
+          "name": "OmenX",
+          "slug": "omenx",
+          "vol_24h": 4781769,
+          "total7d_all_chains": 88353254
+        },
+        {
+          "name": "Aster Spot",
+          "slug": "aster-spot",
+          "vol_24h": 3141190,
+          "total7d_all_chains": 109623339
+        },
+        {
+          "name": "MagicMarkets",
+          "slug": "magicmarkets",
+          "vol_24h": 1653463,
+          "total7d_all_chains": 18950846
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "robinhood",
+      "dex_vol_24h_usd": 282691827.59,
+      "active_dex_count": 73,
+      "top_dexes": [
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 113206037,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 67445433,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Aero Slipstream",
+          "slug": "aero-slipstream",
+          "vol_24h": 42651878,
+          "total7d_all_chains": 6112507537
+        },
+        {
+          "name": "Metric V1",
+          "slug": "metric-v1",
+          "vol_24h": 18640849,
+          "total7d_all_chains": 2460961667
+        },
+        {
+          "name": "0x",
+          "slug": "0x",
+          "vol_24h": 8529902,
+          "total7d_all_chains": 228594879
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "spark",
+      "dex_vol_24h_usd": 273315595.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Flashnet",
+          "slug": "flashnet",
+          "vol_24h": 273315595,
+          "total7d_all_chains": 1610886454
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "hyperliquid",
+      "dex_vol_24h_usd": 254676066.9,
+      "active_dex_count": 72,
+      "top_dexes": [
+        {
+          "name": "Hyperliquid Spot Orderbook",
+          "slug": "hyperliquid-spot-orderbook",
+          "vol_24h": 96370934,
+          "total7d_all_chains": 2562086145
+        },
+        {
+          "name": "Project X",
+          "slug": "project-x",
+          "vol_24h": 54471854,
+          "total7d_all_chains": 890233822
+        },
+        {
+          "name": "Unit",
+          "slug": "unit",
+          "vol_24h": 52126908,
+          "total7d_all_chains": 1479579168
+        },
+        {
+          "name": "Outcome.xyz Outcome",
+          "slug": "outcome.xyz-outcome",
+          "vol_24h": 14597441,
+          "total7d_all_chains": 99392020
+        },
+        {
+          "name": "Hyperliquid Outcomes",
+          "slug": "hyperliquid-outcomes",
+          "vol_24h": 8354514,
+          "total7d_all_chains": 58186476
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "avax",
+      "dex_vol_24h_usd": 44573058.06,
+      "active_dex_count": 50,
+      "top_dexes": [
+        {
+          "name": "Pharaoh V3",
+          "slug": "pharaoh-v3",
+          "vol_24h": 23907334,
+          "total7d_all_chains": 224670230
+        },
+        {
+          "name": "Pharaoh DLMM",
+          "slug": "pharaoh-dlmm",
+          "vol_24h": 8595055,
+          "total7d_all_chains": 88675855
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 3850094,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Blackhole CLMM",
+          "slug": "blackhole-clmm",
+          "vol_24h": 2557523,
+          "total7d_all_chains": 27489907
+        },
+        {
+          "name": "WOOFi Swap",
+          "slug": "woofi-swap",
+          "vol_24h": 1850692,
+          "total7d_all_chains": 157159122
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "xlayer",
+      "dex_vol_24h_usd": 21308836.0,
+      "active_dex_count": 18,
+      "top_dexes": [
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 16611462,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Uniswap V4",
+          "slug": "uniswap-v4",
+          "vol_24h": 3668619,
+          "total7d_all_chains": 9076071684
+        },
+        {
+          "name": "Kaliber",
+          "slug": "kaliber",
+          "vol_24h": 558375,
+          "total7d_all_chains": 6992238
+        },
+        {
+          "name": "WOOFi Swap",
+          "slug": "woofi-swap",
+          "vol_24h": 275424,
+          "total7d_all_chains": 157159122
+        },
+        {
+          "name": "PotatoSwap V2",
+          "slug": "potatoswap-v2",
+          "vol_24h": 70308,
+          "total7d_all_chains": 1258427
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "anubi",
+      "dex_vol_24h_usd": 11560822.0,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "RocketSwap Anubis V2",
+          "slug": "rocketswap-anubis-v2",
+          "vol_24h": 11248042,
+          "total7d_all_chains": 77828138
+        },
+        {
+          "name": "Rocketswap Anubis V3",
+          "slug": "rocketswap-anubis-v3",
+          "vol_24h": 245848,
+          "total7d_all_chains": 965330
+        },
+        {
+          "name": "Quickswap V4",
+          "slug": "quickswap-v4",
+          "vol_24h": 66932,
+          "total7d_all_chains": 12053914
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "edgex",
+      "dex_vol_24h_usd": 11545996.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "edgeX Spot",
+          "slug": "edgex-spot",
+          "vol_24h": 11545996,
+          "total7d_all_chains": 203694936
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "xdai",
+      "dex_vol_24h_usd": 6195402.0,
+      "active_dex_count": 13,
+      "top_dexes": [
+        {
+          "name": "Balancer V2",
+          "slug": "balancer-v2",
+          "vol_24h": 4067008,
+          "total7d_all_chains": 16098715
+        },
+        {
+          "name": "Curve DEX",
+          "slug": "curve-dex",
+          "vol_24h": 1350922,
+          "total7d_all_chains": 2109024962
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 496523,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "Swapr V3",
+          "slug": "swapr-v3",
+          "vol_24h": 125009,
+          "total7d_all_chains": 1383648
+        },
+        {
+          "name": "Gnosis Pay",
+          "slug": "gnosis-pay",
+          "vol_24h": 88799,
+          "total7d_all_chains": 732508
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "ripple",
+      "dex_vol_24h_usd": 5390577.0,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "XRPL DEX",
+          "slug": "xrpl-dex",
+          "vol_24h": 5379051,
+          "total7d_all_chains": 46570057
+        },
+        {
+          "name": "Sologenic",
+          "slug": "sologenic",
+          "vol_24h": 10523,
+          "total7d_all_chains": 26441
+        },
+        {
+          "name": "Yellow Onchain",
+          "slug": "yellow-onchain",
+          "vol_24h": 1003,
+          "total7d_all_chains": 13574
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "sxr",
+      "dex_vol_24h_usd": 4540975.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "SX Bet V3",
+          "slug": "sx-bet-v3",
+          "vol_24h": 4540975,
+          "total7d_all_chains": 27946356
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "zklighter",
+      "dex_vol_24h_usd": 3869579.0,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "Lighter Spot",
+          "slug": "lighter-spot",
+          "vol_24h": 3869197,
+          "total7d_all_chains": 49196334
+        },
+        {
+          "name": "Sparkling Lighter Predict",
+          "slug": "sparkling-lighter-predict",
+          "vol_24h": 382,
+          "total7d_all_chains": 3115
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "pulse",
+      "dex_vol_24h_usd": 1597291.0,
+      "active_dex_count": 9,
+      "top_dexes": [
+        {
+          "name": "PulseX V2",
+          "slug": "pulsex-v2",
+          "vol_24h": 669698,
+          "total7d_all_chains": 5161562
+        },
+        {
+          "name": "PulseX V1",
+          "slug": "pulsex-v1",
+          "vol_24h": 615955,
+          "total7d_all_chains": 6727729
+        },
+        {
+          "name": "Liberty Swap",
+          "slug": "liberty-swap",
+          "vol_24h": 150542,
+          "total7d_all_chains": 1283720
+        },
+        {
+          "name": "PulseX StableSwap",
+          "slug": "pulsex-stableswap",
+          "vol_24h": 86835,
+          "total7d_all_chains": 921293
+        },
+        {
+          "name": "SwitchX",
+          "slug": "switchx",
+          "vol_24h": 37702,
+          "total7d_all_chains": 420790
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "proton",
+      "dex_vol_24h_usd": 1557185.0,
+      "active_dex_count": 3,
+      "top_dexes": [
+        {
+          "name": "MetalX Dex",
+          "slug": "metalx-dex",
+          "vol_24h": 1456799,
+          "total7d_all_chains": 11899954
+        },
+        {
+          "name": "Alcor Exchange",
+          "slug": "alcor-exchange",
+          "vol_24h": 100056,
+          "total7d_all_chains": 1408488
+        },
+        {
+          "name": "SimpleDEX",
+          "slug": "simpledex",
+          "vol_24h": 330,
+          "total7d_all_chains": 6796
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "somnia_tokyo",
+      "dex_vol_24h_usd": 1528426.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "SomniaX Spot",
+          "slug": "somniax-spot",
+          "vol_24h": 1528426,
+          "total7d_all_chains": 31900982
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "hydradx",
+      "dex_vol_24h_usd": 1252080.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "Hydration DEX",
+          "slug": "hydration-dex",
+          "vol_24h": 1252080,
+          "total7d_all_chains": 17270401
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "bot",
+      "dex_vol_24h_usd": 1205710.0,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "BDEX V3",
+          "slug": "bdex-v3",
+          "vol_24h": 1177195,
+          "total7d_all_chains": 8938433
+        },
+        {
+          "name": "BDEX V2",
+          "slug": "bdex-v2",
+          "vol_24h": 28515,
+          "total7d_all_chains": 276806
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "era",
+      "dex_vol_24h_usd": 674876.75,
+      "active_dex_count": 15,
+      "top_dexes": [
+        {
+          "name": "SyncSwap",
+          "slug": "syncswap",
+          "vol_24h": 482479,
+          "total7d_all_chains": 6962067
+        },
+        {
+          "name": "Uniswap V3",
+          "slug": "uniswap-v3",
+          "vol_24h": 64158,
+          "total7d_all_chains": 11643048113
+        },
+        {
+          "name": "PancakeSwap AMM V3",
+          "slug": "pancakeswap-amm-v3",
+          "vol_24h": 41742,
+          "total7d_all_chains": 4741574327
+        },
+        {
+          "name": "zkSwap V2",
+          "slug": "zkswap-v2",
+          "vol_24h": 26490,
+          "total7d_all_chains": 243312
+        },
+        {
+          "name": "SpaceFi zkSync",
+          "slug": "spacefi-zksync",
+          "vol_24h": 20228,
+          "total7d_all_chains": 379681
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "fuel",
+      "dex_vol_24h_usd": 660498.0,
+      "active_dex_count": 2,
+      "top_dexes": [
+        {
+          "name": "O2 Exchange",
+          "slug": "o2-exchange",
+          "vol_24h": 646087,
+          "total7d_all_chains": 4379526
+        },
+        {
+          "name": "Reactor DEX",
+          "slug": "reactor-dex",
+          "vol_24h": 14411,
+          "total7d_all_chains": 233036
+        }
+      ]
+    },
+    {
+      "dex_chain_key": "valuechain",
+      "dex_vol_24h_usd": 527704.0,
+      "active_dex_count": 1,
+      "top_dexes": [
+        {
+          "name": "SoDEX Spot",
+          "slug": "sodex-spot",
+          "vol_24h": 527704,
+          "total7d_all_chains": 5722726
+        }
+      ]
+    }
+  ]
+}

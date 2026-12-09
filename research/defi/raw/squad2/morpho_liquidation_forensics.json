@@ -1,0 +1,4836 @@
+{
+  "timestamp_utc": "2026-12-09T11:14:54Z",
+  "endpoint": "https://blue-api.morpho.org/graphql",
+  "window_days": 60,
+  "since_timestamp": 1791630894,
+  "chain_raw_totals": {
+    "Ethereum (1)": {
+      "total_60d": 1896,
+      "fetched": 1896
+    },
+    "Base (8453)": {
+      "total_60d": 44926,
+      "fetched": 499
+    },
+    "Katana (747474)": {
+      "total_60d": 324,
+      "fetched": 324
+    },
+    "HyperEVM (999)": {
+      "total_60d": 369,
+      "fetched": 369
+    },
+    "Arbitrum One (42161)": {
+      "total_60d": 237,
+      "fetched": 237
+    },
+    "Polygon (137)": {
+      "total_60d": 278,
+      "fetched": 278
+    },
+    "Unichain (130)": {
+      "total_60d": 27,
+      "fetched": 27
+    },
+    "OP Mainnet (10)": {
+      "total_60d": 63,
+      "fetched": 63
+    },
+    "World Chain (480)": {
+      "total_60d": 9580,
+      "fetched": 492
+    },
+    "Monad (143)": {
+      "total_60d": 348,
+      "fetched": 348
+    },
+    "Stable (988)": {
+      "total_60d": 0,
+      "fetched": 0
+    },
+    "Tempo Mainnet (4217)": {
+      "total_60d": 6,
+      "fetched": 6
+    },
+    "Robinhood Chain (4663)": {
+      "total_60d": 317,
+      "fetched": 317
+    },
+    "Arc (5042)": {
+      "total_60d": 165,
+      "fetched": 165
+    },
+    "X Layer (196)": {
+      "total_60d": 9,
+      "fetched": 9
+    },
+    "Alpen (29032)": {
+      "total_60d": 0,
+      "fetched": 0
+    }
+  },
+  "listed_parsed_count": 3648,
+  "by_chain": {
+    "Ethereum (1)": {
+      "count": 1591,
+      "count_gte500": 1269,
+      "repaid_usd": 82746180.6,
+      "est_bonus_usd": 4452629.79,
+      "bad_debt_usd": 3.99,
+      "competition_gte500": {
+        "unique": 153,
+        "top1_share": 0.158,
+        "top3_share": 0.323,
+        "hhi": 0.053
+      }
+    },
+    "Base (8453)": {
+      "count": 486,
+      "count_gte500": 264,
+      "repaid_usd": 7763212.41,
+      "est_bonus_usd": 344732.44,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 53,
+        "top1_share": 0.186,
+        "top3_share": 0.36,
+        "hhi": 0.068
+      }
+    },
+    "Katana (747474)": {
+      "count": 311,
+      "count_gte500": 68,
+      "repaid_usd": 353943.49,
+      "est_bonus_usd": 16892.39,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 9,
+        "top1_share": 0.868,
+        "top3_share": 0.912,
+        "hhi": 0.755
+      }
+    },
+    "HyperEVM (999)": {
+      "count": 265,
+      "count_gte500": 126,
+      "repaid_usd": 5629513.11,
+      "est_bonus_usd": 530567.3,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 36,
+        "top1_share": 0.111,
+        "top3_share": 0.254,
+        "hhi": 0.049
+      }
+    },
+    "Arbitrum One (42161)": {
+      "count": 168,
+      "count_gte500": 69,
+      "repaid_usd": 549431.37,
+      "est_bonus_usd": 24099.49,
+      "bad_debt_usd": 4825.09,
+      "competition_gte500": {
+        "unique": 16,
+        "top1_share": 0.319,
+        "top3_share": 0.58,
+        "hhi": 0.156
+      }
+    },
+    "Polygon (137)": {
+      "count": 136,
+      "count_gte500": 40,
+      "repaid_usd": 86712.64,
+      "est_bonus_usd": 3815.27,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 11,
+        "top1_share": 0.2,
+        "top3_share": 0.5,
+        "hhi": 0.13
+      }
+    },
+    "Unichain (130)": {
+      "count": 8,
+      "count_gte500": 5,
+      "repaid_usd": 20269.55,
+      "est_bonus_usd": 280.66,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 4,
+        "top1_share": 0.4,
+        "top3_share": 0.8,
+        "hhi": 0.28
+      }
+    },
+    "OP Mainnet (10)": {
+      "count": 63,
+      "count_gte500": 23,
+      "repaid_usd": 65449.04,
+      "est_bonus_usd": 2869.35,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 3,
+        "top1_share": 0.739,
+        "top3_share": 1.0,
+        "hhi": 0.584
+      }
+    },
+    "Monad (143)": {
+      "count": 342,
+      "count_gte500": 15,
+      "repaid_usd": 53237.08,
+      "est_bonus_usd": 2824.15,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 12,
+        "top1_share": 0.2,
+        "top3_share": 0.4,
+        "hhi": 0.102
+      }
+    },
+    "Tempo Mainnet (4217)": {
+      "count": 6,
+      "count_gte500": 3,
+      "repaid_usd": 2547.89,
+      "est_bonus_usd": 135.75,
+      "bad_debt_usd": 0.11,
+      "competition_gte500": {
+        "unique": 2,
+        "top1_share": 0.667,
+        "top3_share": 1.0,
+        "hhi": 0.556
+      }
+    },
+    "Robinhood Chain (4663)": {
+      "count": 98,
+      "count_gte500": 8,
+      "repaid_usd": 288180.73,
+      "est_bonus_usd": 9249.59,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 3,
+        "top1_share": 0.625,
+        "top3_share": 1.0,
+        "hhi": 0.469
+      }
+    },
+    "Arc (5042)": {
+      "count": 165,
+      "count_gte500": 126,
+      "repaid_usd": 4916263.66,
+      "est_bonus_usd": 215535.47,
+      "bad_debt_usd": 0.01,
+      "competition_gte500": {
+        "unique": 25,
+        "top1_share": 0.175,
+        "top3_share": 0.484,
+        "hhi": 0.097
+      }
+    },
+    "X Layer (196)": {
+      "count": 9,
+      "count_gte500": 1,
+      "repaid_usd": 3023.02,
+      "est_bonus_usd": 381.56,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 1,
+        "top1_share": 1.0,
+        "top3_share": 1.0,
+        "hhi": 1.0
+      }
+    }
+  },
+  "by_category": {
+    "vanilla_major": {
+      "count": 2191,
+      "count_gte500": 999,
+      "repaid_usd": 78222231.52,
+      "est_bonus_usd": 3502716.3,
+      "bad_debt_usd": 4825.25,
+      "competition_gte500": {
+        "unique": 206,
+        "top1_share": 0.077,
+        "top3_share": 0.182,
+        "hhi": 0.023
+      }
+    },
+    "pendle_pt": {
+      "count": 22,
+      "count_gte500": 8,
+      "repaid_usd": 63474.72,
+      "est_bonus_usd": 2372.33,
+      "bad_debt_usd": 3.87,
+      "competition_gte500": {
+        "unique": 8,
+        "top1_share": 0.125,
+        "top3_share": 0.375,
+        "hhi": 0.125
+      }
+    },
+    "alt_gov_niche": {
+      "count": 945,
+      "count_gte500": 763,
+      "repaid_usd": 12397638.07,
+      "est_bonus_usd": 1394778.14,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 88,
+        "top1_share": 0.263,
+        "top3_share": 0.536,
+        "hhi": 0.115
+      }
+    },
+    "rwa_credit_niche": {
+      "count": 71,
+      "count_gte500": 16,
+      "repaid_usd": 87324.64,
+      "est_bonus_usd": 7916.45,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 12,
+        "top1_share": 0.125,
+        "top3_share": 0.375,
+        "hhi": 0.094
+      }
+    },
+    "erc4626_yield_vault": {
+      "count": 77,
+      "count_gte500": 27,
+      "repaid_usd": 1202668.87,
+      "est_bonus_usd": 49954.6,
+      "bad_debt_usd": 0.05,
+      "competition_gte500": {
+        "unique": 22,
+        "top1_share": 0.074,
+        "top3_share": 0.222,
+        "hhi": 0.051
+      }
+    },
+    "lrt_lst": {
+      "count": 341,
+      "count_gte500": 204,
+      "repaid_usd": 10504540.59,
+      "est_bonus_usd": 646269.0,
+      "bad_debt_usd": 0.03,
+      "competition_gte500": {
+        "unique": 63,
+        "top1_share": 0.108,
+        "top3_share": 0.304,
+        "hhi": 0.049
+      }
+    },
+    "lp_token": {
+      "count": 1,
+      "count_gte500": 0,
+      "repaid_usd": 86.18,
+      "est_bonus_usd": 6.39,
+      "bad_debt_usd": 0.0,
+      "competition_gte500": {
+        "unique": 0,
+        "top1_share": 0.0,
+        "top3_share": 0.0,
+        "hhi": 0.0
+      }
+    }
+  },
+  "top_markets_100": [
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x3a85e619751152991742810df6ec69ce473daef99e28a64ab2340d7b7ccfee49",
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 154,
+      "count_gte500": 130,
+      "repaid_usd": 22134725.66,
+      "est_bonus_usd": 970416.16,
+      "bad_debt_usd": 0.04,
+      "unique_liquidators": 38,
+      "top1_share": 0.238,
+      "top3_share": 0.438,
+      "hhi": 0.091,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          31
+        ],
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          17
+        ],
+        [
+          "0x2ae6a0609bd5eee96806e80cd13daec3ade7aa3c",
+          9
+        ]
+      ],
+      "sample_txs": [
+        "0x887eebfd2dc75f99ae490cfb6c0baf18a4458eee50a0bb944d184bd04b4e7540",
+        "0x310d26257d6a71b4a0d1d86c217a7cb139abf231893c58ad3cfa6866f939581a",
+        "0x8ca681986ee45af2e7870ad477a358a1c02d4accaed39bba6287dac83dc4e97e"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xa921ef34e2fc7a27ccc50ae7e4b154e16c9799d3387076c421423ef52ac4df99",
+      "pair": "WBTC/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 104,
+      "count_gte500": 81,
+      "repaid_usd": 16369011.85,
+      "est_bonus_usd": 717639.41,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 33,
+      "top1_share": 0.185,
+      "top3_share": 0.407,
+      "hhi": 0.079,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          15
+        ],
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          13
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          5
+        ]
+      ],
+      "sample_txs": [
+        "0x85dfdd68b23c6451e4d8ca6336f493bf91db65c56a088499434faa7ae4d6ecbc",
+        "0xa10c694bd9b5c3f1bbe70ab6c048a07fd69ff1274090d69cb50530b58355bf33",
+        "0xcb1fd3c5472e2b5fd9a0e45f09b90daa6c9f40d39fdf5ca99f0e23059ac1e01a"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x64d65c9a2d91c36d56fbc42d69e979335320169b3df63bf92789e2c8883fcc64",
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 118,
+      "count_gte500": 82,
+      "repaid_usd": 11456173.37,
+      "est_bonus_usd": 502253.88,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 29,
+      "top1_share": 0.183,
+      "top3_share": 0.39,
+      "hhi": 0.076,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          15
+        ],
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          10
+        ],
+        [
+          "0x0c7e456d79daf167bf6019929fe42f9f7f9850da",
+          7
+        ]
+      ],
+      "sample_txs": [
+        "0xc0c19edbb984bbd90cc6b3d982cc1b3e829eb42e8709f42d96b21bff7606fc4c",
+        "0x0291a91faa32e633bf546f5403d25d62061f66de3988305cf1db8540f2c9b4f1",
+        "0x09d9761fd615ca3f07291cef9d8019f3f942b1266507a0fadf86f99f4b40e7f0"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x24852d8d7464402ddcd717415e009d42bf7427d6a8893487f83c75ee0f4a0ea6",
+      "pair": "dCOMP/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 1267.61,
+      "count": 618,
+      "count_gte500": 616,
+      "repaid_usd": 9826272.92,
+      "est_bonus_usd": 1245583.8,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 25,
+      "top1_share": 0.326,
+      "top3_share": 0.661,
+      "hhi": 0.174,
+      "top_liquidators": [
+        [
+          "0x0000000000be226afde21672a5e4adc45692e69d",
+          201
+        ],
+        [
+          "0x559cedf006cd7753bdc6fcc674611c458c92ce4a",
+          115
+        ],
+        [
+          "0x00000f91109c4d0007e90000d9facad5298a0cac",
+          91
+        ]
+      ],
+      "sample_txs": [
+        "0x8f91123761b2c69c298baee31128416f74c70806be6133d80ae32df28c4271a3",
+        "0x68b2b5e333d17ada3b587de0799311c87f8263231aa843bab09343ffeea95076",
+        "0xc56c40eacd4082d0b916c299ee649ae21763e7498b8259eca430655cc4aa90d3"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xe7e9694b754c4d4f7e21faf7223f6fa71abaeb10296a4c43a54a7977149687d2",
+      "pair": "wstETH/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 49,
+      "count_gte500": 38,
+      "repaid_usd": 7868136.25,
+      "est_bonus_usd": 344949.6,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 22,
+      "top1_share": 0.158,
+      "top3_share": 0.316,
+      "hhi": 0.068,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          6
+        ],
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          3
+        ],
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          3
+        ]
+      ],
+      "sample_txs": [
+        "0xe6c36911cbb41698a5e65b143650205cb4ea9e3b0b93e8224599f6fc5f09b13f",
+        "0x61ff497c9e10b4c0982ef6a359c80addc939cefaab5bc18f3abb4f9ed2f4ca47",
+        "0x041240cf0f563e3e4adb81f5277c46aeb8160bce01a98b19ab27545994dd4007"
+      ]
+    },
+    {
+      "chain": "Base",
+      "chain_id": 8453,
+      "market_id": "0x9103c3b4e834476c9a62ea009ba2c884ee42e94e6e314a26f04d312434191836",
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 426,
+      "count_gte500": 259,
+      "repaid_usd": 7672376.29,
+      "est_bonus_usd": 336367.24,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 50,
+      "top1_share": 0.189,
+      "top3_share": 0.367,
+      "hhi": 0.071,
+      "top_liquidators": [
+        [
+          "0x79f630cc1f3b0c686913920b39c559a5d89229ba",
+          49
+        ],
+        [
+          "0xa49ef0336dcac09037a7c15bfa71a4759ac20de6",
+          27
+        ],
+        [
+          "0xc9e474622f7350d3df8e3ee2fa7722c8a677a7d1",
+          19
+        ]
+      ],
+      "sample_txs": [
+        "0xbad45ceadf6c22802700886ef47fad7c21cfc4a2f302cd8fd99acfaf5039af9f",
+        "0x98fc41f3fcb31af749ec21d91f27a4c615d776faa37418d0a90cbb1f487ecf80",
+        "0x4aba5aeb7e421ef02ebcc9a85036b76ba2d8842ff11f314e55b184f821d12bfa"
+      ]
+    },
+    {
+      "chain": "Arc",
+      "chain_id": 5042,
+      "market_id": "0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d",
+      "pair": "cirBTC/USDC",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 154,
+      "count_gte500": 122,
+      "repaid_usd": 4712732.91,
+      "est_bonus_usd": 206612.42,
+      "bad_debt_usd": 0.01,
+      "unique_liquidators": 25,
+      "top1_share": 0.18,
+      "top3_share": 0.484,
+      "hhi": 0.098,
+      "top_liquidators": [
+        [
+          "0x8f33bea7cb5360c1fb431b9dd112cf4bb772becc",
+          22
+        ],
+        [
+          "0xdb5c3d2638d8cf2d3e3c8542260cd32d818e6511",
+          21
+        ],
+        [
+          "0xa643ef7896f4a952fb40fc69ad2cd16035b93c70",
+          16
+        ]
+      ],
+      "sample_txs": [
+        "0x2fc434d65eade7b37f31e11a7a70a201c0ed68f7dc43788763c9f30bcfd6f98f",
+        "0x69b86accfc6bddf79ae591cf2ea9cc9e75642041dd34addaeff8beb586e15b2d",
+        "0x7c599e4ffd5db1e3619f7233ac268005343b6078c91a6c8c588148946b9bec2d"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xb323495f7e4148be5643a4ea4a8221eef163e4bccfdedc2a6f4696baacbc86cc",
+      "pair": "wstETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 39,
+      "count_gte500": 30,
+      "repaid_usd": 2567472.94,
+      "est_bonus_usd": 112561.44,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 17,
+      "top1_share": 0.2,
+      "top3_share": 0.433,
+      "hhi": 0.098,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          6
+        ],
+        [
+          "0x353a4c40d01c8b997fd803ae2b0a4843cf45209b",
+          5
+        ],
+        [
+          "0xfa653acca123c3d4af1f5f24daf8cf57de963beb",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x3e4bc1acddc6c9995b321c4dbeda85fb347e5430fff4e0b6028de74a0f59ee69",
+        "0x348f88a0784db9df950fc83cddec32f1fb0cff3416e4eddf0873dc5dcbd2f7c6",
+        "0xe231a5ba0b152dddba2a06c5d5a3ab34a6f5b6b2665e19884b6aa74d779ae6b8"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x96c47d3797394dd25e33f814216793a89d2e6edcc54d1dac3ab4c2b2d82a73b9",
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "lif_bps": 741.14,
+      "count": 48,
+      "count_gte500": 21,
+      "repaid_usd": 1900537.28,
+      "est_bonus_usd": 140856.18,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 14,
+      "top1_share": 0.19,
+      "top3_share": 0.429,
+      "hhi": 0.098,
+      "top_liquidators": [
+        [
+          "0x0a9657cbad1b8534289a9086c4ffc2949edff3b4",
+          4
+        ],
+        [
+          "0x421a13ba7830cd78324857866ad6c49fad1e4424",
+          3
+        ],
+        [
+          "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x832a52f7453677c6af43a81c9319d15ef340a5c5b4b4b5d68116a9b2e6c9c9de",
+        "0x594ebb34a9aca2e7497fbd1d91b2100cbb4aaa5f742346933115d4b93f0ef480",
+        "0xce0b035f4afdba9aa6bcdf102b4f26152aac848221f43fb5aafbfa1f49de2e52"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xb7a75cabc2e8eadd0bc661340a9e359d9828bed6d5cbbcd64188bca8c01e399e",
+      "pair": "WBTC/EURCV",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 25,
+      "count_gte500": 21,
+      "repaid_usd": 1519710.16,
+      "est_bonus_usd": 66626.14,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 12,
+      "top1_share": 0.143,
+      "top3_share": 0.429,
+      "hhi": 0.102,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          3
+        ],
+        [
+          "0xfe6e8f41f37e5ae914e830637260d4f222cb91b4",
+          3
+        ],
+        [
+          "0xb82aac6aecc9a8edf12345a3b1ec874575da97d4",
+          3
+        ]
+      ],
+      "sample_txs": [
+        "0x65163745c9b62dec8ae1520d52f7d2ea0ce95f29b8fd1b6008cdbbb306fb0430",
+        "0x7139c6bd0bfb008e08f54f0ddfd2152b9a27dd1c2b7913efb090a20feb51218e",
+        "0xbdaddd0a8ae496bd18db29243eb5fc282fb3fe4b57157e81c50a283e6ec949a1"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976",
+      "pair": "kHYPE/USD\u20ae0",
+      "category": "lrt_lst",
+      "lif_bps": 1267.61,
+      "count": 4,
+      "count_gte500": 4,
+      "repaid_usd": 1138874.18,
+      "est_bonus_usd": 144364.33,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.75,
+      "top3_share": 1.0,
+      "hhi": 0.625,
+      "top_liquidators": [
+        [
+          "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+          3
+        ],
+        [
+          "0xdda28b6abf4713a76438637c8018340e9fe29473",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7161df3b4146b572e435dbe331591c9b2d89a4f53b50e0e396a9934ebfc9bede",
+        "0xd47d3df91eb3ca24014d9a7331badf00c51dad7cb733751b1e83697b532023c8",
+        "0x6497ef6d73859aa20423a2145dc914a033993cf132accfbeec5e9b1c220b699b"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0xd7d38220652d19c87099c3b23de9a70a1893620a050c635d1a94bd947c9c59a8",
+      "pair": "WHYPE/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 741.14,
+      "count": 33,
+      "count_gte500": 20,
+      "repaid_usd": 888705.01,
+      "est_bonus_usd": 65865.36,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 11,
+      "top1_share": 0.3,
+      "top3_share": 0.6,
+      "hhi": 0.155,
+      "top_liquidators": [
+        [
+          "0x0a9657cbad1b8534289a9086c4ffc2949edff3b4",
+          6
+        ],
+        [
+          "0xc93dff93d51c0dcadcf9203ea8319538cda23531",
+          3
+        ],
+        [
+          "0x429b6057c76da68c7d6e6143dad7fb1dfa992ec9",
+          3
+        ]
+      ],
+      "sample_txs": [
+        "0x468ea9890aae574cf3632edcd7298822ee82713d30866740906ecbd1e1a77d42",
+        "0x56816ae153afb57829d4cace57179a636b3de4854d94d94c3c5427d5ebf7e6d7",
+        "0x2ca559922a6f0579862ba45a4bdf3f3335ac279fb5619ed2ec650c871cda406b"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xbf02d6c6852fa0b8247d5514d0c91e6c1fbde9a168ac3fd2033028b5ee5ce6d0",
+      "pair": "LBTC/USDC",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 11,
+      "count_gte500": 9,
+      "repaid_usd": 843139.48,
+      "est_bonus_usd": 36964.35,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 8,
+      "top1_share": 0.222,
+      "top3_share": 0.444,
+      "hhi": 0.136,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          2
+        ],
+        [
+          "0x3884cf9171f53f3cb29bbca1594af8a0efd5567e",
+          1
+        ],
+        [
+          "0xb34c6bc45be752878dae4ab4e85507763a823fc6",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x1036520454c99905648244c609aff0785c2322cc9e019b21465f755474ef1dd4",
+        "0xb1286df424a58064176008a7cca4c359f8a8354bebd25c16987c5be3b102a938",
+        "0x7b92f106e99d25deab277daf89ad1d8cfc129ba16a1a1287c0356b5793365fa2"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x15bb2a6af0c909eed19fb1f2ceeead34ecbdcba626de752c6b09389ee14eec32",
+      "pair": "kBTC/RLUSD",
+      "category": "alt_gov_niche",
+      "lif_bps": 438.41,
+      "count": 8,
+      "count_gte500": 7,
+      "repaid_usd": 796214.3,
+      "est_bonus_usd": 34907.09,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.429,
+      "top3_share": 0.857,
+      "hhi": 0.306,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          3
+        ],
+        [
+          "0xfe6e8f41f37e5ae914e830637260d4f222cb91b4",
+          2
+        ],
+        [
+          "0xb34c6bc45be752878dae4ab4e85507763a823fc6",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x887eebfd2dc75f99ae490cfb6c0baf18a4458eee50a0bb944d184bd04b4e7540",
+        "0x7a31f1b872c22a016df0bc52b1e5d94f5e502b220c9939e414292219cdf3b018",
+        "0x0cad1a0c8a5d093149d6eb45c05f7d3837f92578f52f767005fa5918cc6f20d3"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xa128dddc761075df9a9a60689f3a41a989b245aad506352c509c0c3a76a9ec6b",
+      "pair": "WBTC/RLUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 11,
+      "count_gte500": 9,
+      "repaid_usd": 785455.95,
+      "est_bonus_usd": 34435.44,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 7,
+      "top1_share": 0.222,
+      "top3_share": 0.556,
+      "hhi": 0.16,
+      "top_liquidators": [
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          2
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          2
+        ],
+        [
+          "0xad213ae0b710c7bc6c915984d91bad008b2d3221",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x0b06ee6873133768e182a94f7539eb67554328ec5a300ee8c284a5d40a68995e",
+        "0xd6987f631c5be2a956c030a1dcc76459a8d334543fe549eb129153258506a4b6",
+        "0x547682dc786ab59061a0c596d2c9efda84715b185a20fa52cd8fa2215cb506a7"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0xd13b1bad542045a8dc729fa0ffcc4f538b9771592c2666e1f09667dcf85804fc",
+      "pair": "WHYPE/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 1267.61,
+      "count": 10,
+      "count_gte500": 5,
+      "repaid_usd": 652870.78,
+      "est_bonus_usd": 82758.27,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 5,
+      "top1_share": 0.2,
+      "top3_share": 0.6,
+      "hhi": 0.2,
+      "top_liquidators": [
+        [
+          "0x0db1ebf99f9ba28d6e6e0a992ecd2f67fc5b3055",
+          1
+        ],
+        [
+          "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+          1
+        ],
+        [
+          "0x3d3092ef58632241b06b996b4712823c98b82435",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x4742f1ca7a290830b26da04f884d3d4878877f80ce357f14101f86a4114093c2",
+        "0x6d21019f28b148d57703d1e6985535009ec5ff0d608be30d94c9bc06aec80f8c",
+        "0x7bb3691a20c70e9f673afa3b5d898ac89b3b5e95ff78a2d0b8815c050db5f756"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x82053fe2fc3a3d6cb856458948e9c3589e76f20f3a2079606739b517587267ce",
+      "pair": "cbBTC/EURCV",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 11,
+      "count_gte500": 8,
+      "repaid_usd": 612346.88,
+      "est_bonus_usd": 26846.1,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 7,
+      "top1_share": 0.25,
+      "top3_share": 0.5,
+      "hhi": 0.156,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          2
+        ],
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          1
+        ],
+        [
+          "0x00acd5005200e7009beb000000e35e1e002b5565",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xb6671146d4a9e17d9dea8664046a0c34451421798039202b1c159d70da80c65d",
+        "0x395f491989b51e49aaf6c7744efe8578a13f2909807d343b5206271c38799c5c",
+        "0x893b9643d202fa57f8ed08f064d9b84d0429eaab47e7ed4db67bfcd788650bd0"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xd570c19c0dc0fbe4ab7faf4a37c4150e1c141c8aada8ca3e1b4b6c1b712af93d",
+      "pair": "stUSDS/USDC",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 438.41,
+      "count": 18,
+      "count_gte500": 10,
+      "repaid_usd": 597471.1,
+      "est_bonus_usd": 26193.94,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 9,
+      "top1_share": 0.2,
+      "top3_share": 0.4,
+      "hhi": 0.12,
+      "top_liquidators": [
+        [
+          "0xd9fffdf0c4b18fb7e225da15b2af9f88e55676c3",
+          2
+        ],
+        [
+          "0x98dee45fc442130767ff812bcec22436b8a7268b",
+          1
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x6e4e5ace5ec6ae8c66521154332d914110bb2c33398fe13ee417cfc898c299a4",
+        "0xa13fa189832fba86813a6440ed0a6bb6de2c77dcf71c59819c2a7d3db770ea19",
+        "0x4e02b3b53a5a4e505cc1807f99199fb04a0822a4a1ceab4901fc52dfb7af10c8"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x94b823e6bd8ea533b4e33fbc307faea0b307301bc48763acc4d4aa4def7636cd",
+      "pair": "WETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 65,
+      "count_gte500": 18,
+      "repaid_usd": 510704.91,
+      "est_bonus_usd": 22389.99,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 18,
+      "top1_share": 0.056,
+      "top3_share": 0.167,
+      "hhi": 0.056,
+      "top_liquidators": [
+        [
+          "0x81463b0f960f247f704377661ec81c1fd65b5128",
+          1
+        ],
+        [
+          "0x5289fe26e15200d168d079879c13b1630d68e3fd",
+          1
+        ],
+        [
+          "0x09b4df50c3e2aa81c8e73fd5814d7ae3bbd635ff",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7f869cc55e0cd8723babefe31af5bfa83247244c67d149f8768f99a7924a2dc3",
+        "0xac91c023223f1a508b5f0a0afee0747746062cd74ad6b6927436dceb93b15887",
+        "0xa0ed920fc02c0d25886349e7dfacbc0a5994d0e9afd1e8c326f4f8299ee5d50f"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x0b352b7550acdb1f39fea4b8f9ef8ac2d7953613b92599610b8fbec8a98a51d1",
+      "pair": "wstETH/EURCV",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 6,
+      "count_gte500": 5,
+      "repaid_usd": 475045.9,
+      "est_bonus_usd": 20826.65,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 5,
+      "top1_share": 0.2,
+      "top3_share": 0.6,
+      "hhi": 0.2,
+      "top_liquidators": [
+        [
+          "0x36d2572e326432d80b79ce3f1d404c7154d2237c",
+          1
+        ],
+        [
+          "0x0c7e456d79daf167bf6019929fe42f9f7f9850da",
+          1
+        ],
+        [
+          "0xfe6e8f41f37e5ae914e830637260d4f222cb91b4",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x6a3992d04bb0f14ef6a1eb171fbe029e2131622ccbca26ff0f2dc275afa46c43",
+        "0x32111b8fc3687b706031235e4b84d17350b92b7eb1e15941b5906b993f052dcc",
+        "0xdcbfcc3adf1da7a1c391e058de1d450b09791f661c01b3b6121ddf9acb871672"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x80c97dd236bafc6c5e41e84797efea2853511455f189525a8df70826a38cb282",
+      "pair": "WBTC/EURCV",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 4,
+      "repaid_usd": 432836.54,
+      "est_bonus_usd": 18976.13,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.25,
+      "top3_share": 0.75,
+      "hhi": 0.25,
+      "top_liquidators": [
+        [
+          "0x5289fe26e15200d168d079879c13b1630d68e3fd",
+          1
+        ],
+        [
+          "0x0c7e456d79daf167bf6019929fe42f9f7f9850da",
+          1
+        ],
+        [
+          "0x2ae6a0609bd5eee96806e80cd13daec3ade7aa3c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xe869a23ed435be1e99f91645032925a2d1b970d941a4066b62c37e1a011f6f6b",
+        "0xac952359d992f5436532ff6e61db3d7621113e997c8ddc165e3dffb833d45fa9",
+        "0x23b7f9d96ef66b459ccae6a111e8e2b5cfc9fef5141e93dc0ce28d6607296a63"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xc2c53d2b868e163da71de14a5113cc2743fc9b5ad7488334720ed2846566a8f6",
+      "pair": "weETH/USDT",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 428768.71,
+      "est_bonus_usd": 18797.79,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xe25d65b568e61c2413809ab4591c0db6d42c03c57c202d351b675743fb932075"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0xe7aa046832007a975d4619260d221229e99cc27da2e6ef162881202b4cd2349b",
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "lif_bps": 1267.61,
+      "count": 12,
+      "count_gte500": 9,
+      "repaid_usd": 406093.7,
+      "est_bonus_usd": 51476.66,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 7,
+      "top1_share": 0.222,
+      "top3_share": 0.556,
+      "hhi": 0.16,
+      "top_liquidators": [
+        [
+          "0x0a9657cbad1b8534289a9086c4ffc2949edff3b4",
+          2
+        ],
+        [
+          "0xc93dff93d51c0dcadcf9203ea8319538cda23531",
+          2
+        ],
+        [
+          "0x429b6057c76da68c7d6e6143dad7fb1dfa992ec9",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x5032f29e8d86c554943f41bd7d76c1fb62134a11d38918dddd0aa6205213ee7d",
+        "0xf754abf1d624963e9815a346c5ca859379c585cc759ca70f919dc7fc62e4cf61",
+        "0xfa43d53d55af3e2d0c36c9680bbeda10dce7e0a916e96d2284f84e77e7108eda"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x3c5a244b778095e1e1b2e44b7c2ecc9bf4fda9cd85cc22740e09205a7a4bf510",
+      "pair": "WBTC/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 8,
+      "count_gte500": 6,
+      "repaid_usd": 403228.83,
+      "est_bonus_usd": 17678.09,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.5,
+      "top3_share": 0.833,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          3
+        ],
+        [
+          "0xa8b7643a8331fe18fb35642646aea7e993a747fc",
+          1
+        ],
+        [
+          "0x3bf88fcc6ef008df2b2d2bafee3a529652bf5e68",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x79310383f9abbd56dad7b5e9f3511a851f207787f26971fac511a1b9c0ac0c61",
+        "0x79310383f9abbd56dad7b5e9f3511a851f207787f26971fac511a1b9c0ac0c61",
+        "0x5591d4365afb4040dee02ac082bb1281778586b264d5d1db3bd418a70b4f31aa"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xea4bfb18df0ee6bffb7b3f0270899a8adb92ab6b684709634c8276128813cfd4",
+      "pair": "weETH/RLUSD",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 3,
+      "count_gte500": 2,
+      "repaid_usd": 395335.66,
+      "est_bonus_usd": 17332.03,
+      "bad_debt_usd": 0.02,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0x4ce5d1c500521e1651e3a1b01a4c23b8bab19e84",
+          1
+        ],
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x55760c3d889a9c1959ea4ba170c6f045b3e71381f0c8ade6e84ca34ad86bdccc",
+        "0x844c540c47cf50504872e06cc00c2da7194d896590df0b578ab93e2ff5ede2cf"
+      ]
+    },
+    {
+      "chain": "Arbitrum One",
+      "chain_id": 42161,
+      "market_id": "0xe6392ff19d10454b099d692b58c361ef93e31af34ed1ef78232e07c78fe99169",
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 44,
+      "count_gte500": 31,
+      "repaid_usd": 352666.7,
+      "est_bonus_usd": 15461.34,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 10,
+      "top1_share": 0.419,
+      "top3_share": 0.645,
+      "hhi": 0.222,
+      "top_liquidators": [
+        [
+          "0xf4dc5ba18f2d5d06dbc5095c1be017c7dfdd4ec2",
+          13
+        ],
+        [
+          "0x5eddf987be93f6c05972642928fe1a2bf79de8b5",
+          4
+        ],
+        [
+          "0x9355ec6d797b6c8b73de9b52fffdb3bfa6d05fdb",
+          3
+        ]
+      ],
+      "sample_txs": [
+        "0x8fc353f554bcb7dff28dc55cbc352972a43622413c003c95409447391807970b",
+        "0x2f5f9cd0b9ea77b57cf7433847f2e113f6e8acad68c4131acd940478206dc483",
+        "0x2f5f9cd0b9ea77b57cf7433847f2e113f6e8acad68c4131acd940478206dc483"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x4fa31e3f8ba345227d44e1cf48559eea53a90dd5311dc006984c060f2f311d96",
+      "pair": "FXRP/RLUSD",
+      "category": "alt_gov_niche",
+      "lif_bps": 741.14,
+      "count": 34,
+      "count_gte500": 15,
+      "repaid_usd": 345022.05,
+      "est_bonus_usd": 25570.9,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 10,
+      "top1_share": 0.267,
+      "top3_share": 0.533,
+      "hhi": 0.147,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          4
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          3
+        ],
+        [
+          "0xe1dcc8074d209bdad56123dfec43bd1617ec765c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x23c10524e936bcbd3149c6e2e5608c674824dec8e6c496335871303f212d924f",
+        "0xcc7ebbe3713837bfd31463cf18d415f8b936bec48297413275fa034f5d27b167",
+        "0xc363bd824d9aec8526ad4086eb1424f3faee56191a3a00680568e6d4039ceb9c"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x9c28c8fa039a8df548a7f27adf062d751b0f2e9b9131931810535543adb23291",
+      "pair": "apyUSD/USDC",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 438.41,
+      "count": 11,
+      "count_gte500": 7,
+      "repaid_usd": 334286.59,
+      "est_bonus_usd": 14655.57,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 6,
+      "top1_share": 0.286,
+      "top3_share": 0.571,
+      "hhi": 0.184,
+      "top_liquidators": [
+        [
+          "0xe7f38ecd651e009a99707fac6477469a30f31bdc",
+          2
+        ],
+        [
+          "0x3884cf9171f53f3cb29bbca1594af8a0efd5567e",
+          1
+        ],
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xea13aff41a39e51d55e3d89306123a3c7f628f5c029c704a3ae9c2b6a8f9dd95",
+        "0xe853fdd65346de276b449c9a433db200c3ba467c488b8c5390c46abbdfbc84cb",
+        "0xa837ca905b5211a1998696e5180670259da5ba6b14bd9a175f1cc4e90a9fcb5b"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x2f4ea313fb7df23a82c19d95e8b90acc8179bd053e0d9ef745cdf28d6a49499c",
+      "pair": "cbBTC/USDS",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 9,
+      "count_gte500": 9,
+      "repaid_usd": 332266.53,
+      "est_bonus_usd": 14567.01,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 7,
+      "top1_share": 0.222,
+      "top3_share": 0.556,
+      "hhi": 0.16,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          2
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          2
+        ],
+        [
+          "0xe08d97e151473a848c3d9ca3f323cb720472d015",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x769561bf09799f5f183d9f5970a136c53db9cb35c29e4fd8b2fb62ec359682ef",
+        "0xd81044184a430bf157644a1595f2ef97e838f063ae7b39733f10fd3c71e820b7",
+        "0x9b83890b801b53624efe3c2a6942982204c98e27e88d163eed14d05620adab0b"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x707dddc200e95dc984feb185abf1321cabec8486dca5a9a96fb5202184106e54",
+      "pair": "UBTC/USD\u20ae0",
+      "category": "alt_gov_niche",
+      "lif_bps": 741.14,
+      "count": 20,
+      "count_gte500": 8,
+      "repaid_usd": 317895.88,
+      "est_bonus_usd": 23560.49,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 6,
+      "top1_share": 0.25,
+      "top3_share": 0.625,
+      "hhi": 0.188,
+      "top_liquidators": [
+        [
+          "0xdd6e1e610c7e3d3cd3287530d349fd8c94a8aed8",
+          2
+        ],
+        [
+          "0xa8fcef0f8959befccd10060df57e51fad3fb44cc",
+          2
+        ],
+        [
+          "0x55aa1546a31fd525313e42dce64bef775bcf5872",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xbdaaebc28be92eb83e966a205f2ec409ab78e8f56971dbeb83a7553d258d1f22",
+        "0x567af0c6e0879995e880220063ea245b53d3ffd2f85de08977143f971848b4c5",
+        "0xc0b1ca5918c68496a4b5989ea20f53235c0ca19e35782f4fb48ad5a989b8351a"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xb8fef900b383db2dbbf4458c7f46acf5b140f26d603a6d1829963f241b82510e",
+      "pair": "OETH/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 438.41,
+      "count": 7,
+      "count_gte500": 7,
+      "repaid_usd": 290111.71,
+      "est_bonus_usd": 12718.9,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 5,
+      "top1_share": 0.286,
+      "top3_share": 0.714,
+      "hhi": 0.224,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          2
+        ],
+        [
+          "0x4767de2b71b8a8935384237ebf9506cca950aa40",
+          2
+        ],
+        [
+          "0x81463b0f960f247f704377661ec81c1fd65b5128",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xf658c2cae8ca6045fd5ea4b792de62e0fade99a8d11f3a11a9aaa772b808b350",
+        "0xf658c2cae8ca6045fd5ea4b792de62e0fade99a8d11f3a11a9aaa772b808b350",
+        "0x43cbb590fae3ca969dc29e1ec5041f5b6e4c6d16d0b127af23048c4897c94f56"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x6a57d77b9a173c5ed10d432e7009dd1ee9a97fac62a7bc970b4bd715e2fff5c8",
+      "pair": "wstETH/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 2,
+      "count_gte500": 2,
+      "repaid_usd": 269417.86,
+      "est_bonus_usd": 11811.64,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ],
+        [
+          "0x13a628d256e62141895b0e96a21b9f4408e1603a",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x4661b8fd0f6d3cc75093c34951c280dee8342041c4716f3e18fba373ca59e4c4",
+        "0xe673a2014b11955912df5b4d4ad14fe684e56a400e5e3ecc89bbff8d6ccd9d19"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x4fe72543c5c95cd6b5f3cb516cd235ba882e2e705fe3424db6f99dfe5811d0d3",
+      "pair": "cbBTC/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 8,
+      "count_gte500": 6,
+      "repaid_usd": 269321.04,
+      "est_bonus_usd": 11807.38,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 5,
+      "top1_share": 0.333,
+      "top3_share": 0.667,
+      "hhi": 0.222,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          2
+        ],
+        [
+          "0x18ad8813f51299629767b3a60f30d605e109c536",
+          1
+        ],
+        [
+          "0x2ae6a0609bd5eee96806e80cd13daec3ade7aa3c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x893b9643d202fa57f8ed08f064d9b84d0429eaab47e7ed4db67bfcd788650bd0",
+        "0xc4094672b6da9ffaba062a0c23586522e1951c51f761f5e601b5d23769ed7a92",
+        "0xce4d6688968073f59938eec876c2a4db1fe41667758fd568f085e93486d904ce"
+      ]
+    },
+    {
+      "chain": "Robinhood Chain",
+      "chain_id": 4663,
+      "market_id": "0xc845da65a020ddca5f132efa8fea79676d8edfdea504226a4c01e7a9e34cddd6",
+      "pair": "USDe/USDG",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 40,
+      "count_gte500": 1,
+      "repaid_usd": 252181.7,
+      "est_bonus_usd": 6598.91,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x7961e142750f3b44bf8b844d433c387b8cbb316f",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x58da6d5840dbbfa1f787b3d3663e06a2ca1f42630c637e511d344e62c6da3171"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x61765602144e91e5ac9f9e98b8584eae308f9951596fd7f5e0f59f21cd2bf664",
+      "pair": "weETH/USDC",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 6,
+      "count_gte500": 6,
+      "repaid_usd": 246068.2,
+      "est_bonus_usd": 10787.95,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 5,
+      "top1_share": 0.333,
+      "top3_share": 0.667,
+      "hhi": 0.222,
+      "top_liquidators": [
+        [
+          "0x71373c138baf2d88c1c91411be1dc7b48baf1cef",
+          2
+        ],
+        [
+          "0x4767de2b71b8a8935384237ebf9506cca950aa40",
+          1
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xe19703baa2843e54df9e0100ae4eb131f469bd27b7988e506b79481c3ea75399",
+        "0x11616e44c0ae345987e44b4a512aa2ca50a97374d5dddeeee3b2adec0ad6e9c7",
+        "0x11616e44c0ae345987e44b4a512aa2ca50a97374d5dddeeee3b2adec0ad6e9c7"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xb374528d44b6ab6e0cecc87e0481f45d892f38baec90c1d318851969ec14ea5f",
+      "pair": "wstETH/USDS",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 6,
+      "count_gte500": 3,
+      "repaid_usd": 243213.49,
+      "est_bonus_usd": 10662.79,
+      "bad_debt_usd": 0.01,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          1
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ],
+        [
+          "0x3f84998bf3ad576d1c1406a4f50e208352a78f2a",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x200615dc64a841ca28c0f0a4aa3fd70e7f5814984570c95ed995edf132e802d0",
+        "0xed9ef12e164ddc51fc78d8dcf927d062c3e3b4cacb4a6e40a1e5b1ba152af626",
+        "0xe8a160d7ca047053cd699855e7559ac781189b03c7c4eab4e48f0610e8784c27"
+      ]
+    },
+    {
+      "chain": "Arc",
+      "chain_id": 5042,
+      "market_id": "0x6ea1ea96a1cc671615f3a3bdf51481c5b79e362a8b634396e680d1070137daf4",
+      "pair": "cirBTC/EURC",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 6,
+      "count_gte500": 4,
+      "repaid_usd": 203528.58,
+      "est_bonus_usd": 8922.97,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.25,
+      "top3_share": 0.75,
+      "hhi": 0.25,
+      "top_liquidators": [
+        [
+          "0xa643ef7896f4a952fb40fc69ad2cd16035b93c70",
+          1
+        ],
+        [
+          "0x6fc3096e7ae13125ce19f47725335b367382c039",
+          1
+        ],
+        [
+          "0xdb5c3d2638d8cf2d3e3c8542260cd32d818e6511",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x9ad12df0d45b8ff19174aa7d01254a8284d2d5e531a0af05c61ab96a16a84046",
+        "0x0c89156ecdb95b20f8ed49706ea254dbb4e9a8b933f0e05409711a495627edf5",
+        "0xa2b2986026fa4e87a4a9ba6d4ed6ef718b5db0210495f14cffdd76085db45cc4"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xbc99de6a88904cd0e69042ad6f266e63182801f030c636507c3caf590ffd84fe",
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 5,
+      "count_gte500": 4,
+      "repaid_usd": 201569.58,
+      "est_bonus_usd": 8837.09,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.25,
+      "top3_share": 0.75,
+      "hhi": 0.25,
+      "top_liquidators": [
+        [
+          "0xc068d3952a469e83152be16d523f7c9c552abde4",
+          1
+        ],
+        [
+          "0xe2536231fc1512babc8c856ad7499830a936bdd9",
+          1
+        ],
+        [
+          "0x36d2572e326432d80b79ce3f1d404c7154d2237c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x9f8362f6e4bbe25a393852c0bca87dd9ffd2661dd6fb1c6337ffec47a9f41724",
+        "0x52bd322c21161bd25adaccedbf5305e3cceca0ecb9fa250787a3ac332349da2a",
+        "0x4050ad468f6af0471903079fad5b6d9aacda1c1c0bb7caf0a09e7b05e07f6378"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x6d2fba32b8649d92432d036c16aa80779034b7469b63abc259b17678857f31c2",
+      "pair": "wstETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 3,
+      "repaid_usd": 183085.17,
+      "est_bonus_usd": 8026.69,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.667,
+      "top3_share": 1.0,
+      "hhi": 0.556,
+      "top_liquidators": [
+        [
+          "0xf4cd9ae58c6f57e7f75fc54b5037c874731cd2ae",
+          2
+        ],
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x51c01e8ad0f54a40f0ca0cd3da231da80ad5805dec6d2f5062e987a8dfa790ee",
+        "0xd998de402c3ee0234695fd08257ce740e786c83a935934d802bc80d7101ead42",
+        "0x23cc173d470ff93c9712c4073720234c91d1fc22686711a112e128ba8b290024"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0xcd2dc555dced7422a3144a4126286675449019366f83e9717be7c2deb3daae3e",
+      "pair": "vbWBTC/vbUSDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 186,
+      "count_gte500": 34,
+      "repaid_usd": 161467.69,
+      "est_bonus_usd": 7078.97,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.941,
+      "top3_share": 1.0,
+      "hhi": 0.889,
+      "top_liquidators": [
+        [
+          "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          32
+        ],
+        [
+          "0x59849f8b47f59eb4a6644731aa51ed54440e852c",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x7f0e295c14f9c97c84b33827d430367e92221b12a88b502240252ef36dac7ff2",
+        "0xc2c3e316119a95a19518f4575da28e03db6d7f9238cd8bedf8411769f706318f",
+        "0x8036f3187c797bc8724a13660c2efc001fb6e85721971ea0ce5996c1d3ad4430"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xd8a8e6667f58aa9229e8979bd619742b1660ee856c200a93e407dbccb7222323",
+      "pair": "cbBTC/PYUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 3,
+      "repaid_usd": 156270.1,
+      "est_bonus_usd": 6851.09,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          1
+        ],
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          1
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x8750cf96de3ae093f4f585bc25aa9e5e8550e576c5961a0f9cd13706124a5917",
+        "0x61e1c1e5e8cc17092b158966b007fa8635c9383d95dd93c0ef43be0b60e00ba2",
+        "0x8191c85fb5dc2f5a7b55cd6d334f328693da848d0da31951762160433a676335"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x7e585a933ffe8443c371b4f8cfeb4430f5f6a14c2f32a898c26662c67a1cb8b8",
+      "pair": "wstETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 11,
+      "count_gte500": 6,
+      "repaid_usd": 149558.2,
+      "est_bonus_usd": 6556.82,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 6,
+      "top1_share": 0.167,
+      "top3_share": 0.5,
+      "hhi": 0.167,
+      "top_liquidators": [
+        [
+          "0x0cab9af0ecfc663e55bb850089ebf6af1bbf46de",
+          1
+        ],
+        [
+          "0x1633aea1c8a9d26ca9710f9942653e9bc3aa5d41",
+          1
+        ],
+        [
+          "0x2ae6a0609bd5eee96806e80cd13daec3ade7aa3c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xaa8652255ba0a03b462f0d2d09d9b0efb5b12f4db958f2215338d5469a4d9e71",
+        "0xccd2c96aa3fddd31f7041cb0f2bdfef9b66fa28fdab9422dc2274cbc0ef9db17",
+        "0x88209960b6c319951bb8d0df6c25e459e5134fcccb00105536b9113f900d02f1"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x4fbdeb7979204a25b8dec7e4ed65998d358d32debee19ae738202becc52ec4b8",
+      "pair": "stakedao-frxUsDOLA/frxUSD",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 261.67,
+      "count": 2,
+      "count_gte500": 1,
+      "repaid_usd": 148974.12,
+      "est_bonus_usd": 3898.24,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x48c5a04eae7f726f8b7c4dbe3c1acd4376551a75",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x710d3866d152d611d5ed43837066e2f168249a7815e34d5ea71f0e803fe5d59d"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x973e9dd45799efe8775417bcc420a3ab84a583587b2108985746e2fe201d0c83",
+      "pair": "YFI/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 741.14,
+      "count": 23,
+      "count_gte500": 22,
+      "repaid_usd": 142881.3,
+      "est_bonus_usd": 10589.49,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 11,
+      "top1_share": 0.136,
+      "top3_share": 0.409,
+      "hhi": 0.107,
+      "top_liquidators": [
+        [
+          "0xe51c5ac675a17948f3caa6b90507725c6adb9721",
+          3
+        ],
+        [
+          "0xad213ae0b710c7bc6c915984d91bad008b2d3221",
+          3
+        ],
+        [
+          "0x81463b0f960f247f704377661ec81c1fd65b5128",
+          3
+        ]
+      ],
+      "sample_txs": [
+        "0x3d7e00314f56220683dbd333f3823075110dcff7eead8566acba4a99365ee574",
+        "0xc390754e20130e7b1016ecef7465220d84d6d9722aa954e79f92ce0963287159",
+        "0x2d94dd55d17051eb5774fcd64cb0730f31e3cc44f2923b84d81ef7ff7d21ddd3"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x45af9c72aa97978e143a646498c8922058b7c6f18b6f7b05d7316c8cf7ab942f",
+      "pair": "UBTC/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 741.14,
+      "count": 21,
+      "count_gte500": 14,
+      "repaid_usd": 138048.45,
+      "est_bonus_usd": 10231.29,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 9,
+      "top1_share": 0.357,
+      "top3_share": 0.571,
+      "hhi": 0.184,
+      "top_liquidators": [
+        [
+          "0xdd6e1e610c7e3d3cd3287530d349fd8c94a8aed8",
+          5
+        ],
+        [
+          "0xfdc26f6702f2e6ddea64b53b3fc1e1a857b983aa",
+          2
+        ],
+        [
+          "0x45d6286ea463b2104e714d55fea54118fdaee5e9",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x4fec5d926f3f75196868991926cc3e37468763e5de1299cddebf66c68969e415",
+        "0x3a9a556ec553e4a44f9ed109de9405c8804fa91e07567c20af0ac2db2ab15994",
+        "0xbc201d027b01cd9794fe5cf1dd0a7414f44ebdecb16ee9a9178e38f6139e9315"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x41b12bac98fdc74ffeb513771b0bd341a14733f57072f7236cf3730af06d7fa2",
+      "pair": "ROY-ST-apyUSD/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 261.67,
+      "count": 7,
+      "count_gte500": 6,
+      "repaid_usd": 123362.96,
+      "est_bonus_usd": 3228.07,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.389,
+      "top_liquidators": [
+        [
+          "0x5c0642fe68fc72cf03f676b28faf5cf97cc0b265",
+          3
+        ],
+        [
+          "0xb98cd8c868cf00cea934977dbe4ac090e808fb87",
+          2
+        ],
+        [
+          "0xc9616ae1014228ab036d49bc36ef9d078343fd30",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x6e8b72d5de6692f004aa5dc320839603fa28f4acda5296d5f7d04bd0dd83266f",
+        "0x34d3df84172007e22908550271a5bc8126f97a4736c85301bc1814cf241f138a",
+        "0xb1a27f853168d0724b2bbc0ebd5e6b1abb633eb569ec9646875bf148c0d72abf"
+      ]
+    },
+    {
+      "chain": "Arbitrum One",
+      "chain_id": 42161,
+      "market_id": "0xed06d9e82d7c35ca80d3983194e15462a96202bd875800af18183321f4611868",
+      "pair": "WBTC/USDT0",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 23,
+      "count_gte500": 14,
+      "repaid_usd": 118122.19,
+      "est_bonus_usd": 5178.63,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 8,
+      "top1_share": 0.214,
+      "top3_share": 0.571,
+      "hhi": 0.153,
+      "top_liquidators": [
+        [
+          "0x76c5e81b7727eed71db2ab8767c86631e91dea0e",
+          3
+        ],
+        [
+          "0xf4dc5ba18f2d5d06dbc5095c1be017c7dfdd4ec2",
+          3
+        ],
+        [
+          "0x09a99a9d1951f0cfa59567be047f9bca6489297e",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x0be5247ed3b879d8a5eaa37bfff44c490bf0f9398393935e6b7b8cf8d50c28d9",
+        "0x164c9cc29e03dd14bcbf4c50bcf454a53eaba64594010a99fbd294c86a17d272",
+        "0xc171a3ccbd6a846e3ed1448d23a2a155bcd8f3210ee0a5973fbe4400de4a0304"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xc581c5f70bd1afa283eed57d1418c6432cbff1d862f94eaf58fdd4e46afbb67f",
+      "pair": "USDe/DAI",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 116143.23,
+      "est_bonus_usd": 5091.87,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x6f28ca8cb6b35f0cf2b4a47739f14d0205f35443",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7fc99655e7684a79c434f4722e0dc4fb9b092ae7e6cfb69e918eafef4516a5cd"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x7a25fb17b8bd83a934ad87d9d1725188fc129992ca816f3145b4ab7f673c98c3",
+      "pair": "wstETH/EURCV",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 6,
+      "count_gte500": 6,
+      "repaid_usd": 111908.71,
+      "est_bonus_usd": 4906.23,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.5,
+      "top3_share": 0.833,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          3
+        ],
+        [
+          "0x1f2f10d1c40777ae1da742455c65828ff36df387",
+          1
+        ],
+        [
+          "0xaa700e1ea7dadb5d426fab0b70f88013c2cd13bc",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xa33257cee67bb15f0c8f48d7ca3d238340300143ba96d7809eabbe2a209c3673",
+        "0x16b728d27962d1609112506411f2a9d9e2f3a2073a5d1debfba395a60f510666",
+        "0x077424c867ed7a755c646db14c5db0913bb0bf04e79517862249e824ed9f2924"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xe51f9aaad25d0e755429cf77076b3c2d37cb1228ed81f8a5482f2102c220eef5",
+      "pair": "kBTC/PYUSD",
+      "category": "alt_gov_niche",
+      "lif_bps": 438.41,
+      "count": 2,
+      "count_gte500": 2,
+      "repaid_usd": 108987.92,
+      "est_bonus_usd": 4778.18,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x0f8f5d7026ec526000acf8bc46bfabcae97835cd7dfa49a030d4213bcf3d1d6d",
+        "0xf5b85cca5806c89ce4f414e1f8f8b55ee58f68843e523cc85e2c1cf0f1280d6a"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0x9f24e1fc2d1779d1e741327e109de381321e2ed862f295221043ceac2576b76e",
+      "pair": "weETH/vbUSDC",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 34,
+      "count_gte500": 12,
+      "repaid_usd": 106682.21,
+      "est_bonus_usd": 4677.12,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          12
+        ]
+      ],
+      "sample_txs": [
+        "0x9057b9f8c6cca04df6136806cf2822fc9f04914f1638f2d1d826698ea5baffcc",
+        "0x2bf49356db2e81719773a28890f463fa4df1bb6f8a17b270ce2d010bf35fe928",
+        "0xc5135f20b9c6a90363733a82dba574512580b79875148dce160d962577a0afb1"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x138eec0e4a1937eb92ebc70043ed539661dd7ed5a89fb92a720b341650288a40",
+      "pair": "WBTC/WETH",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 106212.71,
+      "est_bonus_usd": 2779.3,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xdc29c5751a6aaa5c06e714d7aca28e1abe650bc2",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x9861533178787d11557bc3fabebaeaa255b269d9a56e16fd168445810fb32765"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x3758a9e2abbd67b5621f23ec482608f2f98b3c792874661ce49df7843aadcfd2",
+      "pair": "WETH/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 5,
+      "count_gte500": 3,
+      "repaid_usd": 89421.93,
+      "est_bonus_usd": 3920.38,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x7cc79ab7b0b7f45ecf8b52a22a8b50e53d5b3311",
+          1
+        ],
+        [
+          "0x255f5640c45edd611db6145a7638ad15e845be6b",
+          1
+        ],
+        [
+          "0x1388a02203a2dfce1eda76275c6c3816cd597eb2",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x6eb5df3fd552b0c4e76cbf05400d9a418e1325e71854d9b73da4ed1d8493896f",
+        "0xf6c64d0d023b35954d033021f805d26f33d1605de3ea1270c5ef9099fce88e54",
+        "0x0d8509fbde5dbbd3bb64de5eb2815ad47cd5451fc47cf0e9a55ab8972f7875cd"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x6eb4ce92dc1d89abd40f9634249ec28e8ab4e3f9bef0ab47ea784773c140d4ef",
+      "pair": "UBTC/USD\u20ae0",
+      "category": "alt_gov_niche",
+      "lif_bps": 438.41,
+      "count": 10,
+      "count_gte500": 6,
+      "repaid_usd": 87565.34,
+      "est_bonus_usd": 3838.99,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 6,
+      "top1_share": 0.167,
+      "top3_share": 0.5,
+      "hhi": 0.167,
+      "top_liquidators": [
+        [
+          "0xfdc26f6702f2e6ddea64b53b3fc1e1a857b983aa",
+          1
+        ],
+        [
+          "0x55aa1546a31fd525313e42dce64bef775bcf5872",
+          1
+        ],
+        [
+          "0xbdb5f667a3506f7fdb9992a732b4de96507d8d06",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xa8bb9de5df35a902e6ce9c3409202eb276d3244e04a2adc846fe4a1b803f769a",
+        "0x7651fbbf5afce31acb79aa731f1b408b150d0b1b1af87c13c1a596c94c5dc846",
+        "0x3f0c9a5768303457c18959cf818a256ac534cc17cb31406bcc5b97c7e2321fd7"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x461da96754b33fec844fc5e5718bf24298a2c832d8216c5ffd17a5230548f01f",
+      "pair": "WBTC/eUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 5,
+      "count_gte500": 4,
+      "repaid_usd": 84633.91,
+      "est_bonus_usd": 3710.46,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.75,
+      "top3_share": 1.0,
+      "hhi": 0.625,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          3
+        ],
+        [
+          "0xb82aac6aecc9a8edf12345a3b1ec874575da97d4",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x976696a38bb233dc8b2296bc6e72ebba2f64b34390654ee25134a766a503d841",
+        "0xe78e9e64c10b0ae635cbc9d0c998a2ca0028563940382deb3bc5518cfe43bd4d",
+        "0x4bb128f4257ae0a3983ac0323c1962cfab3b3e843b6930cb35d6fc86738b2862"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x582fdc4176da0ab5c65e086603ab9ecd9188e889e16efef6e35854cf14e15065",
+      "pair": "sUSDat/AUSD",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 76136.94,
+      "est_bonus_usd": 3337.94,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x255f5640c45edd611db6145a7638ad15e845be6b",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xf12d74ff8172a7f832582971f0eaa916762c6c4e8ad147a0acfa00d29e8692ab"
+      ]
+    },
+    {
+      "chain": "Polygon",
+      "chain_id": 137,
+      "market_id": "0x1cfe584af3db05c7f39d60e458a87a8b2f6b5d8c6125631984ec489f1d13553b",
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 120,
+      "count_gte500": 36,
+      "repaid_usd": 75765.77,
+      "est_bonus_usd": 3321.7,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 10,
+      "top1_share": 0.167,
+      "top3_share": 0.472,
+      "hhi": 0.128,
+      "top_liquidators": [
+        [
+          "0x705dfa3af6c6627e30a9dcf0473e33f2b7797d18",
+          6
+        ],
+        [
+          "0x5d294e2558f1c610a563a0ec03c2160e5c0de413",
+          6
+        ],
+        [
+          "0xa0000470c3e42e9ecc0ddf083cdce04c6c344457",
+          5
+        ]
+      ],
+      "sample_txs": [
+        "0xf1be16254ee4ca9466e5a757690e9a49eb6d696e9fb8b1825b8ed1c0c3bf4fc0",
+        "0x615d3955dd8def2be9c7f7f0c990bb83f9e3852986f3a7699cac907739fe2688",
+        "0x2c51c44ec974fab47cf4935fc511930eea812ce68333febe0fa695fa5a64d762"
+      ]
+    },
+    {
+      "chain": "OP Mainnet",
+      "chain_id": 10,
+      "market_id": "0x8e77af0efaf4a3d59f37126c77f6f0ee7b56bcb1363c0986b8f6087b93ba833e",
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 52,
+      "count_gte500": 23,
+      "repaid_usd": 65389.66,
+      "est_bonus_usd": 2866.75,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.739,
+      "top3_share": 1.0,
+      "hhi": 0.584,
+      "top_liquidators": [
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          17
+        ],
+        [
+          "0x4661f836f07c78a01d5490bff6e8587b9291c6b8",
+          4
+        ],
+        [
+          "0x598e3212cfc83877a54bdc3d9b3a09a0f98a3f0e",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x4f95c77e477cd767b5b6f1788118ca9b8a7067e26f10d38c05aecc3b46ffa873",
+        "0x58e07b7bb66bc99776a79d34e9e8ddd6e2f0d85316a0b181f7aa29904f7b2605",
+        "0x397f378735ea38b5046d584603057ed63a88acf2d84312141406ff6b714c0b9a"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xb7843fe78e7e7fd3106a1b939645367967d1f986c2e45edb8932ad1896450877",
+      "pair": "XAUt/USDT",
+      "category": "rwa_credit_niche",
+      "lif_bps": 741.14,
+      "count": 13,
+      "count_gte500": 8,
+      "repaid_usd": 58282.77,
+      "est_bonus_usd": 4319.56,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 6,
+      "top1_share": 0.25,
+      "top3_share": 0.625,
+      "hhi": 0.188,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          2
+        ],
+        [
+          "0x5ac9bc14376bf2727c6211960cf3cec1e2f295bd",
+          2
+        ],
+        [
+          "0x1dcf300625f68b55c763e456860506f7ad4d18a1",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x14b0020b60f1aa5c05dba2b0b07bea5568f6e5b5bf6a04c86f2d50b158dce66e",
+        "0x14b0020b60f1aa5c05dba2b0b07bea5568f6e5b5bf6a04c86f2d50b158dce66e",
+        "0x9345433551f009aead9e39c3f23280e8dabcdcdc43bc0e067e57f7b391429c79"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x45671fb8d5dea1c4fbca0b8548ad742f6643300eeb8dbd34ad64a658b2b05bca",
+      "pair": "cbBTC/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 14,
+      "count_gte500": 10,
+      "repaid_usd": 53409.52,
+      "est_bonus_usd": 2341.54,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 7,
+      "top1_share": 0.3,
+      "top3_share": 0.6,
+      "hhi": 0.18,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          3
+        ],
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          2
+        ],
+        [
+          "0xb82aac6aecc9a8edf12345a3b1ec874575da97d4",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xea7bc09f26c7bf467b2806d68291d045773ac28ca4f3f0b14355116d0ade8763",
+        "0x196ae61530ff1652c5b862a724aa111dc20d2f6c48b4da9cf249e65ea7ed7228",
+        "0x87d0e336e977e2e80778ecb05514bbd649679cb3ff1c5a35e40466a4dc61fc5c"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x760b14c9003f08ac4bf0cfb02596ee4d6f0548a4fde5826bfd56befb9ed62ae9",
+      "pair": "PT-USDe-31JUL2025/DAI",
+      "category": "pendle_pt",
+      "lif_bps": 261.67,
+      "count": 2,
+      "count_gte500": 2,
+      "repaid_usd": 44828.21,
+      "est_bonus_usd": 1173.03,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0x7c0b100ec1979a3a330c196fe0fdeb5e00b9e9cd",
+          1
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xdc1ca7ca6fe04432ffd985f8a91ebc7638ab008f8dc6738aa73441c7de7fd0d3",
+        "0xc7536ab1458afe6efba1888303d66a2d4c31a3c1aa7b91d81416bd636acd35f4"
+      ]
+    },
+    {
+      "chain": "Base",
+      "chain_id": 8453,
+      "market_id": "0xd7520ad198b497b6eb75bc690268f4597630dbc12e305e9d4105843bab36e41d",
+      "pair": "cbADA/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 1267.61,
+      "count": 5,
+      "count_gte500": 1,
+      "repaid_usd": 43641.67,
+      "est_bonus_usd": 5532.05,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x9cbb82b990ed997d440db1119d07519777c00005",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xee02d613c5eeb3ca50beae24320045257a49119d5e713949155c52071febbe5d"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x5fe3ac84f3a2c4e3102c3e6e9accb1ec90c30f6ee87ab1fcafc197b8addeb94c",
+      "pair": "UBTC/USDe",
+      "category": "alt_gov_niche",
+      "lif_bps": 741.14,
+      "count": 44,
+      "count_gte500": 24,
+      "repaid_usd": 43604.82,
+      "est_bonus_usd": 3231.69,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 10,
+      "top1_share": 0.333,
+      "top3_share": 0.625,
+      "hhi": 0.177,
+      "top_liquidators": [
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          8
+        ],
+        [
+          "0x45d6286ea463b2104e714d55fea54118fdaee5e9",
+          4
+        ],
+        [
+          "0xbe714efe00e4b65df7eadb4b5727cf13d92cc2bf",
+          3
+        ]
+      ],
+      "sample_txs": [
+        "0x718b22a2541cd58cf2c8731d5dc2a7e2c630c2a80572c73fe0efbfe6e11029b6",
+        "0x07289a35d53f95e1ca2bb00598f03ae74102d1931a0ebc85c5a6f11c8e7da666",
+        "0xa19c9a8ab10a1519d5e0b9d05197d9d27ef95c1a10385a236117a0073d7c1ab7"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0xbb4fb94ca819744df6a8f3932fffad47d31e8d76d3c48216878295c4cf588caf",
+      "pair": "weETH/vbUSDT",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 31,
+      "count_gte500": 6,
+      "repaid_usd": 41005.26,
+      "est_bonus_usd": 1797.71,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.833,
+      "top3_share": 1.0,
+      "hhi": 0.722,
+      "top_liquidators": [
+        [
+          "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          5
+        ],
+        [
+          "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x94a28a0cfc696987e3869a21835c0f64ff4c416ca7a5640ca564bce558a59098",
+        "0x3616db0f134a1b06279dcf832702b9b8fce07812a574831b85028d291b248ecd",
+        "0xcd1a7e1c7dbcd9a2e2d7bc342e42b55a7402cd973a7b7dd4b2fd9dadaf60e590"
+      ]
+    },
+    {
+      "chain": "Arbitrum One",
+      "chain_id": 42161,
+      "market_id": "0x33e0c8ab132390822b07e5dc95033cf250c963153320b7ffca73220664da2ea0",
+      "pair": "wstETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 24,
+      "count_gte500": 12,
+      "repaid_usd": 40807.35,
+      "est_bonus_usd": 1789.04,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 7,
+      "top1_share": 0.333,
+      "top3_share": 0.667,
+      "hhi": 0.208,
+      "top_liquidators": [
+        [
+          "0x76c5e81b7727eed71db2ab8767c86631e91dea0e",
+          4
+        ],
+        [
+          "0xf4dc5ba18f2d5d06dbc5095c1be017c7dfdd4ec2",
+          3
+        ],
+        [
+          "0xa8fcef0f8959befccd10060df57e51fad3fb44cc",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x8aeb769ddcb4509b4712c37b8ab25964b62b11445e334ea26497da059c4b8a3f",
+        "0x92a991e29aa416654c8745ab6c069419c2358b9cac4f6c351758850fa2f21a2f",
+        "0x7f6de4fd2e4618337cae8eb2f0c003045982d332d4d0850147380be948cadafe"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xff527fe9c6516f9d82a3d51422ccb031d123266e6e26d4c22c942a948c180a75",
+      "pair": "WBTC/EURC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 7,
+      "count_gte500": 4,
+      "repaid_usd": 40770.83,
+      "est_bonus_usd": 1787.43,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.25,
+      "top3_share": 0.75,
+      "hhi": 0.25,
+      "top_liquidators": [
+        [
+          "0x5289fe26e15200d168d079879c13b1630d68e3fd",
+          1
+        ],
+        [
+          "0x1f2f10d1c40777ae1da742455c65828ff36df387",
+          1
+        ],
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x10c7766feebb13986e5ac64444355e2956e4a29008f81bd22767e890eaad8c3f",
+        "0xf19bc1f5bf3857dc535122f8e4f93b0b32c89e0d69631d2839b853ca5c85888a",
+        "0x13e6c6f825a55677723a4ad6f7890e634b64aa6ba761cf717326642389ffaafb"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xa0534c78620867b7c8706e3b6df9e69a2bc67c783281b7a77e034ed75cee012e",
+      "pair": "ezETH/WETH",
+      "category": "lrt_lst",
+      "lif_bps": 167.77,
+      "count": 2,
+      "count_gte500": 1,
+      "repaid_usd": 37961.58,
+      "est_bonus_usd": 636.87,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x5ac9bc14376bf2727c6211960cf3cec1e2f295bd",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x46300e9614c547118ecdd524bc7218208088cc4ae9e5bd534e62055d38f9925b"
+      ]
+    },
+    {
+      "chain": "Base",
+      "chain_id": 8453,
+      "market_id": "0x67ebd84b2fb39e3bc5a13d97e4c07abe1ea617e40654826e9abce252e95f049e",
+      "pair": "cbBTC/EURC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 2,
+      "repaid_usd": 37501.88,
+      "est_bonus_usd": 1644.13,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0x82862ea2b53a282c54765f1d127dbf5b8d9a347c",
+          1
+        ],
+        [
+          "0xef50f30d0721b04d8d309729a2dea528bf68304a",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x70d899824203abf4e69fb067a2e8d1df2188fc0ab41248bab1568d05f9f70f29",
+        "0x437914605774e1d00adf17ba0545376e4320bae5b5858eaa978430004931a3c4"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x12dbf4937132ff2c6445212519295ce9afbee3c765ba626af5b197fe6c3941a0",
+      "pair": "cbBTC/WETH",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 4,
+      "count_gte500": 2,
+      "repaid_usd": 35620.26,
+      "est_bonus_usd": 932.09,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0xa8fcef0f8959befccd10060df57e51fad3fb44cc",
+          1
+        ],
+        [
+          "0xcd508ea7390604c911cfa851b411ba8d14e8dd15",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xdc14d200451017f74be36b4339755fe974596eae30b80dbf768e91b2103e7c47",
+        "0x863886fcfcff2b760dd844b687899f600260dcf3c19025c7018caaf379904e34"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xd9d2fc090bdbab1804ea960dd6669b62357787e5816f575f14ca4e6d999614bf",
+      "pair": "USDe/RLUSD",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 35233.85,
+      "est_bonus_usd": 921.97,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x1f2f10d1c40777ae1da742455c65828ff36df387",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xfa71d793b1016fcb79ee3d48be981ed42b3cdb8c16e0fe7d2d9beaf9db24978f"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x2cbfb38723a8d9a2ad1607015591a78cfe3a5949561b39bde42c242b22874ec0",
+      "pair": "cbBTC/WETH",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 3,
+      "count_gte500": 2,
+      "repaid_usd": 33765.09,
+      "est_bonus_usd": 883.53,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0x1f2f10d1c40777ae1da742455c65828ff36df387",
+          1
+        ],
+        [
+          "0xcd508ea7390604c911cfa851b411ba8d14e8dd15",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x91590df073290ddfbd4d3f123f4e23b94a537978990bf48b2772d78d9b2240b2",
+        "0xbf322f783271bf949666b2b4e17cd621ea9c6952232ecedb052f803b414f903f"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x7421c2741e064e8c53fcb5de9faf7f0025dce75bc1caf26774dd878291c81dac",
+      "pair": "wstETH/EURC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 3,
+      "repaid_usd": 29982.67,
+      "est_bonus_usd": 1314.48,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x0c7e456d79daf167bf6019929fe42f9f7f9850da",
+          1
+        ],
+        [
+          "0x5ac9bc14376bf2727c6211960cf3cec1e2f295bd",
+          1
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x87384d533e2d9330780c4ab9d00009524049bc0bdd8df8449a87786484ff6523",
+        "0xc9ec09529bef42a6e1c5331e08de678488300bba02a7e609d0c19039e988a450",
+        "0xc3ac5b3fd36195ba69cf3d0550ca64ee7b7bfcf48365ec2710543694b43f3e01"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xffd010618ed3cb39bb2c5de0e3e58d3d2ec9f52187a180f29723c31756a939bc",
+      "pair": "cbBTC/RLUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 3,
+      "count_gte500": 1,
+      "repaid_usd": 26553.19,
+      "est_bonus_usd": 1164.13,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xa0000470c3e42e9ecc0ddf083cdce04c6c344457",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x4a0087478961db8477cc41087949605a690077c3b180c53dda62e3e1ad0cf9df"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x17f7ae1b52670010976b3fe41324cbb2b1eb7dd8f492e51764b2828371b86b84",
+      "pair": "fxSAVE/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 261.67,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 25906.52,
+      "est_bonus_usd": 677.9,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x74edc79fea13bdf1f7841570227127cec493bdd9",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xffbb3c3842acd9b3e14b2b4cac1af09b07bffba85b8b0fa4bf4c0c1c3f4a13c5"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0xcac72237bf1391fd999e993cb8824dc38d4ef941856fc9c2680b96b8961b133b",
+      "pair": "wstHYPE/USDC",
+      "category": "lrt_lst",
+      "lif_bps": 741.14,
+      "count": 6,
+      "count_gte500": 2,
+      "repaid_usd": 25379.06,
+      "est_bonus_usd": 1880.94,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x7250f80367c82452e843d292778b3dab346ad387",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x5286c70ff316c7dd648e6ac56370068df6eaad4cfbaeb87d428841b6123d6089",
+        "0x2504c240c2e7547e7e97d6807028e2b24d972f26d0d374e4e7afe71b982bb744"
+      ]
+    },
+    {
+      "chain": "Robinhood Chain",
+      "chain_id": 4663,
+      "market_id": "0x127353ba63e08f74d8e9ce8a1c2b41b5f89c7167135b1c09fbed34a71b4cb06b",
+      "pair": "WETH/USDG",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 10,
+      "count_gte500": 1,
+      "repaid_usd": 23060.94,
+      "est_bonus_usd": 1011.03,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x4db48c31b679a3e57c9125f88175bcdfe4783177",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x0c291654be88cd9a94c02e48c4811ee07ae75caa0b6340e581aa4ccb3404798d"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x77e624dd9dd980810c2b804249e88f3598d9c7ec91f16aa5fbf6e3fdf6087f82",
+      "pair": "stUSDS/USDS",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 438.41,
+      "count": 2,
+      "count_gte500": 1,
+      "repaid_usd": 22624.82,
+      "est_bonus_usd": 991.9,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xe07da57c961925e8eb59f6adea52ab9da2e5ef44",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x4fc2eeb639f7b87ac3d98e5204d46993c325ced1d44c2fe457b9ada55bfc09f0"
+      ]
+    },
+    {
+      "chain": "Arbitrum One",
+      "chain_id": 42161,
+      "market_id": "0xca83d02be579485cc10945c9597a6141e772f1cf0e0aa28d09a327b6cbd8642c",
+      "pair": "WETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 24,
+      "count_gte500": 4,
+      "repaid_usd": 18369.88,
+      "est_bonus_usd": 805.36,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.375,
+      "top_liquidators": [
+        [
+          "0x76c5e81b7727eed71db2ab8767c86631e91dea0e",
+          2
+        ],
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ],
+        [
+          "0xf4dc5ba18f2d5d06dbc5095c1be017c7dfdd4ec2",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x37b82ca6d16c036eea09b51a39007dca700a0c93f80859f2b5c4bbcc3233ccca",
+        "0xf663c921e9a7d4acd79b011c7f3275def8f51ad7ab5ccd7dce202d366a69d9d1",
+        "0x346f702de9306469dbb261de9c6708ce58fc7a1deab0fd3447ea35e38a4e367c"
+      ]
+    },
+    {
+      "chain": "Unichain",
+      "chain_id": 130,
+      "market_id": "0x665c97ec413f4371e1c30c71153757e9b9144dfbe4284a3e910f85dedba6527d",
+      "pair": "wstETH/WETH",
+      "category": "vanilla_major",
+      "lif_bps": 106.11,
+      "count": 3,
+      "count_gte500": 3,
+      "repaid_usd": 18296.21,
+      "est_bonus_usd": 194.15,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.667,
+      "top3_share": 1.0,
+      "hhi": 0.556,
+      "top_liquidators": [
+        [
+          "0x5f3cdbc7d58cb17ccb4fd3f62558ad4b045bfe4b",
+          2
+        ],
+        [
+          "0x2840ddba8adfde19a137c3918235dca20ad219d1",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xd1869a9ee2f5c53c2e3b061e4b3887b0d1fd9fa3ec8c0b79a280badd5f316591",
+        "0xfbbde7b607c4c1348fcccba0da6ab46596db6cae8ebe90b3417c76c070dd07d0",
+        "0x6a41630457702bc9cbf05be18e869ee2b95cfeb636735172fbf97c8bae674ba8"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0x2fb14719030835b8e0a39a1461b384ad6a9c8392550197a7c857cf9fcbd6c534",
+      "pair": "vbETH/vbUSDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 22,
+      "count_gte500": 7,
+      "repaid_usd": 18229.13,
+      "est_bonus_usd": 799.21,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          7
+        ]
+      ],
+      "sample_txs": [
+        "0xbfe51452f1011893a894995209322aaeb2b1daf5a696ad3963c32c8dc5e958e4",
+        "0x7870508dca124584c53d7c25d9e85fe72ef72accfec005e9e72a76401e3e2b3e",
+        "0x3958c4ede28a60350299a1c6d52ae17fe1922a48d9675ee6b5d525ed5f145bbf"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xfb7d54e0ce71efc8fffd3f4e1db0afa9265882da5cc76604b62adfac64501e80",
+      "pair": "LsETH/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 18109.03,
+      "est_bonus_usd": 793.92,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xebd941e3ea935626b30eea5fc503ab6da2398f7d",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x569a3b1643b6ea88cacbc2a5ed67b45a75165a02fa57aa5ac0a78cbf92898eb3"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x6d95bf5fad1b0427205ee2b595f80b52e22394173de0832efa79fde88abb8525",
+      "pair": "MORPHO/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 1267.61,
+      "count": 9,
+      "count_gte500": 5,
+      "repaid_usd": 18041.73,
+      "est_bonus_usd": 2286.97,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.4,
+      "top3_share": 0.8,
+      "hhi": 0.28,
+      "top_liquidators": [
+        [
+          "0x41e8e31ee3f52c3b9f5a971c0c7be27950b9732e",
+          2
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ],
+        [
+          "0x73b7bd185015f9485ba3640450e293add52fb038",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xd7a24d02e004ec8059ff17861b649531f6b732ed7297f2b2a3644ec1a5ad8b02",
+        "0x731d37279a7b48dff01129ed58db03c9986e5d600e5fa59007d0bf45fa667de2",
+        "0xbf0351bc6a0f14310e6fe81f9e505ecaeb37e1ec78e5a0c04de7c7a695eaadbe"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xe4cfbee9af4ad713b41bf79f009ca02b17c001a0c0e7bd2e6a89b1111b3d3f08",
+      "pair": "tBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 741.14,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 16349.6,
+      "est_bonus_usd": 1211.73,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x920d317257c1088e619698b90570363078dd0db07d78e70edc30031f7323dbab"
+      ]
+    },
+    {
+      "chain": "Monad",
+      "chain_id": 143,
+      "market_id": "0xcaa68590c9fd1815f5f2e9f61c2001061813f6e346f07505b9e9b3d228b4aa13",
+      "pair": "WMON/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 741.14,
+      "count": 132,
+      "count_gte500": 5,
+      "repaid_usd": 15913.79,
+      "est_bonus_usd": 1179.44,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 5,
+      "top1_share": 0.2,
+      "top3_share": 0.6,
+      "hhi": 0.2,
+      "top_liquidators": [
+        [
+          "0x6164bf896eed45bba266c9effbda42fe3e40bd00",
+          1
+        ],
+        [
+          "0xc30bfff3e2d4d94e9b06e6a34baf9a0d59d4a62c",
+          1
+        ],
+        [
+          "0x8e26aee18f3fac10104f982a37b4a4a7e728852c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x465ce4902b58306f21b216967d5394b9f8cd1601cf5e67373ea6b389eafd3d04",
+        "0x043f71f983c7d3e1d9d1ef39438bb3e8081228996ecd22b167976e806b5f6743",
+        "0xa18b1da418e5193c4f0c440bbc3d93d6fe4457f3a3b79c8885330b36cf92bf32"
+      ]
+    },
+    {
+      "chain": "Monad",
+      "chain_id": 143,
+      "market_id": "0x2127fa3d2cfb96224b742395311b26b0e428539d335ba1bd63f763b12fdbe287",
+      "pair": "wstETH/AUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 114,
+      "count_gte500": 1,
+      "repaid_usd": 14883.35,
+      "est_bonus_usd": 652.63,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x730515ec27ab0750502abb63753621fbec564103",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xedbeb3e5f291aa49faac38a012fff6634999a1b44804927f95b0327d9bc88f93"
+      ]
+    },
+    {
+      "chain": "Arbitrum One",
+      "chain_id": 42161,
+      "market_id": "0x9539d43a0d33d04727f8d253e47e8e97034c4a15fc4d5c1fcc516a1d8d140e84",
+      "pair": "WBTC/EURe",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 3,
+      "count_gte500": 3,
+      "repaid_usd": 13063.51,
+      "est_bonus_usd": 572.72,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.667,
+      "top3_share": 1.0,
+      "hhi": 0.556,
+      "top_liquidators": [
+        [
+          "0x76c5e81b7727eed71db2ab8767c86631e91dea0e",
+          2
+        ],
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x506f978a226feab4a68af78f09bb93ae9857432bf6c2b2a36aa606f32bf30081",
+        "0xdf370cf679e0a002b64e1bde1450d6102c1eee2b7fc99a084a7e7b1b5677664b",
+        "0x68e562794a7f6c861969914b65d0db64b2614db20128e12c719f0764ca79a680"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x09dc9e7eb5d8fc54b2bc41d1135fd4e99057a580f680321faeb90c7a21e631c1",
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 3,
+      "count_gte500": 3,
+      "repaid_usd": 11995.18,
+      "est_bonus_usd": 525.88,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.667,
+      "top3_share": 1.0,
+      "hhi": 0.556,
+      "top_liquidators": [
+        [
+          "0x5289fe26e15200d168d079879c13b1630d68e3fd",
+          2
+        ],
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7b2ba1c859e235a00c1b7330445bc86b2f62baddfda81b2f556276a720716a6a",
+        "0x7c31f276e78a168424a8bd82d4aee23b9f64714208c64f0318a7a56befff73e4",
+        "0x9b1f92a9cd9ec4f3c710fc06fa7886b0f7037865b00366e8f4aebd0915917d41"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x31a277fde40c1bd37dd00cb2167fe1d5831b450efecc63323679228a101e9979",
+      "pair": "SPX/USDC",
+      "category": "rwa_credit_niche",
+      "lif_bps": 1267.61,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 11431.67,
+      "est_bonus_usd": 1449.08,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xbd32122bad41a09f2405bb374a83877d8245079c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xd34994c610ef0e18b0fa70ee61e402565d89b1442930ae204c963751e093a577"
+      ]
+    },
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0xf9f0473b23ebeb82c83078f0f0f77f27ac534c9fb227cb4366e6057b6163ffbf",
+      "pair": "UETH/USD\u20ae0",
+      "category": "alt_gov_niche",
+      "lif_bps": 741.14,
+      "count": 11,
+      "count_gte500": 4,
+      "repaid_usd": 11192.45,
+      "est_bonus_usd": 829.51,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.25,
+      "top3_share": 0.75,
+      "hhi": 0.25,
+      "top_liquidators": [
+        [
+          "0xb54511a502f25a8f7a97e37569f8cab762f04730",
+          1
+        ],
+        [
+          "0x5ac9bc14376bf2727c6211960cf3cec1e2f295bd",
+          1
+        ],
+        [
+          "0xd7a31895701fdcd720c5ee9576548367afd4d212",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7221cd7f3bf94321d06934a58eb4981c78b2f0358c089cc1cf06db880dddfc82",
+        "0x94dc27a0679cc003e0cb17323d369b5d83f30fa15288079cfd4496692b2a427e",
+        "0x73ba7efc2ee6875e6f302f28841999b2b2ff5680a3bb22ed2e86f4e317af6686"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x88a18b2f4d94e7ad27a381b15531c06abf05a7c99dd5d3c3679875fed6f7e742",
+      "pair": "sUSDe/USDtb",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 261.67,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 11034.16,
+      "est_bonus_usd": 288.73,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x1f2f10d1c40777ae1da742455c65828ff36df387",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xf0473518373761ece34800303795babd58f624397887d101add3121c1288d6ad"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0xbd48214a2f12e951da20ad0b8fd83b611c693b5bbaa280b68ba4075678f2a138",
+      "pair": "avKAT/vbUSDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 1267.61,
+      "count": 9,
+      "count_gte500": 3,
+      "repaid_usd": 10741.37,
+      "est_bonus_usd": 1361.57,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x363e35f5fbd1da00d67eaf00d766783b02fe7d0d",
+          1
+        ],
+        [
+          "0xcf49c9ad284357622f86090ff9680a8e462bbf1a",
+          1
+        ],
+        [
+          "0x5ac9bc14376bf2727c6211960cf3cec1e2f295bd",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x451e1a210279949a3a83e58104a188a31b01ec365ee4004d043d0edbfb9f397b",
+        "0x7e309c23f8a207e04ef40898828907b352fa391937fefaa4d98d634d31dc72de",
+        "0xca887fadb3782d23dd29e295e3c7ed2404213c784d8e9a0f43a99749f1c5e6bf"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x7dea3baf843210ce0a4a9e6374cea47dcd55384fb36d2d701e69b221867b39e5",
+      "pair": "ONDO/USDC",
+      "category": "rwa_credit_niche",
+      "lif_bps": 1267.61,
+      "count": 13,
+      "count_gte500": 6,
+      "repaid_usd": 10016.69,
+      "est_bonus_usd": 1269.71,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 4,
+      "top1_share": 0.333,
+      "top3_share": 0.833,
+      "hhi": 0.278,
+      "top_liquidators": [
+        [
+          "0x910b47bec380a9b85121afd374863a45eb889194",
+          2
+        ],
+        [
+          "0x41e8e31ee3f52c3b9f5a971c0c7be27950b9732e",
+          2
+        ],
+        [
+          "0xe51c5ac675a17948f3caa6b90507725c6adb9721",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x520f4cb3c1fed00daeb73c88000397208c93d099374872b9c8329c39e90e1cc9",
+        "0x874167a40fe91e3adebe6288476373132e9301759c77052fce505fd53edbfc39",
+        "0xf0a12642b413098e270b27f08b73132359deba266fbfaaa7b9ebb7ea98c1c6d9"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x38fa7d75c15a0f11cc46e2d1987a05c26a836d0da6b4430657ec5ece38a25a45",
+      "pair": "SYRUP/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 1267.61,
+      "count": 11,
+      "count_gte500": 4,
+      "repaid_usd": 7337.48,
+      "est_bonus_usd": 930.11,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.375,
+      "top_liquidators": [
+        [
+          "0x41e8e31ee3f52c3b9f5a971c0c7be27950b9732e",
+          2
+        ],
+        [
+          "0x36d2572e326432d80b79ce3f1d404c7154d2237c",
+          1
+        ],
+        [
+          "0xad213ae0b710c7bc6c915984d91bad008b2d3221",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x0f1946cbbaa1ab7bc98a929e651e5151bf067c577acbf27c77304499620272b8",
+        "0x3e19b144867a587a1f896f6f86c42b333dfe7eec46ef4ac2977fa7049d7d5560",
+        "0xc1c9cc4f963ce8b7c52a81f2571305bb0ead4389ce1524d191cf77e584a1c84a"
+      ]
+    },
+    {
+      "chain": "Monad",
+      "chain_id": 143,
+      "market_id": "0x0ce0a3398925f5112360db21750912f2a834c5cb90ecf03f461b2e2561320955",
+      "pair": "WBTC/AUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 9,
+      "count_gte500": 4,
+      "repaid_usd": 6761.48,
+      "est_bonus_usd": 296.43,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.375,
+      "top_liquidators": [
+        [
+          "0xdc4d6f5bd32d8f061582af425848309a09d21693",
+          2
+        ],
+        [
+          "0xa00441244c191111247f9f52f89666d9410f567e",
+          1
+        ],
+        [
+          "0xc30bfff3e2d4d94e9b06e6a34baf9a0d59d4a62c",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xd22b877bdc4e81bdbcf6a5a43031c3b6009c3c0dc8a652f6a7fdcc6f7a1dde19",
+        "0x720fc1b97203190e9bdc237126c424d296d36e763c8928d4706ad19d1c223c7c",
+        "0x03dfbc2254a42bc717376cadba268473b21b455652416b2db0824161e9e30fec"
+      ]
+    },
+    {
+      "chain": "Robinhood Chain",
+      "chain_id": 4663,
+      "market_id": "0x1a31d1c8c05a98b94777663912e4166bf50f3fcdc9c3c3d29deb55634ac58239",
+      "pair": "PONS/USDG",
+      "category": "alt_gov_niche",
+      "lif_bps": 1267.61,
+      "count": 10,
+      "count_gte500": 5,
+      "repaid_usd": 5587.05,
+      "est_bonus_usd": 708.22,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xf200edff719b0519eb3ced3cc05802d493a04ca8",
+          5
+        ]
+      ],
+      "sample_txs": [
+        "0x5661a9a51992e23c86345921cfb40fa49ba6a73366d14746606888b5b755cc09",
+        "0x5661a9a51992e23c86345921cfb40fa49ba6a73366d14746606888b5b755cc09",
+        "0x8bad4c9776588835413c5828a147052cbfd4744b9c72df509e6114868bd2e634"
+      ]
+    },
+    {
+      "chain": "Arbitrum One",
+      "chain_id": 42161,
+      "market_id": "0xac6a118134cc4208a22534b041a83f4ac5ca42e2ab9ea732ee53c44b7deebc62",
+      "pair": "WETH/USDT0",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 3,
+      "repaid_usd": 3330.83,
+      "est_bonus_usd": 146.03,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.667,
+      "top3_share": 1.0,
+      "hhi": 0.556,
+      "top_liquidators": [
+        [
+          "0xf4dc5ba18f2d5d06dbc5095c1be017c7dfdd4ec2",
+          2
+        ],
+        [
+          "0x056ae21896e6a12dc842e561692a790602f55b06",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x2f19c4bfdc5e9a951ef485126ed39e4dd0656a0136e2862433d605b2220bbc9a",
+        "0xac58341a4dba80851e7ffe750a409d5228a04d4f30680b36d55ced480c1eb246",
+        "0xe38b62fe3f08df064a070e14b9402aaa7cde242be738305ee4da144c728c5bff"
+      ]
+    }
+  ],
+  "low_comp_markets": [
+    {
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "market_id": "0x78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976",
+      "pair": "kHYPE/USD\u20ae0",
+      "category": "lrt_lst",
+      "lif_bps": 1267.61,
+      "count": 4,
+      "count_gte500": 4,
+      "repaid_usd": 1138874.18,
+      "est_bonus_usd": 144364.33,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.75,
+      "top3_share": 1.0,
+      "hhi": 0.625,
+      "top_liquidators": [
+        [
+          "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+          3
+        ],
+        [
+          "0xdda28b6abf4713a76438637c8018340e9fe29473",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7161df3b4146b572e435dbe331591c9b2d89a4f53b50e0e396a9934ebfc9bede",
+        "0xd47d3df91eb3ca24014d9a7331badf00c51dad7cb733751b1e83697b532023c8",
+        "0x6497ef6d73859aa20423a2145dc914a033993cf132accfbeec5e9b1c220b699b"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xc2c53d2b868e163da71de14a5113cc2743fc9b5ad7488334720ed2846566a8f6",
+      "pair": "weETH/USDT",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 428768.71,
+      "est_bonus_usd": 18797.79,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xe25d65b568e61c2413809ab4591c0db6d42c03c57c202d351b675743fb932075"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xea4bfb18df0ee6bffb7b3f0270899a8adb92ab6b684709634c8276128813cfd4",
+      "pair": "weETH/RLUSD",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 3,
+      "count_gte500": 2,
+      "repaid_usd": 395335.66,
+      "est_bonus_usd": 17332.03,
+      "bad_debt_usd": 0.02,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0x4ce5d1c500521e1651e3a1b01a4c23b8bab19e84",
+          1
+        ],
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x55760c3d889a9c1959ea4ba170c6f045b3e71381f0c8ade6e84ca34ad86bdccc",
+        "0x844c540c47cf50504872e06cc00c2da7194d896590df0b578ab93e2ff5ede2cf"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x6a57d77b9a173c5ed10d432e7009dd1ee9a97fac62a7bc970b4bd715e2fff5c8",
+      "pair": "wstETH/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 2,
+      "count_gte500": 2,
+      "repaid_usd": 269417.86,
+      "est_bonus_usd": 11811.64,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.5,
+      "top_liquidators": [
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ],
+        [
+          "0x13a628d256e62141895b0e96a21b9f4408e1603a",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x4661b8fd0f6d3cc75093c34951c280dee8342041c4716f3e18fba373ca59e4c4",
+        "0xe673a2014b11955912df5b4d4ad14fe684e56a400e5e3ecc89bbff8d6ccd9d19"
+      ]
+    },
+    {
+      "chain": "Robinhood Chain",
+      "chain_id": 4663,
+      "market_id": "0xc845da65a020ddca5f132efa8fea79676d8edfdea504226a4c01e7a9e34cddd6",
+      "pair": "USDe/USDG",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 40,
+      "count_gte500": 1,
+      "repaid_usd": 252181.7,
+      "est_bonus_usd": 6598.91,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x7961e142750f3b44bf8b844d433c387b8cbb316f",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x58da6d5840dbbfa1f787b3d3663e06a2ca1f42630c637e511d344e62c6da3171"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xb374528d44b6ab6e0cecc87e0481f45d892f38baec90c1d318851969ec14ea5f",
+      "pair": "wstETH/USDS",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 6,
+      "count_gte500": 3,
+      "repaid_usd": 243213.49,
+      "est_bonus_usd": 10662.79,
+      "bad_debt_usd": 0.01,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          1
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ],
+        [
+          "0x3f84998bf3ad576d1c1406a4f50e208352a78f2a",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x200615dc64a841ca28c0f0a4aa3fd70e7f5814984570c95ed995edf132e802d0",
+        "0xed9ef12e164ddc51fc78d8dcf927d062c3e3b4cacb4a6e40a1e5b1ba152af626",
+        "0xe8a160d7ca047053cd699855e7559ac781189b03c7c4eab4e48f0610e8784c27"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x6d2fba32b8649d92432d036c16aa80779034b7469b63abc259b17678857f31c2",
+      "pair": "wstETH/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 3,
+      "repaid_usd": 183085.17,
+      "est_bonus_usd": 8026.69,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.667,
+      "top3_share": 1.0,
+      "hhi": 0.556,
+      "top_liquidators": [
+        [
+          "0xf4cd9ae58c6f57e7f75fc54b5037c874731cd2ae",
+          2
+        ],
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x51c01e8ad0f54a40f0ca0cd3da231da80ad5805dec6d2f5062e987a8dfa790ee",
+        "0xd998de402c3ee0234695fd08257ce740e786c83a935934d802bc80d7101ead42",
+        "0x23cc173d470ff93c9712c4073720234c91d1fc22686711a112e128ba8b290024"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0xcd2dc555dced7422a3144a4126286675449019366f83e9717be7c2deb3daae3e",
+      "pair": "vbWBTC/vbUSDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 186,
+      "count_gte500": 34,
+      "repaid_usd": 161467.69,
+      "est_bonus_usd": 7078.97,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.941,
+      "top3_share": 1.0,
+      "hhi": 0.889,
+      "top_liquidators": [
+        [
+          "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          32
+        ],
+        [
+          "0x59849f8b47f59eb4a6644731aa51ed54440e852c",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x7f0e295c14f9c97c84b33827d430367e92221b12a88b502240252ef36dac7ff2",
+        "0xc2c3e316119a95a19518f4575da28e03db6d7f9238cd8bedf8411769f706318f",
+        "0x8036f3187c797bc8724a13660c2efc001fb6e85721971ea0ce5996c1d3ad4430"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xd8a8e6667f58aa9229e8979bd619742b1660ee856c200a93e407dbccb7222323",
+      "pair": "cbBTC/PYUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 4,
+      "count_gte500": 3,
+      "repaid_usd": 156270.1,
+      "est_bonus_usd": 6851.09,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          1
+        ],
+        [
+          "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+          1
+        ],
+        [
+          "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x8750cf96de3ae093f4f585bc25aa9e5e8550e576c5961a0f9cd13706124a5917",
+        "0x61e1c1e5e8cc17092b158966b007fa8635c9383d95dd93c0ef43be0b60e00ba2",
+        "0x8191c85fb5dc2f5a7b55cd6d334f328693da848d0da31951762160433a676335"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x4fbdeb7979204a25b8dec7e4ed65998d358d32debee19ae738202becc52ec4b8",
+      "pair": "stakedao-frxUsDOLA/frxUSD",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 261.67,
+      "count": 2,
+      "count_gte500": 1,
+      "repaid_usd": 148974.12,
+      "est_bonus_usd": 3898.24,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x48c5a04eae7f726f8b7c4dbe3c1acd4376551a75",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x710d3866d152d611d5ed43837066e2f168249a7815e34d5ea71f0e803fe5d59d"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x41b12bac98fdc74ffeb513771b0bd341a14733f57072f7236cf3730af06d7fa2",
+      "pair": "ROY-ST-apyUSD/USDC",
+      "category": "alt_gov_niche",
+      "lif_bps": 261.67,
+      "count": 7,
+      "count_gte500": 6,
+      "repaid_usd": 123362.96,
+      "est_bonus_usd": 3228.07,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.5,
+      "top3_share": 1.0,
+      "hhi": 0.389,
+      "top_liquidators": [
+        [
+          "0x5c0642fe68fc72cf03f676b28faf5cf97cc0b265",
+          3
+        ],
+        [
+          "0xb98cd8c868cf00cea934977dbe4ac090e808fb87",
+          2
+        ],
+        [
+          "0xc9616ae1014228ab036d49bc36ef9d078343fd30",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x6e8b72d5de6692f004aa5dc320839603fa28f4acda5296d5f7d04bd0dd83266f",
+        "0x34d3df84172007e22908550271a5bc8126f97a4736c85301bc1814cf241f138a",
+        "0xb1a27f853168d0724b2bbc0ebd5e6b1abb633eb569ec9646875bf148c0d72abf"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xc581c5f70bd1afa283eed57d1418c6432cbff1d862f94eaf58fdd4e46afbb67f",
+      "pair": "USDe/DAI",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 116143.23,
+      "est_bonus_usd": 5091.87,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x6f28ca8cb6b35f0cf2b4a47739f14d0205f35443",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x7fc99655e7684a79c434f4722e0dc4fb9b092ae7e6cfb69e918eafef4516a5cd"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0xe51f9aaad25d0e755429cf77076b3c2d37cb1228ed81f8a5482f2102c220eef5",
+      "pair": "kBTC/PYUSD",
+      "category": "alt_gov_niche",
+      "lif_bps": 438.41,
+      "count": 2,
+      "count_gte500": 2,
+      "repaid_usd": 108987.92,
+      "est_bonus_usd": 4778.18,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x0f8f5d7026ec526000acf8bc46bfabcae97835cd7dfa49a030d4213bcf3d1d6d",
+        "0xf5b85cca5806c89ce4f414e1f8f8b55ee58f68843e523cc85e2c1cf0f1280d6a"
+      ]
+    },
+    {
+      "chain": "Katana",
+      "chain_id": 747474,
+      "market_id": "0x9f24e1fc2d1779d1e741327e109de381321e2ed862f295221043ceac2576b76e",
+      "pair": "weETH/vbUSDC",
+      "category": "lrt_lst",
+      "lif_bps": 438.41,
+      "count": 34,
+      "count_gte500": 12,
+      "repaid_usd": 106682.21,
+      "est_bonus_usd": 4677.12,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          12
+        ]
+      ],
+      "sample_txs": [
+        "0x9057b9f8c6cca04df6136806cf2822fc9f04914f1638f2d1d826698ea5baffcc",
+        "0x2bf49356db2e81719773a28890f463fa4df1bb6f8a17b270ce2d010bf35fe928",
+        "0xc5135f20b9c6a90363733a82dba574512580b79875148dce160d962577a0afb1"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x138eec0e4a1937eb92ebc70043ed539661dd7ed5a89fb92a720b341650288a40",
+      "pair": "WBTC/WETH",
+      "category": "vanilla_major",
+      "lif_bps": 261.67,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 106212.71,
+      "est_bonus_usd": 2779.3,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0xdc29c5751a6aaa5c06e714d7aca28e1abe650bc2",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x9861533178787d11557bc3fabebaeaa255b269d9a56e16fd168445810fb32765"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x3758a9e2abbd67b5621f23ec482608f2f98b3c792874661ce49df7843aadcfd2",
+      "pair": "WETH/USDT",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 5,
+      "count_gte500": 3,
+      "repaid_usd": 89421.93,
+      "est_bonus_usd": 3920.38,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.333,
+      "top3_share": 1.0,
+      "hhi": 0.333,
+      "top_liquidators": [
+        [
+          "0x7cc79ab7b0b7f45ecf8b52a22a8b50e53d5b3311",
+          1
+        ],
+        [
+          "0x255f5640c45edd611db6145a7638ad15e845be6b",
+          1
+        ],
+        [
+          "0x1388a02203a2dfce1eda76275c6c3816cd597eb2",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x6eb5df3fd552b0c4e76cbf05400d9a418e1325e71854d9b73da4ed1d8493896f",
+        "0xf6c64d0d023b35954d033021f805d26f33d1605de3ea1270c5ef9099fce88e54",
+        "0x0d8509fbde5dbbd3bb64de5eb2815ad47cd5451fc47cf0e9a55ab8972f7875cd"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x461da96754b33fec844fc5e5718bf24298a2c832d8216c5ffd17a5230548f01f",
+      "pair": "WBTC/eUSD",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 5,
+      "count_gte500": 4,
+      "repaid_usd": 84633.91,
+      "est_bonus_usd": 3710.46,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 2,
+      "top1_share": 0.75,
+      "top3_share": 1.0,
+      "hhi": 0.625,
+      "top_liquidators": [
+        [
+          "0xbc034f2327b1d2fc51fe9e197dbc35c17f592672",
+          3
+        ],
+        [
+          "0xb82aac6aecc9a8edf12345a3b1ec874575da97d4",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0x976696a38bb233dc8b2296bc6e72ebba2f64b34390654ee25134a766a503d841",
+        "0xe78e9e64c10b0ae635cbc9d0c998a2ca0028563940382deb3bc5518cfe43bd4d",
+        "0x4bb128f4257ae0a3983ac0323c1962cfab3b3e843b6930cb35d6fc86738b2862"
+      ]
+    },
+    {
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "market_id": "0x582fdc4176da0ab5c65e086603ab9ecd9188e889e16efef6e35854cf14e15065",
+      "pair": "sUSDat/AUSD",
+      "category": "erc4626_yield_vault",
+      "lif_bps": 438.41,
+      "count": 1,
+      "count_gte500": 1,
+      "repaid_usd": 76136.94,
+      "est_bonus_usd": 3337.94,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 1,
+      "top1_share": 1.0,
+      "top3_share": 1.0,
+      "hhi": 1.0,
+      "top_liquidators": [
+        [
+          "0x255f5640c45edd611db6145a7638ad15e845be6b",
+          1
+        ]
+      ],
+      "sample_txs": [
+        "0xf12d74ff8172a7f832582971f0eaa916762c6c4e8ad147a0acfa00d29e8692ab"
+      ]
+    },
+    {
+      "chain": "OP Mainnet",
+      "chain_id": 10,
+      "market_id": "0x8e77af0efaf4a3d59f37126c77f6f0ee7b56bcb1363c0986b8f6087b93ba833e",
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "lif_bps": 438.41,
+      "count": 52,
+      "count_gte500": 23,
+      "repaid_usd": 65389.66,
+      "est_bonus_usd": 2866.75,
+      "bad_debt_usd": 0.0,
+      "unique_liquidators": 3,
+      "top1_share": 0.739,
+      "top3_share": 1.0,
+      "hhi": 0.584,
+      "top_liquidators": [
+        [
+          "0xf000042d2b48921c234f15d167e7874f594f303e",
+          17
+        ],
+        [
+          "0x4661f836f07c78a01d5490bff6e8587b9291c6b8",
+          4
+        ],
+        [
+          "0x598e3212cfc83877a54bdc3d9b3a09a0f98a3f0e",
+          2
+        ]
+      ],
+      "sample_txs": [
+        "0x4f95c77e477cd767b5b6f1788118ca9b8a7067e26f10d38c05aecc3b46ffa873",
+        "0x58e07b7bb66bc99776a79d34e9e8ddd6e2f0d85316a0b181f7aa29904f7b2605",
+        "0x397f378735ea38b5046d584603057ed63a88acf2d84312141406ff6b714c0b9a"
+      ]
+    }
+  ],
+  "rpc_receipt_audit": [
+    {
+      "bucket": "eth_vanilla",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0xc0c19edbb984bbd90cc6b3d982cc1b3e829eb42e8709f42d96b21bff7606fc4c",
+      "block": 26564177,
+      "tx_index": 2,
+      "block_tx_count": 82,
+      "tx_pos_pct": 2.4,
+      "repaid_usd": 2246006.6,
+      "est_gross_bonus_usd": 98467.93,
+      "gas_used": 398205,
+      "base_fee_gwei": 65.5935,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 37.874,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.04,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+      "from_eoa": "0x8eb0a0edd2414e10799fa34098304b41d56412b1"
+    },
+    {
+      "bucket": "eth_vanilla",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x2a2b97abc38f92b094550726d9a3c3456f812bf3f5c41c4e57b8a84a85e7af43",
+      "block": 26559993,
+      "tx_index": 41,
+      "block_tx_count": 260,
+      "tx_pos_pct": 15.8,
+      "repaid_usd": 1945690.27,
+      "est_gross_bonus_usd": 85301.66,
+      "gas_used": 472648,
+      "base_fee_gwei": 340.3888,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 233.282,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.27,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+      "from_eoa": "0xf915f736054571a74c33c30688f361703d1be17b"
+    },
+    {
+      "bucket": "eth_vanilla",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x5d7670cbfbc9d6429dbfa4c3211ebf25c80882e965a5aff920eceaf1b1346c4f",
+      "block": 26560528,
+      "tx_index": 1,
+      "block_tx_count": 52,
+      "tx_pos_pct": 1.9,
+      "repaid_usd": 1666313.95,
+      "est_gross_bonus_usd": 73053.43,
+      "gas_used": 7504799,
+      "base_fee_gwei": 22.0028,
+      "priority_fee_gwei": 0.001,
+      "gas_cost_usd": 239.444,
+      "priority_cost_usd": 0.011,
+      "gas_pct_of_bonus": 0.33,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xd1c6aca7ea7ed44e1873dafa054c28ceb690c7eb",
+      "from_eoa": "0x8e89564670087fb951c79c03c0d68055693c7aa8"
+    },
+    {
+      "bucket": "eth_vanilla",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "WBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x9dd49cebcc346b9d19430dc3cdd70cc06c5815a50d3aea8cdda99dcf6bb2ef13",
+      "block": 26559845,
+      "tx_index": 10,
+      "block_tx_count": 64,
+      "tx_pos_pct": 15.6,
+      "repaid_usd": 1169867.17,
+      "est_gross_bonus_usd": 51288.54,
+      "gas_used": 419155,
+      "base_fee_gwei": 1.3863,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 0.843,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.0,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+      "from_eoa": "0x6cdc112445e144c6e928d6eeecfd4fe00019e737"
+    },
+    {
+      "bucket": "eth_ugly",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "kBTC/RLUSD",
+      "category": "alt_gov_niche",
+      "tx_hash": "0x7a31f1b872c22a016df0bc52b1e5d94f5e502b220c9939e414292219cdf3b018",
+      "block": 26559978,
+      "tx_index": 108,
+      "block_tx_count": 247,
+      "tx_pos_pct": 43.7,
+      "repaid_usd": 416759.52,
+      "est_gross_bonus_usd": 18271.29,
+      "gas_used": 403599,
+      "base_fee_gwei": 191.2863,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 111.944,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.61,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x22330d953ae5b6e67cb0251cb55fdaa0f6b00005",
+      "from_eoa": "0xabd200536588e5498236852bcdd06866f99ca990"
+    },
+    {
+      "bucket": "eth_ugly",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "dCOMP/USDC",
+      "category": "alt_gov_niche",
+      "tx_hash": "0x42debed591bc2cedb03618294ffd952b405ed3ac393650f61b824be39a00de63",
+      "block": 26560458,
+      "tx_index": 134,
+      "block_tx_count": 368,
+      "tx_pos_pct": 36.4,
+      "repaid_usd": 260625.59,
+      "est_gross_bonus_usd": 33037.05,
+      "gas_used": 1523283,
+      "base_fee_gwei": 13.7837,
+      "priority_fee_gwei": 7.7827,
+      "gas_cost_usd": 47.635,
+      "priority_cost_usd": 17.19,
+      "gas_pct_of_bonus": 0.14,
+      "prio_pct_of_bonus": 0.05,
+      "tx_value_native": 0.0,
+      "to_contract": "0x20c8831102e13715a856cda47ffa4dd534ee54da",
+      "from_eoa": "0x3cc4f74910d15e573d164bc562c61bf1a6541161"
+    },
+    {
+      "bucket": "eth_ugly",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "LBTC/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0x62ddae58e780ba139433e6d963bec342bc3601614ebef6c64ff481a56a0dff85",
+      "block": 26558713,
+      "tx_index": 32,
+      "block_tx_count": 91,
+      "tx_pos_pct": 35.2,
+      "repaid_usd": 208968.34,
+      "est_gross_bonus_usd": 9161.45,
+      "gas_used": 10488595,
+      "base_fee_gwei": 1.3814,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 21.009,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.23,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x2f58c31578c6d8cd481d2e49a8e511d42ee54992",
+      "from_eoa": "0x1428d8fa6bb7c04cad66a56ca60edf1321f87a68"
+    },
+    {
+      "bucket": "eth_ugly",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "LBTC/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0xb1286df424a58064176008a7cca4c359f8a8354bebd25c16987c5be3b102a938",
+      "block": 26563403,
+      "tx_index": 7,
+      "block_tx_count": 45,
+      "tx_pos_pct": 15.6,
+      "repaid_usd": 197049.51,
+      "est_gross_bonus_usd": 8638.91,
+      "gas_used": 3757895,
+      "base_fee_gwei": 1.3437,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 7.322,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.08,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xb34c6bc45be752878dae4ab4e85507763a823fc6",
+      "from_eoa": "0x7113ac365e8f4470c477e4fec4dca2d34c9a5a33"
+    },
+    {
+      "bucket": "eth_ugly",
+      "chain": "Ethereum",
+      "chain_id": 1,
+      "pair": "dCOMP/USDC",
+      "category": "alt_gov_niche",
+      "tx_hash": "0x91ca9fc3eee3eb039e26d6cc4b3bc58be2f0ac6459b4f7f23470a309ba2cdc59",
+      "block": 26560594,
+      "tx_index": 149,
+      "block_tx_count": 229,
+      "tx_pos_pct": 65.1,
+      "repaid_usd": 182134.45,
+      "est_gross_bonus_usd": 23087.47,
+      "gas_used": 1045427,
+      "base_fee_gwei": 53.6263,
+      "priority_fee_gwei": 0.0,
+      "gas_cost_usd": 81.29,
+      "priority_cost_usd": 0.0,
+      "gas_pct_of_bonus": 0.35,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x559cedf006cd7753bdc6fcc674611c458c92ce4a",
+      "from_eoa": "0xbe866376356ca42c4ae406291199c6e0feda73a0"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x1e87dc8b8dd10a717db3274c6034b38a06801bad10a1b0fa881e0b70523bafc3",
+      "block": 66428999,
+      "tx_index": 2,
+      "block_tx_count": 112,
+      "tx_pos_pct": 1.8,
+      "repaid_usd": 2899835.36,
+      "est_gross_bonus_usd": 127132.66,
+      "gas_used": 809390,
+      "base_fee_gwei": 0.0224,
+      "priority_fee_gwei": 15.0,
+      "gas_cost_usd": 17.631,
+      "priority_cost_usd": 17.604,
+      "gas_pct_of_bonus": 0.01,
+      "prio_pct_of_bonus": 0.01,
+      "tx_value_native": 0.0,
+      "to_contract": "0x583dcfef0d240dc80753f0f0b26513fee27d9b77",
+      "from_eoa": "0xe34fa7c2c84c31e847bc4256c73c4105305150c1"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x3c06e4d9bc7793f04dffb67b32ec02596eab6c69910651ea3ffb0d9faba6927c",
+      "block": 66429001,
+      "tx_index": 3,
+      "block_tx_count": 71,
+      "tx_pos_pct": 4.2,
+      "repaid_usd": 528267.12,
+      "est_gross_bonus_usd": 23159.94,
+      "gas_used": 634584,
+      "base_fee_gwei": 0.0226,
+      "priority_fee_gwei": 3057.1529,
+      "gas_cost_usd": 2813.05,
+      "priority_cost_usd": 2813.03,
+      "gas_pct_of_bonus": 12.15,
+      "prio_pct_of_bonus": 12.15,
+      "tx_value_native": 0.0,
+      "to_contract": "0x61f1f40743df27b6c500880941aab1e4510379c8",
+      "from_eoa": "0xf0b2b018510173ede4ba4f6b9fddecc8c9e27656"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0xa597ad1e2a64442e0e4b19e4ef00b1536f3c84787c5208c66367a045cd4daad6",
+      "block": 66428999,
+      "tx_index": 3,
+      "block_tx_count": 112,
+      "tx_pos_pct": 2.7,
+      "repaid_usd": 509197.7,
+      "est_gross_bonus_usd": 22323.91,
+      "gas_used": 570293,
+      "base_fee_gwei": 0.0224,
+      "priority_fee_gwei": 5000.0,
+      "gas_cost_usd": 4134.643,
+      "priority_cost_usd": 4134.624,
+      "gas_pct_of_bonus": 18.52,
+      "prio_pct_of_bonus": 18.52,
+      "tx_value_native": 0.0,
+      "to_contract": "0xd295af25975e37dd122543a767acbf9bf02751cc",
+      "from_eoa": "0x1edcefe9b0c56223593582ae202e9d1cff28e236"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x0ac7db2c8e890c15fd80d65854e9f98b26c0260376acea8cd709aada5184a8a9",
+      "block": 66429002,
+      "tx_index": 3,
+      "block_tx_count": 101,
+      "tx_pos_pct": 3.0,
+      "repaid_usd": 264757.34,
+      "est_gross_bonus_usd": 11607.32,
+      "gas_used": 684651,
+      "base_fee_gwei": 0.0226,
+      "priority_fee_gwei": 2870.8596,
+      "gas_cost_usd": 2850.051,
+      "priority_cost_usd": 2850.028,
+      "gas_pct_of_bonus": 24.55,
+      "prio_pct_of_bonus": 24.55,
+      "tx_value_native": 0.0,
+      "to_contract": "0x61f1f40743df27b6c500880941aab1e4510379c8",
+      "from_eoa": "0x2f0e9e4b5824d7f9ad71498def84d58adb4ebd19"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x0b558bec4c2c8c4440ce69d434151931b565dbfee65f0f35b1e92f3363949466",
+      "block": 66428999,
+      "tx_index": 10,
+      "block_tx_count": 112,
+      "tx_pos_pct": 8.9,
+      "repaid_usd": 147990.66,
+      "est_gross_bonus_usd": 6488.11,
+      "gas_used": 755987,
+      "base_fee_gwei": 0.0224,
+      "priority_fee_gwei": 612.689,
+      "gas_cost_usd": 671.643,
+      "priority_cost_usd": 671.618,
+      "gas_pct_of_bonus": 10.35,
+      "prio_pct_of_bonus": 10.35,
+      "tx_value_native": 0.0,
+      "to_contract": "0x04dd0c45bec9364d07b55c7448927a8a11f04996",
+      "from_eoa": "0xf7228f2d0640d1ec6a8b21fc8e39341be3ac986d"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0xf4bac3404cdbe81682a3c815ba148c97e2734d152ae5e9d2e42a86cf0477eeea",
+      "block": 66428999,
+      "tx_index": 25,
+      "block_tx_count": 112,
+      "tx_pos_pct": 22.3,
+      "repaid_usd": 141335.68,
+      "est_gross_bonus_usd": 6196.34,
+      "gas_used": 807293,
+      "base_fee_gwei": 0.0224,
+      "priority_fee_gwei": 175.7401,
+      "gas_cost_usd": 205.743,
+      "priority_cost_usd": 205.717,
+      "gas_pct_of_bonus": 3.32,
+      "prio_pct_of_bonus": 3.32,
+      "tx_value_native": 0.0,
+      "to_contract": "0x04dd0c45bec9364d07b55c7448927a8a11f04996",
+      "from_eoa": "0xcad7e81672b4b5d03101c97a601e45f410659bd2"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x439e388ea8c77968ea921688e20f259f135a87fcbd6e7c3ddb68aa60cb4146f6",
+      "block": 66428999,
+      "tx_index": 30,
+      "block_tx_count": 112,
+      "tx_pos_pct": 26.8,
+      "repaid_usd": 107195.68,
+      "est_gross_bonus_usd": 4699.6,
+      "gas_used": 1154038,
+      "base_fee_gwei": 0.0224,
+      "priority_fee_gwei": 168.5461,
+      "gas_cost_usd": 282.075,
+      "priority_cost_usd": 282.038,
+      "gas_pct_of_bonus": 6.0,
+      "prio_pct_of_bonus": 6.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0x04dd0c45bec9364d07b55c7448927a8a11f04996",
+      "from_eoa": "0xaca408863e5162627b341cc280a3f6723a84cec0"
+    },
+    {
+      "bucket": "base_vanilla",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbBTC/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x7de15aaf5f18f0826c9ebdebb8a7f5e8ac6cf555b794984f14b76813109dd4ee",
+      "block": 66429006,
+      "tx_index": 3,
+      "block_tx_count": 65,
+      "tx_pos_pct": 4.6,
+      "repaid_usd": 103311.02,
+      "est_gross_bonus_usd": 4529.29,
+      "gas_used": 317869,
+      "base_fee_gwei": 0.0228,
+      "priority_fee_gwei": 527.2755,
+      "gas_cost_usd": 243.037,
+      "priority_cost_usd": 243.027,
+      "gas_pct_of_bonus": 5.37,
+      "prio_pct_of_bonus": 5.37,
+      "tx_value_native": 0.0,
+      "to_contract": "0x23d3ae7e2b2097d7752d2c00ac469d1c2d92eb67",
+      "from_eoa": "0x07a89ce56670e970df2617c1f6764f989cba324d"
+    },
+    {
+      "bucket": "base_ugly",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "cbADA/USDC",
+      "category": "alt_gov_niche",
+      "tx_hash": "0xee02d613c5eeb3ca50beae24320045257a49119d5e713949155c52071febbe5d",
+      "block": 66428962,
+      "tx_index": 7,
+      "block_tx_count": 15,
+      "tx_pos_pct": 46.7,
+      "repaid_usd": 43157.65,
+      "est_gross_bonus_usd": 5470.69,
+      "gas_used": 891473,
+      "base_fee_gwei": 0.0216,
+      "priority_fee_gwei": 15.0,
+      "gas_cost_usd": 19.417,
+      "priority_cost_usd": 19.39,
+      "gas_pct_of_bonus": 0.35,
+      "prio_pct_of_bonus": 0.35,
+      "tx_value_native": 0.0,
+      "to_contract": "0x583dcfef0d240dc80753f0f0b26513fee27d9b77",
+      "from_eoa": "0xd8637f7b633a6edb7bdf5a95dfff7f2b99cc0541"
+    },
+    {
+      "bucket": "base_ugly",
+      "chain": "Base",
+      "chain_id": 8453,
+      "pair": "JitoSOL/USDC",
+      "category": "alt_gov_niche",
+      "tx_hash": "0x698b8db7955d52dfe0ea1ecbeb46b9723f348268c26c74dc2a5d978afc6629c3",
+      "block": 66429349,
+      "tx_index": 2,
+      "block_tx_count": 3,
+      "tx_pos_pct": 66.7,
+      "repaid_usd": 6152.71,
+      "est_gross_bonus_usd": 779.92,
+      "gas_used": 1208264,
+      "base_fee_gwei": 0.0341,
+      "priority_fee_gwei": 15.0,
+      "gas_cost_usd": 26.339,
+      "priority_cost_usd": 26.28,
+      "gas_pct_of_bonus": 3.38,
+      "prio_pct_of_bonus": 3.37,
+      "tx_value_native": 0.0,
+      "to_contract": "0x583dcfef0d240dc80753f0f0b26513fee27d9b77",
+      "from_eoa": "0x6159e0ab35170e5df0b02d81af2d6f985f2b4746"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0x832a52f7453677c6af43a81c9319d15ef340a5c5b4b4b5d68116a9b2e6c9c9de",
+      "block": 52910114,
+      "tx_index": 1,
+      "block_tx_count": 7,
+      "tx_pos_pct": 14.3,
+      "repaid_usd": 604499.47,
+      "est_gross_bonus_usd": 44801.79,
+      "gas_used": 1727851,
+      "base_fee_gwei": 149.9787,
+      "priority_fee_gwei": 250.0,
+      "gas_cost_usd": 13.822,
+      "priority_cost_usd": 8.639,
+      "gas_pct_of_bonus": 0.03,
+      "prio_pct_of_bonus": 0.02,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x8f3d0ac0f71105646b0db7e46731d814d5345c7d"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "WHYPE/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x96e0f2e0df552c32b1a7a99f888687ca058b2bc1ad453901ec69e039b5973067",
+      "block": 48899230,
+      "tx_index": 0,
+      "block_tx_count": 3,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 599718.16,
+      "est_gross_bonus_usd": 76020.61,
+      "gas_used": 1208265,
+      "base_fee_gwei": 2.2489,
+      "priority_fee_gwei": 2.6186,
+      "gas_cost_usd": 0.118,
+      "priority_cost_usd": 0.063,
+      "gas_pct_of_bonus": 0.0,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USD\u20ae0",
+      "category": "lrt_lst",
+      "tx_hash": "0xed854c7f5655cbbdaeeca0e95906772f1d9d65960e984b6035202e1907a73bb0",
+      "block": 48816704,
+      "tx_index": 0,
+      "block_tx_count": 7,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 433840.3,
+      "est_gross_bonus_usd": 54993.84,
+      "gas_used": 1951482,
+      "base_fee_gwei": 49.2604,
+      "priority_fee_gwei": 250.0,
+      "gas_cost_usd": 11.68,
+      "priority_cost_usd": 9.757,
+      "gas_pct_of_bonus": 0.02,
+      "prio_pct_of_bonus": 0.02,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "WHYPE/USDC",
+      "category": "vanilla_major",
+      "tx_hash": "0x42e86f9809439c83791333becab02b647a45caefeb01fc20aecaa4cdcb75b5b7",
+      "block": 50750082,
+      "tx_index": 0,
+      "block_tx_count": 8,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 433356.7,
+      "est_gross_bonus_usd": 32117.74,
+      "gas_used": 1102578,
+      "base_fee_gwei": 273.8598,
+      "priority_fee_gwei": 250.0,
+      "gas_cost_usd": 11.552,
+      "priority_cost_usd": 5.513,
+      "gas_pct_of_bonus": 0.04,
+      "prio_pct_of_bonus": 0.02,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0x1ba41e27c1547714c25102b89f2b021924642367330d71a81fa766315cc7b67e",
+      "block": 51272918,
+      "tx_index": 0,
+      "block_tx_count": 1,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 396906.93,
+      "est_gross_bonus_usd": 29416.3,
+      "gas_used": 2485696,
+      "base_fee_gwei": 0.4238,
+      "priority_fee_gwei": 1.7889,
+      "gas_cost_usd": 0.11,
+      "priority_cost_usd": 0.089,
+      "gas_pct_of_bonus": 0.0,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0xe3cf0e197a71687925e752560af46f0e35ca77ddecd3d9ff1b8132127faef03b",
+      "block": 51209684,
+      "tx_index": 0,
+      "block_tx_count": 21,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 299965.41,
+      "est_gross_bonus_usd": 38023.78,
+      "gas_used": 1268489,
+      "base_fee_gwei": 9.6339,
+      "priority_fee_gwei": 19280.7513,
+      "gas_cost_usd": 489.393,
+      "priority_cost_usd": 489.148,
+      "gas_pct_of_bonus": 1.29,
+      "prio_pct_of_bonus": 1.29,
+      "tx_value_native": 0.0,
+      "to_contract": "0xd49a4d983faec5ddf8f7f0305141ded7b998aa9b",
+      "from_eoa": "0x76a9c280bd2d3db65adbbb91f5ec5d01418446af"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USD\u20ae0",
+      "category": "lrt_lst",
+      "tx_hash": "0x6497ef6d73859aa20423a2145dc914a033993cf132accfbeec5e9b1c220b699b",
+      "block": 50464509,
+      "tx_index": 1,
+      "block_tx_count": 6,
+      "tx_pos_pct": 16.7,
+      "repaid_usd": 291569.58,
+      "est_gross_bonus_usd": 36959.52,
+      "gas_used": 1614974,
+      "base_fee_gwei": 25.4629,
+      "priority_fee_gwei": 10.0,
+      "gas_cost_usd": 1.145,
+      "priority_cost_usd": 0.323,
+      "gas_pct_of_bonus": 0.0,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "UBTC/USD\u20ae0",
+      "category": "alt_gov_niche",
+      "tx_hash": "0x63d7b1e1adbd6252153e2cd4b6bfe887556331076fbd2bdb9d2e5d75abc74d2e",
+      "block": 52901716,
+      "tx_index": 0,
+      "block_tx_count": 6,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 273148.96,
+      "est_gross_bonus_usd": 20244.12,
+      "gas_used": 1337477,
+      "base_fee_gwei": 93.8429,
+      "priority_fee_gwei": 250.0,
+      "gas_cost_usd": 9.198,
+      "priority_cost_usd": 6.687,
+      "gas_pct_of_bonus": 0.05,
+      "prio_pct_of_bonus": 0.03,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x39e940dd8fdde6f07653c16bd645ad79defc022f"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USD\u20ae0",
+      "category": "lrt_lst",
+      "tx_hash": "0xd47d3df91eb3ca24014d9a7331badf00c51dad7cb733751b1e83697b532023c8",
+      "block": 50907615,
+      "tx_index": 0,
+      "block_tx_count": 5,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 260919.13,
+      "est_gross_bonus_usd": 33074.26,
+      "gas_used": 2051100,
+      "base_fee_gwei": 2.5834,
+      "priority_fee_gwei": 2.0,
+      "gas_cost_usd": 0.188,
+      "priority_cost_usd": 0.082,
+      "gas_pct_of_bonus": 0.0,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0xf5b3ddf48226438e720114080020efe9265de77d7d0d6f4db155e27dac6bb90d",
+      "block": 51824582,
+      "tx_index": 0,
+      "block_tx_count": 9,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 241474.49,
+      "est_gross_bonus_usd": 17896.61,
+      "gas_used": 2399531,
+      "base_fee_gwei": 51.1454,
+      "priority_fee_gwei": 225.7034,
+      "gas_cost_usd": 13.286,
+      "priority_cost_usd": 10.832,
+      "gas_pct_of_bonus": 0.07,
+      "prio_pct_of_bonus": 0.06,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x8f3d0ac0f71105646b0db7e46731d814d5345c7d"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USDC",
+      "category": "lrt_lst",
+      "tx_hash": "0x6ddb1f3b51b81c704ca81c6aa8d312b64a39e3a095e50815360efe39c2b4d191",
+      "block": 51274498,
+      "tx_index": 4,
+      "block_tx_count": 11,
+      "tx_pos_pct": 36.4,
+      "repaid_usd": 193301.25,
+      "est_gross_bonus_usd": 14326.3,
+      "gas_used": 1481829,
+      "base_fee_gwei": 12.7194,
+      "priority_fee_gwei": 33.4057,
+      "gas_cost_usd": 1.367,
+      "priority_cost_usd": 0.99,
+      "gas_pct_of_bonus": 0.01,
+      "prio_pct_of_bonus": 0.01,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    },
+    {
+      "bucket": "emerging_other_chains",
+      "chain": "HyperEVM",
+      "chain_id": 999,
+      "pair": "kHYPE/USD\u20ae0",
+      "category": "lrt_lst",
+      "tx_hash": "0x7161df3b4146b572e435dbe331591c9b2d89a4f53b50e0e396a9934ebfc9bede",
+      "block": 51257130,
+      "tx_index": 0,
+      "block_tx_count": 7,
+      "tx_pos_pct": 0.0,
+      "repaid_usd": 152545.17,
+      "est_gross_bonus_usd": 19336.71,
+      "gas_used": 1582417,
+      "base_fee_gwei": 0.9011,
+      "priority_fee_gwei": 23.5226,
+      "gas_cost_usd": 0.773,
+      "priority_cost_usd": 0.744,
+      "gas_pct_of_bonus": 0.0,
+      "prio_pct_of_bonus": 0.0,
+      "tx_value_native": 0.0,
+      "to_contract": "0xf2314753fa7f6cdcc4d27cc6755077a68a6e2fe9",
+      "from_eoa": "0x6c246928f16528b0defd0891573da0c02cfc14f7"
+    }
+  ]
+}

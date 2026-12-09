@@ -1,0 +1,127 @@
+{
+  "USD3": {
+    "proxy": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+    "impl": "0xd1f1c3f485063712873285bf4ef25ab068f13893",
+    "name": "USD3",
+    "funcs": [
+      "availableWithdrawLimit(address)->uint256",
+      "maxOnCredit()->uint256",
+      "mint(uint256,address)->uint256",
+      "redeem(uint256,address,address)->uint256",
+      "redeem(uint256,address,address,uint256)->uint256",
+      "setProfitMaxUnlockTime(uint256)->",
+      "shutdownWithdraw(uint256)->",
+      "tokenizedStrategyAddress()->address",
+      "withdraw(uint256,address,address)->uint256",
+      "withdraw(uint256,address,address,uint256)->uint256"
+    ]
+  },
+  "strUSD": {
+    "proxy": "0x280839980a7ed0d7717f64125fe241012e5f5815",
+    "impl": "0x6561272e3ebc9f2e07cdb12b7c474db9132b977a",
+    "name": "StakedTrUSD",
+    "funcs": [
+      "MAX_DAILY_LOSS_BPS()->uint256",
+      "TIMELOCK_ADMIN_ROLE()->bytes32",
+      "acceptDefaultAdminTransfer()->",
+      "allowance(address,address)->uint256",
+      "beginDefaultAdminTransfer(address)->",
+      "cancelCooldown()->",
+      "cancelDefaultAdminTransfer()->",
+      "changeDefaultAdminDelay(uint48)->",
+      "cooldownAssets(uint256)->uint256",
+      "cooldownDuration()->uint24",
+      "cooldownShares(uint256)->uint256",
+      "cooldowns(address)->tuple",
+      "defaultAdminDelay()->uint48",
+      "defaultAdminDelayIncreaseWait()->uint48",
+      "initializeTimelockAdmin(address)->",
+      "maxDeposit(address)->uint256",
+      "maxMint(address)->uint256",
+      "maxRedeem(address)->uint256",
+      "maxWithdraw(address)->uint256",
+      "mint(uint256,address)->uint256",
+      "nextLossAllowedAt()->uint256",
+      "pendingDefaultAdminDelay()->uint48,uint48",
+      "previewMint(uint256)->uint256",
+      "previewRedeem(uint256)->uint256",
+      "previewWithdraw(uint256)->uint256",
+      "redeem(uint256,address,address)->uint256",
+      "redistributeLockedAmount(address,address)->",
+      "rescueSiloTokens(address,address,uint256)->",
+      "rollbackDefaultAdminDelay()->",
+      "seizeCooldown(address,address)->",
+      "setCooldownDuration(uint24)->",
+      "setTimelockAdmin(address)->",
+      "silo()->address",
+      "withdraw(uint256,address,address)->uint256"
+    ]
+  },
+  "apyUSD": {
+    "proxy": "0x38eeb52f0771140d10c4e9a9a72349a329fe8a6a",
+    "impl": "0xfd616567ecc1607f61073951a1e822f7315bb112",
+    "name": "ApyUSD",
+    "funcs": [
+      "allowance(address,address)->uint256",
+      "burnWithAssets(uint256)->",
+      "burnWithAssetsFrom(address,uint256)->",
+      "feeWallet()->address",
+      "maxDeposit(address)->uint256",
+      "maxMint(address)->uint256",
+      "maxRedeem(address)->uint256",
+      "maxWithdraw(address)->uint256",
+      "mint(uint256,address)->uint256",
+      "mintForMaxAssets(uint256,uint256,address)->uint256",
+      "pause()->",
+      "paused()->bool",
+      "previewMint(uint256)->uint256",
+      "previewRedeem(uint256)->uint256",
+      "previewWithdraw(uint256)->uint256",
+      "redeem(uint256,address,address)->uint256",
+      "redeemForMinAssets(uint256,uint256,address)->uint256",
+      "redeemForReceipt(uint256,address,address)->uint256,uint256",
+      "setFeeWallet(address)->",
+      "setUnlockReceipt(address)->",
+      "setUnlockingFee(uint256)->",
+      "unlockToken()->address",
+      "unlockingFee()->uint256",
+      "unpause()->",
+      "withdraw(uint256,address,address)->uint256",
+      "withdrawForMaxShares(uint256,uint256,address)->uint256",
+      "withdrawForReceipt(uint256,address,address)->uint256,uint256"
+    ]
+  },
+  "reUSDe": {
+    "proxy": "0xddc0f880ff6e4e22e4b74632fbb43ce4df6ccc5a",
+    "impl": "0xb5276c436f65913cd5332de745d04fedeb4a21d4",
+    "name": "ShareToken",
+    "funcs": [
+      "MINTER_ROLE()->bytes32",
+      "allowance(address,address)->uint256",
+      "burn(address,uint256)->",
+      "mint(address,uint256)->"
+    ]
+  },
+  "osETH_controller": {
+    "proxy": "0x2a261e60fb14586b474c208b1b7ac6d0f5000306",
+    "impl": null,
+    "name": "OsTokenVaultController",
+    "funcs": [
+      "burnShares(address,uint256)->uint256",
+      "cumulativeFeePerShare()->uint256",
+      "feePercent()->uint64",
+      "mintShares(address,uint256)->uint256",
+      "setFeePercent(uint16)->"
+    ]
+  },
+  "osETH_token": {
+    "proxy": "0xf1c9acdc66974dfb6decb12aa385b9cd01190e38",
+    "impl": null,
+    "name": "OsToken",
+    "funcs": [
+      "allowance(address,address)->uint256",
+      "burn(address,uint256)->",
+      "mint(address,uint256)->"
+    ]
+  }
+}

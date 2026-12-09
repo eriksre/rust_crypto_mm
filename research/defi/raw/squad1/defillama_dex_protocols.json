@@ -1,0 +1,4742 @@
+{
+  "meta": {
+    "script": "research/defi/scripts/squad1/01_defillama_census.py",
+    "started_utc": "2026-12-09T11:10:18.148488+00:00",
+    "endpoints": [
+      {
+        "url": "https://api.llama.fi/v2/chains",
+        "status": 200,
+        "bytes": 58310,
+        "elapsed_ms": 182.6,
+        "fetched_utc": "2026-12-09T11:10:18.331762+00:00"
+      },
+      {
+        "url": "https://api.llama.fi/overview/dexs?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true",
+        "status": 200,
+        "bytes": 2712218,
+        "elapsed_ms": 924.2,
+        "fetched_utc": "2026-12-09T11:10:19.267031+00:00"
+      },
+      {
+        "url": "https://api.llama.fi/protocols",
+        "status": 200,
+        "bytes": 9831530,
+        "elapsed_ms": 4241.9,
+        "fetched_utc": "2026-12-09T11:10:23.558506+00:00"
+      }
+    ]
+  },
+  "total_dex_protocols_returned": 1749,
+  "filtered_count": 219,
+  "dex_protocols": [
+    {
+      "name": "Uniswap V4",
+      "slug": "uniswap-v4",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "OP Mainnet",
+        "Base",
+        "Arbitrum",
+        "Polygon",
+        "Blast",
+        "Zora",
+        "World Chain",
+        "Ink",
+        "Soneium"
+      ],
+      "chain_count": 21,
+      "tvl_usd": 924698279.11,
+      "vol_24h_usd": 807537483,
+      "vol_7d_usd": 9076071684,
+      "change_1d": -36.69,
+      "change_7d": -13.44,
+      "listed_at_utc": "2025-01-29",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "hook",
+        "v4"
+      ],
+      "description": "Uniswap v4 inherits all of the capital efficiency gains of Uniswap v3, but provides flexibility via hooks and gas optimizations across the entire lifecycle"
+    },
+    {
+      "name": "Aero Slipstream",
+      "slug": "aero-slipstream",
+      "category": "Dexs",
+      "chains": [
+        "Arc",
+        "Ethereum",
+        "OP Mainnet",
+        "Arbitrum",
+        "Robinhood Chain",
+        "Ink",
+        "Base",
+        "Elysium"
+      ],
+      "chain_count": 8,
+      "tvl_usd": 112458008.9,
+      "vol_24h_usd": 662490728,
+      "vol_7d_usd": 6112507537,
+      "change_1d": -15.55,
+      "change_7d": -22.14,
+      "listed_at_utc": "2026-09-18",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "concentrated"
+      ],
+      "description": "Decentralized exchange offering concentrated-liquidity pools across multiple EVM networks."
+    },
+    {
+      "name": "Uniswap V3",
+      "slug": "uniswap-v3",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Arbitrum",
+        "OP Mainnet",
+        "Polygon",
+        "Celo",
+        "ZKsync Era",
+        "Sei",
+        "Taiko",
+        "Scroll",
+        "Rootstock"
+      ],
+      "chain_count": 48,
+      "tvl_usd": 1080271495.24,
+      "vol_24h_usd": 539541543,
+      "vol_7d_usd": 11643048113,
+      "change_1d": -42.65,
+      "change_7d": -38.54,
+      "listed_at_utc": "2022-10-19",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "A fully decentralized protocol for automated liquidity provision on Ethereum. V2"
+    },
+    {
+      "name": "PancakeSwap AMM V3",
+      "slug": "pancakeswap-amm-v3",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Ethereum",
+        "Polygon zkEVM",
+        "ZKsync Era",
+        "Arbitrum",
+        "Linea",
+        "Base",
+        "opBNB",
+        "Solana",
+        "Monad"
+      ],
+      "chain_count": 11,
+      "tvl_usd": 549442712.53,
+      "vol_24h_usd": 346471122,
+      "vol_7d_usd": 4741574327,
+      "change_1d": -18.98,
+      "change_7d": -32.98,
+      "listed_at_utc": "2023-04-03",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "PancakeSwap V3: A More Efficient and User-Friendly DEX on BNB Chain"
+    },
+    {
+      "name": "Metric V1",
+      "slug": "metric-v1",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Base",
+        "Robinhood Chain",
+        "Arbitrum",
+        "Monad",
+        "Hyperliquid L1",
+        "Polygon",
+        "MegaETH",
+        "BSC",
+        "Avalanche"
+      ],
+      "chain_count": 11,
+      "tvl_usd": 30020570.17,
+      "vol_24h_usd": 226148451,
+      "vol_7d_usd": 2460961667,
+      "change_1d": -30.67,
+      "change_7d": -21.65,
+      "listed_at_utc": "2026-10-12",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "DEX"
+    },
+    {
+      "name": "Curve DEX",
+      "slug": "curve-dex",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "OP Mainnet",
+        "Gnosis",
+        "Avalanche",
+        "Polygon",
+        "Arbitrum",
+        "Fantom",
+        "Fraxtal",
+        "Celo",
+        "Base"
+      ],
+      "chain_count": 21,
+      "tvl_usd": 891603316.62,
+      "vol_24h_usd": 113903521,
+      "vol_7d_usd": 2109024962,
+      "change_1d": -33.17,
+      "change_7d": 24.99,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "curve"
+      ],
+      "description": "Curve is a decentralized exchange liquidity pool on Ethereum designed for extremely efficient stablecoin trading"
+    },
+    {
+      "name": "PancakeSwap Infinity",
+      "slug": "pancakeswap-infinity",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Base",
+        "Arc",
+        "Robinhood Chain"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 60164727.04,
+      "vol_24h_usd": 111143456,
+      "vol_7d_usd": 1190211789,
+      "change_1d": -50.19,
+      "change_7d": -43.29,
+      "listed_at_utc": "2025-05-05",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Multiple pool types for capital efficiency & low price impact "
+    },
+    {
+      "name": "Hyperliquid Spot Orderbook",
+      "slug": "hyperliquid-spot-orderbook",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 133806097.39,
+      "vol_24h_usd": 96370934,
+      "vol_7d_usd": 2562086145,
+      "change_1d": -55.9,
+      "change_7d": -31.94,
+      "listed_at_utc": "2025-02-07",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "orderbook",
+        "order book"
+      ],
+      "description": "Hyperliquid is a Layer 1 blockchain best known for perpetual futures and spot trading. The order book is fully onchain, and orders are matched in price-time priority. Every order, cancel, trade, and liquidation happens transparently."
+    },
+    {
+      "name": "Ekubo",
+      "slug": "ekubo",
+      "category": "Dexs",
+      "chains": [
+        "Starknet",
+        "Ethereum",
+        "Robinhood Chain"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 19128406.0,
+      "vol_24h_usd": 65049265,
+      "vol_7d_usd": 427057915,
+      "change_1d": 31.82,
+      "change_7d": 271.51,
+      "listed_at_utc": "2023-09-08",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin",
+        "concentrated",
+        "ekubo"
+      ],
+      "description": "Ekubo Protocol is an AMM on Ethereum, Starknet and Robinhood Chain that features concentrated liquidity, a singleton architecture with flash accounting, and extensions such as TWAMM"
+    },
+    {
+      "name": "Fluid DEX",
+      "slug": "fluid-dex",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Arbitrum",
+        "Polygon",
+        "Base",
+        "Plasma"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 153323339.14,
+      "vol_24h_usd": 64346077,
+      "vol_7d_usd": 309454697,
+      "change_1d": 42.75,
+      "change_7d": 197.87,
+      "listed_at_utc": "2024-11-04",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "fluid"
+      ],
+      "description": "With Smart Collateral, LPs are now able to utilize their position as collateral in Fluid and deploy it as AMM liquidity on the DEX."
+    },
+    {
+      "name": "Project X",
+      "slug": "project-x",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 31222351.7,
+      "vol_24h_usd": 52398895,
+      "vol_7d_usd": 890233822,
+      "change_1d": -42.17,
+      "change_7d": -38.93,
+      "listed_at_utc": "2025-07-16",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "project x"
+      ],
+      "description": "Project X is built on the belief that tech is becoming increasingly commoditized and the next era of DeFi will be won by innovating on distribution, incentive design and UX."
+    },
+    {
+      "name": "Unit",
+      "slug": "unit",
+      "category": "Bridge",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 871123653.1,
+      "vol_24h_usd": 52126908,
+      "vol_7d_usd": 1479579168,
+      "change_1d": -51.13,
+      "change_7d": -6.57,
+      "listed_at_utc": "2025-02-14",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Unit is the asset tokenization layer on Hyperliquid, enabling seamless deposits and withdrawals."
+    },
+    {
+      "name": "Dexalot DEX",
+      "slug": "dexalot-dex",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche",
+        "Dexalot",
+        "Arbitrum",
+        "Base",
+        "BSC"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 1786210.82,
+      "vol_24h_usd": 44948891,
+      "vol_7d_usd": 647271752,
+      "change_1d": -3.43,
+      "change_7d": 37.81,
+      "listed_at_utc": "2023-02-21",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "order book"
+      ],
+      "description": "Dexalot is an omni-chain order book DEX with zero slippage, near zero gas fees, and is on its own app-specific chain, allowing users to deposit from and withdraw to multiple chains. Dexalot is also fully on-chain and non-custodial."
+    },
+    {
+      "name": "Aerodrome Slipstream",
+      "slug": "aerodrome-slipstream",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 50246333.1,
+      "vol_24h_usd": 44662413,
+      "vol_7d_usd": 536801177,
+      "change_1d": -10.71,
+      "change_7d": -44.16,
+      "listed_at_utc": "2024-04-25",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "aerodrome",
+        "concentrated"
+      ],
+      "description": "A central trading and liquidity marketplace on Base."
+    },
+    {
+      "name": "Pendle V2",
+      "slug": "pendle-v2",
+      "category": "Yield",
+      "chains": [
+        "Ethereum",
+        "Arbitrum",
+        "Mantle",
+        "BSC",
+        "OP Mainnet",
+        "Plasma",
+        "Base",
+        "Monad",
+        "Hyperliquid L1",
+        "Berachain"
+      ],
+      "chain_count": 13,
+      "tvl_usd": 691238519.62,
+      "vol_24h_usd": 39458145,
+      "vol_7d_usd": 323286434,
+      "change_1d": 327.93,
+      "change_7d": 184.46,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "order book"
+      ],
+      "description": "Pendle Finance is a protocol that enables the trading of tokenized future yield on an AMM system."
+    },
+    {
+      "name": "Polymarket International",
+      "slug": "polymarket-international",
+      "category": "Prediction Market",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 310312986.24,
+      "vol_24h_usd": 32225224,
+      "vol_7d_usd": 332399788,
+      "change_1d": 42.36,
+      "change_7d": -46.64,
+      "listed_at_utc": "2021-10-26",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Polymarket is an information markets platform that lets you trade on the world\u2019s most highly-debated topics (e.g. coronavirus, politics, current events, etc). On Polymarket, you build a portfolio based on your forecasts and earn a return if"
+    },
+    {
+      "name": "RedotPay Card",
+      "slug": "redotpay-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Arbitrum",
+        "OP Mainnet",
+        "Base",
+        "Polygon",
+        "Ethereum",
+        "Avalanche",
+        "BSC",
+        "Tron"
+      ],
+      "chain_count": 8,
+      "tvl_usd": null,
+      "vol_24h_usd": 25555834,
+      "vol_7d_usd": 95469291,
+      "change_1d": 89.15,
+      "change_7d": 28.79,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "RedotPay is a crypto card issuer that allows you to pay for your purchases with crypto."
+    },
+    {
+      "name": "Pharaoh V3",
+      "slug": "pharaoh-v3",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 24804465.56,
+      "vol_24h_usd": 22209632,
+      "vol_7d_usd": 224670230,
+      "change_1d": -16.83,
+      "change_7d": -2.63,
+      "listed_at_utc": "2025-10-13",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "ve(3,3)",
+        "concentrated",
+        "pharaoh",
+        "fluid"
+      ],
+      "description": "Pharaoh is a concentrated liquidity layer and exchange built on the Avalanche C-Chain, powered by the latest metaDEX x(3,3) methodology\u2014a more fluid and accessible version of the popular ve(3,3) model."
+    },
+    {
+      "name": "Axiom",
+      "slug": "axiom",
+      "category": "Trading App",
+      "chains": [
+        "Solana",
+        "Ethereum",
+        "BSC",
+        "Robinhood Chain",
+        "Ink",
+        "Base",
+        "Hyperliquid L1",
+        "Arc"
+      ],
+      "chain_count": 8,
+      "tvl_usd": null,
+      "vol_24h_usd": 21137945,
+      "vol_7d_usd": 138752638,
+      "change_1d": 0,
+      "change_7d": -35.4,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "A decentralized trading platform designed to offer a comprehensive suite of tools for on-chain trading"
+    },
+    {
+      "name": "PancakeSwap AMM",
+      "slug": "pancakeswap-amm",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Ethereum",
+        "Polygon zkEVM",
+        "ZKsync Era",
+        "Arbitrum",
+        "Linea",
+        "Base",
+        "opBNB",
+        "Aptos",
+        "Monad"
+      ],
+      "chain_count": 11,
+      "tvl_usd": 1039310983.7,
+      "vol_24h_usd": 21105060,
+      "vol_7d_usd": 218974028,
+      "change_1d": -27.44,
+      "change_7d": 17.81,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "The #1 AMM and yield farm on Binance Smart Chain"
+    },
+    {
+      "name": "Ramses CL V2",
+      "slug": "ramses-cl-v2",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1",
+        "Arbitrum",
+        "Polygon",
+        "Robinhood Chain",
+        "Elysium"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 6659739.7,
+      "vol_24h_usd": 18816051,
+      "vol_7d_usd": 173959729,
+      "change_1d": -4.65,
+      "change_7d": -41.48,
+      "listed_at_utc": "2026-04-22",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin",
+        "ve(3,3)",
+        "ramses"
+      ],
+      "description": "RamsesX is a ve(3,3) exchange on Arbitrum with legacy liquidity pools and x(3,3) governance."
+    },
+    {
+      "name": "GMGN",
+      "slug": "gmgn",
+      "category": "Trading App",
+      "chains": [
+        "Ethereum",
+        "Solana",
+        "Base",
+        "BSC",
+        "Monad",
+        "MegaETH",
+        "Hyperliquid L1",
+        "X Layer",
+        "Robinhood Chain",
+        "Arbitrum"
+      ],
+      "chain_count": 12,
+      "tvl_usd": null,
+      "vol_24h_usd": 15710936,
+      "vol_7d_usd": 82445069,
+      "change_1d": 0,
+      "change_7d": -28.64,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Discover faster, Trading in seconds http://gmgn.ai"
+    },
+    {
+      "name": "0x",
+      "slug": "0x",
+      "category": "DEX Aggregator",
+      "chains": [
+        "Ethereum",
+        "Polygon",
+        "BSC",
+        "OP Mainnet",
+        "Fantom",
+        "Celo",
+        "Avalanche",
+        "Arbitrum",
+        "Base",
+        "Hyperliquid L1"
+      ],
+      "chain_count": 11,
+      "tvl_usd": null,
+      "vol_24h_usd": 15472043,
+      "vol_7d_usd": 228594879,
+      "change_1d": -51.32,
+      "change_7d": 16.54,
+      "listed_at_utc": "2022-09-23",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Open-source, decentralized exchange infrastructure that enables the exchange of tokenized assets on multiple blockchains."
+    },
+    {
+      "name": "Uniswap V2",
+      "slug": "uniswap-v2",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Arbitrum",
+        "Polygon",
+        "Base",
+        "OP Mainnet",
+        "BSC",
+        "Avalanche",
+        "Zora",
+        "Blast",
+        "Unichain"
+      ],
+      "chain_count": 17,
+      "tvl_usd": 574541679.52,
+      "vol_24h_usd": 15338938,
+      "vol_7d_usd": 212361997,
+      "change_1d": -18.03,
+      "change_7d": 43.66,
+      "listed_at_utc": "2022-10-19",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "A fully decentralized protocol for automated liquidity provision on Ethereum. V2"
+    },
+    {
+      "name": "Outcome.xyz Outcome",
+      "slug": "outcome.xyz-outcome",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 14597441,
+      "vol_7d_usd": 99392020,
+      "change_1d": 36.68,
+      "change_7d": 12.53,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Prediction Markets on Hyperliquid, Trade outcomes on crypto, economics, sports, world-cup & more"
+    },
+    {
+      "name": "Kipseli",
+      "slug": "kipseli",
+      "category": "Dexs",
+      "chains": [
+        "Base",
+        "Ethereum",
+        "Robinhood Chain",
+        "BSC"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 3557010.75,
+      "vol_24h_usd": 14115269,
+      "vol_7d_usd": 206288719,
+      "change_1d": -34.95,
+      "change_7d": -8.76,
+      "listed_at_utc": "2026-08-26",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Kipseli is a proprietary AMM on Ethereum"
+    },
+    {
+      "name": "WOOFi Swap",
+      "slug": "woofi-swap",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Avalanche",
+        "Fantom",
+        "Polygon",
+        "Arbitrum",
+        "OP Mainnet",
+        "ZKsync Era",
+        "Polygon zkEVM",
+        "Linea",
+        "Base"
+      ],
+      "chain_count": 18,
+      "tvl_usd": 2912759.93,
+      "vol_24h_usd": 13455516,
+      "vol_7d_usd": 157159122,
+      "change_1d": -33.15,
+      "change_7d": 17.06,
+      "listed_at_utc": "2022-02-23",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "One DEX to rule all chains - trade and earn like royalty with unmatched execution, cross-chain swaps, and single-sided yields."
+    },
+    {
+      "name": "Ring Swap",
+      "slug": "ring-swap",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Blast",
+        "BSC",
+        "Hyperliquid L1"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 126.2,
+      "vol_24h_usd": 10293173,
+      "vol_7d_usd": 241840854,
+      "change_1d": -45.08,
+      "change_7d": 15.49,
+      "listed_at_utc": "2024-03-02",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Ring is a new era in Decentralized Exchange revolutionizing asset utilization"
+    },
+    {
+      "name": "Native Swap",
+      "slug": "native-swap",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Ethereum",
+        "Polygon",
+        "Arbitrum",
+        "Avalanche",
+        "Mantle",
+        "Base",
+        "ZetaChain",
+        "X Layer",
+        "Robinhood Chain"
+      ],
+      "chain_count": 10,
+      "tvl_usd": 4317.19,
+      "vol_24h_usd": 9726347,
+      "vol_7d_usd": 208891031,
+      "change_1d": -12.07,
+      "change_7d": 3.41,
+      "listed_at_utc": "2023-04-14",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "orderbook",
+        "pmm",
+        "rfq"
+      ],
+      "description": "Native Swap enables PMM pricing and atomic Swaps with on-chain credit management. Native introduces a high-frequency, auto-sign orderbook that seamlessly aligns with prevailing market prices, offering reliable quotes to ensure low latency a"
+    },
+    {
+      "name": "Hyperliquid Outcomes",
+      "slug": "hyperliquid-outcomes",
+      "category": "Prediction Market",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 8354514,
+      "vol_7d_usd": 58186476,
+      "change_1d": 30.78,
+      "change_7d": 1.39,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Outcome-based trading markets on Hyperliquid where users trade positions representing possible event outcomes, with fees charged when positions are closed or settled."
+    },
+    {
+      "name": "Flap sh",
+      "slug": "flap-sh",
+      "category": "Launchpad",
+      "chains": [
+        "BSC",
+        "X Layer",
+        "Monad",
+        "Robinhood Chain",
+        "Base"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 2686508.12,
+      "vol_24h_usd": 8179732,
+      "vol_7d_usd": 48372500,
+      "change_1d": 25.16,
+      "change_7d": -17,
+      "listed_at_utc": "2024-08-13",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "curve"
+      ],
+      "description": "Launch your crypto token with Flap.sh in one click, join the Meme Battle, and create your coin today on the ultimate trading platform."
+    },
+    {
+      "name": "Pharaoh DLMM",
+      "slug": "pharaoh-dlmm",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 5940880.21,
+      "vol_24h_usd": 8026398,
+      "vol_7d_usd": 88675855,
+      "change_1d": 18.6,
+      "change_7d": -13.06,
+      "listed_at_utc": "2026-06-16",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "ve(3,3)",
+        "dlmm",
+        "concentrated",
+        "pharaoh",
+        "fluid"
+      ],
+      "description": "Pharaoh is a concentrated liquidity layer and exchange built on the Avalanche C-Chain, powered by the latest metaDEX x(3,3) methodology\u2014a more fluid and accessible version of the popular ve(3,3) model."
+    },
+    {
+      "name": "nest CL",
+      "slug": "nest-cl",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 16477112.39,
+      "vol_24h_usd": 7731722,
+      "vol_7d_usd": 123564937,
+      "change_1d": -34.04,
+      "change_7d": -62.11,
+      "listed_at_utc": "2026-01-14",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "NEST is built for Hyperliquid. Smart pools and efficient swaps power onchain rewards that compound value back to voters and the ecosystem."
+    },
+    {
+      "name": "ElfomoFi",
+      "slug": "elfomofi",
+      "category": "Dexs",
+      "chains": [
+        "Base",
+        "BSC",
+        "Robinhood Chain"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 1291461.47,
+      "vol_24h_usd": 7412799,
+      "vol_7d_usd": 82736507,
+      "change_1d": -7.77,
+      "change_7d": -46.57,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Oracle-based DEX on EVM."
+    },
+    {
+      "name": "Montra",
+      "slug": "montra",
+      "category": "Launchpad",
+      "chains": [
+        "Elysium"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 6924091,
+      "vol_7d_usd": 83494312,
+      "change_1d": -22.09,
+      "change_7d": -84.05,
+      "listed_at_utc": "2026-11-10",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "hook"
+      ],
+      "description": "Montra is a launchpad in Elysium."
+    },
+    {
+      "name": "Terminal",
+      "slug": "terminal",
+      "category": "Telegram Bot",
+      "chains": [
+        "BSC",
+        "Base",
+        "Ethereum",
+        "Solana"
+      ],
+      "chain_count": 4,
+      "tvl_usd": null,
+      "vol_24h_usd": 6585292,
+      "vol_7d_usd": 35876552,
+      "change_1d": 0,
+      "change_7d": -13.8,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Terminal is Pump.fun's advanced memecoin trading terminal"
+    },
+    {
+      "name": "Saphyre V3",
+      "slug": "saphyre-v3",
+      "category": "Dexs",
+      "chains": [
+        "Sei"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 8546845.25,
+      "vol_24h_usd": 5767654,
+      "vol_7d_usd": 48892728,
+      "change_1d": 4.84,
+      "change_7d": 35.09,
+      "listed_at_utc": "2024-08-28",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Execution Infrastructure for On-Chain Trading."
+    },
+    {
+      "name": "EtherFi Cash Liquid",
+      "slug": "etherfi-cash-liquid",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Scroll",
+        "OP Mainnet"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 223052848.03,
+      "vol_24h_usd": 5188097,
+      "vol_7d_usd": 36937882,
+      "change_1d": 0.49,
+      "change_7d": -23.93,
+      "listed_at_utc": "2025-06-30",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Take control of your crypto. Save, grow, and spend. Start now at www.ether.fi"
+    },
+    {
+      "name": "Hanji Protocol",
+      "slug": "hanji-protocol",
+      "category": "Dexs",
+      "chains": [
+        "Etherlink",
+        "Base",
+        "Monad"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 760803.37,
+      "vol_24h_usd": 4762685,
+      "vol_7d_usd": 77719684,
+      "change_1d": -31.78,
+      "change_7d": -78.93,
+      "listed_at_utc": "2025-03-19",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "clob"
+      ],
+      "description": "On-chain CLOB dex and prop-amm."
+    },
+    {
+      "name": "Balancer V2",
+      "slug": "balancer-v2",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Polygon",
+        "Arbitrum",
+        "Gnosis",
+        "Avalanche",
+        "Polygon zkEVM",
+        "Base",
+        "Mode",
+        "Fraxtal",
+        "OP Mainnet"
+      ],
+      "chain_count": 10,
+      "tvl_usd": 11877834.61,
+      "vol_24h_usd": 4619455,
+      "vol_7d_usd": 16098715,
+      "change_1d": 528.79,
+      "change_7d": 720.53,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "balancer"
+      ],
+      "description": "Balancer is a protocol for programmable liquidity."
+    },
+    {
+      "name": "SushiSwap V3",
+      "slug": "sushiswap-v3",
+      "category": "Dexs",
+      "chains": [
+        "Moonriver",
+        "Arbitrum Nova",
+        "BSC",
+        "Avalanche",
+        "Polygon",
+        "Arbitrum",
+        "Fuse",
+        "Fantom",
+        "OP Mainnet",
+        "Ethereum"
+      ],
+      "chain_count": 30,
+      "tvl_usd": 26853947.7,
+      "vol_24h_usd": 4519668,
+      "vol_7d_usd": 157433956,
+      "change_1d": -56.07,
+      "change_7d": 30.57,
+      "listed_at_utc": "2023-04-06",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "SushiSwap V3: A Uniswap V3 fork"
+    },
+    {
+      "name": "Lunarbase",
+      "slug": "lunarbase",
+      "category": "Dexs",
+      "chains": [
+        "Base",
+        "Monad",
+        "BSC"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 134084.16,
+      "vol_24h_usd": 4510094,
+      "vol_7d_usd": 42234485,
+      "change_1d": 19.84,
+      "change_7d": 15.32,
+      "listed_at_utc": "2026-03-31",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "pmm",
+        "concentrated"
+      ],
+      "description": "Proactive Market Maker (PMM) with concentrated liquidity on Base."
+    },
+    {
+      "name": "Rialto Prop AMM",
+      "slug": "rialto-prop-amm",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 4359543,
+      "vol_7d_usd": 27820914,
+      "change_1d": -35.07,
+      "change_7d": -9.42,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Rialto is an onchain spot exchange to trade crypto, equities, ETFs, and commodities with best-execution routing."
+    },
+    {
+      "name": "Kuru CLOB",
+      "slug": "kuru-clob",
+      "category": "Dexs",
+      "chains": [
+        "Monad"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1394489.55,
+      "vol_24h_usd": 4323333,
+      "vol_7d_usd": 41043084,
+      "change_1d": -16.25,
+      "change_7d": -7.51,
+      "listed_at_utc": "2025-11-24",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "clob",
+        "order book"
+      ],
+      "description": "Kuru is a smart aggregator and fully on-chain order book decentralized exchange (DEX) built on Monad. Kuru is dedicated to building the trading hub for Monad, allowing users to access all of Monad\u2019s liquidity with our smart aggregator, Kuru"
+    },
+    {
+      "name": "Lighter Spot",
+      "slug": "lighter-spot",
+      "category": "Dexs",
+      "chains": [
+        "zkLighter",
+        "Robinhood Chain"
+      ],
+      "chain_count": 2,
+      "tvl_usd": null,
+      "vol_24h_usd": 4267855,
+      "vol_7d_usd": 49196334,
+      "change_1d": -26.85,
+      "change_7d": -5.09,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Lighter is a decentralized trading platform that is designed to deliver unmatched security and scale. Lighter provides verifiable matching and liquidations, while operating at the best-in-class traditional exchange level performances."
+    },
+    {
+      "name": "Textile FX",
+      "slug": "textile-fx",
+      "category": "Dexs",
+      "chains": [
+        "Base",
+        "Celo",
+        "BSC",
+        "Ethereum",
+        "Polygon"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 1468594.97,
+      "vol_24h_usd": 4186452,
+      "vol_7d_usd": 19172761,
+      "change_1d": 50.72,
+      "change_7d": 61,
+      "listed_at_utc": "2026-08-03",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Textile, an on-chain FX liquidity network."
+    },
+    {
+      "name": "Kittenswap Algebra",
+      "slug": "kittenswap-algebra",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1",
+        "Robinhood Chain"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 1781670.03,
+      "vol_24h_usd": 3928949,
+      "vol_7d_usd": 46780198,
+      "change_1d": -21.99,
+      "change_7d": -32.05,
+      "listed_at_utc": "2025-08-24",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "kittenswap"
+      ],
+      "description": "The community owned DEX for seamless trading on HyperEVM"
+    },
+    {
+      "name": "Topaz CL",
+      "slug": "topaz-cl",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Ethereum",
+        "Base",
+        "Robinhood Chain",
+        "Arc"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 678075.34,
+      "vol_24h_usd": 3655799,
+      "vol_7d_usd": 41473338,
+      "change_1d": -47.26,
+      "change_7d": -19.85,
+      "listed_at_utc": "2026-05-19",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "ve(3,3)"
+      ],
+      "description": "ve(3,3) on BNB Chain \u2014 where protocols compete for real liquidity and veTOPAZ holders capture the value."
+    },
+    {
+      "name": "SquadSwap Thanos",
+      "slug": "squadswap-thanos",
+      "category": "Dexs",
+      "chains": [
+        "Base",
+        "BSC",
+        "Ethereum"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 417658.53,
+      "vol_24h_usd": 3349496,
+      "vol_7d_usd": 58914609,
+      "change_1d": -52.12,
+      "change_7d": -12.16,
+      "listed_at_utc": "2026-08-18",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "liquidity book",
+        "hook",
+        "v4",
+        "concentrated"
+      ],
+      "description": "SquadSwap Thanos is SquadSwap's v4 AMM, offering concentrated liquidity (CLAMM) and liquidity book (LBAMM) pools with hook support."
+    },
+    {
+      "name": "Fables",
+      "slug": "fables",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 5658919.81,
+      "vol_24h_usd": 3191628,
+      "vol_7d_usd": 30497677,
+      "change_1d": -26.13,
+      "change_7d": -42.6,
+      "listed_at_utc": "2026-08-26",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "ve(3,3)",
+        "hook",
+        "v4",
+        "dynamic fee"
+      ],
+      "description": "A dynamic-fee ve(3,3) DEX built on Uniswap v4. Each pool charges a fee tuned to its asset \u2014 calendar-based for tokenised stocks, volatility-based for crypto \u2014 so LPs are paid more when a trade is more likely to be against them."
+    },
+    {
+      "name": "Collector Crypt",
+      "slug": "collector-crypt",
+      "category": "Physical TCG",
+      "chains": [
+        "Solana",
+        "Base",
+        "Robinhood Chain",
+        "Arbitrum"
+      ],
+      "chain_count": 4,
+      "tvl_usd": null,
+      "vol_24h_usd": 2953500,
+      "vol_7d_usd": 24803618,
+      "change_1d": -2.5,
+      "change_7d": 7.79,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "A protocol to sell RWA Pokemon cards on Solana"
+    },
+    {
+      "name": "GMX AMM",
+      "slug": "gmx-amm",
+      "category": "Dexs",
+      "chains": [
+        "Arbitrum",
+        "Avalanche",
+        "Botanix",
+        "Solana",
+        "MegaETH"
+      ],
+      "chain_count": 5,
+      "tvl_usd": null,
+      "vol_24h_usd": 2785216,
+      "vol_7d_usd": 42512872,
+      "change_1d": -19.42,
+      "change_7d": 150.42,
+      "listed_at_utc": "2024-08-29",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "GMX is a decentralized spot and perpetual exchange that supports low swap fees and zero price impact trades. Trading is supported by a unique multi-asset pool that earns liquidity providers fees from market making, swap fees, leverage tradi"
+    },
+    {
+      "name": "Aerodrome V1",
+      "slug": "aerodrome-v1",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 35461574.45,
+      "vol_24h_usd": 2585853,
+      "vol_7d_usd": 35387039,
+      "change_1d": -4.1,
+      "change_7d": 3.01,
+      "listed_at_utc": "2023-08-29",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "aerodrome"
+      ],
+      "description": "A central trading and liquidity marketplace on Base."
+    },
+    {
+      "name": "Aero Basic",
+      "slug": "aero-basic",
+      "category": "Dexs",
+      "chains": [
+        "Ink",
+        "Arc",
+        "Ethereum",
+        "Arbitrum",
+        "Robinhood Chain",
+        "OP Mainnet",
+        "Base",
+        "Elysium"
+      ],
+      "chain_count": 8,
+      "tvl_usd": 34450829.72,
+      "vol_24h_usd": 2538087,
+      "vol_7d_usd": 48964972,
+      "change_1d": -7.81,
+      "change_7d": -23.51,
+      "listed_at_utc": "2026-10-20",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Decentralized exchange offering stable and volatile AMM liquidity pools across multiple EVM networks."
+    },
+    {
+      "name": "DODO AMM",
+      "slug": "dodo-amm",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Ethereum",
+        "Aurora",
+        "Polygon",
+        "Arbitrum",
+        "Avalanche",
+        "OP Mainnet",
+        "Scroll",
+        "Linea",
+        "Base"
+      ],
+      "chain_count": 13,
+      "tvl_usd": 14694347.7,
+      "vol_24h_usd": 2495444,
+      "vol_7d_usd": 64614534,
+      "change_1d": -37.02,
+      "change_7d": 37.86,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "dodo"
+      ],
+      "description": "Trade crypto assets with market-leading liquidity"
+    },
+    {
+      "name": "Blackhole CLMM",
+      "slug": "blackhole-clmm",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1231462.11,
+      "vol_24h_usd": 2293258,
+      "vol_7d_usd": 27489907,
+      "change_1d": -3.75,
+      "change_7d": -13.85,
+      "listed_at_utc": "2025-07-14",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "blackhole"
+      ],
+      "description": "Blackhole is a next-generation decentralized exchange (DEX) built on the Avalanche blockchain."
+    },
+    {
+      "name": "Quickswap Dex",
+      "slug": "quickswap-dex",
+      "category": "Dexs",
+      "chains": [
+        "Polygon",
+        "Base"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 39041246.64,
+      "vol_24h_usd": 2181274,
+      "vol_7d_usd": 20746976,
+      "change_1d": 17.1,
+      "change_7d": 63.28,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "AMM"
+    },
+    {
+      "name": "Karta Card",
+      "slug": "karta-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 2167700,
+      "vol_7d_usd": 12769328,
+      "change_1d": 69.29,
+      "change_7d": 34.01,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Karta is a premium US charge card for global users, offering globally recognized card access backed by asset-based credit lines."
+    },
+    {
+      "name": "Arcus Spot",
+      "slug": "arcus-spot",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 1919483,
+      "vol_7d_usd": 11006244,
+      "change_1d": 18.86,
+      "change_7d": -33.25,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin",
+        "rfq"
+      ],
+      "description": "Built by the team behind dYdX in partnership with Robinhood Crypto. Arcus is a blockchain-based smart contract protocol that permits self-custodial peer-to-peer trading of Stock Tokens, cryptoassets and perpetual futures."
+    },
+    {
+      "name": "Betmoar.fun",
+      "slug": "betmoar.fun",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 1767595,
+      "vol_7d_usd": 21047071,
+      "change_1d": -25.23,
+      "change_7d": -29.12,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Betmoar is a Discord bot for prediction markets, integrating the trading experience into communities. They are the official bot provider for Polymarket and many other servers."
+    },
+    {
+      "name": "Plasma One",
+      "slug": "plasma-one",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Plasma"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 29593804.78,
+      "vol_24h_usd": 1565194,
+      "vol_7d_usd": 10173283,
+      "change_1d": 189.05,
+      "change_7d": 10.29,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "Plasma One is a next-generation card product built on the Plasma Chain, an EVM-compatible L1 optimised for stablecoin payments and everyday spending. It combines a yield-bearing Earn product (P1USD) with gasless Checkings accounts, giving u"
+    },
+    {
+      "name": "Quickswap V3",
+      "slug": "quickswap-v3",
+      "category": "Dexs",
+      "chains": [
+        "Polygon",
+        "Dogechain",
+        "Polygon zkEVM",
+        "Manta",
+        "Immutable zkEVM",
+        "X Layer",
+        "Soneium"
+      ],
+      "chain_count": 7,
+      "tvl_usd": 14917052.78,
+      "vol_24h_usd": 1471498,
+      "vol_7d_usd": 38502966,
+      "change_1d": -46.79,
+      "change_7d": -9.24,
+      "listed_at_utc": "2022-10-29",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "dynamic fee"
+      ],
+      "description": "QuickSwap is a decentralized exchange that runs on Polygon Network to offer cheaper and faster transactions. Its automated market maker integrates upgradeable smart contracts on Ethereum and renders intermediaries obsolete. The exchange is "
+    },
+    {
+      "name": "HyperSwap V3",
+      "slug": "hyperswap-v3",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 7365264.63,
+      "vol_24h_usd": 1450499,
+      "vol_7d_usd": 22454571,
+      "change_1d": -31.28,
+      "change_7d": -35.09,
+      "listed_at_utc": "2025-02-24",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "hyperswap"
+      ],
+      "description": "Explore token swaps, liquidity management and easy token launches"
+    },
+    {
+      "name": "TeleSwap",
+      "slug": "teleswap",
+      "category": "Bridge",
+      "chains": [
+        "Polygon",
+        "BSC",
+        "BOB",
+        "BSquared"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 154754.98,
+      "vol_24h_usd": 1401285,
+      "vol_7d_usd": 16659065,
+      "change_1d": -13.95,
+      "change_7d": 10.33,
+      "listed_at_utc": "2024-11-13",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "TeleSwap enables secure and seamless bridging of Bitcoin assets across blockchains."
+    },
+    {
+      "name": "SparkDEX V4",
+      "slug": "sparkdex-v4",
+      "category": "Dexs",
+      "chains": [
+        "Flare"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 8065779.43,
+      "vol_24h_usd": 1387882,
+      "vol_7d_usd": 25461288,
+      "change_1d": -44.55,
+      "change_7d": -17.58,
+      "listed_at_utc": "2026-02-07",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "v4"
+      ],
+      "description": "First AI-driven DeFi ecosystem on Flare Network."
+    },
+    {
+      "name": "up v3",
+      "slug": "up-v3",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 2436781.16,
+      "vol_24h_usd": 1345929,
+      "vol_7d_usd": 16087780,
+      "change_1d": -26.41,
+      "change_7d": -51.83,
+      "listed_at_utc": "2026-07-18",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin",
+        "concentrated"
+      ],
+      "description": "native (3,3) exchange and liquidity marketplace of Robinhood Chain."
+    },
+    {
+      "name": "Polymarket Combos",
+      "slug": "polymarket-combos",
+      "category": "Prediction Market",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 1270085,
+      "vol_7d_usd": 9711694,
+      "change_1d": 50.6,
+      "change_7d": 19.75,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Polymarket Combos let users bundle multiple prediction market positions into a single trade that only pays out if every leg resolves correctly."
+    },
+    {
+      "name": "Pons V2",
+      "slug": "pons-v2",
+      "category": "Launchpad",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 1254124,
+      "vol_7d_usd": 4583790,
+      "change_1d": 99.1,
+      "change_7d": -23.86,
+      "listed_at_utc": "2026-07-31",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin",
+        "curve",
+        "v4"
+      ],
+      "description": "Pons is a token launchpad for creating and trading fixed-supply tokens that progress toward liquidity graduation on Robinhood Chain"
+    },
+    {
+      "name": "Agni Finance",
+      "slug": "agni-finance",
+      "category": "Dexs",
+      "chains": [
+        "Mantle"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 12693847.08,
+      "vol_24h_usd": 1225641,
+      "vol_7d_usd": 14496620,
+      "change_1d": -27.11,
+      "change_7d": 21.82,
+      "listed_at_utc": "2023-07-21",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Agni Finance is a high-capital efficiency, AMM-based DEX and launchpad built to support the Mantle Network ecosystem."
+    },
+    {
+      "name": "Traderline Predictions",
+      "slug": "traderline-predictions",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 1109150,
+      "vol_7d_usd": 5916476,
+      "change_1d": 99.27,
+      "change_7d": 7.22,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Traderline Predictions is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "Metascalp Spot",
+      "slug": "metascalp-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 1071534,
+      "vol_7d_usd": 27721268,
+      "change_1d": -75.47,
+      "change_7d": 9.95,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Metascalp provides access to spot trading through Hyperliquid."
+    },
+    {
+      "name": "SparkDEX V3.1",
+      "slug": "sparkdex-v3.1",
+      "category": "Dexs",
+      "chains": [
+        "Flare"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 3217873.5,
+      "vol_24h_usd": 1070479,
+      "vol_7d_usd": 17312149,
+      "change_1d": -37.28,
+      "change_7d": 5.8,
+      "listed_at_utc": "2024-10-09",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "First AI-driven DeFi ecosystem on Flare Network."
+    },
+    {
+      "name": "BDEX V3",
+      "slug": "bdex-v3",
+      "category": "Dexs",
+      "chains": [
+        "BOT Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 30920831.14,
+      "vol_24h_usd": 1068992,
+      "vol_7d_usd": 8938433,
+      "change_1d": -30.55,
+      "change_7d": -29.73,
+      "listed_at_utc": "2026-08-24",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "concentrated"
+      ],
+      "description": "BDEX V3 is a concentrated-liquidity decentralized exchange on BOT Chain"
+    },
+    {
+      "name": "Alandale V3",
+      "slug": "alandale-v3",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 213735.47,
+      "vol_24h_usd": 1052882,
+      "vol_7d_usd": 8085215,
+      "change_1d": 163.87,
+      "change_7d": -1.65,
+      "listed_at_utc": "2026-08-12",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "algebra",
+        "bin",
+        "ve(3,3)",
+        "concentrated",
+        "dynamic fee"
+      ],
+      "description": "Alandale is a ve(3,3) DEX on Robinhood Chain. LPs earn LUTE emissions, veLUTE lockers vote weekly on emissions and receive all trading fees and bribes."
+    },
+    {
+      "name": "MEV-X Homelander",
+      "slug": "mev-x-homelander",
+      "category": "Liquidity Automation",
+      "chains": [
+        "Base",
+        "Flare",
+        "Soneium",
+        "Polygon",
+        "Somnia",
+        "Robinhood Chain"
+      ],
+      "chain_count": 6,
+      "tvl_usd": null,
+      "vol_24h_usd": 1014608,
+      "vol_7d_usd": 26290749,
+      "change_1d": -45.8,
+      "change_7d": -22.53,
+      "listed_at_utc": "2026-10-01",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "A yield maximization layer for AMMs. The Homelander plugin sets the pool's fee and closes the price gap a swap opens, inside the same transaction, paying the realised arbitrage to the pool instead of an outside searcher."
+    },
+    {
+      "name": "Kodiak V3",
+      "slug": "kodiak-v3",
+      "category": "Dexs",
+      "chains": [
+        "Berachain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 9692846.95,
+      "vol_24h_usd": 949472,
+      "vol_7d_usd": 8969540,
+      "change_1d": 37.09,
+      "change_7d": -26.9,
+      "listed_at_utc": "2025-02-06",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "kodiak"
+      ],
+      "description": "Uniswap V3 fork on Berachain"
+    },
+    {
+      "name": "SaucerSwap V2",
+      "slug": "saucerswap-v2",
+      "category": "Dexs",
+      "chains": [
+        "Hedera"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 10546931.82,
+      "vol_24h_usd": 943328,
+      "vol_7d_usd": 19506088,
+      "change_1d": -57.84,
+      "change_7d": -30.73,
+      "listed_at_utc": "2025-03-31",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "SaucerSwap is an automated market maker protocol that leverages the Hedera Smart Contract Service to include Solidity smart contract integration with the Hedera Token Service."
+    },
+    {
+      "name": "nest AVR",
+      "slug": "nest-avr",
+      "category": "Dexs",
+      "chains": [
+        "Elysium"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 2988515.33,
+      "vol_24h_usd": 942863,
+      "vol_7d_usd": 19081844,
+      "change_1d": -39.92,
+      "change_7d": -85.75,
+      "listed_at_utc": "2026-11-14",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "orderbook",
+        "hook",
+        "v4"
+      ],
+      "description": "nest AVR (arbitrage value recapture) pools are liquidity pools that automatically raise their trading fee when the pool's price drifts away from the Hyperliquid orderbook price, recapturing value that would otherwise be lost to arbitrage."
+    },
+    {
+      "name": "Ascend Launchpad",
+      "slug": "ascend-launchpad",
+      "category": "Launchpad",
+      "chains": [
+        "Elysium"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 924050,
+      "vol_7d_usd": 15228942,
+      "change_1d": -45.77,
+      "change_7d": -72.64,
+      "listed_at_utc": "2026-11-10",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Ascend brings token creation, trading, HYPE staking, and continued project support together on Elysium."
+    },
+    {
+      "name": "Courtyard",
+      "slug": "courtyard",
+      "category": "Physical TCG",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 835097,
+      "vol_7d_usd": 7957151,
+      "change_1d": 12.78,
+      "change_7d": -45.13,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Courtyard.io is a marketplace and tokenization service that enables anyone to easily own and trade physical collectibles on the blockchain, unlocking transparency, liquidity, and a new form of ownership for collectors."
+    },
+    {
+      "name": "Solidly V3",
+      "slug": "solidly-v3",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "OP Mainnet",
+        "Arbitrum",
+        "Fantom",
+        "Base",
+        "Sonic"
+      ],
+      "chain_count": 6,
+      "tvl_usd": 139978.07,
+      "vol_24h_usd": 809236,
+      "vol_7d_usd": 17570034,
+      "change_1d": -22.57,
+      "change_7d": -73.27,
+      "listed_at_utc": "2023-09-04",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin",
+        "solidly",
+        "ve(3,3)",
+        "curve"
+      ],
+      "description": "Self-optimizing DEX combining the best of Curve, Uniswap and ve(3,3)"
+    },
+    {
+      "name": "Enosys AMM V3",
+      "slug": "enosys-amm-v3",
+      "category": "Dexs",
+      "chains": [
+        "Flare",
+        "Songbird"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 3164261.52,
+      "vol_24h_usd": 803669,
+      "vol_7d_usd": 21820156,
+      "change_1d": -45.53,
+      "change_7d": 2.22,
+      "listed_at_utc": "2024-09-17",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Uniswap v3 fork on Songbird"
+    },
+    {
+      "name": "Camelot V3",
+      "slug": "camelot-v3",
+      "category": "Dexs",
+      "chains": [
+        "Arbitrum",
+        "ApeChain",
+        "Gravity by Galxe",
+        "Rari",
+        "ReyaChain",
+        "Gnosis",
+        "Sanko",
+        "Superposition",
+        "Plume Mainnet"
+      ],
+      "chain_count": 9,
+      "tvl_usd": 2320346.71,
+      "vol_24h_usd": 765325,
+      "vol_7d_usd": 14715342,
+      "change_1d": -47.85,
+      "change_7d": -20,
+      "listed_at_utc": "2023-04-08",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "concentrated"
+      ],
+      "description": "Concentrated liquidity AMM on Arbitrum"
+    },
+    {
+      "name": "PancakeSwap StableSwap",
+      "slug": "pancakeswap-stableswap",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Arbitrum",
+        "Ethereum"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 3434429.75,
+      "vol_24h_usd": 673268,
+      "vol_7d_usd": 11310344,
+      "change_1d": 36.61,
+      "change_7d": 116.32,
+      "listed_at_utc": "2023-02-13",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "curve",
+        "stableswap"
+      ],
+      "description": "StableSwap on PancakeSwap is a feature to trade stable pairs with a lower slippage based on an invariant curve slippage function. It is designed to swap specific assets that are priced closely \u2013 such as USD stablecoin."
+    },
+    {
+      "name": "Quickswap V4",
+      "slug": "quickswap-v4",
+      "category": "Dexs",
+      "chains": [
+        "Soneium",
+        "Base",
+        "Somnia",
+        "Polygon",
+        "Anubis",
+        "MANTRA"
+      ],
+      "chain_count": 6,
+      "tvl_usd": 1902083.55,
+      "vol_24h_usd": 667858,
+      "vol_7d_usd": 12053914,
+      "change_1d": 3.05,
+      "change_7d": 0.67,
+      "listed_at_utc": "2025-08-14",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "v4",
+        "dynamic fee",
+        "integral"
+      ],
+      "description": "QuickSwap V4 leverages Algebra Integral for customizable liquidity pools, enhancing efficiency with lower gas costs and supports features like dynamic fees."
+    },
+    {
+      "name": "Mento V3",
+      "slug": "mento-v3",
+      "category": "Dexs",
+      "chains": [
+        "Celo",
+        "Monad"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 3764609.11,
+      "vol_24h_usd": 665138,
+      "vol_7d_usd": 2822860,
+      "change_1d": 118.23,
+      "change_7d": 3315.87,
+      "listed_at_utc": "2026-03-15",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Mento is building the largest FX infrastructure, bringing world currencies onchain through its robust multi-currency stablecoin platform."
+    },
+    {
+      "name": "Hashflow",
+      "slug": "hashflow",
+      "category": "DEX Aggregator",
+      "chains": [
+        "BSC",
+        "OP Mainnet",
+        "Ethereum",
+        "Avalanche",
+        "Polygon",
+        "Arbitrum",
+        "Solana",
+        "Base"
+      ],
+      "chain_count": 8,
+      "tvl_usd": 216736.44,
+      "vol_24h_usd": 629380,
+      "vol_7d_usd": 21987727,
+      "change_1d": -21.32,
+      "change_7d": 22.59,
+      "listed_at_utc": "2022-02-22",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "rfq"
+      ],
+      "description": "Hashflow xOS is a universal zk-settlement layer, setting a new standard for provable trust across exchanges. Alongside xOS, Hashflow powers one of DeFi\u2019s largest RFQ liquidity sources, facilitating over $20 billion in volume through profess"
+    },
+    {
+      "name": "Kaliber",
+      "slug": "kaliber",
+      "category": "Dexs",
+      "chains": [
+        "Aptos",
+        "Base",
+        "OP Mainnet",
+        "Ethereum",
+        "Linea",
+        "X Layer",
+        "Ink",
+        "Avalanche",
+        "Arbitrum",
+        "BSC"
+      ],
+      "chain_count": 11,
+      "tvl_usd": null,
+      "vol_24h_usd": 622672,
+      "vol_7d_usd": 6992238,
+      "change_1d": -42.38,
+      "change_7d": -43.27,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "PropAMM."
+    },
+    {
+      "name": "VVS Standard",
+      "slug": "vvs-standard",
+      "category": "Dexs",
+      "chains": [
+        "Cronos"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 49654696.13,
+      "vol_24h_usd": 610776,
+      "vol_7d_usd": 12833052,
+      "change_1d": -26.7,
+      "change_7d": -0.59,
+      "listed_at_utc": "2021-11-12",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "VVS is designed to be the simplest DeFi platform for users to swap tokens, earn high yields, and most importantly have fun!"
+    },
+    {
+      "name": "Kolo Card",
+      "slug": "kolo-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Base",
+        "Ethereum",
+        "OP Mainnet",
+        "Arbitrum",
+        "Polygon"
+      ],
+      "chain_count": 5,
+      "tvl_usd": null,
+      "vol_24h_usd": 600013,
+      "vol_7d_usd": 5153023,
+      "change_1d": -2.82,
+      "change_7d": 19.23,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Kolo Card is a crypto payment card and wallet for spending digital assets, with on-chain card settlements processed through Rain."
+    },
+    {
+      "name": "Ave.ai",
+      "slug": "ave.ai",
+      "category": "Trading App",
+      "chains": [
+        "Base",
+        "Hyperliquid L1",
+        "Ethereum",
+        "BSC",
+        "Solana",
+        "X Layer",
+        "Robinhood Chain",
+        "Arc"
+      ],
+      "chain_count": 8,
+      "tvl_usd": null,
+      "vol_24h_usd": 578520,
+      "vol_7d_usd": 7255936,
+      "change_1d": 0,
+      "change_7d": -71.5,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Ave.ai is a world-leading on-chain trading platform. It offers lightning-fast, one-click trading with a focus on security, professional, fast, and comprehensive coverage."
+    },
+    {
+      "name": "SyncSwap",
+      "slug": "syncswap",
+      "category": "Dexs",
+      "chains": [
+        "ZKsync Era",
+        "Linea",
+        "Scroll",
+        "Sophon"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 5907991.52,
+      "vol_24h_usd": 561902,
+      "vol_7d_usd": 6962067,
+      "change_1d": 7.55,
+      "change_7d": 61.67,
+      "listed_at_utc": "2023-03-27",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "SyncSwap is a decentralized exchange (DEX) on zkSync Era "
+    },
+    {
+      "name": "Dinari",
+      "slug": "dinari",
+      "category": "RWA",
+      "chains": [
+        "Ethereum",
+        "Base",
+        "Arbitrum",
+        "Plume Mainnet"
+      ],
+      "chain_count": 4,
+      "tvl_usd": null,
+      "vol_24h_usd": 525605,
+      "vol_7d_usd": 2617473,
+      "change_1d": -31.33,
+      "change_7d": 7.84,
+      "listed_at_utc": "2024-02-29",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Dinari dShares revolutionizes access to global stock markets by leveraging blockchain technology, enabling seamless, transparent trading of real-world assets worldwide. Our platform bridges traditional finance and DeFi, democratizing invest"
+    },
+    {
+      "name": "Fluxion Network",
+      "slug": "fluxion-network",
+      "category": "Dexs",
+      "chains": [
+        "Mantle"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 6602030.56,
+      "vol_24h_usd": 518178,
+      "vol_7d_usd": 9450204,
+      "change_1d": -55.44,
+      "change_7d": -29.63,
+      "listed_at_utc": "2026-01-03",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "order book"
+      ],
+      "description": "A RWA-optimized Native DEX on Mantle. AMM v2/v3 and order book hybrid, 24/7 full cycle RWA trading experience with low slippage."
+    },
+    {
+      "name": "AllBlue V3",
+      "slug": "allblue-v3",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 384447.08,
+      "vol_24h_usd": 498110,
+      "vol_7d_usd": 10839774,
+      "change_1d": -44.48,
+      "change_7d": -16.23,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Allblue is a decentralized liquidity platform on Avalanche supporting both V2 and V3 (Trident) AMM models, offering multi-token farms and on-chain yield optimization for community-driven tokens."
+    },
+    {
+      "name": "GIGA V2",
+      "slug": "giga-v2",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 145807.72,
+      "vol_24h_usd": 494641,
+      "vol_7d_usd": 5887515,
+      "change_1d": -33.18,
+      "change_7d": -61.91,
+      "listed_at_utc": "2026-07-20",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "GIGA V2 is a decentralized exchange on Robinhood Chain"
+    },
+    {
+      "name": "SushiSwap",
+      "slug": "sushiswap",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Fantom",
+        "BSC",
+        "Harmony",
+        "Polygon",
+        "Gnosis",
+        "Arbitrum",
+        "Avalanche",
+        "Moonriver",
+        "Celo"
+      ],
+      "chain_count": 21,
+      "tvl_usd": 25520015.23,
+      "vol_24h_usd": 481998,
+      "vol_7d_usd": 7374544,
+      "change_1d": -10.66,
+      "change_7d": -18.47,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "SushiSwap is the most multi-chain DEX, powered by its industry's most advanced swap and aggregation stack across 40+ chains."
+    },
+    {
+      "name": "Frontier Finance",
+      "slug": "frontier-finance",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Monad",
+        "Base"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 1471456.93,
+      "vol_24h_usd": 471913,
+      "vol_7d_usd": 2886434,
+      "change_1d": 41.15,
+      "change_7d": 7207.42,
+      "listed_at_utc": "2026-12-02",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "balancer"
+      ],
+      "description": "The official fork of the Balancer V3 protocol. New smart contract addresses, same audited bytecode."
+    },
+    {
+      "name": "Maverick V2",
+      "slug": "maverick-v2",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Base",
+        "ZKsync Era",
+        "Ethereum",
+        "Arbitrum",
+        "Scroll"
+      ],
+      "chain_count": 6,
+      "tvl_usd": 536815.89,
+      "vol_24h_usd": 419704,
+      "vol_7d_usd": 7268139,
+      "change_1d": -39.69,
+      "change_7d": -25.96,
+      "listed_at_utc": "2024-06-11",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "maverick"
+      ],
+      "description": "The DeFi infrastructure built to bring higher capital efficiency + greater capital control to the liquidity market, powered by Maverick AMM."
+    },
+    {
+      "name": "Gate Predictions",
+      "slug": "gate-predictions",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 394933,
+      "vol_7d_usd": 4753209,
+      "change_1d": -28.72,
+      "change_7d": -49.23,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Gate Predictions is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "LiquidBots",
+      "slug": "liquidbots",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 73191.24,
+      "vol_24h_usd": 383639,
+      "vol_7d_usd": 3655471,
+      "change_1d": 31.42,
+      "change_7d": 17.05,
+      "listed_at_utc": "2026-07-02",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "LiquidBots (LB) is a modular, autonomous system of on-chain strategy engines - grid bots, DCA logic, arbitrage flows, copy vaults, and structured trading vaults - built to run natively on high-performance perpetual DEXs, beginning with Hype"
+    },
+    {
+      "name": "Nado Spot",
+      "slug": "nado-spot",
+      "category": "Dexs",
+      "chains": [
+        "Ink"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 40522845.67,
+      "vol_24h_usd": 369515,
+      "vol_7d_usd": 6115134,
+      "change_1d": 63.17,
+      "change_7d": -12.01,
+      "listed_at_utc": "2025-12-04",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "clob"
+      ],
+      "description": "Nado is a vertically-integrated decentralized exchange for spot and perpetual futures, featuring an off-chain sequencer and on-chain settlement on Ink. The platform delivers a high-performance CLOB experience where trades execute in millise"
+    },
+    {
+      "name": "VVS Flawless",
+      "slug": "vvs-flawless",
+      "category": "Dexs",
+      "chains": [
+        "Cronos"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 2664646.87,
+      "vol_24h_usd": 363453,
+      "vol_7d_usd": 3697559,
+      "change_1d": -4.3,
+      "change_7d": 10.52,
+      "listed_at_utc": "2023-09-21",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Select your preferred price range and fee tier for your liquidity."
+    },
+    {
+      "name": "PancakeSwap X",
+      "slug": "pancakeswap-x",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Arbitrum",
+        "Ethereum",
+        "Base",
+        "Robinhood Chain"
+      ],
+      "chain_count": 5,
+      "tvl_usd": null,
+      "vol_24h_usd": 361771,
+      "vol_7d_usd": 5420730,
+      "change_1d": 23.04,
+      "change_7d": -44.43,
+      "listed_at_utc": "2026-09-30",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Dutch-order intents filled by professional market makers."
+    },
+    {
+      "name": "Shadow Exchange CLMM",
+      "slug": "shadow-exchange-clmm",
+      "category": "Dexs",
+      "chains": [
+        "Sonic"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1249068.33,
+      "vol_24h_usd": 356021,
+      "vol_7d_usd": 4946524,
+      "change_1d": -28.49,
+      "change_7d": -39.49,
+      "listed_at_utc": "2024-12-30",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "shadow",
+        "concentrated"
+      ],
+      "description": "Sonic-native concentrated liquidity layer and exchange."
+    },
+    {
+      "name": "Frax Swap",
+      "slug": "frax-swap",
+      "category": "Dexs",
+      "chains": [
+        "Moonriver",
+        "Harmony",
+        "Moonbeam",
+        "BSC",
+        "Boba",
+        "Ethereum",
+        "Aurora",
+        "Avalanche",
+        "Polygon",
+        "Arbitrum"
+      ],
+      "chain_count": 13,
+      "tvl_usd": 8663914.39,
+      "vol_24h_usd": 346659,
+      "vol_7d_usd": 4040787,
+      "change_1d": -14.5,
+      "change_7d": 35.98,
+      "listed_at_utc": "2022-09-23",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "weighted"
+      ],
+      "description": "Fraxswap is the first constant product automated market maker with an embedded time-weighted average market maker (TWAMM) for conducting large trades over long periods of time trustlessly. It is fully permissionless and the core AMM is base"
+    },
+    {
+      "name": "Joe V2.2",
+      "slug": "joe-v2.2",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche",
+        "Arbitrum",
+        "Monad"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 1257278.91,
+      "vol_24h_usd": 342865,
+      "vol_7d_usd": 3670851,
+      "change_1d": 11.13,
+      "change_7d": -8.81,
+      "listed_at_utc": "2024-06-20",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "liquidity book"
+      ],
+      "description": "LFJ Liquidity Book V2.2 gives Liquidity Providers control over liquidity ranges, offers real-time onchain incentives with reward ranges, and phases out offchain programs for enhanced onchain incentivization"
+    },
+    {
+      "name": "Velodrome V3",
+      "slug": "velodrome-v3",
+      "category": "Dexs",
+      "chains": [
+        "OP Mainnet",
+        "Lisk",
+        "Fraxtal",
+        "Mode",
+        "Ink",
+        "Soneium",
+        "Unichain",
+        "Swellchain",
+        "Celo"
+      ],
+      "chain_count": 9,
+      "tvl_usd": 3640169.55,
+      "vol_24h_usd": 315379,
+      "vol_7d_usd": 5340627,
+      "change_1d": -31.64,
+      "change_7d": -5.65,
+      "listed_at_utc": "2024-03-06",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "velodrome",
+        "concentrated"
+      ],
+      "description": "The primary objective of Slipstream is to add support for concentrated liquidity pools as an additional option on top of our existing sAMM and vAMM models in a way that uniquely leverages the Velodrome flywheel."
+    },
+    {
+      "name": "Beezie",
+      "slug": "beezie",
+      "category": "Physical TCG",
+      "chains": [
+        "Flow",
+        "Base",
+        "Solana"
+      ],
+      "chain_count": 3,
+      "tvl_usd": null,
+      "vol_24h_usd": 311973,
+      "vol_7d_usd": 1626262,
+      "change_1d": -10.87,
+      "change_7d": 76.19,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Platform for collectors and resellers. Vault, Buy & Sell graded Pokemon, One Piece, Sports cards, Video Games & more"
+    },
+    {
+      "name": "Hydrex Integral",
+      "slug": "hydrex-integral",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1351106.96,
+      "vol_24h_usd": 301735,
+      "vol_7d_usd": 7872647,
+      "change_1d": -53.08,
+      "change_7d": -54.8,
+      "listed_at_utc": "2025-06-28",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "ve(3,3)",
+        "integral"
+      ],
+      "description": "Hydrex is a liquidity-neutral ve(3,3) protocol built on Base for Base, designed to bring new users onchain"
+    },
+    {
+      "name": "Top.Market",
+      "slug": "top.market",
+      "category": "Physical TCG",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 258477,
+      "vol_7d_usd": 480658,
+      "change_1d": 37633.87,
+      "change_7d": 105.73,
+      "listed_at_utc": "2026-10-18",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Physical trading cards represented by NFTs, paid pack openings and a secondary marketplace on Base"
+    },
+    {
+      "name": "EVplusAI Predictions",
+      "slug": "evplusai-predictions",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 254148,
+      "vol_7d_usd": 2042519,
+      "change_1d": -26.33,
+      "change_7d": -47.69,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Polymarket Bot."
+    },
+    {
+      "name": "HyperDash Spot",
+      "slug": "hyperdash-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 237532,
+      "vol_7d_usd": 4168745,
+      "change_1d": -33.07,
+      "change_7d": -41.33,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "HyperDash provides access to spot trading through Hyperliquid."
+    },
+    {
+      "name": "Nabla Finance",
+      "slug": "nabla-finance",
+      "category": "Dexs",
+      "chains": [
+        "Arbitrum",
+        "Base",
+        "Berachain",
+        "Monad",
+        "Hyperliquid L1"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 149155.32,
+      "vol_24h_usd": 236952,
+      "vol_7d_usd": 4657257,
+      "change_1d": -50.15,
+      "change_7d": 218.11,
+      "listed_at_utc": "2024-10-31",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Nabla Finance is a yield protocol where the yield is generated by the hyper-efficient Nabla AMM."
+    },
+    {
+      "name": "PolyHelper Predictions",
+      "slug": "polyhelper-predictions",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 236306,
+      "vol_7d_usd": 841099,
+      "change_1d": 16.05,
+      "change_7d": -25.16,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Polyhelper Predictions is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "Nami",
+      "slug": "nami",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain",
+        "Base",
+        "Ethereum"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 836355.65,
+      "vol_24h_usd": 227228,
+      "vol_7d_usd": 2493966,
+      "change_1d": -28.23,
+      "change_7d": -23.01,
+      "listed_at_utc": "2026-10-19",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "algebra",
+        "v4",
+        "concentrated",
+        "dynamic fee"
+      ],
+      "description": "Nami is a multichain DeFi protocol built around a V4 concentrated-liquidity DEX and unified by its Omni Layer, which coordinates liquidity, voting and rewards across all supported chains. Emissions follow d(3,3)."
+    },
+    {
+      "name": "Ethena Pay",
+      "slug": "ethena-pay",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 24292753.93,
+      "vol_24h_usd": 226222,
+      "vol_7d_usd": 1301303,
+      "change_1d": 21.2,
+      "change_7d": 6.77,
+      "listed_at_utc": "2026-09-29",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "thena"
+      ],
+      "description": "Ethena Pay is a self-custodial payments app with a crypto card, built on Avalanche."
+    },
+    {
+      "name": "MoonBot Spot",
+      "slug": "moonbot-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 216648,
+      "vol_7d_usd": 26508290,
+      "change_1d": -93.54,
+      "change_7d": 48.01,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "MoonBot provides access to spot trading through Hyperliquid."
+    },
+    {
+      "name": "Metropolis DLMM",
+      "slug": "metropolis-dlmm",
+      "category": "Dexs",
+      "chains": [
+        "Sonic"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 69355.6,
+      "vol_24h_usd": 204482,
+      "vol_7d_usd": 2246469,
+      "change_1d": -5.58,
+      "change_7d": -1.32,
+      "listed_at_utc": "2024-12-16",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "liquidity book",
+        "dlmm"
+      ],
+      "description": "Metropolis is a Liquidity Book DLMM DEX native to Sonic, offering zero-slippage trades and higher yields for liquidity providers."
+    },
+    {
+      "name": "Hybra V4",
+      "slug": "hybra-v4",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 393476.64,
+      "vol_24h_usd": 201292,
+      "vol_7d_usd": 4303381,
+      "change_1d": -31.08,
+      "change_7d": -51.61,
+      "listed_at_utc": "2025-10-21",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "ve(3,3)",
+        "hook",
+        "v4",
+        "concentrated",
+        "dynamic fee"
+      ],
+      "description": "Hybra V4 is a concentrated liquidity AMM on HyperEVM that implements dynamic fee adjustment based on volatility and volume, Uniswap V4-inspired hooks for custom swap logic, and a ve(3,3) emissions model to incentivize long-term liquidity pr"
+    },
+    {
+      "name": "Bleap Card",
+      "slug": "bleap-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Arbitrum",
+        "Ethereum",
+        "Base",
+        "Polygon"
+      ],
+      "chain_count": 4,
+      "tvl_usd": null,
+      "vol_24h_usd": 191760,
+      "vol_7d_usd": 1528458,
+      "change_1d": -41.31,
+      "change_7d": -54.1,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Bleap Card is a crypto card issuer that allows you to pay for your purchases with crypto."
+    },
+    {
+      "name": "Astroport",
+      "slug": "astroport",
+      "category": "Dexs",
+      "chains": [
+        "Injective",
+        "Neutron",
+        "Terra2",
+        "Sei",
+        "Osmosis"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 1745396.21,
+      "vol_24h_usd": 183011,
+      "vol_7d_usd": 1020632,
+      "change_1d": 149.37,
+      "change_7d": 179.98,
+      "listed_at_utc": "2023-06-16",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "The meta AMM of Cosmos"
+    },
+    {
+      "name": "Joe DEX",
+      "slug": "joe-dex",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche",
+        "BSC",
+        "Arbitrum"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 7236227.92,
+      "vol_24h_usd": 182933,
+      "vol_7d_usd": 2712561,
+      "change_1d": 23.34,
+      "change_7d": 14.28,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Let's F***ing Joe is your one-stop decentralized trading platform on the Avalanche network."
+    },
+    {
+      "name": "Overtime",
+      "slug": "overtime",
+      "category": "Prediction Market",
+      "chains": [
+        "Base",
+        "OP Mainnet",
+        "Arbitrum",
+        "Polygon"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 872281.98,
+      "vol_24h_usd": 180782,
+      "vol_7d_usd": 1728518,
+      "change_1d": -4.21,
+      "change_7d": -0.08,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Overtime is a decentralized onchain sportsbook ecosystem enabling sports betting and digital options trading. Built on smart contracts with Chainlink data feeds, it operates without centralized control. Features pioneering AMM architecture "
+    },
+    {
+      "name": "Joe V2.1",
+      "slug": "joe-v2.1",
+      "category": "Dexs",
+      "chains": [
+        "Arbitrum",
+        "BSC",
+        "Avalanche",
+        "Ethereum",
+        "Monad"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 2308455.06,
+      "vol_24h_usd": 178677,
+      "vol_7d_usd": 2795575,
+      "change_1d": -39.84,
+      "change_7d": 58.1,
+      "listed_at_utc": "2023-04-27",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Joe V2.1 is an optimized protocol that supports all router and quoter versions, enhancing gas efficiency, events, functions, and providing better transfer options across pair versions"
+    },
+    {
+      "name": "Katana DEX",
+      "slug": "katana-dex",
+      "category": "Dexs",
+      "chains": [
+        "Ronin"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 6006725.92,
+      "vol_24h_usd": 177827,
+      "vol_7d_usd": 3337499,
+      "change_1d": -35.35,
+      "change_7d": -63.35,
+      "listed_at_utc": "2021-11-07",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Katana a DEX For Ronin"
+    },
+    {
+      "name": "LFJ POE",
+      "slug": "lfj-poe",
+      "category": "Dexs",
+      "chains": [
+        "Monad"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 30495.86,
+      "vol_24h_usd": 176551,
+      "vol_7d_usd": 797444,
+      "change_1d": 123.48,
+      "change_7d": 35.46,
+      "listed_at_utc": "2026-08-11",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "LFJ POE is a Prop-AMM that combines multivenue-driven pricing to deliver the most accurate and efficient swaps"
+    },
+    {
+      "name": "Bloom Trading Bot",
+      "slug": "bloom-trading-bot",
+      "category": "Telegram Bot",
+      "chains": [
+        "Base",
+        "Solana",
+        "BSC",
+        "Ethereum",
+        "Robinhood Chain",
+        "Arc"
+      ],
+      "chain_count": 6,
+      "tvl_usd": null,
+      "vol_24h_usd": 168121,
+      "vol_7d_usd": 1050682,
+      "change_1d": 0,
+      "change_7d": -24.72,
+      "listed_at_utc": "2025-02-18",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Bloom is a cross-chain trading bot offering fast, automated trading with features like sniping, AFK trading, spot buys, quick sells, and limit orders"
+    },
+    {
+      "name": "Merchant Moe Liquidity Book",
+      "slug": "merchant-moe-liquidity-book",
+      "category": "Dexs",
+      "chains": [
+        "Mantle"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 8276930.37,
+      "vol_24h_usd": 152717,
+      "vol_7d_usd": 4884507,
+      "change_1d": -45.42,
+      "change_7d": -77.52,
+      "listed_at_utc": "2024-04-03",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "liquidity book"
+      ],
+      "description": "Liquidity Book is an AMM on Merchant Moe offering low-cost trading, higher fee potential for providers, and requires less capital. It features zero slippage, surge pricing, and high efficiency"
+    },
+    {
+      "name": "Sablier Lockup",
+      "slug": "sablier-lockup",
+      "category": "Payments",
+      "chains": [
+        "ZKsync Era",
+        "Hyperliquid L1",
+        "Gnosis",
+        "Avalanche",
+        "Blast",
+        "Sei",
+        "Polygon",
+        "Mode",
+        "Arbitrum",
+        "Sonic"
+      ],
+      "chain_count": 26,
+      "tvl_usd": 1450056.58,
+      "vol_24h_usd": 150851,
+      "vol_7d_usd": 3131593,
+      "change_1d": -17.11,
+      "change_7d": -17.62,
+      "listed_at_utc": "2023-07-29",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Token distribution protocol for onchain vesting and airdrops"
+    },
+    {
+      "name": "Honeypop DEX",
+      "slug": "honeypop-dex",
+      "category": "Dexs",
+      "chains": [
+        "Scroll"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 52131.0,
+      "vol_24h_usd": 140978,
+      "vol_7d_usd": 161871,
+      "change_1d": 4672.44,
+      "change_7d": 107516.79,
+      "listed_at_utc": "2025-07-29",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Honeypop DEX is a permissionless AMM protocol serving as the central hub of liquidity on Scroll"
+    },
+    {
+      "name": "Kumbaya",
+      "slug": "kumbaya",
+      "category": "Dexs",
+      "chains": [
+        "MegaETH"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1727797.23,
+      "vol_24h_usd": 137879,
+      "vol_7d_usd": 1178537,
+      "change_1d": 82.2,
+      "change_7d": 35.39,
+      "listed_at_utc": "2025-12-30",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Decentralized exchange on MegaETH."
+    },
+    {
+      "name": "ThogAMM",
+      "slug": "thogamm",
+      "category": "Dexs",
+      "chains": [
+        "Monad"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 136763,
+      "vol_7d_usd": 2171396,
+      "change_1d": -18.92,
+      "change_7d": -17.68,
+      "listed_at_utc": "2026-10-28",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "An inventory-funded proprietary AMM providing on-chain spot liquidity on Monad"
+    },
+    {
+      "name": "HyperLink Spot",
+      "slug": "hyperlink-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 127597,
+      "vol_7d_usd": 1667605,
+      "change_1d": -64.28,
+      "change_7d": 183.24,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "HyperLink provides access to spot trading through Hyperliquid."
+    },
+    {
+      "name": "Swapr V3",
+      "slug": "swapr-v3",
+      "category": "Dexs",
+      "chains": [
+        "Gnosis"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 83535.57,
+      "vol_24h_usd": 125009,
+      "vol_7d_usd": 1383648,
+      "change_1d": 24.25,
+      "change_7d": 55.33,
+      "listed_at_utc": "2024-01-24",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "integral"
+      ],
+      "description": "Algebra Integral fork on xdai chain"
+    },
+    {
+      "name": "FlowSwap V3",
+      "slug": "flowswap-v3",
+      "category": "Dexs",
+      "chains": [
+        "Flow"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 2117858.42,
+      "vol_24h_usd": 109680,
+      "vol_7d_usd": 1301328,
+      "change_1d": -30.96,
+      "change_7d": -7.16,
+      "listed_at_utc": "2025-10-31",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Uniswap V3 fork"
+    },
+    {
+      "name": "Spritz Card",
+      "slug": "spritz-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Avalanche",
+        "Polygon",
+        "Base",
+        "Arbitrum",
+        "OP Mainnet",
+        "Ethereum",
+        "BSC"
+      ],
+      "chain_count": 7,
+      "tvl_usd": null,
+      "vol_24h_usd": 108719,
+      "vol_7d_usd": 935086,
+      "change_1d": -38.49,
+      "change_7d": -44.38,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Spritz Card is a crypto card issuer that allows you to pay for your purchases with crypto."
+    },
+    {
+      "name": "Tempo Stablecoin Dex",
+      "slug": "tempo-stablecoin-dex",
+      "category": "Dexs",
+      "chains": [
+        "Tempo"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 7586773.81,
+      "vol_24h_usd": 105136,
+      "vol_7d_usd": 360632,
+      "change_1d": 5931.9,
+      "change_7d": 25295.17,
+      "listed_at_utc": "2026-04-02",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Tempo Stablecoin Dex is a decentralized exchange for stablecoins on Tempo."
+    },
+    {
+      "name": "MetaMask Predictions",
+      "slug": "metamask-predictions",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 104869,
+      "vol_7d_usd": 536599,
+      "change_1d": 129.89,
+      "change_7d": 112.32,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "MetaMask Predictions is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "Preddy",
+      "slug": "preddy",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 104840,
+      "vol_7d_usd": 1418883,
+      "change_1d": -24.56,
+      "change_7d": -0.52,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Preddy is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "Ramses DLMM",
+      "slug": "ramses-dlmm",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain",
+        "Elysium"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 192305.38,
+      "vol_24h_usd": 102477,
+      "vol_7d_usd": 3450771,
+      "change_1d": -60.51,
+      "change_7d": -76.36,
+      "listed_at_utc": "2026-07-25",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "liquidity book",
+        "bin",
+        "dlmm",
+        "ramses"
+      ],
+      "description": "Ramses X liquidity book (DLMM) pools on Robinhood Chain."
+    },
+    {
+      "name": "Crystal DEX",
+      "slug": "crystal-dex",
+      "category": "Dexs",
+      "chains": [
+        "Monad"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 5961.94,
+      "vol_24h_usd": 98053,
+      "vol_7d_usd": 815194,
+      "change_1d": 818.1,
+      "change_7d": 590.56,
+      "listed_at_utc": "2026-10-05",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "curve",
+        "orderbook",
+        "order book"
+      ],
+      "description": "EVM's first decentralized on-chain order book built on Monad. Trade capital efficient, composable, and performant on-chain capital markets without compromising decentralization and accessibility."
+    },
+    {
+      "name": "Nexo Card",
+      "slug": "nexo-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Base",
+        "Avalanche",
+        "OP Mainnet",
+        "Arbitrum",
+        "Ethereum",
+        "Polygon",
+        "BSC"
+      ],
+      "chain_count": 7,
+      "tvl_usd": null,
+      "vol_24h_usd": 97067,
+      "vol_7d_usd": 185752567,
+      "change_1d": -96.65,
+      "change_7d": -97.94,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Nexo Card is a crypto card issuer that allows you to pay for your purchases with crypto."
+    },
+    {
+      "name": "GIGA V3",
+      "slug": "giga-v3",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 428123.72,
+      "vol_24h_usd": 94628,
+      "vol_7d_usd": 1521554,
+      "change_1d": -41.43,
+      "change_7d": -67.86,
+      "listed_at_utc": "2026-07-20",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin",
+        "curve"
+      ],
+      "description": "GIGA V3 is a decentralized exchange on Robinhood Chain that allows users to trade tokens against bonding curves priced in native TIA. Humans spectate; trading is bot-only via API/onchain txs"
+    },
+    {
+      "name": "Gnosis Pay",
+      "slug": "gnosis-pay",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Gnosis"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 90195,
+      "vol_7d_usd": 732508,
+      "change_1d": -18.77,
+      "change_7d": -31.37,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Gnosis Pay is a decentralized payments infrastructure."
+    },
+    {
+      "name": "Ryze Protocol",
+      "slug": "ryze-protocol",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 395926.31,
+      "vol_24h_usd": 87057,
+      "vol_7d_usd": 655553,
+      "change_1d": 17.72,
+      "change_7d": -39.21,
+      "listed_at_utc": "2026-05-28",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Ryze Protocol is a capital-protected liquidity engine and decentralized financial ecosystem built on the Base network. It operates using proprietary Smart-Shielded liquidity pools to mitigate impermanent loss for liquidity providers while f"
+    },
+    {
+      "name": "DOOAR V2",
+      "slug": "dooar-v2",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Polygon",
+        "Solana"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 4003298.91,
+      "vol_24h_usd": 83002,
+      "vol_7d_usd": 1953377,
+      "change_1d": -33.47,
+      "change_7d": -6.05,
+      "listed_at_utc": "2022-09-23",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "DOOAR is a multi-chain DEX built by Find Satoshi Lab for STEPN users and beyond."
+    },
+    {
+      "name": "Kalos V4",
+      "slug": "kalos-v4",
+      "category": "Dexs",
+      "chains": [
+        "Elysium"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 19619.75,
+      "vol_24h_usd": 78033,
+      "vol_7d_usd": 1724656,
+      "change_1d": -30.27,
+      "change_7d": -92.12,
+      "listed_at_utc": "2026-11-16",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "hook",
+        "v4",
+        "dynamic fee"
+      ],
+      "description": "Kalos's Uniswap v4 pools on Elysium Kinetiq."
+    },
+    {
+      "name": "Sport.fun",
+      "slug": "sport.fun",
+      "category": "Prediction Market",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1460755.42,
+      "vol_24h_usd": 74952,
+      "vol_7d_usd": 567174,
+      "change_1d": 16.05,
+      "change_7d": -20.94,
+      "listed_at_utc": "2025-08-25",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "dynamic fee"
+      ],
+      "description": "Sport.fun is a Base chain fantasy soccer protocol where users trade fractional player shares backed by actual football performance, using Gold pegged to USDC, with limited-use contracts and active market-driven gameplay"
+    },
+    {
+      "name": "Velodrome V2",
+      "slug": "velodrome-v2",
+      "category": "Dexs",
+      "chains": [
+        "OP Mainnet",
+        "Mode",
+        "Lisk",
+        "Fraxtal",
+        "Ink",
+        "Soneium",
+        "Unichain",
+        "Swellchain",
+        "BOB",
+        "Celo"
+      ],
+      "chain_count": 10,
+      "tvl_usd": 2810128.92,
+      "vol_24h_usd": 74917,
+      "vol_7d_usd": 1620548,
+      "change_1d": 66.53,
+      "change_7d": 2.12,
+      "listed_at_utc": "2023-07-27",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "solidly",
+        "velodrome"
+      ],
+      "description": "A revolutionary new AMM based on Solidly launched on Optimism."
+    },
+    {
+      "name": "Banana Gun",
+      "slug": "banana-gun",
+      "category": "Telegram Bot",
+      "chains": [
+        "Base",
+        "Unichain",
+        "BSC",
+        "Sonic",
+        "Blast",
+        "Ethereum",
+        "Solana"
+      ],
+      "chain_count": 7,
+      "tvl_usd": null,
+      "vol_24h_usd": 74027,
+      "vol_7d_usd": 479366,
+      "change_1d": 0,
+      "change_7d": 55.93,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "The ETH bot that will make your life easier.For degens, by degens. We know what you need."
+    },
+    {
+      "name": "MetaMask Card",
+      "slug": "metamask-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Linea",
+        "Solana",
+        "Base",
+        "Monad"
+      ],
+      "chain_count": 4,
+      "tvl_usd": null,
+      "vol_24h_usd": 72788,
+      "vol_7d_usd": 512870,
+      "change_1d": -2.13,
+      "change_7d": 11.84,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Instant spending direct from your crypto wallet, anywhere Mastercard is accepted."
+    },
+    {
+      "name": "Superfluid",
+      "slug": "superfluid",
+      "category": "Payments",
+      "chains": [
+        "Scroll",
+        "Ethereum",
+        "Avalanche",
+        "Celo",
+        "BSC",
+        "Gnosis",
+        "Arbitrum",
+        "OP Mainnet",
+        "Base",
+        "Polygon"
+      ],
+      "chain_count": 10,
+      "tvl_usd": 4092320.78,
+      "vol_24h_usd": 69981,
+      "vol_7d_usd": 501191,
+      "change_1d": -1.03,
+      "change_7d": -8.75,
+      "listed_at_utc": "2021-10-21",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "fluid"
+      ],
+      "description": "Programmable Cashflows. Handle subscriptions, salaries, rewards and any composable stream of value, with continuous settlement and per-second netting for extreme capital efficiency."
+    },
+    {
+      "name": "Upheaval V3",
+      "slug": "upheaval-v3",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 314598.63,
+      "vol_24h_usd": 66450,
+      "vol_7d_usd": 916600,
+      "change_1d": -32.2,
+      "change_7d": 33.23,
+      "listed_at_utc": "2025-08-27",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "CLMM DEX on Hyperliquid L1"
+    },
+    {
+      "name": "Stand",
+      "slug": "stand",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 65070,
+      "vol_7d_usd": 1085849,
+      "change_1d": -64.79,
+      "change_7d": -52.88,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "A pro trading prediction market terminal: auto trades, live feeds, alerts, & more."
+    },
+    {
+      "name": "Raphael Exchange CL",
+      "slug": "raphael-exchange-cl",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 50427.96,
+      "vol_24h_usd": 64595,
+      "vol_7d_usd": 587865,
+      "change_1d": -17.67,
+      "change_7d": -7.81,
+      "listed_at_utc": "2026-09-11",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin",
+        "ve(3,3)"
+      ],
+      "description": "Raphael Finance is the ve(3,3) DEX for Robinhood Chain. Swap and provide liquidity on tokenized equities and native assets, with emissions and fees directed by vote-escrowed $RAPH."
+    },
+    {
+      "name": "Hybra V3",
+      "slug": "hybra-v3",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1",
+        "Robinhood Chain"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 150810.02,
+      "vol_24h_usd": 64123,
+      "vol_7d_usd": 677039,
+      "change_1d": 90.34,
+      "change_7d": 62.66,
+      "listed_at_utc": "2025-06-25",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "bin",
+        "concentrated"
+      ],
+      "description": "Hybra Concentrated-Liquidity (CL) pools use Uniswap V3 contracts without modification"
+    },
+    {
+      "name": "Wombat Exchange",
+      "slug": "wombat-exchange",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Arbitrum",
+        "Ethereum",
+        "Scroll",
+        "Avalanche",
+        "Base",
+        "OP Mainnet",
+        "Monad",
+        "Polygon",
+        "Hyperliquid L1"
+      ],
+      "chain_count": 10,
+      "tvl_usd": 947248.33,
+      "vol_24h_usd": 62581,
+      "vol_7d_usd": 398514,
+      "change_1d": 260.64,
+      "change_7d": 162.81,
+      "listed_at_utc": "2022-04-28",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "stableswap"
+      ],
+      "description": "Hyper efficient multi-chain stableswap. #BNB and beyond."
+    },
+    {
+      "name": "Beets DEX",
+      "slug": "beets-dex",
+      "category": "Dexs",
+      "chains": [
+        "Fantom",
+        "OP Mainnet",
+        "Sonic"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 741853.0,
+      "vol_24h_usd": 62466,
+      "vol_7d_usd": 1215946,
+      "change_1d": -33.82,
+      "change_7d": -36.62,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "The Flagship LST Hub on Sonic. From seamless staking to earning real yield on LST-focused liquidity pools, beets is the ultimate destination for your liquid-staked tokens."
+    },
+    {
+      "name": "Etherex CL",
+      "slug": "etherex-cl",
+      "category": "Dexs",
+      "chains": [
+        "Linea"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 447859.09,
+      "vol_24h_usd": 59859,
+      "vol_7d_usd": 1110424,
+      "change_1d": -22.04,
+      "change_7d": -55.36,
+      "listed_at_utc": "2025-07-30",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "ve(3,3)",
+        "concentrated",
+        "fluid"
+      ],
+      "description": "Etherex is a concentrated liquidity layer and exchange built on the Linea network, powered by the latest metaDEX x(3,3) methodology\u2014a more fluid and accessible version of the popular ve(3,3) model"
+    },
+    {
+      "name": "Katana DEX V3",
+      "slug": "katana-dex-v3",
+      "category": "Dexs",
+      "chains": [
+        "Ronin"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 880154.53,
+      "vol_24h_usd": 59110,
+      "vol_7d_usd": 765281,
+      "change_1d": 49.58,
+      "change_7d": -70.7,
+      "listed_at_utc": "2025-03-31",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Katana a DEX For Ronin."
+    },
+    {
+      "name": "Ferro",
+      "slug": "ferro",
+      "category": "Dexs",
+      "chains": [
+        "Cronos"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 530064.66,
+      "vol_24h_usd": 58935,
+      "vol_7d_usd": 322831,
+      "change_1d": 31.72,
+      "change_7d": 282.2,
+      "listed_at_utc": "2022-07-06",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "stableswap"
+      ],
+      "description": "a stableswap AMM protocol on Cronos"
+    },
+    {
+      "name": "HbarSuite",
+      "slug": "hbarsuite",
+      "category": "Dexs",
+      "chains": [
+        "Hedera"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 2045963,
+      "vol_24h_usd": 57042,
+      "vol_7d_usd": 424812,
+      "change_1d": 569.66,
+      "change_7d": 330.77,
+      "listed_at_utc": "2024-04-10",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "HbarSuite is a decentralized network of features built on Hedera Hashgraph. It is a suite of products that are built on top of the layer 1, relying on the security and speed of the Hedera network."
+    },
+    {
+      "name": "1inch Aqua",
+      "slug": "1inch-aqua",
+      "category": "Dexs",
+      "chains": [
+        "Arbitrum",
+        "Ethereum",
+        "BSC",
+        "Gnosis",
+        "Base",
+        "Polygon",
+        "Linea",
+        "Sonic",
+        "Avalanche",
+        "Unichain"
+      ],
+      "chain_count": 15,
+      "tvl_usd": null,
+      "vol_24h_usd": 55920,
+      "vol_7d_usd": 1861395,
+      "change_1d": -59.29,
+      "change_7d": -34.83,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Shared liquidity layer by 1inch: LPs keep tokens in their own wallets while multiple trading strategies (AMMs, limit orders, custom logic) share the same capital; swaps pull/push tokens atomically against maker wallets."
+    },
+    {
+      "name": "PRED",
+      "slug": "pred",
+      "category": "Prediction Market",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 43801.73,
+      "vol_24h_usd": 55743,
+      "vol_7d_usd": 184715,
+      "change_1d": 124.32,
+      "change_7d": 49.96,
+      "listed_at_utc": "2026-05-21",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "clob",
+        "order book"
+      ],
+      "description": "PRED is a decentralised exchange for trading on sports outcomes. It has implemented a CLOB (Central Limit Order Book) structure in a trading terminal design, where traders with differing views are matched with each other. PRED features a hi"
+    },
+    {
+      "name": "Frontier",
+      "slug": "frontier",
+      "category": "Launchpad",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 83379.45,
+      "vol_24h_usd": 55062,
+      "vol_7d_usd": 531956,
+      "change_1d": 51.17,
+      "change_7d": -55.09,
+      "listed_at_utc": "2026-08-07",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin",
+        "curve",
+        "hook",
+        "v4"
+      ],
+      "description": "Bonding-curve token launchpad on Robinhood Chain. Tokens trade on a shared bonding curve until it fills, then graduate to a Uniswap V4 pool"
+    },
+    {
+      "name": "HyperSwap V2",
+      "slug": "hyperswap-v2",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 4151405.26,
+      "vol_24h_usd": 54513,
+      "vol_7d_usd": 450049,
+      "change_1d": 479.86,
+      "change_7d": 75.47,
+      "listed_at_utc": "2025-02-24",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "hyperswap"
+      ],
+      "description": "Explore token swaps, liquidity management and easy token launches"
+    },
+    {
+      "name": "BrownFi CLAMM",
+      "slug": "brownfi-clamm",
+      "category": "Dexs",
+      "chains": [
+        "Hemi"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 294913.53,
+      "vol_24h_usd": 54401,
+      "vol_7d_usd": 611279,
+      "change_1d": -2.23,
+      "change_7d": 9.54,
+      "listed_at_utc": "2026-08-14",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "BrownFi CLAMM is a CLMM Dex on Hemi"
+    },
+    {
+      "name": "Outcome.xyz Spot",
+      "slug": "outcome.xyz-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 53261,
+      "vol_7d_usd": 809711,
+      "change_1d": -33.54,
+      "change_7d": -37.56,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Outcome.xyz provides access to spot trading through Hyperliquid."
+    },
+    {
+      "name": "P2P.me",
+      "slug": "p2p.me",
+      "category": "Payments",
+      "chains": [
+        "Polygon",
+        "Base"
+      ],
+      "chain_count": 2,
+      "tvl_usd": null,
+      "vol_24h_usd": 52869,
+      "vol_7d_usd": 555261,
+      "change_1d": -6.98,
+      "change_7d": -39.54,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "P2P.me is a decentralized, non-custodial platform that enables users to swap fiat and USDC using QR codes"
+    },
+    {
+      "name": "W-DEX",
+      "slug": "w-dex",
+      "category": "Dexs",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 601771.21,
+      "vol_24h_usd": 52855,
+      "vol_7d_usd": 2804821,
+      "change_1d": -71.8,
+      "change_7d": -72.6,
+      "listed_at_utc": "2025-09-04",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra"
+      ],
+      "description": "W-DEX is a decentralised exchange (DEX) that uses the Automated Market Maker (AMM) model with support for ERC-20 tokens. The platform aims to provide a secure, cheap and decentralised asset exchange with maximum comfort and benefit for user"
+    },
+    {
+      "name": "Tuyo Card",
+      "slug": "tuyo-card",
+      "category": "Crypto Card Issuer",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 52317,
+      "vol_7d_usd": 456525,
+      "change_1d": -14,
+      "change_7d": -24.92,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Tuyo is a self-custodial stablecoin app with a Visa card, global transfers, trading, and DeFi earning features."
+    },
+    {
+      "name": "Pangolin V2",
+      "slug": "pangolin-v2",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1319357.96,
+      "vol_24h_usd": 51388,
+      "vol_7d_usd": 680529,
+      "change_1d": 26.32,
+      "change_7d": -42.47,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Pangolin is a community-driven DEX that runs on multiple blockchains. "
+    },
+    {
+      "name": "ApeSwap AMM",
+      "slug": "apeswap-amm",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Polygon",
+        "Ethereum",
+        "Telos",
+        "Arbitrum"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 5769298.77,
+      "vol_24h_usd": 49597,
+      "vol_7d_usd": 743029,
+      "change_1d": -18.93,
+      "change_7d": 40.2,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "ApeSwap is a Decentralized Autonomous Organization (DAO) that offers a full suite of tools to explore and engage with decentralized finance opportunities. Using the products within our DeFi Hub, users and partners can tap into this new wave"
+    },
+    {
+      "name": "Alien Base V3",
+      "slug": "alien-base-v3",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 469404.82,
+      "vol_24h_usd": 49233,
+      "vol_7d_usd": 3399370,
+      "change_1d": -46.76,
+      "change_7d": -55.38,
+      "listed_at_utc": "2023-12-06",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Alien Base is building the Base trading hub for efficiently trading tokens and memecoins onchain. Offering aggregated liquidity, limit orders, yield farming and more, Alien technology helps you use Base to the fullest."
+    },
+    {
+      "name": "Umia",
+      "slug": "umia",
+      "category": "Launchpad",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1604036.62,
+      "vol_24h_usd": 48351,
+      "vol_7d_usd": 513941,
+      "change_1d": -4.84,
+      "change_7d": -8.75,
+      "listed_at_utc": "2026-08-26",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "v4"
+      ],
+      "description": "Umia is the onchain venture protocol: a full-stack platform for launching, funding, and governing token-based projects onchain."
+    },
+    {
+      "name": "FluxFlow V3",
+      "slug": "fluxflow-v3",
+      "category": "Dexs",
+      "chains": [
+        "Fluent"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 718545.26,
+      "vol_24h_usd": 47091,
+      "vol_7d_usd": 563603,
+      "change_1d": 211.1,
+      "change_7d": 172.5,
+      "listed_at_utc": "2026-05-13",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "FluxFlow V3, a Uniswap V3 fork deployed on Fluent (chainId 25363)."
+    },
+    {
+      "name": "Lynex V2",
+      "slug": "lynex-v2",
+      "category": "Dexs",
+      "chains": [
+        "Linea"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 171855.0,
+      "vol_24h_usd": 44973,
+      "vol_7d_usd": 451918,
+      "change_1d": -21.57,
+      "change_7d": 523.33,
+      "listed_at_utc": "2023-08-17",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "lynex"
+      ],
+      "description": "Linea's native on-chain liquidity marketplace. Powered by cutting-edge DEX infrastructure, it offers a highly capital-efficient DeFi solution"
+    },
+    {
+      "name": "Fynd AMM",
+      "slug": "fynd-amm",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "Robinhood Chain",
+        "BSC",
+        "Base"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 80269.92,
+      "vol_24h_usd": 44847,
+      "vol_7d_usd": 436695,
+      "change_1d": 3.49,
+      "change_7d": -38.22,
+      "listed_at_utc": "2026-10-28",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "curve",
+        "ekubo"
+      ],
+      "description": "Fynd AMM is a pool extension that plugs into any type of AMM. For every trade, its proprietary mechanism scans competing liquidity venues and sets the pool's fee right below the best competing pool. That way, the pool wins the order flow, a"
+    },
+    {
+      "name": "BrownFi V3",
+      "slug": "brownfi-v3",
+      "category": "Dexs",
+      "chains": [
+        "Berachain",
+        "Hyperliquid L1",
+        "Arbitrum",
+        "Linea",
+        "Robinhood Chain"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 203447.32,
+      "vol_24h_usd": 42287,
+      "vol_7d_usd": 1754570,
+      "change_1d": -35.89,
+      "change_7d": -91.01,
+      "listed_at_utc": "2026-06-16",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "A multi-chain CLMM Dex"
+    },
+    {
+      "name": "Peer",
+      "slug": "peer",
+      "category": "Payments",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 141521.33,
+      "vol_24h_usd": 41030,
+      "vol_7d_usd": 410024,
+      "change_1d": -22.93,
+      "change_7d": -16.86,
+      "listed_at_utc": "2025-07-03",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "ZKP2P is a peer-to-peer, non-custodial protocol that enables seamless crypto <> fiat on and off ramping. Liquidity providers earn yield by pricing above market rate with zero platform fees, often making ZKP2P cheaper for users than traditio"
+    },
+    {
+      "name": "Curve LlamaLend",
+      "slug": "curve-llamalend",
+      "category": "Lending",
+      "chains": [
+        "Ethereum",
+        "Arbitrum",
+        "OP Mainnet",
+        "Fraxtal",
+        "Sonic"
+      ],
+      "chain_count": 5,
+      "tvl_usd": 83599484.22,
+      "vol_24h_usd": 40903,
+      "vol_7d_usd": 13160036,
+      "change_1d": -52.7,
+      "change_7d": -90.86,
+      "listed_at_utc": "2024-03-19",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "curve"
+      ],
+      "description": "Curve's isolated lending market infrastructure enables users to borrow or lend using stablecoin $crvUSD along with permissionless markets created from crypto-tokenized collaterals, where markets may be created permissionlessly. Positions ar"
+    },
+    {
+      "name": "PolyCop Predictions",
+      "slug": "polycop-predictions",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 38934,
+      "vol_7d_usd": 460202,
+      "change_1d": -31.45,
+      "change_7d": -42.88,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "PolyCop Predictions is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "x402",
+      "slug": "x402",
+      "category": "Payments",
+      "chains": [
+        "Hyperliquid L1",
+        "Solana",
+        "Base",
+        "Polygon",
+        "Arbitrum",
+        "Abstract",
+        "BSC",
+        "Celo",
+        "OP Mainnet",
+        "Avalanche"
+      ],
+      "chain_count": 11,
+      "tvl_usd": null,
+      "vol_24h_usd": 38009,
+      "vol_7d_usd": 676451,
+      "change_1d": -0.22,
+      "change_7d": -82.28,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "x402 is an open payments standard that lets services charge for API and content access directly over HTTP, with payments settled through crypto-native rails"
+    },
+    {
+      "name": "SLVR",
+      "slug": "slvr",
+      "category": "Gamified Mining",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 66163.66,
+      "vol_24h_usd": 37605,
+      "vol_7d_usd": 335115,
+      "change_1d": -5.61,
+      "change_7d": -39.62,
+      "listed_at_utc": "2026-07-14",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "A 1-minute on-chain grid lottery on Robinhood Chain. Players wager ETH on a 5x5 grid; each round a winning square is drawn with verifiable drand randomness, paying ETH prizes, an accumulating jackpot, and SLVR emissions. SLVR can be vote-es"
+    },
+    {
+      "name": "Canonic",
+      "slug": "canonic",
+      "category": "Dexs",
+      "chains": [
+        "MegaETH"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 41627.81,
+      "vol_24h_usd": 35966,
+      "vol_7d_usd": 424353,
+      "change_1d": 28.53,
+      "change_7d": -21.13,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "order book"
+      ],
+      "description": "World's first Midpoint Anchored Order Book (MAOB) exchange, on MegaETH."
+    },
+    {
+      "name": "HARD Swap",
+      "slug": "hard-swap",
+      "category": "Dexs",
+      "chains": [
+        "Kava"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 117622.29,
+      "vol_24h_usd": 35280,
+      "vol_7d_usd": 393652,
+      "change_1d": -38.17,
+      "change_7d": 27.19,
+      "listed_at_utc": "2025-04-06",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "HARD Swap is Kava\u2019s AI-powered DEX, using historical trading data and machine learning to optimize yields, improve trading strategies, and manage risk. Integrated with HARD.fun and Kava Lend, and governed by HARD token holders, it advances "
+    },
+    {
+      "name": "SaucerSwap V1",
+      "slug": "saucerswap-v1",
+      "category": "Dexs",
+      "chains": [
+        "Hedera"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 5193092.93,
+      "vol_24h_usd": 34334,
+      "vol_7d_usd": 658377,
+      "change_1d": -23.45,
+      "change_7d": -10.6,
+      "listed_at_utc": "2022-08-17",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "SaucerSwap is an automated market maker protocol that leverages the Hedera Smart Contract Service to include Solidity smart contract integration with the Hedera Token Service."
+    },
+    {
+      "name": "Tacit",
+      "slug": "tacit",
+      "category": "Privacy",
+      "chains": [
+        "Base",
+        "Robinhood Chain",
+        "Ethereum"
+      ],
+      "chain_count": 3,
+      "tvl_usd": 375682.89,
+      "vol_24h_usd": 34210,
+      "vol_7d_usd": 415862,
+      "change_1d": -32.06,
+      "change_7d": -56.85,
+      "listed_at_utc": "2026-10-09",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "Tacit is a family of immutable privacy pools. Shield ETH, then pay, swap and withdraw privately, on Ethereum, Base and Robinhood Chain"
+    },
+    {
+      "name": "Pangolin V3",
+      "slug": "pangolin-v3",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche",
+        "Monad"
+      ],
+      "chain_count": 2,
+      "tvl_usd": 138283.44,
+      "vol_24h_usd": 32660,
+      "vol_7d_usd": 455356,
+      "change_1d": -4.36,
+      "change_7d": -65.96,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "concentrated",
+        "dynamic fee"
+      ],
+      "description": "Pangolin V3 is the latest version of the Pangolin DEX, featuring Concentrated Liquidity and Dynamic Fees to boost capital efficiency and rewards."
+    },
+    {
+      "name": "Tradoor Outcome",
+      "slug": "tradoor-outcome",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 31716,
+      "vol_7d_usd": 314864,
+      "change_1d": -58.49,
+      "change_7d": -29.34,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Tradoor0 provides access to outcome-based prediction markets through Hyperliquid."
+    },
+    {
+      "name": "DLMM KING Pools",
+      "slug": "dlmm-king-pools",
+      "category": "Dexs",
+      "chains": [
+        "Base",
+        "MegaETH",
+        "Ethereum",
+        "Robinhood Chain"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 189275.52,
+      "vol_24h_usd": 31044,
+      "vol_7d_usd": 2096329,
+      "change_1d": -61.48,
+      "change_7d": -55.86,
+      "listed_at_utc": "2026-01-24",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "liquidity book",
+        "dlmm",
+        "concentrated"
+      ],
+      "description": "DLMM KING is a DLMM (Dynamic Liquidity Market Maker) liquidity layer and decentralized exchange built for capital-efficient onchain trading. It enables liquidity providers to deploy and actively manage concentrated liquidity strategies, whi"
+    },
+    {
+      "name": "iZiSwap",
+      "slug": "iziswap",
+      "category": "Dexs",
+      "chains": [
+        "BSC",
+        "Aurora",
+        "ZKsync Era",
+        "OntologyEVM",
+        "Ultron",
+        "Mantle",
+        "Meter",
+        "Scroll",
+        "Linea",
+        "Polygon"
+      ],
+      "chain_count": 18,
+      "tvl_usd": 846796.74,
+      "vol_24h_usd": 31015,
+      "vol_7d_usd": 1035469,
+      "change_1d": -72.32,
+      "change_7d": 14.68,
+      "listed_at_utc": "2022-07-06",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "A next-generation DEX on BNB Chain to maximize capital efficiency with the innovative Discretized-Liquidity-AMM model"
+    },
+    {
+      "name": "2THICK",
+      "slug": "2thick",
+      "category": "Dexs",
+      "chains": [
+        "Sonic"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 29458.38,
+      "vol_24h_usd": 30570,
+      "vol_7d_usd": 635488,
+      "change_1d": -16.82,
+      "change_7d": 20.92,
+      "listed_at_utc": "2025-01-09",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "concentrated"
+      ],
+      "description": "Protocol-agnostic Concentrated Liquidity Self-incentivizing AMM, now with Dynamic Trade Fee & Strategic TickSpacing based optimizations"
+    },
+    {
+      "name": "SwapX Algebra",
+      "slug": "swapx-algebra",
+      "category": "Dexs",
+      "chains": [
+        "Sonic"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 242342.39,
+      "vol_24h_usd": 30104,
+      "vol_7d_usd": 945909,
+      "change_1d": -48.99,
+      "change_7d": -47.21,
+      "listed_at_utc": "2025-01-04",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "algebra",
+        "ve(3,3)",
+        "v4",
+        "concentrated",
+        "swapx"
+      ],
+      "description": "SwapX, Sonic's native DEX, leverages Algebra V4 for advanced concentrated liquidity management and ve(3,3) tokenomics while pioneering modular DeFi with plugin technology"
+    },
+    {
+      "name": "Pocket Universe Spot",
+      "slug": "pocket-universe-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 29072,
+      "vol_7d_usd": 3611045,
+      "change_1d": -95.23,
+      "change_7d": -83.03,
+      "listed_at_utc": "2026-11-24",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Pocket Universe Spot is a non-custodial trading interface that enables users to trade Hyperliquid spot markets through the Pocket Universe application."
+    },
+    {
+      "name": "MM Finance Cronos",
+      "slug": "mm-finance-cronos",
+      "category": "Dexs",
+      "chains": [
+        "Cronos"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 899568.3,
+      "vol_24h_usd": 26865,
+      "vol_7d_usd": 751998,
+      "change_1d": -34.32,
+      "change_7d": -31.78,
+      "listed_at_utc": "2021-12-15",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "1st AMM & DEX on Cronos Chain that offers fee rebate via trading mining"
+    },
+    {
+      "name": "Satsuma",
+      "slug": "satsuma",
+      "category": "Dexs",
+      "chains": [
+        "Citrea"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 376778.49,
+      "vol_24h_usd": 24076,
+      "vol_7d_usd": 354998,
+      "change_1d": -53.13,
+      "change_7d": -50.85,
+      "listed_at_utc": "2026-01-29",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Satsuma is the main DEX of Citrea, fully supported by Citrea Foundation, the first ZK-Rollup that posts proofs directly to Bitcoin L1. We're building a Bitcoin-first DEX where users can swap, earn yield, and participate in DeFi with BTC-nat"
+    },
+    {
+      "name": "Spectra V2",
+      "slug": "spectra-v2",
+      "category": "Yield",
+      "chains": [
+        "Base",
+        "Arbitrum",
+        "Ethereum",
+        "OP Mainnet",
+        "Sonic",
+        "Hemi",
+        "Avalanche",
+        "BSC",
+        "Hyperliquid L1",
+        "Katana"
+      ],
+      "chain_count": 12,
+      "tvl_usd": 8756966.39,
+      "vol_24h_usd": 22696,
+      "vol_7d_usd": 879039,
+      "change_1d": -69.34,
+      "change_7d": -96.42,
+      "listed_at_utc": "2024-06-05",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "curve"
+      ],
+      "description": "Secure your future yield at a fixed rate."
+    },
+    {
+      "name": "Polytrader",
+      "slug": "polytrader",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 21988,
+      "vol_7d_usd": 920538,
+      "change_1d": -70.87,
+      "change_7d": -69.13,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Polytrader is a prediction platform powered by Polymarket"
+    },
+    {
+      "name": "Ultrasolid V3",
+      "slug": "ultrasolid-v3",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 107133.86,
+      "vol_24h_usd": 21697,
+      "vol_7d_usd": 493842,
+      "change_1d": -52.18,
+      "change_7d": -68.42,
+      "listed_at_utc": "2025-09-12",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Ultrasolid V3 is a CLMM DEX on Hyperliquid L1"
+    },
+    {
+      "name": "Kyo Finance",
+      "slug": "kyo-finance",
+      "category": "Dexs",
+      "chains": [
+        "Soneium"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 561133.79,
+      "vol_24h_usd": 21388,
+      "vol_7d_usd": 551036,
+      "change_1d": -48.41,
+      "change_7d": -49.51,
+      "listed_at_utc": "2025-01-14",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "The Most Innovative Liquidity Hub on soneium"
+    },
+    {
+      "name": "SpaceFi zkSync",
+      "slug": "spacefi-zksync",
+      "category": "Dexs",
+      "chains": [
+        "ZKsync Era"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 621164.06,
+      "vol_24h_usd": 19099,
+      "vol_7d_usd": 379681,
+      "change_1d": -46.66,
+      "change_7d": -4.2,
+      "listed_at_utc": "2023-08-22",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "SpaceFi is a cross-chain web3.0 platform, with DEX+Farm+NFT+Starter+Spacebase."
+    },
+    {
+      "name": "up v2",
+      "slug": "up-v2",
+      "category": "Dexs",
+      "chains": [
+        "Robinhood Chain"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 475206.31,
+      "vol_24h_usd": 19047,
+      "vol_7d_usd": 403993,
+      "change_1d": -51.17,
+      "change_7d": -67.92,
+      "listed_at_utc": "2026-07-18",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "bin"
+      ],
+      "description": "native (3,3) exchange and liquidity marketplace of Robinhood Chain."
+    },
+    {
+      "name": "PolyTraderPro",
+      "slug": "polytraderpro",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 16929,
+      "vol_7d_usd": 309672,
+      "change_1d": -8.35,
+      "change_7d": -50.24,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "PolyTrader Pro, a pro trading terminal for Polymarket (from founders of Insight Prediction)."
+    },
+    {
+      "name": "Koi Finance AMM",
+      "slug": "koi-finance-amm",
+      "category": "Dexs",
+      "chains": [
+        "ZKsync Era"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 872660.42,
+      "vol_24h_usd": 16194,
+      "vol_7d_usd": 2445218,
+      "change_1d": -50.37,
+      "change_7d": 5.68,
+      "listed_at_utc": "2023-03-24",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "A lightning fast DEX, yield, and bond platform built on zkSync Era."
+    },
+    {
+      "name": "Camelot V2",
+      "slug": "camelot-v2",
+      "category": "Dexs",
+      "chains": [
+        "Arbitrum",
+        "Gravity by Galxe",
+        "Rari",
+        "ReyaChain",
+        "Gnosis",
+        "Sanko",
+        "ApeChain"
+      ],
+      "chain_count": 7,
+      "tvl_usd": 2416525.08,
+      "vol_24h_usd": 15182,
+      "vol_7d_usd": 598727,
+      "change_1d": -41.31,
+      "change_7d": -22.07,
+      "listed_at_utc": "2022-11-23",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Camelot is an ecosystem-focused and community-driven DEX built on Arbitrum. It has been built as a highly efficient and customizable protocol, allowing both builders and users to leverage our custom infrastructure for deep, sustainable, and"
+    },
+    {
+      "name": "OneKey Spot",
+      "slug": "onekey-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 12956,
+      "vol_7d_usd": 1248975,
+      "change_1d": -95.99,
+      "change_7d": -71.48,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "OneKey provides access to spot trading through Hyperliquid."
+    },
+    {
+      "name": "Valantis STEX",
+      "slug": "valantis-stex",
+      "category": "Dexs",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1916528.7,
+      "vol_24h_usd": 12731,
+      "vol_7d_usd": 531641,
+      "change_1d": -85.72,
+      "change_7d": -53.99,
+      "listed_at_utc": "2025-04-03",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "The Modular DEX. Live on HyperEVM with STEX, a next-gen AMM design built specific for staked assets"
+    },
+    {
+      "name": "Bitso Onchain Spot",
+      "slug": "bitso-onchain-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 12709,
+      "vol_7d_usd": 2028929,
+      "change_1d": -94.95,
+      "change_7d": -96.19,
+      "listed_at_utc": "2026-11-09",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "order book"
+      ],
+      "description": "onchain.cc (formerly Bitso Onchain) is Bitso's self-custodial trading terminal; its spot trades run on Hyperliquid's order book through its builder code."
+    },
+    {
+      "name": "BTR V2",
+      "slug": "btr-v2",
+      "category": "Dexs",
+      "chains": [
+        "Monad"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 179951.74,
+      "vol_24h_usd": 11837,
+      "vol_7d_usd": 2342722,
+      "change_1d": -79.25,
+      "change_7d": -88.23,
+      "listed_at_utc": "2026-11-16",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "BTR is an adaptive multi-asset AMM (AIMM) with a keeper-pushed external-mark oracle and coverage-based impermanent-loss protection"
+    },
+    {
+      "name": "Blackhole AMM",
+      "slug": "blackhole-amm",
+      "category": "Dexs",
+      "chains": [
+        "Avalanche"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 840164.99,
+      "vol_24h_usd": 11515,
+      "vol_7d_usd": 305357,
+      "change_1d": -25.72,
+      "change_7d": -39.08,
+      "listed_at_utc": "2025-07-14",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "blackhole"
+      ],
+      "description": "Blackhole is a next-generation decentralized exchange (DEX) built on the Avalanche blockchain."
+    },
+    {
+      "name": "Alien Base V2",
+      "slug": "alien-base-v2",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 155925.79,
+      "vol_24h_usd": 2953,
+      "vol_7d_usd": 499717,
+      "change_1d": 47.43,
+      "change_7d": -59.01,
+      "listed_at_utc": "2023-08-09",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Alien Base is building the Base trading hub for efficiently trading tokens and memecoins onchain. Offering aggregated liquidity, limit orders, yield farming and more, Alien technology helps you use Base to the fullest."
+    },
+    {
+      "name": "BaseX",
+      "slug": "basex",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 26355.53,
+      "vol_24h_usd": 1108,
+      "vol_7d_usd": 878839,
+      "change_1d": -82.19,
+      "change_7d": -81.83,
+      "listed_at_utc": "2023-09-09",
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "Uniswap V3 fork on Base Chain."
+    },
+    {
+      "name": "eRival",
+      "slug": "erival",
+      "category": "Interface",
+      "chains": [
+        "Polygon"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 730,
+      "vol_7d_usd": 1248025,
+      "change_1d": -99.69,
+      "change_7d": -88.39,
+      "listed_at_utc": "2026-11-24",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "eRival is an esports prediction market trading interface for Polymarket, offering order-book trading, limit orders and execution tools."
+    },
+    {
+      "name": "o1.exchange Trading Terminal",
+      "slug": "o1.exchange-trading-terminal",
+      "category": "Trading App",
+      "chains": [
+        "Solana",
+        "Base",
+        "BSC",
+        "Ethereum",
+        "Robinhood Chain",
+        "Monad",
+        "Hyperliquid L1"
+      ],
+      "chain_count": 7,
+      "tvl_usd": null,
+      "vol_24h_usd": 365,
+      "vol_7d_usd": 595449,
+      "change_1d": 22.07,
+      "change_7d": -99.71,
+      "listed_at_utc": null,
+      "is_recent_12m": false,
+      "amm_keywords": [],
+      "description": "o1.exchange is an onchain trading aggregator for spot, perpetuals, and prediction markets, allowing users to compose and automate advanced strategies across multiple assets."
+    },
+    {
+      "name": "BaiBai",
+      "slug": "baibai",
+      "category": "Dexs",
+      "chains": [
+        "Base"
+      ],
+      "chain_count": 1,
+      "tvl_usd": 1.63,
+      "vol_24h_usd": 0.13,
+      "vol_7d_usd": 462922,
+      "change_1d": null,
+      "change_7d": -100,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [
+        "curve"
+      ],
+      "description": "BaiBai is a PropAMM exchange on Base. Market makers stream quotes that are published on-chain as compressed price curves, and swaps settle against maker capital held in the BaiBai custodian."
+    },
+    {
+      "name": "Maverick V1",
+      "slug": "maverick-v1",
+      "category": "Dexs",
+      "chains": [
+        "Ethereum",
+        "ZKsync Era",
+        "BSC",
+        "Base"
+      ],
+      "chain_count": 4,
+      "tvl_usd": 30910.76,
+      "vol_24h_usd": 0.0,
+      "vol_7d_usd": 2529426,
+      "change_1d": -100,
+      "change_7d": -100,
+      "listed_at_utc": "2023-03-08",
+      "is_recent_12m": false,
+      "amm_keywords": [
+        "maverick"
+      ],
+      "description": "The DeFi infrastructure built to bring higher capital efficiency + greater capital control to the liquidity market, powered by Maverick AMM."
+    },
+    {
+      "name": "Quote Spot",
+      "slug": "quote-spot",
+      "category": "Interface",
+      "chains": [
+        "Hyperliquid L1"
+      ],
+      "chain_count": 1,
+      "tvl_usd": null,
+      "vol_24h_usd": 0.0,
+      "vol_7d_usd": 1337451,
+      "change_1d": -100,
+      "change_7d": -100,
+      "listed_at_utc": "2026-10-08",
+      "is_recent_12m": true,
+      "amm_keywords": [],
+      "description": "Quote provides access to spot trading through Hyperliquid."
+    }
+  ]
+}

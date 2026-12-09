@@ -1,0 +1,314 @@
+{
+  "script": "research/defi/scripts/squad1/02c_rpc_emerging_2026.py",
+  "finished_utc": "2026-12-09T11:18:12.518316+00:00",
+  "results": [
+    {
+      "chain": "Arc",
+      "status": "ok",
+      "rpc_url": "https://rpc.mainnet.arc.io",
+      "chain_id": 5042,
+      "fetched_utc": "2026-12-09T11:17:55.126307+00:00",
+      "block_range": [
+        35449365,
+        35449399
+      ],
+      "n_blocks": 35,
+      "wall_span_s": 18,
+      "avg_block_time_s": 0.529,
+      "txs_per_block_mean": 1.14,
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks": 20,
+      "n_receipts": 25,
+      "revert_rate_pct": 0.0,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 1,
+      "swaps_per_min": 3.3,
+      "multi_swap_txs": 0,
+      "swap_families": {
+        "uni_v3_or_algebra_swap": 1
+      },
+      "tip_gwei_p50_p99": [
+        10.0,
+        17.6
+      ],
+      "tip_usd_swaps_p50_max": [
+        7e-05,
+        7e-05
+      ],
+      "private_bot_count": 0,
+      "top_bots": []
+    },
+    {
+      "chain": "Elysium",
+      "status": "ok",
+      "rpc_url": "https://rpc.elysium.kinetiq.xyz",
+      "chain_id": 99901,
+      "fetched_utc": "2026-12-09T11:17:55.126440+00:00",
+      "block_range": [
+        20821155,
+        20821189
+      ],
+      "n_blocks": 35,
+      "wall_span_s": 4,
+      "avg_block_time_s": 0.118,
+      "txs_per_block_mean": 4.29,
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks": 6,
+      "n_receipts": 25,
+      "revert_rate_pct": 0.0,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 9,
+      "swaps_per_min": 135.0,
+      "multi_swap_txs": 0,
+      "swap_families": {
+        "uni_v4_swap": 9
+      },
+      "tip_gwei_p50_p99": [
+        0.0,
+        0.19
+      ],
+      "tip_usd_swaps_p50_max": [
+        0.0,
+        0.0
+      ],
+      "private_bot_count": 0,
+      "top_bots": []
+    },
+    {
+      "chain": "Katana",
+      "status": "ok",
+      "rpc_url": "https://rpc.katana.network",
+      "chain_id": 747474,
+      "fetched_utc": "2026-12-09T11:17:55.126616+00:00",
+      "block_range": [
+        50072228,
+        50072262
+      ],
+      "n_blocks": 35,
+      "wall_span_s": 34,
+      "avg_block_time_s": 1.0,
+      "txs_per_block_mean": 2.57,
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks": 7,
+      "n_receipts": 13,
+      "revert_rate_pct": 0.0,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 1,
+      "swaps_per_min": 1.8,
+      "multi_swap_txs": 0,
+      "swap_families": {
+        "uni_v3_or_algebra_swap": 1
+      },
+      "tip_gwei_p50_p99": [
+        0.0,
+        0.005
+      ],
+      "tip_usd_swaps_p50_max": [
+        0.00022,
+        0.00022
+      ],
+      "private_bot_count": 0,
+      "top_bots": []
+    },
+    {
+      "chain": "Robinhood",
+      "status": "ok",
+      "rpc_url": "https://rpc.mainnet.chain.robinhood.com",
+      "chain_id": 4663,
+      "fetched_utc": "2026-12-09T11:17:55.125975+00:00",
+      "block_range": [
+        133848684,
+        133848718
+      ],
+      "n_blocks": 35,
+      "wall_span_s": 4,
+      "avg_block_time_s": 0.118,
+      "txs_per_block_mean": 9.69,
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks": 20,
+      "n_receipts": 96,
+      "revert_rate_pct": 9.38,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 29,
+      "swaps_per_min": 435.0,
+      "multi_swap_txs": 3,
+      "swap_families": {
+        "uni_v3_or_algebra_swap": 19,
+        "uni_v4_swap": 15,
+        "uni_v2_swap": 2
+      },
+      "tip_gwei_p50_p99": [
+        0.0,
+        0.0
+      ],
+      "tip_usd_swaps_p50_max": [
+        0.0,
+        0.0
+      ],
+      "private_bot_count": 4,
+      "top_bots": [
+        {
+          "contract": "0x5567954cd026cebfe486062cb75848e0f1c12e58",
+          "txs": 1,
+          "senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.0,
+          "tip_max_gwei": 0.0,
+          "median_idx": 2
+        },
+        {
+          "contract": "0xa88d84dde6c3a714846b2e45e39706388c763e45",
+          "txs": 1,
+          "senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.0,
+          "tip_max_gwei": 0.0,
+          "median_idx": 1
+        },
+        {
+          "contract": "0xc33acc93942105c57602e59e8e448c20ba718a85",
+          "txs": 3,
+          "senders": 3,
+          "swap_txs": 3,
+          "multi_swap_txs": 0,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.0,
+          "tip_max_gwei": 0.0,
+          "median_idx": 8
+        },
+        {
+          "contract": "0xd6d35b56237a05afd4cd7e441226fefc3f78c4e6",
+          "txs": 2,
+          "senders": 2,
+          "swap_txs": 2,
+          "multi_swap_txs": 0,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.0,
+          "tip_max_gwei": 0.0,
+          "median_idx": 1.0
+        }
+      ]
+    },
+    {
+      "chain": "MegaETH",
+      "status": "ok",
+      "rpc_url": "https://mainnet.megaeth.com/rpc",
+      "chain_id": 4326,
+      "fetched_utc": "2026-12-09T11:17:55.126514+00:00",
+      "block_range": [
+        34018028,
+        34018062
+      ],
+      "n_blocks": 35,
+      "wall_span_s": 34,
+      "avg_block_time_s": 1.0,
+      "txs_per_block_mean": 22.26,
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks": 20,
+      "n_receipts": 438,
+      "revert_rate_pct": 0.0,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 0,
+      "swaps_per_min": 0.0,
+      "multi_swap_txs": 0,
+      "swap_families": {},
+      "tip_gwei_p50_p99": [
+        0.0,
+        0.0004
+      ],
+      "tip_usd_swaps_p50_max": null,
+      "private_bot_count": 0,
+      "top_bots": []
+    },
+    {
+      "chain": "Soneium",
+      "status": "ok",
+      "rpc_url": "https://rpc.soneium.org",
+      "chain_id": 1868,
+      "fetched_utc": "2026-12-09T11:17:59.758168+00:00",
+      "block_range": [
+        31840128,
+        31840162
+      ],
+      "n_blocks": 35,
+      "wall_span_s": 68,
+      "avg_block_time_s": 2.0,
+      "txs_per_block_mean": 1.4,
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks": 20,
+      "n_receipts": 26,
+      "revert_rate_pct": 0.0,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 0,
+      "swaps_per_min": 0.0,
+      "multi_swap_txs": 0,
+      "swap_families": {},
+      "tip_gwei_p50_p99": [
+        0.0,
+        0.00115
+      ],
+      "tip_usd_swaps_p50_max": null,
+      "private_bot_count": 0,
+      "top_bots": []
+    },
+    {
+      "chain": "WorldChain",
+      "status": "ok",
+      "rpc_url": "https://worldchain-mainnet.g.alchemy.com/public",
+      "chain_id": 480,
+      "fetched_utc": "2026-12-09T11:17:59.898304+00:00",
+      "block_range": [
+        38739690,
+        38739719
+      ],
+      "n_blocks": 30,
+      "wall_span_s": 58,
+      "avg_block_time_s": 2.0,
+      "txs_per_block_mean": 8.2,
+      "receipt_method": "eth_getTransactionReceipt_capped150",
+      "receipt_blocks": 19,
+      "n_receipts": 150,
+      "revert_rate_pct": 0.67,
+      "top3_revert_rate_pct": 0.0,
+      "swap_txs": 9,
+      "swaps_per_min": 9.3,
+      "multi_swap_txs": 3,
+      "swap_families": {
+        "uni_v2_swap": 2,
+        "uni_v3_or_algebra_swap": 9,
+        "uni_v4_swap": 1
+      },
+      "tip_gwei_p50_p99": [
+        0.001,
+        0.0015
+      ],
+      "tip_usd_swaps_p50_max": [
+        0.000425,
+        0.000729
+      ],
+      "private_bot_count": 1,
+      "top_bots": [
+        {
+          "contract": "0x66c236c5394911f9aa480821064affe324bde5cc",
+          "txs": 3,
+          "senders": 1,
+          "swap_txs": 2,
+          "multi_swap_txs": 0,
+          "reverts": 1,
+          "revert_pct": 33.3,
+          "tip_p50_gwei": 0.001,
+          "tip_max_gwei": 0.001,
+          "median_idx": 5
+        }
+      ]
+    }
+  ]
+}

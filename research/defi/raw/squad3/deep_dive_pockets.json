@@ -1,0 +1,347 @@
+{
+  "ts_utc": "2026-12-09T11:24:11.702872+00:00",
+  "targets": {
+    "USD3": {
+      "symbol": "USD3",
+      "address": "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+      "decimals": 6,
+      "asset": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "asset_decimals": 6,
+      "totalAssets": 114028949.52,
+      "totalSupply": 95419784.74,
+      "convertToAssets": 1.195024,
+      "previewRedeem": 1.195024,
+      "previewRedeem_err": null,
+      "implicit_redeem_fee_bps": 0.0,
+      "cooldownDuration_sec": null,
+      "cooldownDuration_err": "execution reverted",
+      "paused": null,
+      "silo": null,
+      "blockscout": {
+        "name": "TransparentUpgradeableProxy",
+        "funcs": [],
+        "impls": []
+      },
+      "dex_depth_curve": {
+        "$5k": {
+          "disc_bps": 95.47,
+          "gas_usd": 0.12,
+          "exchanges": [
+            "uniswap-v4-fairflow",
+            "curve-stable-ng"
+          ]
+        },
+        "$25k": {
+          "disc_bps": 84.17,
+          "gas_usd": 0.13,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        },
+        "$50k": {
+          "disc_bps": 73.33,
+          "gas_usd": 0.143,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        },
+        "$100k": {
+          "disc_bps": 58.25,
+          "gas_usd": 0.145,
+          "exchanges": [
+            "aero-cl",
+            "curve-stable-ng"
+          ]
+        }
+      }
+    },
+    "strUSD": {
+      "symbol": "strUSD",
+      "address": "0x280839980a7ed0d7717f64125fe241012e5f5815",
+      "decimals": 18,
+      "asset": "0xd0580192e98ea6ceb9c7b6191ed2e27560911697",
+      "asset_decimals": 18,
+      "totalAssets": 54922999.23,
+      "totalSupply": 52496178.86,
+      "convertToAssets": 1.04622851,
+      "previewRedeem": 1.04622851,
+      "previewRedeem_err": null,
+      "implicit_redeem_fee_bps": 0.0,
+      "cooldownDuration_sec": null,
+      "cooldownDuration_err": "execution reverted",
+      "paused": null,
+      "silo": null,
+      "blockscout": {
+        "name": "ERC1967Proxy",
+        "funcs": [],
+        "impls": []
+      },
+      "dex_depth_curve": {
+        "$5k": {
+          "disc_bps": 48.88,
+          "gas_usd": 0.052,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        "$25k": {
+          "disc_bps": 44.95,
+          "gas_usd": 0.052,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        "$50k": {
+          "disc_bps": 40.53,
+          "gas_usd": 0.052,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        },
+        "$100k": {
+          "disc_bps": 32.95,
+          "gas_usd": 0.052,
+          "exchanges": [
+            "curve-stable-ng"
+          ]
+        }
+      }
+    },
+    "apyUSD": {
+      "symbol": "apyUSD",
+      "address": "0x38eeb52f0771140d10c4e9a9a72349a329fe8a6a",
+      "decimals": 18,
+      "asset": "0x98a878b1cd98131b271883b390f68d2c90674665",
+      "asset_decimals": 18,
+      "totalAssets": 125132335.52,
+      "totalSupply": 85026530.69,
+      "convertToAssets": 1.47168577,
+      "previewRedeem": 1.47021556,
+      "previewRedeem_err": null,
+      "implicit_redeem_fee_bps": 9.99,
+      "cooldownDuration_sec": null,
+      "cooldownDuration_err": "execution reverted",
+      "paused": 0,
+      "silo": null,
+      "blockscout": {
+        "name": "ERC1967Proxy",
+        "funcs": [],
+        "impls": []
+      },
+      "dex_depth_curve": {
+        "$5k": {
+          "disc_bps": 178.57,
+          "gas_usd": 0.072,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng"
+          ]
+        },
+        "$25k": {
+          "disc_bps": 173.96,
+          "gas_usd": 0.095,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        },
+        "$50k": {
+          "disc_bps": 170.39,
+          "gas_usd": 0.139,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        },
+        "$100k": {
+          "disc_bps": 164.92,
+          "gas_usd": 0.139,
+          "exchanges": [
+            "pancake-v3",
+            "curve-stable-ng",
+            "uniswap-v4"
+          ]
+        }
+      }
+    },
+    "reUSDe": {
+      "symbol": "reUSDe",
+      "address": "0xddc0f880ff6e4e22e4b74632fbb43ce4df6ccc5a",
+      "decimals": 18,
+      "asset": "0x4c9edd5852cd905f086c759e8383e09bff1e68b3",
+      "asset_decimals": 18,
+      "totalAssets": null,
+      "totalSupply": 20478615.79,
+      "convertToAssets": null,
+      "previewRedeem": null,
+      "previewRedeem_err": "execution reverted",
+      "implicit_redeem_fee_bps": null,
+      "cooldownDuration_sec": null,
+      "cooldownDuration_err": "execution reverted",
+      "paused": null,
+      "silo": null,
+      "blockscout": {
+        "name": "ERC1967Proxy",
+        "funcs": [],
+        "impls": []
+      },
+      "dex_depth_curve": {
+        "$5k": {
+          "disc_bps": 488.3,
+          "gas_usd": 0.166,
+          "exchanges": [
+            "ekubo-v3",
+            "uniswap-v4"
+          ]
+        },
+        "$25k": {
+          "disc_bps": 399.88,
+          "gas_usd": 0.094,
+          "exchanges": [
+            "uniswap-v4"
+          ]
+        },
+        "$50k": {
+          "disc_bps": 356.88,
+          "gas_usd": 0.154,
+          "exchanges": [
+            "ekubo-v3",
+            "uniswap-v4"
+          ]
+        },
+        "$100k": {
+          "disc_bps": 300.68,
+          "gas_usd": 0.22,
+          "exchanges": [
+            "ekubo-v3",
+            "uniswap-v4",
+            "aero-cl"
+          ]
+        }
+      }
+    },
+    "osETH": {
+      "symbol": "osETH",
+      "address": "0xf1c9acdc66974dfb6decb12aa385b9cd01190e38",
+      "decimals": 18,
+      "asset": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "asset_decimals": 18,
+      "totalAssets": null,
+      "totalSupply": 138100.34,
+      "convertToAssets": null,
+      "previewRedeem": null,
+      "previewRedeem_err": "execution reverted",
+      "implicit_redeem_fee_bps": null,
+      "cooldownDuration_sec": null,
+      "cooldownDuration_err": "execution reverted",
+      "paused": null,
+      "silo": null,
+      "blockscout": {
+        "name": "OsToken",
+        "funcs": [],
+        "impls": []
+      },
+      "dex_depth_curve": {
+        "$5k": {
+          "disc_bps": 46.47,
+          "gas_usd": 0.063,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        "$25k": {
+          "disc_bps": 46.42,
+          "gas_usd": 0.063,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        "$50k": {
+          "disc_bps": 46.35,
+          "gas_usd": 0.067,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        },
+        "$100k": {
+          "disc_bps": 46.21,
+          "gas_usd": 0.063,
+          "exchanges": [
+            "fluid-dex-t1"
+          ]
+        }
+      }
+    },
+    "pufETH": {
+      "symbol": "pufETH",
+      "address": "0xd9a442856c234a39a81a089c06451ebaa4306a72",
+      "decimals": 18,
+      "asset": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "asset_decimals": 18,
+      "totalAssets": 8034.77,
+      "totalSupply": 7377.36,
+      "convertToAssets": 1.08911111,
+      "previewRedeem": 1.07822,
+      "previewRedeem_err": null,
+      "implicit_redeem_fee_bps": 100.0,
+      "cooldownDuration_sec": null,
+      "cooldownDuration_err": "execution reverted",
+      "paused": null,
+      "silo": null,
+      "blockscout": {
+        "name": "ERC1967Proxy",
+        "funcs": [],
+        "impls": []
+      },
+      "dex_depth_curve": {
+        "$5k": {
+          "disc_bps": 11.31,
+          "gas_usd": 0.211,
+          "exchanges": [
+            "curve-stable-ng",
+            "ekubo-v3"
+          ]
+        },
+        "$25k": {
+          "disc_bps": 9.78,
+          "gas_usd": 0.296,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3"
+          ]
+        },
+        "$50k": {
+          "disc_bps": 9.02,
+          "gas_usd": 0.433,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3",
+            "curve-stable-plain",
+            "puffer-pufeth"
+          ]
+        },
+        "$100k": {
+          "disc_bps": 8.53,
+          "gas_usd": 0.4,
+          "exchanges": [
+            "ekubo-v3",
+            "curve-stable-ng",
+            "metric-propamm/uniswapv3",
+            "curve-stable-plain",
+            "puffer-pufeth"
+          ]
+        }
+      }
+    },
+    "kHYPE_hyperevm": {
+      "staking_manager": "0x393D0B87Ed38fc779FD9611144aE649BA6082109",
+      "staking_accountant": "0x9209648ec9d448ef57116b73a2f081835643dc7a"
+    }
+  }
+}

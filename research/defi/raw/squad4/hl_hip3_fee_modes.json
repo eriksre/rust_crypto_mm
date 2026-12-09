@@ -1,0 +1,306 @@
+{
+  "xyz:XYZ100": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 30,
+    "isDelisted": null
+  },
+  "xyz:ANT": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:NVDA": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:NET": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:SKHX": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:MU": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:SNDK": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:DRAM": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 20,
+    "isDelisted": null
+  },
+  "xyz:CRWD": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:SMCI": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:UNITREE": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:SMH": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 20,
+    "isDelisted": null
+  },
+  "xyz:RBLX": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:SHEIN": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:DKNG": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:EBAY": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:RDDT": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:NATGAS": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "xyz:CL": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 20,
+    "isDelisted": null
+  },
+  "io:NVDA": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 25,
+    "isDelisted": null
+  },
+  "io:ANTH": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 15,
+    "isDelisted": null
+  },
+  "io:SNDK": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 15,
+    "isDelisted": null
+  },
+  "io:OAI": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 6,
+    "isDelisted": null
+  },
+  "io:NBIS": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 15,
+    "isDelisted": null
+  },
+  "io:DRAM": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 25,
+    "isDelisted": null
+  },
+  "io:SKHX": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": null,
+    "onlyIsolated": null,
+    "maxLeverage": 15,
+    "isDelisted": null
+  },
+  "io:IONQ": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "io:MU": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 15,
+    "isDelisted": null
+  },
+  "para:UNITREE": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:NET": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:DRV": {
+    "growthMode": null,
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 5,
+    "isDelisted": null
+  },
+  "para:ANTH": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "strictIsolated",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:CRDO": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:SMCI": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:CRWD": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:SMH": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "para:RDDT": {
+    "growthMode": "enabled",
+    "deployerFeeScale": "1.0",
+    "marginMode": "noCross",
+    "onlyIsolated": true,
+    "maxLeverage": 10,
+    "isDelisted": null
+  },
+  "mkts:BVIV": {
+    "growthMode": null,
+    "deployerFeeScale": "1.0",
+    "marginMode": "strictIsolated",
+    "onlyIsolated": true,
+    "maxLeverage": 5,
+    "isDelisted": null
+  }
+}

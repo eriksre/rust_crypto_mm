@@ -1,0 +1,421 @@
+{
+  "benchmark": "squad6_ws_arrival_race",
+  "utc_start": "2026-12-09T11:12:55.813490+00:00",
+  "utc_end": "2026-12-09T11:17:28.784443+00:00",
+  "evm_races": [
+    {
+      "chain": "base",
+      "utc_start": "2026-12-09T11:12:55.813637+00:00",
+      "utc_end": "2026-12-09T11:13:42.163520+00:00",
+      "duration_s": 45,
+      "total_unique_heads": 223,
+      "contested_heads": 139,
+      "reorg_or_multi_hash_blocks": 0,
+      "race_lead_over_runner_up_ms": {
+        "p50": 49.038,
+        "p95": 111.336,
+        "max": 152.326
+      },
+      "race_lead_over_slowest_ms": {
+        "p50": 49.038,
+        "p95": 111.336,
+        "max": 152.326
+      },
+      "providers": {
+        "publicnode": {
+          "provider": "publicnode",
+          "url": "wss://base-rpc.publicnode.com",
+          "connected": true,
+          "connect_ms": 519.813,
+          "sub_ack_ms": 140.489,
+          "frames_received": 224,
+          "heads_received": 223,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 138,
+          "win_pct": 99.28,
+          "lead_when_winner_p50_ms": 49.103,
+          "lead_when_winner_p95_ms": 111.349,
+          "lag_when_loser_p50_ms": 20.152,
+          "lag_when_loser_p95_ms": 20.152,
+          "prop_from_block_ts_p50_ms": 406.098
+        },
+        "drpc": {
+          "provider": "drpc",
+          "url": "wss://base.drpc.org",
+          "connected": true,
+          "connect_ms": 498.014,
+          "sub_ack_ms": 131.744,
+          "frames_received": 141,
+          "heads_received": 139,
+          "disconnects": 1,
+          "errors": [
+            "ConnectionClosedError: no close frame received or sent"
+          ],
+          "wins": 1,
+          "win_pct": 0.72,
+          "lead_when_winner_p50_ms": 20.152,
+          "lead_when_winner_p95_ms": 20.152,
+          "lag_when_loser_p50_ms": 49.103,
+          "lag_when_loser_p95_ms": 111.349,
+          "prop_from_block_ts_p50_ms": 464.126
+        },
+        "callstatic": {
+          "provider": "callstatic",
+          "url": "wss://base.callstaticrpc.com",
+          "connected": false,
+          "connect_ms": null,
+          "sub_ack_ms": null,
+          "frames_received": 0,
+          "heads_received": 0,
+          "disconnects": 1,
+          "errors": [
+            "gaierror: [Errno 8] nodename nor servname provided, or not known"
+          ],
+          "wins": 0,
+          "win_pct": 0.0,
+          "lead_when_winner_p50_ms": null,
+          "lead_when_winner_p95_ms": null,
+          "lag_when_loser_p50_ms": null,
+          "lag_when_loser_p95_ms": null,
+          "prop_from_block_ts_p50_ms": null
+        }
+      }
+    },
+    {
+      "chain": "arbitrum",
+      "utc_start": "2026-12-09T11:13:42.164290+00:00",
+      "utc_end": "2026-12-09T11:14:23.913501+00:00",
+      "duration_s": 40,
+      "total_unique_heads": 146,
+      "contested_heads": 146,
+      "reorg_or_multi_hash_blocks": 0,
+      "race_lead_over_runner_up_ms": {
+        "p50": 83.668,
+        "p95": 486.004,
+        "max": 741.093
+      },
+      "race_lead_over_slowest_ms": {
+        "p50": 83.668,
+        "p95": 486.004,
+        "max": 741.093
+      },
+      "providers": {
+        "publicnode": {
+          "provider": "publicnode",
+          "url": "wss://arbitrum-one-rpc.publicnode.com",
+          "connected": true,
+          "connect_ms": 428.567,
+          "sub_ack_ms": 142.392,
+          "frames_received": 147,
+          "heads_received": 146,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 86,
+          "win_pct": 58.9,
+          "lead_when_winner_p50_ms": 76.936,
+          "lead_when_winner_p95_ms": 222.605,
+          "lag_when_loser_p50_ms": 92.09,
+          "lag_when_loser_p95_ms": 586.955,
+          "prop_from_block_ts_p50_ms": 914.572
+        },
+        "drpc": {
+          "provider": "drpc",
+          "url": "wss://arbitrum.drpc.org",
+          "connected": true,
+          "connect_ms": 488.285,
+          "sub_ack_ms": 112.565,
+          "frames_received": 147,
+          "heads_received": 146,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 60,
+          "win_pct": 41.1,
+          "lead_when_winner_p50_ms": 92.09,
+          "lead_when_winner_p95_ms": 586.955,
+          "lag_when_loser_p50_ms": 76.936,
+          "lag_when_loser_p95_ms": 222.605,
+          "prop_from_block_ts_p50_ms": 939.786
+        },
+        "offchain-official": {
+          "provider": "offchain-official",
+          "url": "wss://arb1.arbitrum.io/ws",
+          "connected": false,
+          "connect_ms": null,
+          "sub_ack_ms": null,
+          "frames_received": 0,
+          "heads_received": 0,
+          "disconnects": 1,
+          "errors": [
+            "InvalidStatus: server rejected WebSocket connection: HTTP 404"
+          ],
+          "wins": 0,
+          "win_pct": 0.0,
+          "lead_when_winner_p50_ms": null,
+          "lead_when_winner_p95_ms": null,
+          "lag_when_loser_p50_ms": null,
+          "lag_when_loser_p95_ms": null,
+          "prop_from_block_ts_p50_ms": null
+        }
+      }
+    },
+    {
+      "chain": "sonic",
+      "utc_start": "2026-12-09T11:14:23.914278+00:00",
+      "utc_end": "2026-12-09T11:15:10.412281+00:00",
+      "duration_s": 45,
+      "total_unique_heads": 17,
+      "contested_heads": 17,
+      "reorg_or_multi_hash_blocks": 0,
+      "race_lead_over_runner_up_ms": {
+        "p50": 5.254,
+        "p95": 26.04,
+        "max": 26.215
+      },
+      "race_lead_over_slowest_ms": {
+        "p50": 25.49,
+        "p95": 104.287,
+        "max": 366.29
+      },
+      "providers": {
+        "publicnode": {
+          "provider": "publicnode",
+          "url": "wss://sonic-rpc.publicnode.com",
+          "connected": true,
+          "connect_ms": 444.412,
+          "sub_ack_ms": 134.81,
+          "frames_received": 18,
+          "heads_received": 17,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 9,
+          "win_pct": 52.94,
+          "lead_when_winner_p50_ms": 10.027,
+          "lead_when_winner_p95_ms": 24.112,
+          "lag_when_loser_p50_ms": 4.992,
+          "lag_when_loser_p95_ms": 25.218,
+          "prop_from_block_ts_p50_ms": 1630.601
+        },
+        "drpc": {
+          "provider": "drpc",
+          "url": "wss://sonic.drpc.org",
+          "connected": true,
+          "connect_ms": 654.009,
+          "sub_ack_ms": 167.721,
+          "frames_received": 18,
+          "heads_received": 17,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 0,
+          "win_pct": 0.0,
+          "lead_when_winner_p50_ms": null,
+          "lead_when_winner_p95_ms": null,
+          "lag_when_loser_p50_ms": 25.49,
+          "lag_when_loser_p95_ms": 104.287,
+          "prop_from_block_ts_p50_ms": 1653.842
+        },
+        "soniclabs-official": {
+          "provider": "soniclabs-official",
+          "url": "wss://rpc.soniclabs.com",
+          "connected": true,
+          "connect_ms": 1573.667,
+          "sub_ack_ms": 350.401,
+          "frames_received": 18,
+          "heads_received": 17,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 8,
+          "win_pct": 47.06,
+          "lead_when_winner_p50_ms": 4.992,
+          "lead_when_winner_p95_ms": 25.218,
+          "lag_when_loser_p50_ms": 10.027,
+          "lag_when_loser_p95_ms": 24.112,
+          "prop_from_block_ts_p50_ms": 1621.851
+        }
+      }
+    },
+    {
+      "chain": "ethereum",
+      "utc_start": "2026-12-09T11:15:10.412593+00:00",
+      "utc_end": "2026-12-09T11:16:16.766293+00:00",
+      "duration_s": 65,
+      "total_unique_heads": 6,
+      "contested_heads": 6,
+      "reorg_or_multi_hash_blocks": 0,
+      "race_lead_over_runner_up_ms": {
+        "p50": 121.351,
+        "p95": 715.915,
+        "max": 875.953
+      },
+      "race_lead_over_slowest_ms": {
+        "p50": 121.351,
+        "p95": 715.915,
+        "max": 875.953
+      },
+      "providers": {
+        "publicnode": {
+          "provider": "publicnode",
+          "url": "wss://ethereum-rpc.publicnode.com",
+          "connected": true,
+          "connect_ms": 483.923,
+          "sub_ack_ms": 132.687,
+          "frames_received": 7,
+          "heads_received": 6,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 5,
+          "win_pct": 83.33,
+          "lead_when_winner_p50_ms": 108.32,
+          "lead_when_winner_p95_ms": 215.517,
+          "lag_when_loser_p50_ms": 875.953,
+          "lag_when_loser_p95_ms": 875.953,
+          "prop_from_block_ts_p50_ms": 2185.328
+        },
+        "drpc": {
+          "provider": "drpc",
+          "url": "wss://eth.drpc.org",
+          "connected": true,
+          "connect_ms": 696.337,
+          "sub_ack_ms": 164.614,
+          "frames_received": 7,
+          "heads_received": 6,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 1,
+          "win_pct": 16.67,
+          "lead_when_winner_p50_ms": 875.953,
+          "lead_when_winner_p95_ms": 875.953,
+          "lag_when_loser_p50_ms": 108.32,
+          "lag_when_loser_p95_ms": 215.517,
+          "prop_from_block_ts_p50_ms": 2253.574
+        },
+        "callstatic": {
+          "provider": "callstatic",
+          "url": "wss://ethereum.callstaticrpc.com",
+          "connected": false,
+          "connect_ms": null,
+          "sub_ack_ms": null,
+          "frames_received": 0,
+          "heads_received": 0,
+          "disconnects": 1,
+          "errors": [
+            "gaierror: [Errno 8] nodename nor servname provided, or not known"
+          ],
+          "wins": 0,
+          "win_pct": 0.0,
+          "lead_when_winner_p50_ms": null,
+          "lead_when_winner_p95_ms": null,
+          "lag_when_loser_p50_ms": null,
+          "lag_when_loser_p95_ms": null,
+          "prop_from_block_ts_p50_ms": null
+        }
+      }
+    },
+    {
+      "chain": "unichain",
+      "utc_start": "2026-12-09T11:16:16.766394+00:00",
+      "utc_end": "2026-12-09T11:16:58.329976+00:00",
+      "duration_s": 40,
+      "total_unique_heads": 39,
+      "contested_heads": 39,
+      "reorg_or_multi_hash_blocks": 0,
+      "race_lead_over_runner_up_ms": {
+        "p50": 76.587,
+        "p95": 93.061,
+        "max": 99.752
+      },
+      "race_lead_over_slowest_ms": {
+        "p50": 76.587,
+        "p95": 93.061,
+        "max": 99.752
+      },
+      "providers": {
+        "publicnode": {
+          "provider": "publicnode",
+          "url": "wss://unichain-rpc.publicnode.com",
+          "connected": true,
+          "connect_ms": 441.509,
+          "sub_ack_ms": 150.997,
+          "frames_received": 40,
+          "heads_received": 39,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 39,
+          "win_pct": 100.0,
+          "lead_when_winner_p50_ms": 76.587,
+          "lead_when_winner_p95_ms": 93.061,
+          "lag_when_loser_p50_ms": null,
+          "lag_when_loser_p95_ms": null,
+          "prop_from_block_ts_p50_ms": 195.311
+        },
+        "drpc": {
+          "provider": "drpc",
+          "url": "wss://unichain.drpc.org",
+          "connected": true,
+          "connect_ms": 656.19,
+          "sub_ack_ms": 153.102,
+          "frames_received": 40,
+          "heads_received": 39,
+          "disconnects": 0,
+          "errors": [],
+          "wins": 0,
+          "win_pct": 0.0,
+          "lead_when_winner_p50_ms": null,
+          "lead_when_winner_p95_ms": null,
+          "lag_when_loser_p50_ms": 76.587,
+          "lag_when_loser_p95_ms": 93.061,
+          "prop_from_block_ts_p50_ms": 269.85
+        }
+      }
+    }
+  ],
+  "hyperliquid_l1_race": {
+    "chain": "hyperliquid-l1-ws",
+    "url": "wss://api.hyperliquid.xyz/ws",
+    "subscription": "allMids",
+    "conns": 3,
+    "utc_start": "2026-12-09T11:16:58.330374+00:00",
+    "utc_end": "2026-12-09T11:17:28.784318+00:00",
+    "duration_s": 30,
+    "unique_fingerprints": 4,
+    "contested": 2,
+    "wins": {
+      "conn-0": 2,
+      "conn-1": 0,
+      "conn-2": 0
+    },
+    "race_lead_over_runner_up_ms": {
+      "p50": 31.858,
+      "p95": 50.421,
+      "max": 52.483
+    },
+    "race_lead_over_slowest_ms": {
+      "p50": 31.858,
+      "p95": 50.421,
+      "max": 52.483
+    },
+    "connections": {
+      "conn-0": {
+        "conn_id": 0,
+        "connected": true,
+        "connect_ms": 432.908,
+        "updates": 2,
+        "errors": []
+      },
+      "conn-1": {
+        "conn_id": 1,
+        "connected": true,
+        "connect_ms": 432.241,
+        "updates": 2,
+        "errors": []
+      },
+      "conn-2": {
+        "conn_id": 2,
+        "connected": true,
+        "connect_ms": 410.25,
+        "updates": 2,
+        "errors": []
+      }
+    }
+  }
+}

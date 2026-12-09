@@ -1,0 +1,1029 @@
+{
+  "audit": "squad6_crates_io_compatibility",
+  "utc_start": "2026-12-09T11:11:33.005864+00:00",
+  "utc_end": "2026-12-09T11:12:16.132965+00:00",
+  "crates": [
+    {
+      "crate": "alloy-primitives",
+      "max_stable_version": "1.7.3",
+      "newest_version": "1.7.3",
+      "rust_version": "1.85",
+      "edition": "2024",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 124639,
+      "updated_at": "2026-09-10T17:47:49.926942Z",
+      "default_features": [
+        "std",
+        "map",
+        "map-foldhash"
+      ],
+      "tls_or_crypto_features": {
+        "k256": [
+          "dep:k256"
+        ],
+        "native-keccak": [],
+        "std": [
+          "bytes/std",
+          "hex/std",
+          "ruint/std",
+          "alloy-rlp?/std",
+          "foldhash?/std",
+          "rapidhash?/std",
+          "indexmap?/std",
+          "k256?/std",
+          "secp256k1?/std",
+          "secp256k1?/global-context",
+          "keccak-asm?/std",
+          "proptest?/std",
+          "rand?/std",
+          "rand?/thread_rng",
+          "rustc-hash?/std",
+          "serde?/std",
+          "fixed-cache?/std"
+        ]
+      },
+      "required_normal_dep_count": 8,
+      "optional_normal_dep_count": 26,
+      "required_normal_deps": [
+        "bytes",
+        "cfg-if",
+        "const-hex",
+        "derive_more",
+        "itoa",
+        "paste",
+        "ruint",
+        "sha3"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-sol-types",
+      "max_stable_version": "1.7.3",
+      "newest_version": "1.7.3",
+      "rust_version": "1.85",
+      "edition": "2024",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 88382,
+      "updated_at": "2026-09-10T17:48:08.462057Z",
+      "default_features": [
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "std": [
+          "alloy-primitives/std",
+          "alloy-json-abi?/std",
+          "serde?/std"
+        ]
+      },
+      "required_normal_dep_count": 2,
+      "optional_normal_dep_count": 2,
+      "required_normal_deps": [
+        "alloy-primitives",
+        "alloy-sol-macro"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-rlp",
+      "max_stable_version": "0.3.17",
+      "newest_version": "0.3.17",
+      "rust_version": "1.71",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 17789,
+      "updated_at": "2026-10-27T21:49:43.933295Z",
+      "default_features": [
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "std": [
+          "bytes/std",
+          "arrayvec?/std"
+        ]
+      },
+      "required_normal_dep_count": 1,
+      "optional_normal_dep_count": 2,
+      "required_normal_deps": [
+        "bytes"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-eips",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 356652,
+      "updated_at": "2026-12-08T09:08:50.259781Z",
+      "default_features": [
+        "std",
+        "kzg-sidecar"
+      ],
+      "tls_or_crypto_features": {
+        "k256": [
+          "alloy-eip7702/k256",
+          "alloy-primitives/k256"
+        ],
+        "kzg": [
+          "kzg-sidecar",
+          "sha2",
+          "dep:c-kzg"
+        ],
+        "kzg-sidecar": [
+          "sha2"
+        ],
+        "std": [
+          "alloy-primitives/std",
+          "alloy-rlp/std",
+          "alloy-sol-types?/std",
+          "serde?/std",
+          "c-kzg?/std",
+          "alloy-serde?/std",
+          "alloy-eip2124/std",
+          "alloy-eip2930/std",
+          "alloy-eip7702/std",
+          "alloy-eip7928/std",
+          "alloy-eip8141/std",
+          "derive_more/std",
+          "sha2?/std",
+          "either/std",
+          "serde_with?/std",
+          "borsh?/std"
+        ]
+      },
+      "required_normal_dep_count": 10,
+      "optional_normal_dep_count": 10,
+      "required_normal_deps": [
+        "alloy-eip2124",
+        "alloy-eip2930",
+        "alloy-eip7702",
+        "alloy-eip7928",
+        "alloy-eip8141",
+        "alloy-primitives",
+        "alloy-rlp",
+        "auto_impl",
+        "derive_more",
+        "either"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": [
+        "c-kzg"
+      ]
+    },
+    {
+      "crate": "alloy-consensus",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 164296,
+      "updated_at": "2026-12-08T09:08:56.065152Z",
+      "default_features": [
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "k256": [
+          "dep:k256",
+          "alloy-primitives/k256",
+          "alloy-eips/k256"
+        ],
+        "kzg": [
+          "dep:c-kzg",
+          "alloy-eips/kzg",
+          "std"
+        ],
+        "std": [
+          "alloy-eips/std",
+          "c-kzg?/std",
+          "alloy-serde?/std",
+          "alloy-primitives/std",
+          "alloy-rlp/std",
+          "alloy-trie/std",
+          "derive_more/std",
+          "k256?/std",
+          "serde?/std",
+          "serde_json?/std",
+          "serde_with?/std",
+          "thiserror/std",
+          "either/std",
+          "once_cell/std",
+          "secp256k1?/std",
+          "borsh?/std"
+        ]
+      },
+      "required_normal_dep_count": 10,
+      "optional_normal_dep_count": 10,
+      "required_normal_deps": [
+        "alloy-eips",
+        "alloy-primitives",
+        "alloy-rlp",
+        "alloy-trie",
+        "alloy-tx-macros",
+        "auto_impl",
+        "derive_more",
+        "either",
+        "once_cell",
+        "thiserror"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": [
+        "c-kzg"
+      ]
+    },
+    {
+      "crate": "alloy-signer",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 27594,
+      "updated_at": "2026-12-08T09:08:42.739557Z",
+      "default_features": [],
+      "tls_or_crypto_features": {},
+      "required_normal_dep_count": 7,
+      "optional_normal_dep_count": 2,
+      "required_normal_deps": [
+        "alloy-primitives",
+        "async-trait",
+        "auto_impl",
+        "either",
+        "elliptic-curve",
+        "k256",
+        "thiserror"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-signer-local",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 47885,
+      "updated_at": "2026-12-08T09:10:04.306421Z",
+      "default_features": [],
+      "tls_or_crypto_features": {},
+      "required_normal_dep_count": 8,
+      "optional_normal_dep_count": 6,
+      "required_normal_deps": [
+        "alloy-consensus",
+        "alloy-network",
+        "alloy-primitives",
+        "alloy-signer",
+        "async-trait",
+        "k256",
+        "rand",
+        "thiserror"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-network",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 51143,
+      "updated_at": "2026-12-08T09:09:47.699782Z",
+      "default_features": [],
+      "tls_or_crypto_features": {
+        "k256": [
+          "alloy-primitives/k256",
+          "alloy-consensus/k256",
+          "alloy-eips/k256",
+          "alloy-rpc-types-eth/k256"
+        ]
+      },
+      "required_normal_dep_count": 18,
+      "optional_normal_dep_count": 0,
+      "required_normal_deps": [
+        "alloy-consensus",
+        "alloy-consensus-any",
+        "alloy-eips",
+        "alloy-json-rpc",
+        "alloy-network-primitives",
+        "alloy-primitives",
+        "alloy-rpc-types-any",
+        "alloy-rpc-types-eth",
+        "alloy-serde",
+        "alloy-signer",
+        "alloy-sol-types",
+        "async-trait",
+        "auto_impl",
+        "derive_more",
+        "futures-utils-wasm",
+        "serde",
+        "serde_json",
+        "thiserror"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-rpc-types-eth",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 135828,
+      "updated_at": "2026-12-08T09:09:28.854433Z",
+      "default_features": [
+        "std",
+        "serde"
+      ],
+      "tls_or_crypto_features": {
+        "k256": [
+          "alloy-consensus/k256",
+          "alloy-eips/k256",
+          "alloy-primitives/k256"
+        ],
+        "std": [
+          "alloy-trie?/std",
+          "alloy-primitives/std",
+          "alloy-consensus/std",
+          "alloy-eips/std",
+          "alloy-consensus-any/std",
+          "alloy-network-primitives/std",
+          "alloy-serde?/std",
+          "alloy-rlp/std",
+          "alloy-sol-types/std",
+          "serde?/std",
+          "serde_json?/std",
+          "serde_with?/std",
+          "thiserror/std"
+        ]
+      },
+      "required_normal_dep_count": 9,
+      "optional_normal_dep_count": 6,
+      "required_normal_deps": [
+        "alloy-consensus",
+        "alloy-consensus-any",
+        "alloy-eips",
+        "alloy-network-primitives",
+        "alloy-primitives",
+        "alloy-rlp",
+        "alloy-sol-types",
+        "itertools",
+        "thiserror"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy-provider",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 239902,
+      "updated_at": "2026-12-08T09:10:20.583362Z",
+      "default_features": [
+        "reqwest",
+        "reqwest-default-tls"
+      ],
+      "tls_or_crypto_features": {
+        "ccip-read-http": [
+          "ccip-read",
+          "dep:reqwest",
+          "reqwest?/stream"
+        ],
+        "hyper-tls": [
+          "hyper",
+          "alloy-transport-http/hyper-tls"
+        ],
+        "reqwest": [
+          "dep:reqwest",
+          "dep:url",
+          "dep:alloy-transport-http",
+          "alloy-rpc-client/reqwest"
+        ],
+        "reqwest-default-tls": [
+          "alloy-transport-http?/reqwest-default-tls",
+          "reqwest?/default-tls"
+        ],
+        "reqwest-native-tls": [
+          "alloy-transport-http?/reqwest-native-tls",
+          "reqwest?/native-tls"
+        ],
+        "reqwest-rustls-tls": [
+          "alloy-transport-http?/reqwest-rustls-tls",
+          "reqwest?/rustls"
+        ],
+        "ws": [
+          "ws-base",
+          "alloy-rpc-client/ws",
+          "alloy-transport-ws/aws-lc-rs"
+        ],
+        "ws-base": [
+          "pubsub",
+          "dep:alloy-transport-ws",
+          "alloy-rpc-client/ws-base"
+        ],
+        "ws-native-tls": [
+          "ws-base",
+          "alloy-rpc-client/ws-native-tls",
+          "alloy-transport-ws/native-tls"
+        ],
+        "ws-ring": [
+          "ws-base",
+          "alloy-rpc-client/ws-ring",
+          "alloy-transport-ws/ring"
+        ]
+      },
+      "required_normal_dep_count": 30,
+      "optional_normal_dep_count": 16,
+      "required_normal_deps": [
+        "alloy-chains",
+        "alloy-consensus",
+        "alloy-eips",
+        "alloy-json-rpc",
+        "alloy-network",
+        "alloy-network-primitives",
+        "alloy-primitives",
+        "alloy-rpc-client",
+        "alloy-rpc-types-eth",
+        "alloy-signer",
+        "alloy-sol-types",
+        "alloy-transport",
+        "async-stream",
+        "async-trait",
+        "auto_impl",
+        "dashmap",
+        "either",
+        "futures",
+        "futures-utils-wasm",
+        "http",
+        "lru",
+        "parking_lot",
+        "pin-project",
+        "serde",
+        "serde_json",
+        "thiserror",
+        "tokio",
+        "tokio",
+        "tracing",
+        "wasmtimer"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": [
+        "reqwest"
+      ]
+    },
+    {
+      "crate": "alloy-transport-http",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 46590,
+      "updated_at": "2026-12-08T09:09:31.985672Z",
+      "default_features": [
+        "reqwest",
+        "reqwest-default-tls",
+        "traceparent"
+      ],
+      "tls_or_crypto_features": {
+        "hyper-tls": [
+          "hyper",
+          "dep:hyper-tls"
+        ],
+        "reqwest": [
+          "dep:reqwest",
+          "dep:alloy-json-rpc",
+          "dep:serde_json",
+          "dep:tower",
+          "dep:tracing"
+        ],
+        "reqwest-default-tls": [
+          "reqwest?/default-tls"
+        ],
+        "reqwest-native-tls": [
+          "reqwest?/native-tls"
+        ],
+        "reqwest-rustls-tls": [
+          "reqwest?/rustls"
+        ]
+      },
+      "required_normal_dep_count": 3,
+      "optional_normal_dep_count": 15,
+      "required_normal_deps": [
+        "alloy-transport",
+        "itertools",
+        "url"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": [
+        "reqwest"
+      ]
+    },
+    {
+      "crate": "alloy-transport-ws",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 33027,
+      "updated_at": "2026-12-08T09:09:20.411446Z",
+      "default_features": [
+        "aws-lc-rs"
+      ],
+      "tls_or_crypto_features": {
+        "aws-lc-rs": [
+          "rustls-tls",
+          "rustls?/aws-lc-rs"
+        ],
+        "native-tls": [
+          "tokio-tungstenite/native-tls"
+        ],
+        "rustls-tls": [
+          "dep:rustls",
+          "tokio-tungstenite/rustls-tls-webpki-roots"
+        ]
+      },
+      "required_normal_dep_count": 11,
+      "optional_normal_dep_count": 1,
+      "required_normal_deps": [
+        "alloy-pubsub",
+        "alloy-transport",
+        "futures",
+        "http",
+        "serde_json",
+        "tokio",
+        "tokio",
+        "tokio-tungstenite",
+        "tracing",
+        "url",
+        "ws_stream_wasm"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "alloy",
+      "max_stable_version": "2.8.0",
+      "newest_version": "2.8.0",
+      "rust_version": "1.94.1",
+      "edition": "2021",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 61148,
+      "updated_at": "2026-12-08T09:10:29.073210Z",
+      "default_features": [
+        "std",
+        "reqwest",
+        "reqwest-rustls-tls",
+        "alloy-core/default",
+        "essentials"
+      ],
+      "tls_or_crypto_features": {
+        "k256": [
+          "alloy-core/k256",
+          "alloy-consensus?/k256",
+          "alloy-network?/k256",
+          "alloy-rpc-types?/k256",
+          "alloy-eips?/k256"
+        ],
+        "kzg": [
+          "alloy-consensus?/kzg",
+          "alloy-rpc-types?/kzg",
+          "alloy-eips?/kzg"
+        ],
+        "native-keccak": [
+          "alloy-core/native-keccak"
+        ],
+        "provider-http": [
+          "providers",
+          "transport-http"
+        ],
+        "provider-ws": [
+          "providers",
+          "alloy-provider?/ws",
+          "transport-ws"
+        ],
+        "provider-ws-native-tls": [
+          "providers",
+          "alloy-provider?/ws-native-tls",
+          "transport-ws-native-tls"
+        ],
+        "provider-ws-ring": [
+          "providers",
+          "alloy-provider?/ws-ring",
+          "transport-ws-ring"
+        ],
+        "reqwest": [
+          "alloy-rpc-client?/reqwest",
+          "alloy-provider?/reqwest",
+          "alloy-transport-http?/reqwest"
+        ],
+        "reqwest-default-tls": [
+          "alloy-rpc-client?/reqwest",
+          "alloy-provider?/reqwest",
+          "alloy-provider?/reqwest-default-tls",
+          "alloy-transport-http?/reqwest",
+          "alloy-transport-http?/reqwest-default-tls",
+          "alloy-ens?/reqwest-default-tls"
+        ],
+        "reqwest-native-tls": [
+          "alloy-rpc-client?/reqwest",
+          "alloy-provider?/reqwest",
+          "alloy-provider?/reqwest-native-tls",
+          "alloy-transport-http?/reqwest",
+          "alloy-transport-http?/reqwest-native-tls",
+          "alloy-ens?/reqwest-native-tls"
+        ],
+        "reqwest-rustls-tls": [
+          "alloy-rpc-client?/reqwest",
+          "alloy-provider?/reqwest",
+          "alloy-provider?/reqwest-rustls-tls",
+          "alloy-transport-http?/reqwest",
+          "alloy-transport-http?/reqwest-rustls-tls",
+          "alloy-ens?/reqwest-rustls-tls"
+        ],
+        "rpc-client-ws": [
+          "rpc-client",
+          "transport-ws",
+          "alloy-rpc-client?/ws"
+        ],
+        "rpc-client-ws-native-tls": [
+          "rpc-client",
+          "transport-ws-native-tls",
+          "alloy-rpc-client?/ws-native-tls"
+        ],
+        "rpc-client-ws-ring": [
+          "rpc-client",
+          "transport-ws-ring",
+          "alloy-rpc-client?/ws-ring"
+        ],
+        "signer-aws": [
+          "signers",
+          "dep:alloy-signer-aws"
+        ],
+        "signer-azure": [
+          "signers",
+          "dep:alloy-signer-azure"
+        ],
+        "signer-gcp": [
+          "signers",
+          "dep:alloy-signer-gcp"
+        ],
+        "signer-keystore": [
+          "signer-local",
+          "alloy-signer-local?/keystore"
+        ],
+        "signer-keystore-geth-compat": [
+          "signer-local",
+          "alloy-signer-local?/keystore-geth-compat"
+        ],
+        "signer-ledger": [
+          "signers",
+          "dep:alloy-signer-ledger"
+        ],
+        "signer-ledger-browser": [
+          "signer-ledger",
+          "alloy-signer-ledger?/browser"
+        ],
+        "signer-ledger-node": [
+          "signer-ledger",
+          "alloy-signer-ledger?/node"
+        ],
+        "signer-local": [
+          "signers",
+          "dep:alloy-signer-local"
+        ],
+        "signer-mnemonic": [
+          "signer-local",
+          "alloy-signer-local?/mnemonic"
+        ],
+        "signer-mnemonic-all-languages": [
+          "signer-mnemonic",
+          "alloy-signer-local?/mnemonic-all-languages"
+        ],
+        "signer-trezor": [
+          "signers",
+          "dep:alloy-signer-trezor"
+        ],
+        "signer-turnkey": [
+          "signers",
+          "dep:alloy-signer-turnkey"
+        ],
+        "signer-yubihsm": [
+          "signer-local",
+          "alloy-signer-local?/yubihsm"
+        ],
+        "signers": [
+          "dep:alloy-signer"
+        ],
+        "std": [
+          "alloy-core/std",
+          "alloy-eips?/std",
+          "alloy-genesis?/std",
+          "alloy-serde?/std",
+          "alloy-consensus?/std",
+          "alloy-trie?/std"
+        ],
+        "transport-http": [
+          "transports",
+          "dep:alloy-transport-http"
+        ],
+        "transport-ws": [
+          "transport-ws-base",
+          "alloy-transport-ws/aws-lc-rs"
+        ],
+        "transport-ws-base": [
+          "transports",
+          "pubsub",
+          "dep:alloy-transport-ws"
+        ],
+        "transport-ws-native-tls": [
+          "transport-ws-base",
+          "alloy-transport-ws/native-tls"
+        ],
+        "transport-ws-ring": [
+          "transport-ws-base",
+          "alloy-transport-ws/ring"
+        ]
+      },
+      "required_normal_dep_count": 1,
+      "optional_normal_dep_count": 26,
+      "required_normal_deps": [
+        "alloy-core"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "ruint",
+      "max_stable_version": "1.21.1",
+      "newest_version": "1.21.1",
+      "rust_version": "1.90",
+      "edition": "2024",
+      "license": "MIT",
+      "crate_size_bytes": 160272,
+      "updated_at": "2026-10-23T18:48:24.899665Z",
+      "default_features": [
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "std": [
+          "alloc",
+          "alloy-rlp?/std",
+          "ark-ff-03?/std",
+          "ark-ff-04?/std",
+          "ark-ff-05?/std",
+          "ark-ff-06?/std",
+          "bytes?/std",
+          "fastrlp-03?/std",
+          "fastrlp-04?/std",
+          "num-bigint?/std",
+          "num-integer?/std",
+          "num-traits?/std",
+          "parity-scale-codec?/std",
+          "primitive-types?/std",
+          "proptest?/std",
+          "rand-08?/std",
+          "rand-08?/std_rng",
+          "rand-09?/std",
+          "rand-09?/thread_rng",
+          "rand-010?/std",
+          "rand-010?/thread_rng",
+          "rlp?/std",
+          "serde_core?/std",
+          "valuable?/std",
+          "zeroize?/std"
+        ]
+      },
+      "required_normal_dep_count": 1,
+      "optional_normal_dep_count": 38,
+      "required_normal_deps": [
+        "ruint-macro"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "k256",
+      "max_stable_version": "0.14.0",
+      "newest_version": "0.14.0",
+      "rust_version": "1.85",
+      "edition": "2024",
+      "license": "Apache-2.0 OR MIT",
+      "crate_size_bytes": 109536,
+      "updated_at": "2026-07-08T18:31:08.018952Z",
+      "default_features": [
+        "arithmetic",
+        "ecdsa",
+        "pkcs8",
+        "precomputed-tables",
+        "schnorr",
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "std": [
+          "alloc",
+          "ecdsa-core?/std",
+          "elliptic-curve/std",
+          "getrandom",
+          "primeorder?/std"
+        ]
+      },
+      "required_normal_dep_count": 3,
+      "optional_normal_dep_count": 7,
+      "required_normal_deps": [
+        "cpubits",
+        "elliptic-curve",
+        "wnaf"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "tiny-keccak",
+      "max_stable_version": "2.0.2",
+      "newest_version": "2.0.2",
+      "rust_version": null,
+      "edition": "2018",
+      "license": "CC0-1.0",
+      "crate_size_bytes": 20129,
+      "updated_at": "2020-04-01T14:34:13.119797Z",
+      "default_features": [],
+      "tls_or_crypto_features": {},
+      "required_normal_dep_count": 1,
+      "optional_normal_dep_count": 0,
+      "required_normal_deps": [
+        "crunchy"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "ed25519-dalek",
+      "max_stable_version": "3.0.0",
+      "newest_version": "3.0.0",
+      "rust_version": "1.85",
+      "edition": "2024",
+      "license": "BSD-3-Clause",
+      "crate_size_bytes": 102545,
+      "updated_at": "2026-07-06T16:23:09.992366Z",
+      "default_features": [
+        "fast",
+        "zeroize"
+      ],
+      "tls_or_crypto_features": {},
+      "required_normal_dep_count": 4,
+      "optional_normal_dep_count": 6,
+      "required_normal_deps": [
+        "curve25519-dalek",
+        "ed25519",
+        "sha2",
+        "subtle"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "bs58",
+      "max_stable_version": "0.5.1",
+      "newest_version": "0.5.1",
+      "rust_version": null,
+      "edition": "2021",
+      "license": "MIT/Apache-2.0",
+      "crate_size_bytes": 28483,
+      "updated_at": "2024-03-19T12:50:23.529199Z",
+      "default_features": [
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "std": [
+          "alloc",
+          "tinyvec?/std"
+        ]
+      },
+      "required_normal_dep_count": 0,
+      "optional_normal_dep_count": 3,
+      "required_normal_deps": [],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "blake2",
+      "max_stable_version": "0.11.0",
+      "newest_version": "0.11.0",
+      "rust_version": "1.85",
+      "edition": "2024",
+      "license": "MIT OR Apache-2.0",
+      "crate_size_bytes": 46491,
+      "updated_at": "2026-08-26T13:23:38.306906Z",
+      "default_features": [
+        "alloc"
+      ],
+      "tls_or_crypto_features": {},
+      "required_normal_dep_count": 1,
+      "optional_normal_dep_count": 0,
+      "required_normal_deps": [
+        "digest"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "revm",
+      "max_stable_version": "43.0.3",
+      "newest_version": "43.0.3",
+      "rust_version": "1.91.0",
+      "edition": "2021",
+      "license": "MIT",
+      "crate_size_bytes": 55247,
+      "updated_at": "2026-09-24T07:26:35.580724Z",
+      "default_features": [
+        "std",
+        "secp256k1",
+        "portable",
+        "tracer",
+        "c-kzg",
+        "blst"
+      ],
+      "tls_or_crypto_features": {
+        "c-kzg": [
+          "precompile/c-kzg"
+        ],
+        "p256-aws-lc-rs": [
+          "precompile/p256-aws-lc-rs"
+        ],
+        "std": [
+          "interpreter/std",
+          "precompile/std",
+          "handler/std",
+          "context/std",
+          "context-interface/std",
+          "bytecode/std",
+          "database/std",
+          "database-interface/std",
+          "inspector/std",
+          "primitives/std",
+          "state/std",
+          "serde/std",
+          "serde_json/std"
+        ]
+      },
+      "required_normal_dep_count": 11,
+      "optional_normal_dep_count": 1,
+      "required_normal_deps": [
+        "revm-bytecode",
+        "revm-context",
+        "revm-context-interface",
+        "revm-database",
+        "revm-database-interface",
+        "revm-handler",
+        "revm-inspector",
+        "revm-interpreter",
+        "revm-precompile",
+        "revm-primitives",
+        "revm-state"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    },
+    {
+      "crate": "revm-primitives",
+      "max_stable_version": "43.0.0",
+      "newest_version": "43.0.0",
+      "rust_version": "1.91.0",
+      "edition": "2021",
+      "license": "MIT",
+      "crate_size_bytes": 37846,
+      "updated_at": "2026-08-26T10:37:50.954405Z",
+      "default_features": [
+        "std"
+      ],
+      "tls_or_crypto_features": {
+        "std": [
+          "alloy-primitives/std",
+          "serde?/std",
+          "once_cell/std"
+        ]
+      },
+      "required_normal_dep_count": 2,
+      "optional_normal_dep_count": 1,
+      "required_normal_deps": [
+        "alloy-primitives",
+        "once_cell"
+      ],
+      "flagged_required_deps": [],
+      "flagged_optional_deps": []
+    }
+  ]
+}

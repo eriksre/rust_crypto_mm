@@ -1,0 +1,858 @@
+{
+  "script": "research/defi/scripts/squad1/05_cex_dex_and_robinhood_probe.py",
+  "started_utc": "2026-12-09T11:38:05.253277+00:00",
+  "finished_utc": "2026-12-09T11:38:59.218038+00:00",
+  "robinhood_gt_error": null,
+  "robinhood_top_pools": [
+    {
+      "name": "USDG / WETH 0.01%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0x52e65b17fb6e5ba00ed806f37afcd2daa50271ca",
+      "liq_usd": 7825852.07,
+      "vol_24h_usd": 26974167.86,
+      "txns_24h": {
+        "buys": 90764,
+        "sells": 95411,
+        "buyers": 6138,
+        "sellers": 6372,
+        "unique_traders": 8365
+      }
+    },
+    {
+      "name": "WETH / USDG",
+      "dex": "uniswap-v4-robinhood",
+      "address": "0xa791e5169faf703c0b63fd9552c33ec1128a773a00f5dc33a640da62a022cd35",
+      "liq_usd": 4197353.0,
+      "vol_24h_usd": 27129962.99,
+      "txns_24h": {
+        "buys": 33018,
+        "sells": 32659,
+        "buyers": 1760,
+        "sellers": 1833,
+        "unique_traders": 2686
+      }
+    },
+    {
+      "name": "CLAWDE / ANT",
+      "dex": "long-xyz",
+      "address": "0x2843b33f042108d22423760e183522b9832a06ac0ffa6a27e60626e4c00a4bc8",
+      "liq_usd": 369743.29,
+      "vol_24h_usd": 2805083.31,
+      "txns_24h": {
+        "buys": 25644,
+        "sells": 28691,
+        "buyers": 1131,
+        "sellers": 1141,
+        "unique_traders": 1180
+      }
+    },
+    {
+      "name": "WETH / USDG 0.055%",
+      "dex": "aero-slipstream-robinhood",
+      "address": "0x7615926023bb149f36095645c2a81dc367d39750",
+      "liq_usd": 730310.32,
+      "vol_24h_usd": 25099151.79,
+      "txns_24h": {
+        "buys": 21626,
+        "sells": 20707,
+        "buyers": 976,
+        "sellers": 923,
+        "unique_traders": 1427
+      }
+    },
+    {
+      "name": "ANT / USDG 0.05%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0x75ae79fd767a7cc410ab4eed13f8d3498e878d6a",
+      "liq_usd": 827305.22,
+      "vol_24h_usd": 9083580.43,
+      "txns_24h": {
+        "buys": 20240,
+        "sells": 19296,
+        "buyers": 1826,
+        "sellers": 1726,
+        "unique_traders": 2400
+      }
+    },
+    {
+      "name": "WETH / USDG 0.01%",
+      "dex": "ramses-v3-robinhood",
+      "address": "0xfae65eaa11943f45e83d5b45dc7a7c801c51bfb0",
+      "liq_usd": 400975.78,
+      "vol_24h_usd": 4442930.21,
+      "txns_24h": {
+        "buys": 10905,
+        "sells": 10462,
+        "buyers": 899,
+        "sellers": 1003,
+        "unique_traders": 1243
+      }
+    },
+    {
+      "name": "NVDA / WETH 0.05%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0x62ab521f71431f78ac374cdbadc6cda3c8916b6c",
+      "liq_usd": 1268631.42,
+      "vol_24h_usd": 6448255.69,
+      "txns_24h": {
+        "buys": 9881,
+        "sells": 9952,
+        "buyers": 1391,
+        "sellers": 1419,
+        "unique_traders": 1823
+      }
+    },
+    {
+      "name": "USDG / WETH 0.05%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a",
+      "liq_usd": 658095.62,
+      "vol_24h_usd": 1773928.4,
+      "txns_24h": {
+        "buys": 9430,
+        "sells": 9716,
+        "buyers": 1061,
+        "sellers": 1057,
+        "unique_traders": 1457
+      }
+    },
+    {
+      "name": "401k / USDG",
+      "dex": "pons-v2-dex",
+      "address": "0x94f8d73243d0bccd4524e41fe720a64300c7dd032011a23cb2715278029e6049",
+      "liq_usd": 14366.09,
+      "vol_24h_usd": 912004.6,
+      "txns_24h": {
+        "buys": 10189,
+        "sells": 7086,
+        "buyers": 670,
+        "sellers": 648,
+        "unique_traders": 848
+      }
+    },
+    {
+      "name": "NVDA / USDG 0.05%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0xd4eb21209c4d6093f80b5b84f5c45cc093ea14a3",
+      "liq_usd": 1556911.84,
+      "vol_24h_usd": 2186267.62,
+      "txns_24h": {
+        "buys": 7418,
+        "sells": 7848,
+        "buyers": 1130,
+        "sellers": 937,
+        "unique_traders": 1457
+      }
+    },
+    {
+      "name": "WETH / USDG 0.01%",
+      "dex": "uniswap-v4-robinhood",
+      "address": "0x24107d152f14a76d292123265ae3f3c71f863fc2f4ef7ba49d64e78d28ea379e",
+      "liq_usd": 25331.24,
+      "vol_24h_usd": 343168.05,
+      "txns_24h": {
+        "buys": 7068,
+        "sells": 6607,
+        "buyers": 973,
+        "sellers": 897,
+        "unique_traders": 1548
+      }
+    },
+    {
+      "name": "WETH / USDG 0.05%",
+      "dex": "up-v3",
+      "address": "0x16679e2ac1a798865ecf1c1639e67693ddb1c220",
+      "liq_usd": 71927.84,
+      "vol_24h_usd": 545823.64,
+      "txns_24h": {
+        "buys": 6674,
+        "sells": 6382,
+        "buyers": 714,
+        "sellers": 675,
+        "unique_traders": 1189
+      }
+    },
+    {
+      "name": "SPCX / USDG 0.05%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0xc61284332117c3fb23a2a56cceffd07f7af60029",
+      "liq_usd": 1138620.66,
+      "vol_24h_usd": 4091557.37,
+      "txns_24h": {
+        "buys": 6075,
+        "sells": 6818,
+        "buyers": 1014,
+        "sellers": 1173,
+        "unique_traders": 1522
+      }
+    },
+    {
+      "name": "cbBTC / USDG 0.05%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0x9664d869540e9d0a76f12c6623946c6d5d201e09",
+      "liq_usd": 247499.66,
+      "vol_24h_usd": 2426807.57,
+      "txns_24h": {
+        "buys": 6246,
+        "sells": 6534,
+        "buyers": 822,
+        "sellers": 861,
+        "unique_traders": 1205
+      }
+    },
+    {
+      "name": "WETH / USDG",
+      "dex": "metric-robinhood",
+      "address": "0x4fe1f689ef0bc081cff239447ef644415b1ea45a",
+      "liq_usd": 621.2,
+      "vol_24h_usd": 8300495.98,
+      "txns_24h": {
+        "buys": 6418,
+        "sells": 6356,
+        "buyers": 555,
+        "sellers": 578,
+        "unique_traders": 971
+      }
+    },
+    {
+      "name": "NVDA / WETH 0.017%",
+      "dex": "aero-slipstream-robinhood",
+      "address": "0xee141c6878256984d5b8f88c4b70aa3d29226d50",
+      "liq_usd": 113390.95,
+      "vol_24h_usd": 2635815.99,
+      "txns_24h": {
+        "buys": 5723,
+        "sells": 6171,
+        "buyers": 492,
+        "sellers": 553,
+        "unique_traders": 762
+      }
+    },
+    {
+      "name": "UNIWALL / WETH 10%",
+      "dex": "uniswap-v4-robinhood",
+      "address": "0xa8f330994e5832b499e1c82921846f423a20ba7601fe9b42340715d2f81c8bd0",
+      "liq_usd": 7179.04,
+      "vol_24h_usd": 158046.45,
+      "txns_24h": {
+        "buys": 3585,
+        "sells": 8306,
+        "buyers": 65,
+        "sellers": 17,
+        "unique_traders": 68
+      }
+    },
+    {
+      "name": "RUMORS / WETH",
+      "dex": "uniswap-v4-robinhood",
+      "address": "0xe4a3b62d19150f6c1cc1ac8e93d0207c87cdc9a79cc1a8ec8bae13f9d7d62df1",
+      "liq_usd": 5711731.87,
+      "vol_24h_usd": 4395373.49,
+      "txns_24h": {
+        "buys": 7596,
+        "sells": 3245,
+        "buyers": 122,
+        "sellers": 123,
+        "unique_traders": 128
+      }
+    },
+    {
+      "name": "PONS / WETH 1%",
+      "dex": "ramses-v3-robinhood",
+      "address": "0x51b6ca77deae9f17c1d89edfb301ae50053c57a5",
+      "liq_usd": 312933.25,
+      "vol_24h_usd": 1876825.0,
+      "txns_24h": {
+        "buys": 5082,
+        "sells": 5218,
+        "buyers": 766,
+        "sellers": 701,
+        "unique_traders": 1185
+      }
+    },
+    {
+      "name": "RUMORS / WETH 0.01%",
+      "dex": "uniswap-v3-robinhood",
+      "address": "0xa25d20dbaf6b3e487ef64c15a332d95ce6acd1f0",
+      "liq_usd": 36518.58,
+      "vol_24h_usd": 1934586.58,
+      "txns_24h": {
+        "buys": 5351,
+        "sells": 4758,
+        "buyers": 2158,
+        "sellers": 1794,
+        "unique_traders": 2171
+      }
+    }
+  ],
+  "cex_dex_targets": [
+    {
+      "label": "Flare_SparkDEXV4_FXRP_USDT0",
+      "chain": "Flare",
+      "rpc": "https://flare-api.flare.network/ext/C/rpc",
+      "type": "v3",
+      "algebra": true,
+      "pool": "0x927485d88a66253c63af9163dca5f21c25a57393",
+      "dec0": 6,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 10.0,
+      "hl_sym": "XRP",
+      "liq_usd": 1219828.25
+    },
+    {
+      "label": "Robinhood_uniswap_1bps_WETH_USDG",
+      "chain": "Robinhood",
+      "rpc": "https://rpc.mainnet.chain.robinhood.com",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0x52e65b17fb6e5ba00ed806f37afcd2daa50271ca",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 1.0,
+      "hl_sym": "ETH",
+      "liq_usd": 7825852.07
+    },
+    {
+      "label": "Robinhood_aero_1bps_WETH_USDG",
+      "chain": "Robinhood",
+      "rpc": "https://rpc.mainnet.chain.robinhood.com",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0x7615926023bb149f36095645c2a81dc367d39750",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 1.04,
+      "hl_sym": "ETH",
+      "liq_usd": 730310.32
+    },
+    {
+      "label": "Robinhood_ramses_2bps_WETH_USDG",
+      "chain": "Robinhood",
+      "rpc": "https://rpc.mainnet.chain.robinhood.com",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0xfae65eaa11943f45e83d5b45dc7a7c801c51bfb0",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 2.0,
+      "hl_sym": "ETH",
+      "liq_usd": 400975.78
+    },
+    {
+      "label": "Robinhood_uniswap_5bps_WETH_USDG",
+      "chain": "Robinhood",
+      "rpc": "https://rpc.mainnet.chain.robinhood.com",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 5.0,
+      "hl_sym": "ETH",
+      "liq_usd": 658095.62
+    },
+    {
+      "label": "Sonic_ShadowCLMM_WETH_USDC",
+      "chain": "Sonic",
+      "rpc": "https://rpc.soniclabs.com",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0x6fb30f3fcb864d49cdff15061ed5c6adfee40b40",
+      "dec0": 6,
+      "dec1": 18,
+      "invert": true,
+      "fee_bps": 13.59,
+      "hl_sym": "ETH",
+      "liq_usd": 74542.14
+    },
+    {
+      "label": "Elysium_UniV4_buy_HYPE_USDC",
+      "chain": "Elysium",
+      "rpc": "https://rpc.elysium.kinetiq.xyz",
+      "type": "v4",
+      "pm": "0xe2e105d3f7209a9da11f83ccf3e7398a753823f1",
+      "pools_slot": 6,
+      "pool": "0xb3032695ffb0a66e6342876dd2386835471466cb2bb70f341947d98a69e265cc",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 30.0,
+      "hl_sym": "HYPE",
+      "liq_usd": 152693.2
+    },
+    {
+      "label": "Elysium_UniV4_sell_HYPE_USDC",
+      "chain": "Elysium",
+      "rpc": "https://rpc.elysium.kinetiq.xyz",
+      "type": "v4",
+      "pm": "0xe2e105d3f7209a9da11f83ccf3e7398a753823f1",
+      "pools_slot": 6,
+      "pool": "0xf3ac4f8eedc7d6f26e56d6d41955216fe2a2530891a565e53db50e4b6d186573",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 0.0,
+      "hl_sym": "HYPE",
+      "liq_usd": 163569.29
+    },
+    {
+      "label": "Arbitrum_UniV3_5bps_WETH_USDC",
+      "chain": "Arbitrum",
+      "rpc": "https://arb1.arbitrum.io/rpc",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0xc31e54c7a869b9fcbecc14363cf510d1c41fa443",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 5.0,
+      "hl_sym": "ETH",
+      "liq_usd": 526048.96
+    },
+    {
+      "label": "Berachain_KodiakV3_5bps_WETH_USDCe",
+      "chain": "Berachain",
+      "rpc": "https://rpc.berachain.com",
+      "type": "v3",
+      "algebra": false,
+      "pool": "0x69fbaa80b560e425ff0ab0222335dc7f1eca7d90",
+      "dec0": 18,
+      "dec1": 6,
+      "invert": false,
+      "fee_bps": 5.0,
+      "hl_sym": "ETH",
+      "liq_usd": 93993.66
+    }
+  ],
+  "cex_dex_snapshots": [
+    {
+      "snap": 0,
+      "utc": "2026-12-09T11:38:23.307351+00:00",
+      "readings": [
+        {
+          "label": "Flare_SparkDEXV4_FXRP_USDT0",
+          "chain": "Flare",
+          "hl_sym": "XRP",
+          "hl_mid": 0.796665,
+          "dex_px": 0.796201,
+          "dex_minus_cex_bps": -5.82,
+          "pool_fee_bps": 10.0,
+          "net_after_pool_fee_bps": -4.18
+        },
+        {
+          "label": "Robinhood_uniswap_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.204057,
+          "dex_minus_cex_bps": -1.7,
+          "pool_fee_bps": 1.0,
+          "net_after_pool_fee_bps": 0.7
+        },
+        {
+          "label": "Robinhood_aero_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.378842,
+          "dex_minus_cex_bps": -0.49,
+          "pool_fee_bps": 1.04,
+          "net_after_pool_fee_bps": -0.55
+        },
+        {
+          "label": "Robinhood_ramses_2bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.513879,
+          "dex_minus_cex_bps": 0.44,
+          "pool_fee_bps": 2.0,
+          "net_after_pool_fee_bps": -1.56
+        },
+        {
+          "label": "Robinhood_uniswap_5bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.651376,
+          "dex_minus_cex_bps": 1.39,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -3.61
+        },
+        {
+          "label": "Sonic_ShadowCLMM_WETH_USDC",
+          "chain": "Sonic",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.703883,
+          "dex_minus_cex_bps": 1.76,
+          "pool_fee_bps": 13.59,
+          "net_after_pool_fee_bps": -11.83
+        },
+        {
+          "label": "Elysium_UniV4_buy_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 30.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Elysium_UniV4_sell_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 0.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Arbitrum_UniV3_5bps_WETH_USDC",
+          "chain": "Arbitrum",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1447.32609,
+          "dex_minus_cex_bps": 6.06,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": 1.06
+        },
+        {
+          "label": "Berachain_KodiakV3_5bps_WETH_USDCe",
+          "chain": "Berachain",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.905072,
+          "dex_minus_cex_bps": 3.15,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -1.85
+        }
+      ]
+    },
+    {
+      "snap": 1,
+      "utc": "2026-12-09T11:38:33.312363+00:00",
+      "readings": [
+        {
+          "label": "Flare_SparkDEXV4_FXRP_USDT0",
+          "chain": "Flare",
+          "hl_sym": "XRP",
+          "hl_mid": 0.796645,
+          "dex_px": 0.796201,
+          "dex_minus_cex_bps": -5.57,
+          "pool_fee_bps": 10.0,
+          "net_after_pool_fee_bps": -4.43
+        },
+        {
+          "label": "Robinhood_uniswap_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.38324,
+          "dex_minus_cex_bps": -0.46,
+          "pool_fee_bps": 1.0,
+          "net_after_pool_fee_bps": -0.54
+        },
+        {
+          "label": "Robinhood_aero_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.378842,
+          "dex_minus_cex_bps": -0.49,
+          "pool_fee_bps": 1.04,
+          "net_after_pool_fee_bps": -0.55
+        },
+        {
+          "label": "Robinhood_ramses_2bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.513879,
+          "dex_minus_cex_bps": 0.44,
+          "pool_fee_bps": 2.0,
+          "net_after_pool_fee_bps": -1.56
+        },
+        {
+          "label": "Robinhood_uniswap_5bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.651376,
+          "dex_minus_cex_bps": 1.39,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -3.61
+        },
+        {
+          "label": "Sonic_ShadowCLMM_WETH_USDC",
+          "chain": "Sonic",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.703883,
+          "dex_minus_cex_bps": 1.76,
+          "pool_fee_bps": 13.59,
+          "net_after_pool_fee_bps": -11.83
+        },
+        {
+          "label": "Elysium_UniV4_buy_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 30.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Elysium_UniV4_sell_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 0.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Arbitrum_UniV3_5bps_WETH_USDC",
+          "chain": "Arbitrum",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1447.32609,
+          "dex_minus_cex_bps": 6.06,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": 1.06
+        },
+        {
+          "label": "Berachain_KodiakV3_5bps_WETH_USDCe",
+          "chain": "Berachain",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.905072,
+          "dex_minus_cex_bps": 3.15,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -1.85
+        }
+      ]
+    },
+    {
+      "snap": 2,
+      "utc": "2026-12-09T11:38:43.317374+00:00",
+      "readings": [
+        {
+          "label": "Flare_SparkDEXV4_FXRP_USDT0",
+          "chain": "Flare",
+          "hl_sym": "XRP",
+          "hl_mid": 0.79681,
+          "dex_px": 0.796201,
+          "dex_minus_cex_bps": -7.64,
+          "pool_fee_bps": 10.0,
+          "net_after_pool_fee_bps": -2.36
+        },
+        {
+          "label": "Robinhood_uniswap_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.398171,
+          "dex_minus_cex_bps": -0.36,
+          "pool_fee_bps": 1.0,
+          "net_after_pool_fee_bps": -0.64
+        },
+        {
+          "label": "Robinhood_aero_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.378842,
+          "dex_minus_cex_bps": -0.49,
+          "pool_fee_bps": 1.04,
+          "net_after_pool_fee_bps": -0.55
+        },
+        {
+          "label": "Robinhood_ramses_2bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.513879,
+          "dex_minus_cex_bps": 0.44,
+          "pool_fee_bps": 2.0,
+          "net_after_pool_fee_bps": -1.56
+        },
+        {
+          "label": "Robinhood_uniswap_5bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.651376,
+          "dex_minus_cex_bps": 1.39,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -3.61
+        },
+        {
+          "label": "Sonic_ShadowCLMM_WETH_USDC",
+          "chain": "Sonic",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.703883,
+          "dex_minus_cex_bps": 1.76,
+          "pool_fee_bps": 13.59,
+          "net_after_pool_fee_bps": -11.83
+        },
+        {
+          "label": "Elysium_UniV4_buy_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 30.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Elysium_UniV4_sell_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 0.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Arbitrum_UniV3_5bps_WETH_USDC",
+          "chain": "Arbitrum",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1447.32609,
+          "dex_minus_cex_bps": 6.06,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": 1.06
+        },
+        {
+          "label": "Berachain_KodiakV3_5bps_WETH_USDCe",
+          "chain": "Berachain",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.905072,
+          "dex_minus_cex_bps": 3.15,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -1.85
+        }
+      ]
+    },
+    {
+      "snap": 3,
+      "utc": "2026-12-09T11:38:53.322385+00:00",
+      "readings": [
+        {
+          "label": "Flare_SparkDEXV4_FXRP_USDT0",
+          "chain": "Flare",
+          "hl_sym": "XRP",
+          "hl_mid": 0.796815,
+          "dex_px": 0.796201,
+          "dex_minus_cex_bps": -7.7,
+          "pool_fee_bps": 10.0,
+          "net_after_pool_fee_bps": -2.3
+        },
+        {
+          "label": "Robinhood_uniswap_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.211434,
+          "dex_minus_cex_bps": -1.65,
+          "pool_fee_bps": 1.0,
+          "net_after_pool_fee_bps": 0.65
+        },
+        {
+          "label": "Robinhood_aero_1bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.170949,
+          "dex_minus_cex_bps": -1.93,
+          "pool_fee_bps": 1.04,
+          "net_after_pool_fee_bps": 0.89
+        },
+        {
+          "label": "Robinhood_ramses_2bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.261035,
+          "dex_minus_cex_bps": -1.31,
+          "pool_fee_bps": 2.0,
+          "net_after_pool_fee_bps": -0.69
+        },
+        {
+          "label": "Robinhood_uniswap_5bps_WETH_USDG",
+          "chain": "Robinhood",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.646478,
+          "dex_minus_cex_bps": 1.36,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -3.64
+        },
+        {
+          "label": "Sonic_ShadowCLMM_WETH_USDC",
+          "chain": "Sonic",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.703883,
+          "dex_minus_cex_bps": 1.76,
+          "pool_fee_bps": 13.59,
+          "net_after_pool_fee_bps": -11.83
+        },
+        {
+          "label": "Elysium_UniV4_buy_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 30.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Elysium_UniV4_sell_HYPE_USDC",
+          "chain": "Elysium",
+          "hl_sym": "HYPE",
+          "hl_mid": 61.3795,
+          "dex_px": null,
+          "dex_minus_cex_bps": null,
+          "pool_fee_bps": 0.0,
+          "net_after_pool_fee_bps": null
+        },
+        {
+          "label": "Arbitrum_UniV3_5bps_WETH_USDC",
+          "chain": "Arbitrum",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1447.32609,
+          "dex_minus_cex_bps": 6.06,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": 1.06
+        },
+        {
+          "label": "Berachain_KodiakV3_5bps_WETH_USDCe",
+          "chain": "Berachain",
+          "hl_sym": "ETH",
+          "hl_mid": 1446.45,
+          "dex_px": 1446.905072,
+          "dex_minus_cex_bps": 3.15,
+          "pool_fee_bps": 5.0,
+          "net_after_pool_fee_bps": -1.85
+        }
+      ]
+    }
+  ]
+}

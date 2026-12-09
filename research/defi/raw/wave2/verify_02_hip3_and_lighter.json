@@ -1,0 +1,3149 @@
+{
+  "utc": "2026-12-09T11:48:05.460016+00:00",
+  "hyperliquid_hip3": {
+    "perpDexs_active": {
+      "xyz": {
+        "name": "xyz",
+        "fullName": "XYZ",
+        "deployer": "0x88806a71d74ad0a510b350545c9ae490912f0888",
+        "oracleUpdater": null,
+        "feeRecipient": "0x83ffcfb1f2ad843c474b2e28df86c721cb869d3a",
+        "assetToStreamingOiCap": [
+          [
+            "xyz:AAOI",
+            "25000000.0"
+          ],
+          [
+            "xyz:AAPL",
+            "200000000.0"
+          ],
+          [
+            "xyz:ACN",
+            "25000000.0"
+          ],
+          [
+            "xyz:ALUMINIUM",
+            "25000000.0"
+          ],
+          [
+            "xyz:AMAT",
+            "25000000.0"
+          ],
+          [
+            "xyz:AMD",
+            "100000000.0"
+          ],
+          [
+            "xyz:AMZN",
+            "100000000.0"
+          ],
+          [
+            "xyz:ANT",
+            "750000000.0"
+          ],
+          [
+            "xyz:APP",
+            "25000000.0"
+          ],
+          [
+            "xyz:ARM",
+            "50000000.0"
+          ],
+          [
+            "xyz:ASML",
+            "25000000.0"
+          ],
+          [
+            "xyz:AVGO",
+            "75000000.0"
+          ],
+          [
+            "xyz:BABA",
+            "50000000.0"
+          ],
+          [
+            "xyz:BB",
+            "75000000.0"
+          ],
+          [
+            "xyz:BE",
+            "25000000.0"
+          ],
+          [
+            "xyz:BIRD",
+            "25000000.0"
+          ],
+          [
+            "xyz:BMNR",
+            "25000000.0"
+          ],
+          [
+            "xyz:BOT",
+            "25000000.0"
+          ],
+          [
+            "xyz:BRENTOIL",
+            "750000000.0"
+          ],
+          [
+            "xyz:BX",
+            "25000000.0"
+          ],
+          [
+            "xyz:CAMBRICON",
+            "25000000.0"
+          ],
+          [
+            "xyz:CBRS",
+            "150000000.0"
+          ],
+          [
+            "xyz:CL",
+            "1000000000.0"
+          ],
+          [
+            "xyz:COHR",
+            "25000000.0"
+          ],
+          [
+            "xyz:COIN",
+            "50000000.0"
+          ],
+          [
+            "xyz:COPPER",
+            "300000000.0"
+          ],
+          [
+            "xyz:CORN",
+            "25000000.0"
+          ],
+          [
+            "xyz:COST",
+            "50000000.0"
+          ],
+          [
+            "xyz:CRCL",
+            "250000000.0"
+          ],
+          [
+            "xyz:CRWD",
+            "25000000.0"
+          ],
+          [
+            "xyz:CRWV",
+            "150000000.0"
+          ],
+          [
+            "xyz:CVX",
+            "25000000.0"
+          ],
+          [
+            "xyz:CXMT",
+            "250000000.0"
+          ],
+          [
+            "xyz:DELL",
+            "25000000.0"
+          ],
+          [
+            "xyz:DKNG",
+            "25000000.0"
+          ],
+          [
+            "xyz:DRAM",
+            "250000000.0"
+          ],
+          [
+            "xyz:DXY",
+            "25000000.0"
+          ],
+          [
+            "xyz:EBAY",
+            "25000000.0"
+          ],
+          [
+            "xyz:EUR",
+            "100000000.0"
+          ],
+          [
+            "xyz:EWJ",
+            "25000000.0"
+          ],
+          [
+            "xyz:EWT",
+            "25000000.0"
+          ],
+          [
+            "xyz:EWY",
+            "100000000.0"
+          ],
+          [
+            "xyz:EWZ",
+            "50000000.0"
+          ],
+          [
+            "xyz:GBP",
+            "25000000.0"
+          ],
+          [
+            "xyz:GEV",
+            "25000000.0"
+          ],
+          [
+            "xyz:GIGADEV",
+            "25000000.0"
+          ],
+          [
+            "xyz:GLW",
+            "25000000.0"
+          ],
+          [
+            "xyz:GME",
+            "50000000.0"
+          ],
+          [
+            "xyz:GOLD",
+            "750000000.0"
+          ],
+          [
+            "xyz:GOOGL",
+            "500000000.0"
+          ],
+          [
+            "xyz:H100",
+            "25000000.0"
+          ],
+          [
+            "xyz:HIMS",
+            "25000000.0"
+          ],
+          [
+            "xyz:HO",
+            "25000000.0"
+          ],
+          [
+            "xyz:HOOD",
+            "150000000.0"
+          ],
+          [
+            "xyz:HYUNDAI",
+            "25000000.0"
+          ],
+          [
+            "xyz:IBIDEN",
+            "25000000.0"
+          ],
+          [
+            "xyz:IBM",
+            "50000000.0"
+          ],
+          [
+            "xyz:IBOV",
+            "25000000.0"
+          ],
+          [
+            "xyz:ICE",
+            "25000000.0"
+          ],
+          [
+            "xyz:INTC",
+            "350000000.0"
+          ],
+          [
+            "xyz:IREN",
+            "25000000.0"
+          ],
+          [
+            "xyz:JIO",
+            "25000000.0"
+          ],
+          [
+            "xyz:JP225",
+            "25000000.0"
+          ],
+          [
+            "xyz:JPY",
+            "100000000.0"
+          ],
+          [
+            "xyz:KIOXIA",
+            "50000000.0"
+          ],
+          [
+            "xyz:KORU",
+            "25000000.0"
+          ],
+          [
+            "xyz:KR200",
+            "25000000.0"
+          ],
+          [
+            "xyz:KRW",
+            "25000000.0"
+          ],
+          [
+            "xyz:KSTR",
+            "25000000.0"
+          ],
+          [
+            "xyz:LITE",
+            "100000000.0"
+          ],
+          [
+            "xyz:LLY",
+            "25000000.0"
+          ],
+          [
+            "xyz:LRCX",
+            "25000000.0"
+          ],
+          [
+            "xyz:LYTE",
+            "25000000.0"
+          ],
+          [
+            "xyz:MAGS",
+            "25000000.0"
+          ],
+          [
+            "xyz:META",
+            "300000000.0"
+          ],
+          [
+            "xyz:MINIMAX",
+            "50000000.0"
+          ],
+          [
+            "xyz:MRNA",
+            "75000000.0"
+          ],
+          [
+            "xyz:MRVL",
+            "200000000.0"
+          ],
+          [
+            "xyz:MSFT",
+            "250000000.0"
+          ],
+          [
+            "xyz:MSTR",
+            "150000000.0"
+          ],
+          [
+            "xyz:MU",
+            "500000000.0"
+          ],
+          [
+            "xyz:MUU",
+            "25000000.0"
+          ],
+          [
+            "xyz:NATGAS",
+            "100000000.0"
+          ],
+          [
+            "xyz:NBIS",
+            "150000000.0"
+          ],
+          [
+            "xyz:NCLD",
+            "25000000.0"
+          ],
+          [
+            "xyz:NET",
+            "50000000.0"
+          ],
+          [
+            "xyz:NFLX",
+            "50000000.0"
+          ],
+          [
+            "xyz:NIFTY",
+            "25000000.0"
+          ],
+          [
+            "xyz:NOK",
+            "25000000.0"
+          ],
+          [
+            "xyz:NOW",
+            "25000000.0"
+          ],
+          [
+            "xyz:NU",
+            "25000000.0"
+          ],
+          [
+            "xyz:NVDA",
+            "1000000000.0"
+          ],
+          [
+            "xyz:ORCL",
+            "150000000.0"
+          ],
+          [
+            "xyz:OURA",
+            "25000000.0"
+          ],
+          [
+            "xyz:PALLADIUM",
+            "25000000.0"
+          ],
+          [
+            "xyz:PANW",
+            "25000000.0"
+          ],
+          [
+            "xyz:PLATINUM",
+            "25000000.0"
+          ],
+          [
+            "xyz:PLTR",
+            "150000000.0"
+          ],
+          [
+            "xyz:PURRDAT",
+            "50000000.0"
+          ],
+          [
+            "xyz:QCOM",
+            "25000000.0"
+          ],
+          [
+            "xyz:QNT",
+            "20000000.0"
+          ],
+          [
+            "xyz:RBLX",
+            "25000000.0"
+          ],
+          [
+            "xyz:RDDT",
+            "25000000.0"
+          ],
+          [
+            "xyz:RELIANCE",
+            "25000000.0"
+          ],
+          [
+            "xyz:RIVN",
+            "25000000.0"
+          ],
+          [
+            "xyz:RKLB",
+            "50000000.0"
+          ],
+          [
+            "xyz:SHAZ",
+            "25000000.0"
+          ],
+          [
+            "xyz:SHEIN",
+            "25000000.0"
+          ],
+          [
+            "xyz:SILVER",
+            "500000000.0"
+          ],
+          [
+            "xyz:SKHX",
+            "1000000000.0"
+          ],
+          [
+            "xyz:SKHY",
+            "400000000.0"
+          ],
+          [
+            "xyz:SMCI",
+            "25000000.0"
+          ],
+          [
+            "xyz:SMH",
+            "25000000.0"
+          ],
+          [
+            "xyz:SMSN",
+            "250000000.0"
+          ],
+          [
+            "xyz:SNAP",
+            "25000000.0"
+          ],
+          [
+            "xyz:SNDK",
+            "500000000.0"
+          ],
+          [
+            "xyz:SNOW",
+            "25000000.0"
+          ],
+          [
+            "xyz:SNXX",
+            "25000000.0"
+          ],
+          [
+            "xyz:SOFTBANK",
+            "25000000.0"
+          ],
+          [
+            "xyz:SOXL",
+            "300000000.0"
+          ],
+          [
+            "xyz:SOXS",
+            "25000000.0"
+          ],
+          [
+            "xyz:SP500",
+            "1250000000.0"
+          ],
+          [
+            "xyz:SPCX",
+            "750000000.0"
+          ],
+          [
+            "xyz:STRC",
+            "50000000.0"
+          ],
+          [
+            "xyz:STX",
+            "25000000.0"
+          ],
+          [
+            "xyz:TENCENT",
+            "25000000.0"
+          ],
+          [
+            "xyz:TLT",
+            "25000000.0"
+          ],
+          [
+            "xyz:TQQQ",
+            "25000000.0"
+          ],
+          [
+            "xyz:TSLA",
+            "200000000.0"
+          ],
+          [
+            "xyz:TSM",
+            "50000000.0"
+          ],
+          [
+            "xyz:TTF",
+            "25000000.0"
+          ],
+          [
+            "xyz:TTWO",
+            "25000000.0"
+          ],
+          [
+            "xyz:TWST",
+            "25000000.0"
+          ],
+          [
+            "xyz:UMC",
+            "25000000.0"
+          ],
+          [
+            "xyz:UNITREE",
+            "100000000.0"
+          ],
+          [
+            "xyz:URANIUM",
+            "25000000.0"
+          ],
+          [
+            "xyz:URNM",
+            "25000000.0"
+          ],
+          [
+            "xyz:USAR",
+            "25000000.0"
+          ],
+          [
+            "xyz:VIX",
+            "25000000.0"
+          ],
+          [
+            "xyz:VOL",
+            "25000000.0"
+          ],
+          [
+            "xyz:WDC",
+            "50000000.0"
+          ],
+          [
+            "xyz:WHEAT",
+            "25000000.0"
+          ],
+          [
+            "xyz:WULF",
+            "25000000.0"
+          ],
+          [
+            "xyz:XBI",
+            "25000000.0"
+          ],
+          [
+            "xyz:XLE",
+            "25000000.0"
+          ],
+          [
+            "xyz:XYZ100",
+            "1000000000.0"
+          ],
+          [
+            "xyz:YMTC",
+            "25000000.0"
+          ],
+          [
+            "xyz:ZHIPU",
+            "100000000.0"
+          ],
+          [
+            "xyz:ZM",
+            "25000000.0"
+          ]
+        ],
+        "subDeployers": [
+          [
+            "registerAsset",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setOracle",
+            [
+              "0x1234567890545d1df9ee64b35fdd16966e08acec"
+            ]
+          ],
+          [
+            "setFeeRecipient",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "haltTrading",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setMarginTableIds",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setOpenInterestCaps",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setFundingMultipliers",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setMarginModes",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setDeployerFees",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2"
+            ]
+          ],
+          [
+            "setFundingInterestRates",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ],
+          [
+            "setPerpAnnotation",
+            [
+              "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+              "0x8c4190018486a2dbac2629d688136e8990170ff2",
+              "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+            ]
+          ]
+        ],
+        "assetToFundingMultiplier": [
+          [
+            "xyz:AAOI",
+            "0.5"
+          ],
+          [
+            "xyz:AAPL",
+            "0.5"
+          ],
+          [
+            "xyz:ACN",
+            "0.5"
+          ],
+          [
+            "xyz:ALUMINIUM",
+            "0.5"
+          ],
+          [
+            "xyz:AMAT",
+            "0.5"
+          ],
+          [
+            "xyz:AMD",
+            "0.5"
+          ],
+          [
+            "xyz:AMZN",
+            "0.5"
+          ],
+          [
+            "xyz:ANT",
+            "0.5"
+          ],
+          [
+            "xyz:APP",
+            "0.5"
+          ],
+          [
+            "xyz:ARM",
+            "0.5"
+          ],
+          [
+            "xyz:ASML",
+            "0.5"
+          ],
+          [
+            "xyz:AVGO",
+            "0.5"
+          ],
+          [
+            "xyz:BABA",
+            "0.5"
+          ],
+          [
+            "xyz:BB",
+            "0.5"
+          ],
+          [
+            "xyz:BE",
+            "0.5"
+          ],
+          [
+            "xyz:BIRD",
+            "0.5"
+          ],
+          [
+            "xyz:BMNR",
+            "0.5"
+          ],
+          [
+            "xyz:BOT",
+            "0.5"
+          ],
+          [
+            "xyz:BRENTOIL",
+            "0.5"
+          ],
+          [
+            "xyz:BX",
+            "0.5"
+          ],
+          [
+            "xyz:CAMBRICON",
+            "0.5"
+          ],
+          [
+            "xyz:CBRS",
+            "0.5"
+          ],
+          [
+            "xyz:CL",
+            "0.5"
+          ],
+          [
+            "xyz:COHR",
+            "0.5"
+          ],
+          [
+            "xyz:COIN",
+            "0.5"
+          ],
+          [
+            "xyz:COPPER",
+            "0.5"
+          ],
+          [
+            "xyz:CORN",
+            "0.5"
+          ],
+          [
+            "xyz:COST",
+            "0.5"
+          ],
+          [
+            "xyz:CRCL",
+            "0.5"
+          ],
+          [
+            "xyz:CRWD",
+            "0.5"
+          ],
+          [
+            "xyz:CRWV",
+            "0.5"
+          ],
+          [
+            "xyz:CVX",
+            "0.5"
+          ],
+          [
+            "xyz:CXMT",
+            "0.5"
+          ],
+          [
+            "xyz:DELL",
+            "0.5"
+          ],
+          [
+            "xyz:DKNG",
+            "0.5"
+          ],
+          [
+            "xyz:DRAM",
+            "0.5"
+          ],
+          [
+            "xyz:DXY",
+            "0.5"
+          ],
+          [
+            "xyz:EBAY",
+            "0.5"
+          ],
+          [
+            "xyz:EUR",
+            "0.5"
+          ],
+          [
+            "xyz:EWJ",
+            "0.5"
+          ],
+          [
+            "xyz:EWT",
+            "0.5"
+          ],
+          [
+            "xyz:EWY",
+            "0.5"
+          ],
+          [
+            "xyz:EWZ",
+            "0.5"
+          ],
+          [
+            "xyz:GBP",
+            "0.5"
+          ],
+          [
+            "xyz:GEV",
+            "0.5"
+          ],
+          [
+            "xyz:GIGADEV",
+            "0.5"
+          ],
+          [
+            "xyz:GLW",
+            "0.5"
+          ],
+          [
+            "xyz:GME",
+            "0.5"
+          ],
+          [
+            "xyz:GOLD",
+            "0.5"
+          ],
+          [
+            "xyz:GOOGL",
+            "0.5"
+          ],
+          [
+            "xyz:H100",
+            "0.5"
+          ],
+          [
+            "xyz:HIMS",
+            "0.5"
+          ],
+          [
+            "xyz:HO",
+            "0.5"
+          ],
+          [
+            "xyz:HOOD",
+            "0.5"
+          ],
+          [
+            "xyz:HYUNDAI",
+            "0.5"
+          ],
+          [
+            "xyz:IBIDEN",
+            "0.5"
+          ],
+          [
+            "xyz:IBM",
+            "0.5"
+          ],
+          [
+            "xyz:IBOV",
+            "0.5"
+          ],
+          [
+            "xyz:ICE",
+            "0.5"
+          ],
+          [
+            "xyz:INTC",
+            "0.5"
+          ],
+          [
+            "xyz:IREN",
+            "0.5"
+          ],
+          [
+            "xyz:JIO",
+            "0.5"
+          ],
+          [
+            "xyz:JP225",
+            "0.5"
+          ],
+          [
+            "xyz:JPY",
+            "0.5"
+          ],
+          [
+            "xyz:KIOXIA",
+            "0.5"
+          ],
+          [
+            "xyz:KORU",
+            "0.5"
+          ],
+          [
+            "xyz:KR200",
+            "0.5"
+          ],
+          [
+            "xyz:KRW",
+            "0.5"
+          ],
+          [
+            "xyz:KSTR",
+            "0.5"
+          ],
+          [
+            "xyz:LITE",
+            "0.5"
+          ],
+          [
+            "xyz:LLY",
+            "0.5"
+          ],
+          [
+            "xyz:LRCX",
+            "0.5"
+          ],
+          [
+            "xyz:LYTE",
+            "0.5"
+          ],
+          [
+            "xyz:MAGS",
+            "0.5"
+          ],
+          [
+            "xyz:META",
+            "0.5"
+          ],
+          [
+            "xyz:MINIMAX",
+            "0.5"
+          ],
+          [
+            "xyz:MRNA",
+            "0.5"
+          ],
+          [
+            "xyz:MRVL",
+            "0.5"
+          ],
+          [
+            "xyz:MSFT",
+            "0.5"
+          ],
+          [
+            "xyz:MSTR",
+            "0.5"
+          ],
+          [
+            "xyz:MU",
+            "0.5"
+          ],
+          [
+            "xyz:MUU",
+            "0.5"
+          ],
+          [
+            "xyz:NATGAS",
+            "0.5"
+          ],
+          [
+            "xyz:NBIS",
+            "0.5"
+          ],
+          [
+            "xyz:NCLD",
+            "0.5"
+          ],
+          [
+            "xyz:NET",
+            "0.5"
+          ],
+          [
+            "xyz:NFLX",
+            "0.5"
+          ],
+          [
+            "xyz:NIFTY",
+            "0.5"
+          ],
+          [
+            "xyz:NOK",
+            "0.5"
+          ],
+          [
+            "xyz:NOW",
+            "0.5"
+          ],
+          [
+            "xyz:NU",
+            "0.5"
+          ],
+          [
+            "xyz:NVDA",
+            "0.5"
+          ],
+          [
+            "xyz:ORCL",
+            "0.5"
+          ],
+          [
+            "xyz:OURA",
+            "0.005"
+          ],
+          [
+            "xyz:PALLADIUM",
+            "0.5"
+          ],
+          [
+            "xyz:PANW",
+            "0.5"
+          ],
+          [
+            "xyz:PLATINUM",
+            "0.5"
+          ],
+          [
+            "xyz:PLTR",
+            "0.5"
+          ],
+          [
+            "xyz:PURRDAT",
+            "0.5"
+          ],
+          [
+            "xyz:QCOM",
+            "0.5"
+          ],
+          [
+            "xyz:QNT",
+            "0.5"
+          ],
+          [
+            "xyz:RBLX",
+            "0.5"
+          ],
+          [
+            "xyz:RDDT",
+            "0.5"
+          ],
+          [
+            "xyz:RELIANCE",
+            "0.5"
+          ],
+          [
+            "xyz:RIVN",
+            "0.5"
+          ],
+          [
+            "xyz:RKLB",
+            "0.5"
+          ],
+          [
+            "xyz:SHAZ",
+            "0.5"
+          ],
+          [
+            "xyz:SHEIN",
+            "0.5"
+          ],
+          [
+            "xyz:SILVER",
+            "0.5"
+          ],
+          [
+            "xyz:SKHX",
+            "0.5"
+          ],
+          [
+            "xyz:SKHY",
+            "0.5"
+          ],
+          [
+            "xyz:SMCI",
+            "0.5"
+          ],
+          [
+            "xyz:SMH",
+            "0.5"
+          ],
+          [
+            "xyz:SMSN",
+            "0.5"
+          ],
+          [
+            "xyz:SNAP",
+            "0.5"
+          ],
+          [
+            "xyz:SNDK",
+            "0.5"
+          ],
+          [
+            "xyz:SNOW",
+            "0.5"
+          ],
+          [
+            "xyz:SNXX",
+            "0.5"
+          ],
+          [
+            "xyz:SOFTBANK",
+            "0.5"
+          ],
+          [
+            "xyz:SOXL",
+            "0.5"
+          ],
+          [
+            "xyz:SOXS",
+            "0.5"
+          ],
+          [
+            "xyz:SP500",
+            "0.5"
+          ],
+          [
+            "xyz:SPCX",
+            "0.5"
+          ],
+          [
+            "xyz:STRC",
+            "0.5"
+          ],
+          [
+            "xyz:STX",
+            "0.5"
+          ],
+          [
+            "xyz:TENCENT",
+            "0.5"
+          ],
+          [
+            "xyz:TLT",
+            "0.5"
+          ],
+          [
+            "xyz:TQQQ",
+            "0.5"
+          ],
+          [
+            "xyz:TSLA",
+            "0.5"
+          ],
+          [
+            "xyz:TSM",
+            "0.5"
+          ],
+          [
+            "xyz:TTF",
+            "0.5"
+          ],
+          [
+            "xyz:TTWO",
+            "0.5"
+          ],
+          [
+            "xyz:TWST",
+            "0.5"
+          ],
+          [
+            "xyz:UMC",
+            "0.5"
+          ],
+          [
+            "xyz:UNITREE",
+            "0.5"
+          ],
+          [
+            "xyz:URANIUM",
+            "0.5"
+          ],
+          [
+            "xyz:URNM",
+            "0.5"
+          ],
+          [
+            "xyz:USAR",
+            "0.5"
+          ],
+          [
+            "xyz:VIX",
+            "0.5"
+          ],
+          [
+            "xyz:VOL",
+            "0.5"
+          ],
+          [
+            "xyz:WDC",
+            "0.5"
+          ],
+          [
+            "xyz:WHEAT",
+            "0.5"
+          ],
+          [
+            "xyz:WULF",
+            "0.5"
+          ],
+          [
+            "xyz:XBI",
+            "0.5"
+          ],
+          [
+            "xyz:XLE",
+            "0.5"
+          ],
+          [
+            "xyz:XYZ100",
+            "0.5"
+          ],
+          [
+            "xyz:YMTC",
+            "0.5"
+          ],
+          [
+            "xyz:ZHIPU",
+            "0.5"
+          ],
+          [
+            "xyz:ZM",
+            "0.5"
+          ]
+        ],
+        "assetToFundingInterestRate": [
+          [
+            "xyz:EUR",
+            "0.0"
+          ],
+          [
+            "xyz:GBP",
+            "0.0"
+          ],
+          [
+            "xyz:JPY",
+            "0.0"
+          ],
+          [
+            "xyz:KRW",
+            "0.0"
+          ]
+        ],
+        "assetToFundingClamp": []
+      },
+      "para": {
+        "name": "para",
+        "fullName": "Paragon",
+        "deployer": "0x8888888c43cbb7e1c4132542e46831bffd866ed3",
+        "oracleUpdater": "0x8888888c43cbb7e1c4132542e46831bffd866ed3",
+        "feeRecipient": "0x1770f43c71b8b2977771b73ca4c4cbe0c20412ed",
+        "assetToStreamingOiCap": [
+          [
+            "para:10Y",
+            "25000000.0"
+          ],
+          [
+            "para:2Y",
+            "25000000.0"
+          ],
+          [
+            "para:30Y",
+            "25000000.0"
+          ],
+          [
+            "para:AAOI",
+            "25000000.0"
+          ],
+          [
+            "para:ANSEM",
+            "5000000.0"
+          ],
+          [
+            "para:ANTH",
+            "25000000.0"
+          ],
+          [
+            "para:AVGO",
+            "25000000.0"
+          ],
+          [
+            "para:BTCD",
+            "10000000.0"
+          ],
+          [
+            "para:CIEN",
+            "25000000.0"
+          ],
+          [
+            "para:CIFR",
+            "25000000.0"
+          ],
+          [
+            "para:COHR",
+            "25000000.0"
+          ],
+          [
+            "para:CRDO",
+            "25000000.0"
+          ],
+          [
+            "para:CRWD",
+            "25000000.0"
+          ],
+          [
+            "para:DRV",
+            "10000000.0"
+          ],
+          [
+            "para:GDX",
+            "25000000.0"
+          ],
+          [
+            "para:GLW",
+            "25000000.0"
+          ],
+          [
+            "para:HYPE2",
+            "25000000.0"
+          ],
+          [
+            "para:IGV",
+            "25000000.0"
+          ],
+          [
+            "para:IREN",
+            "25000000.0"
+          ],
+          [
+            "para:LRCX",
+            "25000000.0"
+          ],
+          [
+            "para:MELI",
+            "25000000.0"
+          ],
+          [
+            "para:NET",
+            "25000000.0"
+          ],
+          [
+            "para:OTHERS",
+            "5000000.0"
+          ],
+          [
+            "para:PAPER",
+            "5000000.0"
+          ],
+          [
+            "para:RDDT",
+            "25000000.0"
+          ],
+          [
+            "para:SMCI",
+            "25000000.0"
+          ],
+          [
+            "para:SMH",
+            "25000000.0"
+          ],
+          [
+            "para:SOFI",
+            "25000000.0"
+          ],
+          [
+            "para:STX",
+            "25000000.0"
+          ],
+          [
+            "para:TER",
+            "25000000.0"
+          ],
+          [
+            "para:TOTAL2",
+            "5000000.0"
+          ],
+          [
+            "para:TREAD",
+            "10000000.0"
+          ],
+          [
+            "para:TTWO",
+            "25000000.0"
+          ],
+          [
+            "para:UNITREE",
+            "25000000.0"
+          ],
+          [
+            "para:VAR",
+            "10000000.0"
+          ],
+          [
+            "para:VST",
+            "25000000.0"
+          ]
+        ],
+        "subDeployers": [
+          [
+            "registerAsset",
+            [
+              "0x765154b2355456ef9cdf413a380c35cccd00ca9c"
+            ]
+          ],
+          [
+            "setOracle",
+            [
+              "0x764ed9d59c91a2c653fd50c43585917366244335",
+              "0x8888888c43cbb7e1c4132542e46831bffd866ed3"
+            ]
+          ],
+          [
+            "setFundingInterestRates",
+            [
+              "0x764ed9d59c91a2c653fd50c43585917366244335"
+            ]
+          ]
+        ],
+        "assetToFundingMultiplier": [
+          [
+            "para:10Y",
+            "0.1"
+          ],
+          [
+            "para:2Y",
+            "0.1"
+          ],
+          [
+            "para:30Y",
+            "0.1"
+          ],
+          [
+            "para:AAOI",
+            "0.6"
+          ],
+          [
+            "para:ANSEM",
+            "0.6"
+          ],
+          [
+            "para:ANTH",
+            "0.6"
+          ],
+          [
+            "para:AVGO",
+            "0.6"
+          ],
+          [
+            "para:BTCD",
+            "0.6"
+          ],
+          [
+            "para:CIEN",
+            "0.6"
+          ],
+          [
+            "para:CIFR",
+            "0.6"
+          ],
+          [
+            "para:COHR",
+            "0.6"
+          ],
+          [
+            "para:CRDO",
+            "0.6"
+          ],
+          [
+            "para:CRWD",
+            "0.6"
+          ],
+          [
+            "para:DRV",
+            "0.6"
+          ],
+          [
+            "para:GDX",
+            "0.6"
+          ],
+          [
+            "para:GLW",
+            "0.6"
+          ],
+          [
+            "para:HYPE2",
+            "1.0"
+          ],
+          [
+            "para:IGV",
+            "0.6"
+          ],
+          [
+            "para:IREN",
+            "0.6"
+          ],
+          [
+            "para:LRCX",
+            "0.6"
+          ],
+          [
+            "para:MELI",
+            "0.6"
+          ],
+          [
+            "para:NET",
+            "0.6"
+          ],
+          [
+            "para:OTHERS",
+            "0.6"
+          ],
+          [
+            "para:PAPER",
+            "0.01"
+          ],
+          [
+            "para:RDDT",
+            "0.6"
+          ],
+          [
+            "para:SMCI",
+            "0.6"
+          ],
+          [
+            "para:SMH",
+            "0.6"
+          ],
+          [
+            "para:SOFI",
+            "0.6"
+          ],
+          [
+            "para:STX",
+            "0.6"
+          ],
+          [
+            "para:TER",
+            "0.6"
+          ],
+          [
+            "para:TOTAL2",
+            "0.6"
+          ],
+          [
+            "para:TREAD",
+            "0.6"
+          ],
+          [
+            "para:TTWO",
+            "0.6"
+          ],
+          [
+            "para:UNITREE",
+            "0.6"
+          ],
+          [
+            "para:VAR",
+            "0.6"
+          ],
+          [
+            "para:VST",
+            "0.6"
+          ]
+        ],
+        "assetToFundingInterestRate": [
+          [
+            "para:HYPE2",
+            "0.00136873"
+          ]
+        ],
+        "assetToFundingClamp": [
+          [
+            "para:10Y",
+            "0.005"
+          ],
+          [
+            "para:2Y",
+            "0.005"
+          ],
+          [
+            "para:30Y",
+            "0.005"
+          ],
+          [
+            "para:HYPE2",
+            "0.0015"
+          ]
+        ]
+      },
+      "mkts": {
+        "name": "mkts",
+        "fullName": "Markets By Kinetiq",
+        "deployer": "0x71f0019cc7fa79e4f42587fb7b9a817d8d2429ec",
+        "oracleUpdater": null,
+        "feeRecipient": "0xbcd4071d023bf2aae484d724c130b5af6f0ca0d2",
+        "assetToStreamingOiCap": [
+          [
+            "mkts:BVIV",
+            "2000000.0"
+          ],
+          [
+            "mkts:SMALL2000",
+            "390000.0"
+          ],
+          [
+            "mkts:US500",
+            "2300000.0"
+          ],
+          [
+            "mkts:USBOND",
+            "910000.0"
+          ],
+          [
+            "mkts:USTECH",
+            "5000000.0"
+          ]
+        ],
+        "subDeployers": [
+          [
+            "registerAsset",
+            [
+              "0x2cb0dc3ac9a528527db7cc9210b9d4e3c7f68e19",
+              "0xc4514914debbe9caee3e8786aa29b27a05c4957c"
+            ]
+          ],
+          [
+            "setOracle",
+            [
+              "0x64752ac82334692392e7f9aba941dc9ce470c46e",
+              "0xe99202afc998c66b16c1dbb41148ed25efda86c4"
+            ]
+          ],
+          [
+            "haltTrading",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setMarginTableIds",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setOpenInterestCaps",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setFundingMultipliers",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setMarginModes",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setDeployerFees",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setFundingInterestRates",
+            [
+              "0xe38a4ea7103894d8d29f38bfe69b5d28f038581a",
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setPerpAnnotation",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ],
+          [
+            "setFundingClamps",
+            [
+              "0xecc1e0731ca1cbd237c0564935637c4c9e899e41"
+            ]
+          ]
+        ],
+        "assetToFundingMultiplier": [],
+        "assetToFundingInterestRate": [
+          [
+            "mkts:BVIV",
+            "-0.00423924"
+          ],
+          [
+            "mkts:SMALL2000",
+            "0.0000456621"
+          ],
+          [
+            "mkts:US500",
+            "0.0000456621"
+          ],
+          [
+            "mkts:USBOND",
+            "0.0000456621"
+          ],
+          [
+            "mkts:USTECH",
+            "0.0000456621"
+          ]
+        ],
+        "assetToFundingClamp": [
+          [
+            "mkts:BVIV",
+            "0.0003"
+          ]
+        ]
+      },
+      "io": {
+        "name": "io",
+        "fullName": "EntropyIO",
+        "deployer": "0x320c8988e3d1b5198f335802d7bfd2728a8fcac6",
+        "oracleUpdater": "0x94757f8dcb4bf73b850195660e959d1105cfedd5",
+        "feeRecipient": null,
+        "assetToStreamingOiCap": [
+          [
+            "io:AAPL",
+            "10000000.0"
+          ],
+          [
+            "io:AMD",
+            "10000000.0"
+          ],
+          [
+            "io:ANTH",
+            "325000000.0"
+          ],
+          [
+            "io:CRCL",
+            "10000000.0"
+          ],
+          [
+            "io:DRAM",
+            "5000000.0"
+          ],
+          [
+            "io:EWY",
+            "5000000.0"
+          ],
+          [
+            "io:GOOGL",
+            "10000000.0"
+          ],
+          [
+            "io:GPRO",
+            "5000000.0"
+          ],
+          [
+            "io:INTC",
+            "10000000.0"
+          ],
+          [
+            "io:IONQ",
+            "5000000.0"
+          ],
+          [
+            "io:META",
+            "10000000.0"
+          ],
+          [
+            "io:MU",
+            "10000000.0"
+          ],
+          [
+            "io:NBIS",
+            "15000000.0"
+          ],
+          [
+            "io:NVDA",
+            "30000000.0"
+          ],
+          [
+            "io:NVDL",
+            "10000000.0"
+          ],
+          [
+            "io:OAI",
+            "20000000.0"
+          ],
+          [
+            "io:PRL",
+            "20000000.0"
+          ],
+          [
+            "io:SKHX",
+            "10000000.0"
+          ],
+          [
+            "io:SNDK",
+            "35000000.0"
+          ],
+          [
+            "io:SOXL",
+            "10000000.0"
+          ],
+          [
+            "io:SOXS",
+            "10000000.0"
+          ],
+          [
+            "io:TCNT",
+            "5000000.0"
+          ],
+          [
+            "io:XIAOMI",
+            "5000000.0"
+          ]
+        ],
+        "subDeployers": [
+          [
+            "registerAsset",
+            [
+              "0xd5d18d5f4026a33ca6c8fce75551b24cbb5452ea"
+            ]
+          ],
+          [
+            "setOracle",
+            [
+              "0x94757f8dcb4bf73b850195660e959d1105cfedd5"
+            ]
+          ],
+          [
+            "setFeeRecipient",
+            [
+              "0xd5d18d5f4026a33ca6c8fce75551b24cbb5452ea"
+            ]
+          ],
+          [
+            "haltTrading",
+            [
+              "0xd5d18d5f4026a33ca6c8fce75551b24cbb5452ea"
+            ]
+          ],
+          [
+            "setMarginTableIds",
+            [
+              "0x7704c6ec1fb6b359a63da840a0b1e9d66441ffe4"
+            ]
+          ],
+          [
+            "setOpenInterestCaps",
+            [
+              "0x7704c6ec1fb6b359a63da840a0b1e9d66441ffe4"
+            ]
+          ],
+          [
+            "setFundingMultipliers",
+            [
+              "0x6aa98caaa958d405206f8f4f9b886d0d618e1b6a",
+              "0x7704c6ec1fb6b359a63da840a0b1e9d66441ffe4"
+            ]
+          ],
+          [
+            "setMarginModes",
+            [
+              "0xd5d18d5f4026a33ca6c8fce75551b24cbb5452ea"
+            ]
+          ],
+          [
+            "setDeployerFees",
+            [
+              "0xd5d18d5f4026a33ca6c8fce75551b24cbb5452ea"
+            ]
+          ],
+          [
+            "setFundingInterestRates",
+            [
+              "0x7704c6ec1fb6b359a63da840a0b1e9d66441ffe4"
+            ]
+          ],
+          [
+            "setPerpAnnotation",
+            [
+              "0x7704c6ec1fb6b359a63da840a0b1e9d66441ffe4"
+            ]
+          ]
+        ],
+        "assetToFundingMultiplier": [
+          [
+            "io:AAPL",
+            "0.5"
+          ],
+          [
+            "io:AMD",
+            "0.5"
+          ],
+          [
+            "io:ANTH",
+            "0.5"
+          ],
+          [
+            "io:CRCL",
+            "0.5"
+          ],
+          [
+            "io:DRAM",
+            "0.5"
+          ],
+          [
+            "io:EWY",
+            "0.5"
+          ],
+          [
+            "io:GOOGL",
+            "0.5"
+          ],
+          [
+            "io:GPRO",
+            "0.5"
+          ],
+          [
+            "io:INTC",
+            "0.5"
+          ],
+          [
+            "io:IONQ",
+            "0.5"
+          ],
+          [
+            "io:META",
+            "0.5"
+          ],
+          [
+            "io:MU",
+            "0.5"
+          ],
+          [
+            "io:NBIS",
+            "0.5"
+          ],
+          [
+            "io:NVDA",
+            "0.5"
+          ],
+          [
+            "io:NVDL",
+            "0.5"
+          ],
+          [
+            "io:OAI",
+            "0.125"
+          ],
+          [
+            "io:PRL",
+            "0.5"
+          ],
+          [
+            "io:SKHX",
+            "0.5"
+          ],
+          [
+            "io:SNDK",
+            "0.5"
+          ],
+          [
+            "io:SOXL",
+            "0.5"
+          ],
+          [
+            "io:SOXS",
+            "0.5"
+          ],
+          [
+            "io:TCNT",
+            "0.5"
+          ],
+          [
+            "io:XIAOMI",
+            "0.5"
+          ]
+        ],
+        "assetToFundingInterestRate": [],
+        "assetToFundingClamp": []
+      }
+    },
+    "zero_userFees": {
+      "dailyUserVlm": [
+        {
+          "date": "2026-11-25",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "8062119335.2899999619"
+        },
+        {
+          "date": "2026-11-26",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "4184535024.4200000763"
+        },
+        {
+          "date": "2026-11-27",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "6982138697.029999733"
+        },
+        {
+          "date": "2026-11-28",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "2580827861.6100001335"
+        },
+        {
+          "date": "2026-11-29",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "6011575327.029999733"
+        },
+        {
+          "date": "2026-11-30",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "7501262239.9200000763"
+        },
+        {
+          "date": "2026-12-01",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "7837652908.3299999237"
+        },
+        {
+          "date": "2026-12-02",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "4763505749.8299999237"
+        },
+        {
+          "date": "2026-12-03",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "26748011670.5999984741"
+        },
+        {
+          "date": "2026-12-04",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "20471106480.7400016785"
+        },
+        {
+          "date": "2026-12-05",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "15562807850.2299995422"
+        },
+        {
+          "date": "2026-12-06",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "6888807562.5399999619"
+        },
+        {
+          "date": "2026-12-07",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "8717021488.8999996185"
+        },
+        {
+          "date": "2026-12-08",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "5073598526.6400003433"
+        },
+        {
+          "date": "2026-12-09",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "2230410237.4400000572"
+        }
+      ],
+      "feeSchedule": {
+        "cross": "0.00045",
+        "add": "0.00015",
+        "spotCross": "0.0007",
+        "spotAdd": "0.0004",
+        "tiers": {
+          "vip": [
+            {
+              "ntlCutoff": "5000000.0",
+              "cross": "0.0004",
+              "add": "0.00012",
+              "spotCross": "0.0006",
+              "spotAdd": "0.0003"
+            },
+            {
+              "ntlCutoff": "25000000.0",
+              "cross": "0.00035",
+              "add": "0.00008",
+              "spotCross": "0.0005",
+              "spotAdd": "0.0002"
+            },
+            {
+              "ntlCutoff": "100000000.0",
+              "cross": "0.0003",
+              "add": "0.00004",
+              "spotCross": "0.0004",
+              "spotAdd": "0.0001"
+            },
+            {
+              "ntlCutoff": "500000000.0",
+              "cross": "0.00028",
+              "add": "0.0",
+              "spotCross": "0.00035",
+              "spotAdd": "0.0"
+            },
+            {
+              "ntlCutoff": "2000000000.0",
+              "cross": "0.00026",
+              "add": "0.0",
+              "spotCross": "0.0003",
+              "spotAdd": "0.0"
+            },
+            {
+              "ntlCutoff": "7000000000.0",
+              "cross": "0.00024",
+              "add": "0.0",
+              "spotCross": "0.00025",
+              "spotAdd": "0.0"
+            }
+          ],
+          "mm": [
+            {
+              "makerFractionCutoff": "0.005",
+              "add": "-0.00001"
+            },
+            {
+              "makerFractionCutoff": "0.015",
+              "add": "-0.00002"
+            },
+            {
+              "makerFractionCutoff": "0.03",
+              "add": "-0.00003"
+            }
+          ]
+        },
+        "referralDiscount": "0.04",
+        "stakingDiscountTiers": [
+          {
+            "bpsOfMaxSupply": "0.0",
+            "discount": "0.0"
+          },
+          {
+            "bpsOfMaxSupply": "0.0001",
+            "discount": "0.05"
+          },
+          {
+            "bpsOfMaxSupply": "0.001",
+            "discount": "0.1"
+          },
+          {
+            "bpsOfMaxSupply": "0.01",
+            "discount": "0.15"
+          },
+          {
+            "bpsOfMaxSupply": "0.1",
+            "discount": "0.2"
+          },
+          {
+            "bpsOfMaxSupply": "1.0",
+            "discount": "0.3"
+          },
+          {
+            "bpsOfMaxSupply": "5.0",
+            "discount": "0.4"
+          }
+        ]
+      },
+      "userCrossRate": "0.00045",
+      "userAddRate": "0.00015",
+      "userSpotCrossRate": "0.0007",
+      "userSpotAddRate": "0.0004",
+      "activeReferralDiscount": "0.0",
+      "trial": null,
+      "feeTrialEscrow": "0.0",
+      "nextTrialAvailableTimestamp": null,
+      "stakingLink": null,
+      "activeStakingDiscount": {
+        "bpsOfMaxSupply": "0.0",
+        "discount": "0.0"
+      }
+    },
+    "pair_metadata": [
+      {
+        "leg1": "xyz:NVDA",
+        "leg2": "io:NVDA",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 25,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.0000194968",
+          "openInterest": "3073195.7640000009",
+          "oraclePx": "128.65",
+          "markPx": "128.68",
+          "midPx": "128.675",
+          "dayNtlVlm": "250496109.4206098616"
+        },
+        "leg2_ctx": {
+          "funding": "0.000065314",
+          "openInterest": "77323.436",
+          "oraclePx": "128.67",
+          "markPx": "128.77",
+          "midPx": "128.795",
+          "dayNtlVlm": "17851098.0394300073"
+        }
+      },
+      {
+        "leg1": "xyz:NBIS",
+        "leg2": "io:NBIS",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 15,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.0000111086",
+          "openInterest": "666438.2200000003",
+          "oraclePx": "89.9",
+          "markPx": "89.905",
+          "midPx": "89.9215",
+          "dayNtlVlm": "23171754.6913299747"
+        },
+        "leg2_ctx": {
+          "funding": "-0.0000174933",
+          "openInterest": "36590.06",
+          "oraclePx": "89.895",
+          "markPx": "89.895",
+          "midPx": "89.8945",
+          "dayNtlVlm": "1972830.2215800013"
+        }
+      },
+      {
+        "leg1": "xyz:MU",
+        "leg2": "io:MU",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 15,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.00000625",
+          "openInterest": "238336.724",
+          "oraclePx": "651.45",
+          "markPx": "651.63",
+          "midPx": "652.02",
+          "dayNtlVlm": "97807949.6180300266"
+        },
+        "leg2_ctx": {
+          "funding": "0.000039134",
+          "openInterest": "840.446",
+          "oraclePx": "651.64",
+          "markPx": "652.36",
+          "midPx": "652.365",
+          "dayNtlVlm": "309391.00376"
+        }
+      },
+      {
+        "leg1": "xyz:ANT",
+        "leg2": "para:ANTH",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "strictIsolated",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "-0.0000008225",
+          "openInterest": "3174843.8400000026",
+          "oraclePx": "115.03",
+          "markPx": "114.95",
+          "midPx": "114.925",
+          "dayNtlVlm": "293624963.8600998521"
+        },
+        "leg2_ctx": {
+          "funding": "-0.0000419038",
+          "openInterest": "2518.178",
+          "oraclePx": "115.03",
+          "markPx": "114.9",
+          "midPx": "114.865",
+          "dayNtlVlm": "218315.41528"
+        }
+      },
+      {
+        "leg1": "xyz:NET",
+        "leg2": "para:NET",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "-0.0000132358",
+          "openInterest": "54312.78",
+          "oraclePx": "357.49",
+          "markPx": "357.68",
+          "midPx": "358.07",
+          "dayNtlVlm": "88471161.6984000057"
+        },
+        "leg2_ctx": {
+          "funding": "-0.0000047572",
+          "openInterest": "445.62",
+          "oraclePx": "357.29",
+          "markPx": "357.29",
+          "midPx": "357.505",
+          "dayNtlVlm": "744724.8126999998"
+        }
+      },
+      {
+        "leg1": "xyz:SKHX",
+        "leg2": "io:SKHX",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 15,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.00000625",
+          "openInterest": "154765.132",
+          "oraclePx": "932.8",
+          "markPx": "932.04",
+          "midPx": "931.785",
+          "dayNtlVlm": "152317737.4733302295"
+        },
+        "leg2_ctx": {
+          "funding": "0.00000625",
+          "openInterest": "1747.224",
+          "oraclePx": "932.18",
+          "markPx": "932.3",
+          "midPx": "931.725",
+          "dayNtlVlm": "1576454.3649100002"
+        }
+      },
+      {
+        "leg1": "xyz:SMH",
+        "leg2": "para:SMH",
+        "leg1_meta": {
+          "maxLeverage": 20,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.00000625",
+          "openInterest": "6019.918",
+          "oraclePx": "417.4",
+          "markPx": "417.4",
+          "midPx": "417.535",
+          "dayNtlVlm": "502924.6320800001"
+        },
+        "leg2_ctx": {
+          "funding": "-0.0004543335",
+          "openInterest": "187.558",
+          "oraclePx": "417.583",
+          "markPx": "417.583",
+          "midPx": "415.81",
+          "dayNtlVlm": "6983.01657"
+        }
+      },
+      {
+        "leg1": "xyz:SMCI",
+        "leg2": "para:SMCI",
+        "leg1_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.0000404772",
+          "openInterest": "2035.8",
+          "oraclePx": "22.19",
+          "markPx": "22.203",
+          "midPx": "22.2185",
+          "dayNtlVlm": "295594.4136999999"
+        },
+        "leg2_ctx": {
+          "funding": "0.0000439644",
+          "openInterest": "10499.22",
+          "oraclePx": "22.22",
+          "markPx": "22.2365",
+          "midPx": "22.2365",
+          "dayNtlVlm": "200877.54072"
+        }
+      },
+      {
+        "leg1": "xyz:GOOGL",
+        "leg2": "io:GOOGL",
+        "leg1_meta": {
+          "maxLeverage": 20,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 25,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.0000104113",
+          "openInterest": "750783.2560000002",
+          "oraclePx": "283.03",
+          "markPx": "283.1",
+          "midPx": "283.14",
+          "dayNtlVlm": "47674945.2802899927"
+        },
+        "leg2_ctx": {
+          "funding": "0.0000166948",
+          "openInterest": "958.98",
+          "oraclePx": "283.08",
+          "markPx": "283.16",
+          "midPx": "283.195",
+          "dayNtlVlm": "181054.55347"
+        }
+      },
+      {
+        "leg1": "xyz:META",
+        "leg2": "io:META",
+        "leg1_meta": {
+          "maxLeverage": 20,
+          "onlyIsolated": null,
+          "marginMode": null,
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg2_meta": {
+          "maxLeverage": 25,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastGrowthModeChangeTime": null
+        },
+        "leg1_ctx": {
+          "funding": "0.00000625",
+          "openInterest": "55571.406",
+          "oraclePx": "654.75",
+          "markPx": "654.75",
+          "midPx": "655.055",
+          "dayNtlVlm": "36498832.5632200092"
+        },
+        "leg2_ctx": {
+          "funding": "0.0000104729",
+          "openInterest": "250.472",
+          "oraclePx": "654.92",
+          "markPx": "655.11",
+          "midPx": "655.31",
+          "dayNtlVlm": "159936.47849"
+        }
+      }
+    ],
+    "live_pair_summary": [
+      {
+        "pair": "xyz:NVDA vs io:NVDA",
+        "mid_basis_4snaps_bps": [
+          4.66,
+          2.72,
+          8.16,
+          6.99
+        ],
+        "exec_cross_4snaps_bps": [
+          3.88,
+          1.55,
+          6.99,
+          6.21
+        ],
+        "spread_a_bps": [
+          0.78,
+          0.78,
+          0.78,
+          0.78
+        ],
+        "spread_b_bps": [
+          0.78,
+          1.55,
+          1.55,
+          0.78
+        ],
+        "min_t5_a_usd": 120920.1,
+        "min_t5_b_usd": 69531.3,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 18.93,
+          "leg2_mean_ann_pct": 37.47,
+          "diff_mean_ann_pct": 18.54,
+          "sign_persist_pct": 87.5
+        }
+      },
+      {
+        "pair": "xyz:NBIS vs io:NBIS",
+        "mid_basis_4snaps_bps": [
+          -6.11,
+          -6.73,
+          -10.73,
+          -13.12
+        ],
+        "exec_cross_4snaps_bps": [
+          4.45,
+          4.45,
+          8.02,
+          10.24
+        ],
+        "spread_a_bps": [
+          0.11,
+          1.22,
+          1.45,
+          1.0
+        ],
+        "spread_b_bps": [
+          3.23,
+          3.34,
+          4.01,
+          4.79
+        ],
+        "min_t5_a_usd": 2435.9,
+        "min_t5_b_usd": 11818.8,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 12.08,
+          "leg2_mean_ann_pct": -9.39,
+          "diff_mean_ann_pct": -21.47,
+          "sign_persist_pct": 100.0
+        }
+      },
+      {
+        "pair": "xyz:MU vs io:MU",
+        "mid_basis_4snaps_bps": [
+          6.75,
+          4.6,
+          5.06,
+          5.22
+        ],
+        "exec_cross_4snaps_bps": [
+          3.99,
+          1.38,
+          2.76,
+          1.84
+        ],
+        "spread_a_bps": [
+          0.46,
+          0.77,
+          0.46,
+          1.07
+        ],
+        "spread_b_bps": [
+          5.06,
+          5.67,
+          4.14,
+          5.67
+        ],
+        "min_t5_a_usd": 3120.9,
+        "min_t5_b_usd": 8583.3,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 10.17,
+          "leg2_mean_ann_pct": 34.61,
+          "diff_mean_ann_pct": 24.45,
+          "sign_persist_pct": 100.0
+        }
+      },
+      {
+        "pair": "xyz:ANT vs para:ANTH",
+        "mid_basis_4snaps_bps": [
+          -5.22,
+          -6.96,
+          -5.22,
+          -6.09
+        ],
+        "exec_cross_4snaps_bps": [
+          1.74,
+          3.48,
+          0.87,
+          2.61
+        ],
+        "spread_a_bps": [
+          0.87,
+          0.87,
+          1.74,
+          0.87
+        ],
+        "spread_b_bps": [
+          6.09,
+          6.09,
+          6.97,
+          6.09
+        ],
+        "min_t5_a_usd": 108549.3,
+        "min_t5_b_usd": 9603.2,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": -10.02,
+          "leg2_mean_ann_pct": -40.23,
+          "diff_mean_ann_pct": -30.21,
+          "sign_persist_pct": 87.5
+        }
+      },
+      {
+        "pair": "xyz:NET vs para:NET",
+        "mid_basis_4snaps_bps": [
+          6.44,
+          -9.63,
+          -10.05,
+          -7.4
+        ],
+        "exec_cross_4snaps_bps": [
+          -10.91,
+          -10.05,
+          -8.93,
+          -10.05
+        ],
+        "spread_a_bps": [
+          3.64,
+          10.89,
+          9.49,
+          6.98
+        ],
+        "spread_b_bps": [
+          31.05,
+          28.51,
+          28.51,
+          27.95
+        ],
+        "min_t5_a_usd": 3549.9,
+        "min_t5_b_usd": 25061.2,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": -27.86,
+          "leg2_mean_ann_pct": -4.79,
+          "diff_mean_ann_pct": 23.07,
+          "sign_persist_pct": 70.8
+        }
+      },
+      {
+        "pair": "xyz:SKHX vs io:SKHX",
+        "mid_basis_4snaps_bps": [
+          -0.81,
+          -2.26,
+          -0.27,
+          -2.15
+        ],
+        "exec_cross_4snaps_bps": [
+          -2.15,
+          -0.43,
+          -2.68,
+          -0.75
+        ],
+        "spread_a_bps": [
+          0.11,
+          0.11,
+          0.11,
+          0.11
+        ],
+        "spread_b_bps": [
+          5.8,
+          5.26,
+          5.8,
+          5.69
+        ],
+        "min_t5_a_usd": 3609.1,
+        "min_t5_b_usd": 9694.3,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 1.93,
+          "leg2_mean_ann_pct": -24.94,
+          "diff_mean_ann_pct": -26.87,
+          "sign_persist_pct": 75.0
+        }
+      },
+      {
+        "pair": "xyz:SMH vs para:SMH",
+        "mid_basis_4snaps_bps": [
+          -20.85,
+          -23.71,
+          -5.87
+        ],
+        "exec_cross_4snaps_bps": [
+          -35.35,
+          -31.06,
+          -25.81
+        ],
+        "spread_a_bps": [
+          7.91,
+          10.78,
+          5.51
+        ],
+        "spread_b_bps": [
+          104.93,
+          99.16,
+          58.0
+        ],
+        "min_t5_a_usd": 2846.8,
+        "min_t5_b_usd": 16665.8,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 6.89,
+          "leg2_mean_ann_pct": -21.06,
+          "diff_mean_ann_pct": -27.94,
+          "sign_persist_pct": 70.8
+        }
+      },
+      {
+        "pair": "xyz:SMCI vs para:SMCI",
+        "mid_basis_4snaps_bps": [
+          13.28,
+          8.1,
+          4.05,
+          6.75
+        ],
+        "exec_cross_4snaps_bps": [
+          -23.37,
+          -27.42,
+          -32.33,
+          -24.71
+        ],
+        "spread_a_bps": [
+          37.37,
+          29.26,
+          34.64,
+          28.34
+        ],
+        "spread_b_bps": [
+          35.97,
+          41.83,
+          38.22,
+          34.62
+        ],
+        "min_t5_a_usd": 8215.8,
+        "min_t5_b_usd": 36042.6,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 26.98,
+          "leg2_mean_ann_pct": 110.98,
+          "diff_mean_ann_pct": 84.0,
+          "sign_persist_pct": 45.8
+        }
+      },
+      {
+        "pair": "xyz:GOOGL vs io:GOOGL",
+        "mid_basis_4snaps_bps": [
+          4.06,
+          3.0,
+          1.41,
+          2.47
+        ],
+        "exec_cross_4snaps_bps": [
+          1.41,
+          1.06,
+          -0.71,
+          0.71
+        ],
+        "spread_a_bps": [
+          0.71,
+          0.35,
+          0.71,
+          0.35
+        ],
+        "spread_b_bps": [
+          4.59,
+          3.53,
+          3.53,
+          3.18
+        ],
+        "min_t5_a_usd": 12023.1,
+        "min_t5_b_usd": 15187.7,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 12.22,
+          "leg2_mean_ann_pct": 19.72,
+          "diff_mean_ann_pct": 7.49,
+          "sign_persist_pct": 66.7
+        }
+      },
+      {
+        "pair": "xyz:META vs io:META",
+        "mid_basis_4snaps_bps": [
+          6.18,
+          6.41,
+          2.44,
+          1.91
+        ],
+        "exec_cross_4snaps_bps": [
+          3.82,
+          4.12,
+          -2.29,
+          -2.9
+        ],
+        "spread_a_bps": [
+          1.68,
+          1.37,
+          0.76,
+          1.37
+        ],
+        "spread_b_bps": [
+          3.05,
+          3.2,
+          8.7,
+          8.24
+        ],
+        "min_t5_a_usd": 1993.3,
+        "min_t5_b_usd": 17450.4,
+        "funding_24h": {
+          "n_hrs": 24,
+          "leg1_mean_ann_pct": 5.3,
+          "leg2_mean_ann_pct": 18.92,
+          "diff_mean_ann_pct": 13.62,
+          "sign_persist_pct": 75.0
+        }
+      }
+    ]
+  },
+  "lighter": {
+    "total_markets": 255,
+    "markets_verified": [
+      {
+        "symbol": "BTC",
+        "market_id": 1,
+        "day_vol_usd": 1021964670.7,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 0.95,
+        "distinct_makers_t25": 29,
+        "bbo_makers": 4,
+        "t5_min_usd": 7588.1
+      },
+      {
+        "symbol": "AZTEC",
+        "market_id": 144,
+        "day_vol_usd": 49928.9,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 16.61,
+        "distinct_makers_t25": 4,
+        "bbo_makers": 2,
+        "t5_min_usd": 14256.4
+      },
+      {
+        "symbol": "CASHCAT",
+        "market_id": 221,
+        "day_vol_usd": 50287.4,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 22.9,
+        "distinct_makers_t25": 7,
+        "bbo_makers": 2,
+        "t5_min_usd": 5416.4
+      },
+      {
+        "symbol": "USELESS",
+        "market_id": 66,
+        "day_vol_usd": 49462.0,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 15.38,
+        "distinct_makers_t25": 9,
+        "bbo_makers": 3,
+        "t5_min_usd": 3237.1
+      },
+      {
+        "symbol": "CHIP",
+        "market_id": 163,
+        "day_vol_usd": 49567.5,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 10.25,
+        "distinct_makers_t25": 7,
+        "bbo_makers": 3,
+        "t5_min_usd": 20667.8
+      },
+      {
+        "symbol": "XMR",
+        "market_id": 77,
+        "day_vol_usd": 3209573.0,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 5.3,
+        "distinct_makers_t25": 18,
+        "bbo_makers": 4,
+        "t5_min_usd": 3103.8
+      },
+      {
+        "symbol": "ZK",
+        "market_id": 56,
+        "day_vol_usd": 52446.4,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 13.54,
+        "distinct_makers_t25": 6,
+        "bbo_makers": 2,
+        "t5_min_usd": 8905.1
+      },
+      {
+        "symbol": "NATGAS",
+        "market_id": 158,
+        "day_vol_usd": 2914420.5,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 5.11,
+        "distinct_makers_t25": 13,
+        "bbo_makers": 3,
+        "t5_min_usd": 3333.5
+      },
+      {
+        "symbol": "STRK",
+        "market_id": 104,
+        "day_vol_usd": 2564927.6,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 4.71,
+        "distinct_makers_t25": 20,
+        "bbo_makers": 4,
+        "t5_min_usd": 7733.1
+      },
+      {
+        "symbol": "NET",
+        "market_id": 14793,
+        "day_vol_usd": 4383591.9,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 12.0,
+        "distinct_makers_t25": 13,
+        "bbo_makers": 4,
+        "t5_min_usd": 31180.9
+      },
+      {
+        "symbol": "ETH",
+        "market_id": 0,
+        "day_vol_usd": 258456518.4,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 0.62,
+        "distinct_makers_t25": 29,
+        "bbo_makers": 4,
+        "t5_min_usd": 9058.6
+      },
+      {
+        "symbol": "PLTR",
+        "market_id": 111,
+        "day_vol_usd": 2791862.9,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 1.6,
+        "distinct_makers_t25": 10,
+        "bbo_makers": 3,
+        "t5_min_usd": 941.8
+      },
+      {
+        "symbol": "INTC",
+        "market_id": 137,
+        "day_vol_usd": 2576217.7,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 1.11,
+        "distinct_makers_t25": 15,
+        "bbo_makers": 3,
+        "t5_min_usd": 2366.8
+      },
+      {
+        "symbol": "NBIS",
+        "market_id": 189,
+        "day_vol_usd": 2561657.3,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 3.34,
+        "distinct_makers_t25": 11,
+        "bbo_makers": 2,
+        "t5_min_usd": 3344.9
+      },
+      {
+        "symbol": "SAMSUNGUSD",
+        "market_id": 162,
+        "day_vol_usd": 2496820.3,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 0.07,
+        "distinct_makers_t25": 9,
+        "bbo_makers": 1,
+        "t5_min_usd": 30927.9
+      },
+      {
+        "symbol": "HOOD",
+        "market_id": 108,
+        "day_vol_usd": 1745025.8,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 2.31,
+        "distinct_makers_t25": 9,
+        "bbo_makers": 4,
+        "t5_min_usd": 18956.8
+      },
+      {
+        "symbol": "OPENAI",
+        "market_id": 192,
+        "day_vol_usd": 1635988.8,
+        "maker_fee": "0.0000",
+        "taker_fee": "0.0000",
+        "spread_bps": 2.24,
+        "distinct_makers_t25": 19,
+        "bbo_makers": 4,
+        "t5_min_usd": 792.3
+      }
+    ]
+  }
+}

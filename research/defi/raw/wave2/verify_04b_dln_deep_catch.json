@@ -1,0 +1,862 @@
+{
+  "utc": "2026-12-09T11:50:36.330599+00:00",
+  "quote_decomposition": [
+    {
+      "label": "Arb:WETH->Opt:WETH",
+      "legs": {
+        "srcChainTokenIn": {
+          "symbol": "WETH",
+          "address": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+          "amount": "3450000000000000000",
+          "recommendedAmount": null,
+          "usd": 4981.300366508015,
+          "recommendedUsd": null
+        },
+        "srcChainTokenOut": {
+          "symbol": "USDC",
+          "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "amount": "4960849168",
+          "recommendedAmount": null,
+          "usd": 4960.849168,
+          "recommendedUsd": null
+        },
+        "dstChainTokenOut": {
+          "symbol": "WETH",
+          "address": "0x4200000000000000000000000000000000000006",
+          "amount": "3424462519011352093",
+          "recommendedAmount": "3424462519011352093",
+          "usd": 4940.684213219163,
+          "recommendedUsd": 4940.684213219163
+        }
+      },
+      "costsDetails": [
+        {
+          "chain": "42161",
+          "tokenIn": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+          "tokenOut": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "amountIn": "3450000000000000000",
+          "amountOut": "4975776497",
+          "type": "PreSwap"
+        },
+        {
+          "chain": "42161",
+          "tokenIn": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "tokenOut": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "amountIn": "4975776497",
+          "amountOut": "4960849168",
+          "type": "PreSwapEstimatedSlippage",
+          "payload": {
+            "feeAmount": "14927329",
+            "feeBps": "30",
+            "estimatedVolatilityBps": "13"
+          }
+        },
+        {
+          "chain": "42161",
+          "tokenIn": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "tokenOut": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "amountIn": "4960849168",
+          "amountOut": "4958864829",
+          "type": "DlnProtocolFee",
+          "payload": {
+            "feeAmount": "1984339",
+            "feeBps": "4",
+            "feeApproximateUsdValue": "1.984339"
+          }
+        },
+        {
+          "chain": "10",
+          "tokenIn": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+          "tokenOut": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+          "amountIn": "4958864829",
+          "amountOut": "4956881284",
+          "type": "TakerMargin",
+          "payload": {
+            "feeAmount": "1983545",
+            "feeBps": "4"
+          }
+        },
+        {
+          "chain": "10",
+          "tokenIn": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+          "tokenOut": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+          "amountIn": "4956881284",
+          "amountOut": "4956702628",
+          "type": "EstimatedOperatingExpenses",
+          "payload": {
+            "feeAmount": "178656"
+          }
+        },
+        {
+          "chain": "10",
+          "tokenIn": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+          "tokenOut": "0x4200000000000000000000000000000000000006",
+          "amountIn": "4956702628",
+          "amountOut": "3434766819469761377",
+          "type": "AfterSwap",
+          "payload": {
+            "amountOutBeforeCorrection": "3434766819469761377"
+          }
+        },
+        {
+          "chain": "10",
+          "tokenIn": "0x4200000000000000000000000000000000000006",
+          "tokenOut": "0x4200000000000000000000000000000000000006",
+          "amountIn": "3434766819469761377",
+          "amountOut": "3424462519011352093",
+          "type": "AfterSwapEstimatedSlippage",
+          "payload": {
+            "feeAmount": "10304300458409284",
+            "feeBps": "30",
+            "estimatedVolatilityBps": "0"
+          }
+        }
+      ]
+    },
+    {
+      "label": "Arb:USDC->Base:WETH",
+      "legs": {
+        "srcChainTokenIn": {
+          "symbol": "USDC",
+          "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "amount": "5000000000",
+          "recommendedAmount": null,
+          "usd": 5000,
+          "recommendedUsd": null
+        },
+        "dstChainTokenOut": {
+          "symbol": "WETH",
+          "address": "0x4200000000000000000000000000000000000006",
+          "amount": "3447325484257778262",
+          "recommendedAmount": "3447325484257778262",
+          "usd": 4980.812998798691,
+          "recommendedUsd": 4980.812998798691
+        }
+      },
+      "costsDetails": [
+        {
+          "chain": "42161",
+          "tokenIn": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "tokenOut": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "amountIn": "5000000000",
+          "amountOut": "4998000000",
+          "type": "DlnProtocolFee",
+          "payload": {
+            "feeAmount": "2000000",
+            "feeBps": "4",
+            "feeApproximateUsdValue": "2"
+          }
+        },
+        {
+          "chain": "8453",
+          "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "tokenOut": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "amountIn": "4998000000",
+          "amountOut": "4996000800",
+          "type": "TakerMargin",
+          "payload": {
+            "feeAmount": "1999200",
+            "feeBps": "4"
+          }
+        },
+        {
+          "chain": "8453",
+          "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "tokenOut": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "amountIn": "4996000800",
+          "amountOut": "4995800400",
+          "type": "EstimatedOperatingExpenses",
+          "payload": {
+            "feeAmount": "200400"
+          }
+        },
+        {
+          "chain": "8453",
+          "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "tokenOut": "0x4200000000000000000000000000000000000006",
+          "amountIn": "4995800400",
+          "amountOut": "3457698579997771576",
+          "type": "AfterSwap",
+          "payload": {
+            "amountOutBeforeCorrection": "3462573460784868526"
+          }
+        },
+        {
+          "chain": "8453",
+          "tokenIn": "0x4200000000000000000000000000000000000006",
+          "tokenOut": "0x4200000000000000000000000000000000000006",
+          "amountIn": "3457698579997771576",
+          "amountOut": "3447325484257778262",
+          "type": "AfterSwapEstimatedSlippage",
+          "payload": {
+            "feeAmount": "10373095739993314",
+            "feeBps": "30",
+            "estimatedVolatilityBps": "10"
+          }
+        }
+      ]
+    },
+    {
+      "label": "Base:USDC->HyperEVM:HYPE",
+      "legs": {
+        "srcChainTokenIn": {
+          "symbol": "USDC",
+          "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "amount": "5000000000",
+          "recommendedAmount": null,
+          "usd": 5000,
+          "recommendedUsd": null
+        },
+        "dstChainTokenOut": {
+          "symbol": "HYPE",
+          "address": "0x0000000000000000000000000000000000000000",
+          "amount": "81196299970978082603",
+          "recommendedAmount": "81196299970978082603",
+          "usd": 4980.635559691222,
+          "recommendedUsd": 4980.635559691222
+        }
+      },
+      "costsDetails": [
+        {
+          "chain": "8453",
+          "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "tokenOut": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "amountIn": "5000000000",
+          "amountOut": "4998000000",
+          "type": "DlnProtocolFee",
+          "payload": {
+            "feeAmount": "2000000",
+            "feeBps": "4",
+            "feeApproximateUsdValue": "2"
+          }
+        },
+        {
+          "chain": "100000022",
+          "tokenIn": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+          "tokenOut": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+          "amountIn": "4998000000",
+          "amountOut": "4996000800",
+          "type": "TakerMargin",
+          "payload": {
+            "feeAmount": "1999200",
+            "feeBps": "4"
+          }
+        },
+        {
+          "chain": "100000022",
+          "tokenIn": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+          "tokenOut": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+          "amountIn": "4996000800",
+          "amountOut": "4995622427",
+          "type": "EstimatedOperatingExpenses",
+          "payload": {
+            "feeAmount": "378373"
+          }
+        },
+        {
+          "chain": "100000022",
+          "tokenIn": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+          "tokenOut": "0x0000000000000000000000000000000000000000",
+          "amountIn": "4995622427",
+          "amountOut": "81440621836487545238",
+          "type": "AfterSwap",
+          "payload": {
+            "amountOutBeforeCorrection": "81504709265679133962"
+          }
+        },
+        {
+          "chain": "100000022",
+          "tokenIn": "0x0000000000000000000000000000000000000000",
+          "tokenOut": "0x0000000000000000000000000000000000000000",
+          "amountIn": "81440621836487545238",
+          "amountOut": "81196299970978082603",
+          "type": "AfterSwapEstimatedSlippage",
+          "payload": {
+            "feeAmount": "244321865509462635",
+            "feeBps": "30",
+            "estimatedVolatilityBps": "24"
+          }
+        }
+      ]
+    },
+    {
+      "label": "Poly:USDC->Avax:AVAX",
+      "legs": {
+        "srcChainTokenIn": {
+          "symbol": "USDC",
+          "address": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+          "amount": "5000000000",
+          "recommendedAmount": null,
+          "usd": 4999.897608347865,
+          "recommendedUsd": null
+        },
+        "dstChainTokenOut": {
+          "symbol": "AVAX",
+          "address": "0x0000000000000000000000000000000000000000",
+          "amount": "871708692871067362906",
+          "recommendedAmount": "871708692871067362906",
+          "usd": 4966.978085280376,
+          "recommendedUsd": 4966.978085280376
+        }
+      },
+      "costsDetails": [
+        {
+          "chain": "137",
+          "tokenIn": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+          "tokenOut": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+          "amountIn": "5000000000",
+          "amountOut": "4998000000",
+          "type": "DlnProtocolFee",
+          "payload": {
+            "feeAmount": "2000000",
+            "feeBps": "4",
+            "feeApproximateUsdValue": "1.9999590433391459"
+          }
+        },
+        {
+          "chain": "43114",
+          "tokenIn": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+          "tokenOut": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+          "amountIn": "4998000000",
+          "amountOut": "4996000800",
+          "type": "TakerMargin",
+          "payload": {
+            "feeAmount": "1999200",
+            "feeBps": "4"
+          }
+        },
+        {
+          "chain": "43114",
+          "tokenIn": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+          "tokenOut": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+          "amountIn": "4996000800",
+          "amountOut": "4995930791",
+          "type": "EstimatedOperatingExpenses",
+          "payload": {
+            "feeAmount": "70009"
+          }
+        },
+        {
+          "chain": "43114",
+          "tokenIn": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+          "tokenOut": "0x0000000000000000000000000000000000000000",
+          "amountIn": "4995930791",
+          "amountOut": "876089138563886796890",
+          "type": "AfterSwap",
+          "payload": {
+            "amountOutBeforeCorrection": "876089138563886796890"
+          }
+        },
+        {
+          "chain": "43114",
+          "tokenIn": "0x0000000000000000000000000000000000000000",
+          "tokenOut": "0x0000000000000000000000000000000000000000",
+          "amountIn": "876089138563886796890",
+          "amountOut": "871708692871067362906",
+          "type": "AfterSwapEstimatedSlippage",
+          "payload": {
+            "feeAmount": "4380445692819433984",
+            "feeBps": "50",
+            "estimatedVolatilityBps": "13"
+          }
+        }
+      ]
+    }
+  ],
+  "sample_order_raw": {
+    "orderId": {
+      "bytesValue": "0thGdfmAVAWCHnzEXe7ZvF86oA+OyhKT2RypSpITHYA=",
+      "bytesArrayValue": "[210,216,70,117,249,128,84,5,130,30,124,196,93,238,217,188,95,58,160,15,142,202,18,147,217,28,169,74,146,19,29,128]",
+      "stringValue": "0xd2d84675f9805405821e7cc45deed9bc5f3aa00f8eca1293d91ca94a92131d80"
+    },
+    "creationTimestamp": 1796816939,
+    "giveOfferWithMetadata": {
+      "chainId": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]",
+        "bigIntegerValue": 1,
+        "stringValue": "1"
+      },
+      "tokenAddress": {
+        "Base64Value": "oLhpkcYhizbB0Z1KLp6wzjYG60g=",
+        "bytesArrayValue": "[160,184,105,145,198,33,139,54,193,209,157,74,46,158,176,206,54,6,235,72]",
+        "stringValue": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+      },
+      "amount": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH4q0v8=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,126,42,210,255]",
+        "bigIntegerValue": 2116735743,
+        "stringValue": "2116735743"
+      },
+      "finalAmount": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH4q0v8=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,126,42,210,255]",
+        "bigIntegerValue": 2116735743,
+        "stringValue": "2116735743"
+      },
+      "metadata": {
+        "decimals": 6,
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "logoURI": "https://tokens.debridge.finance/Logo/1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48/big/token-logo.png"
+      },
+      "decimals": 6,
+      "name": "USD Coin",
+      "symbol": "USDC",
+      "logoURI": "https://tokens.debridge.finance/Logo/1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48/big/token-logo.png"
+    },
+    "takeOfferWithMetadata": {
+      "chainId": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABzb2w=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,115,111,108]",
+        "bigIntegerValue": 7565164,
+        "stringValue": "7565164"
+      },
+      "tokenAddress": {
+        "Base64Value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]",
+        "stringValue": "11111111111111111111111111111111"
+      },
+      "amount": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBQqRGE=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,20,42,68,97]",
+        "bigIntegerValue": 34698052705,
+        "stringValue": "34698052705"
+      },
+      "finalAmount": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBQqRGE=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,20,42,68,97]",
+        "bigIntegerValue": 34698052705,
+        "stringValue": "34698052705"
+      },
+      "metadata": {
+        "decimals": 9,
+        "name": "Solana",
+        "symbol": "SOL",
+        "logoURI": "https://tokens.debridge.finance/Logo/7565164/11111111111111111111111111111111/big/token-logo.svg"
+      },
+      "decimals": 9,
+      "name": "Solana",
+      "symbol": "SOL",
+      "logoURI": "https://tokens.debridge.finance/Logo/7565164/11111111111111111111111111111111/big/token-logo.svg"
+    },
+    "state": "Fulfilled",
+    "externalCallState": "NoExtCall",
+    "finalPercentFee": {
+      "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7Lk=",
+      "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,12,236,185]",
+      "bigIntegerValue": 847033,
+      "stringValue": "847033"
+    },
+    "fixFee": {
+      "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAONfqTGgAA=",
+      "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,141,126,164,198,128,0]",
+      "bigIntegerValue": 1000000000000000,
+      "stringValue": "1000000000000000"
+    },
+    "affiliateFee": {
+      "beneficiarySrc": {
+        "Base64Value": null,
+        "bytesArrayValue": "",
+        "stringValue": null
+      },
+      "amount": {
+        "bytesValue": null,
+        "bytesArrayValue": null,
+        "bigIntegerValue": null,
+        "stringValue": null
+      }
+    },
+    "unlockAuthorityDst": {
+      "Base64Value": "G93tN19XwndI8JzlK3puLcRvbATWHaR+VXR+T+1+eTE=",
+      "bytesArrayValue": "[27,221,237,55,95,87,194,119,72,240,156,229,43,122,110,45,196,111,108,4,214,29,164,126,85,116,126,79,237,126,121,49]",
+      "stringValue": "2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS"
+    },
+    "createEventTransactionHash": {
+      "stringValue": "0x1d659f100e615081010bebdc285f810cb49ed523c46ea1c18cba6be7f1847e26",
+      "bytesValue": "HWWfEA5hUIEBC+vcKF+BDLSe1SPEbqHBjLpr5/GEfiY=",
+      "bytesArrayValue": "[29,101,159,16,14,97,80,129,1,11,235,220,40,95,129,12,180,158,213,35,196,110,161,193,140,186,107,231,241,132,126,38]"
+    },
+    "preswapData": {
+      "chainId": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]",
+        "bigIntegerValue": 1,
+        "stringValue": "1"
+      },
+      "inTokenAddress": {
+        "Base64Value": "AAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]",
+        "stringValue": "0x0000000000000000000000000000000000000000"
+      },
+      "inAmount": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFJBkRifiu0E=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,20,144,100,70,39,226,187,65]",
+        "bigIntegerValue": 1481794529884552001,
+        "stringValue": "1481794529884552001"
+      },
+      "tokenInMetadata": {
+        "decimals": 18,
+        "name": "Ethereum",
+        "symbol": "ETH",
+        "logoURI": "https://tokens.debridge.finance/Logo/1/0x0000000000000000000000000000000000000000/big/token-logo.svg"
+      },
+      "tokenInLogoURI": "https://tokens.debridge.finance/Logo/1/0x0000000000000000000000000000000000000000/big/token-logo.svg",
+      "outTokenAddress": {
+        "Base64Value": "oLhpkcYhizbB0Z1KLp6wzjYG60g=",
+        "bytesArrayValue": "[160,184,105,145,198,33,139,54,193,209,157,74,46,158,176,206,54,6,235,72]",
+        "stringValue": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+      },
+      "outAmount": {
+        "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH9aO1s=",
+        "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,127,90,59,91]",
+        "bigIntegerValue": 2136619867,
+        "stringValue": "2136619867"
+      },
+      "tokenOutMetadata": {
+        "decimals": 6,
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "logoURI": "https://tokens.debridge.finance/Logo/1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48/big/token-logo.png"
+      },
+      "tokenOutLogoURI": "https://tokens.debridge.finance/Logo/1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48/big/token-logo.png"
+    },
+    "orderMetadata": {
+      "version": 1,
+      "creationProcessType": "SrcAmountSet",
+      "origin": "DeSwap",
+      "additionalTakerIncentiveBps": 0,
+      "operatingExpensesAmount": "389102279274457",
+      "recommendedTakeAmount": "34698052705",
+      "metadata": "0x0000000000000000000000000000000000000000",
+      "promotionType": "None",
+      "orderTradeType": "Market",
+      "partnerFeeBps": null,
+      "srcProtocolChainId": null,
+      "dstProtocolChainId": null
+    },
+    "tradeType": "CrossChain"
+  },
+  "all_100_symbol_pairs_top15": [
+    [
+      "USDC->SS",
+      20
+    ],
+    [
+      "USDC->USDC",
+      17
+    ],
+    [
+      "USDC->ETH",
+      10
+    ],
+    [
+      "USDC->USDT",
+      9
+    ],
+    [
+      "USDT->USDC",
+      5
+    ],
+    [
+      "USDC->SOL",
+      3
+    ],
+    [
+      "ETH->ETH",
+      3
+    ],
+    [
+      "USDG->CASH",
+      3
+    ],
+    [
+      "USDC->swordcat",
+      3
+    ],
+    [
+      "USDC->SI",
+      2
+    ],
+    [
+      "USDC->USDT0",
+      2
+    ],
+    [
+      "USDC->BNB",
+      2
+    ],
+    [
+      "USDC->BMT",
+      2
+    ],
+    [
+      "USDC->TRX",
+      2
+    ],
+    [
+      "USDT->USDT",
+      2
+    ]
+  ],
+  "evm_orders_count": 32,
+  "evm_symbol_pairs_top15": [
+    [
+      "1:USDC->8453:USDC (ext=False)",
+      2
+    ],
+    [
+      "56:USDC->137:USDT0 (ext=False)",
+      2
+    ],
+    [
+      "1:ETH->8453:ETH (ext=False)",
+      2
+    ],
+    [
+      "43114:USDC->56:BMT (ext=False)",
+      2
+    ],
+    [
+      "1:USDC->137:USDC (ext=False)",
+      2
+    ],
+    [
+      "100000022:USDC->8453:ETH (ext=False)",
+      2
+    ],
+    [
+      "1:USDC->42161:USDC (ext=False)",
+      2
+    ],
+    [
+      "1:USDC->4663:SS (ext=False)",
+      1
+    ],
+    [
+      "8453:USDC->56:STRN (ext=False)",
+      1
+    ],
+    [
+      "56:USDC->1:AAVE (ext=False)",
+      1
+    ],
+    [
+      "42161:USDC->1:ETH (ext=False)",
+      1
+    ],
+    [
+      "4663:USDG->8453:ETH (ext=False)",
+      1
+    ],
+    [
+      "100000022:USDC->42161:USDC (ext=False)",
+      1
+    ],
+    [
+      "137:USDC->56:USDC (ext=False)",
+      1
+    ],
+    [
+      "1:ETH->8453:THUG (ext=False)",
+      1
+    ]
+  ],
+  "evm_detailed_15": [
+    {
+      "oid": "0xd1a51bdd3e44117a",
+      "corridor": "137:USDC(3183.3463)->56:USDC(3165.868)",
+      "state": "ClaimedUnlock",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 54.91,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 8,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "0"
+    },
+    {
+      "oid": "0x5581b2b1b2550387",
+      "corridor": "56:USDC(10.5915)->8453:USDC(10.3873)",
+      "state": "ClaimedUnlock",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 192.85,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 2,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "0"
+    },
+    {
+      "oid": "0x2f4db02fa7c1ce35",
+      "corridor": "56:USDC(129776.9043)->42161:USD\u20ae0(129619.3065)",
+      "state": "ClaimedUnlock",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 12.14,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 4,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "5000000000000000"
+    },
+    {
+      "oid": "0xd8f687b9a7fa8d97",
+      "corridor": "56:USDC(24250.312)->137:USDT0(24226.442)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 3,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "0"
+    },
+    {
+      "oid": "0x4fffdecd5a482daa",
+      "corridor": "1:USDC(2995.1043)->42161:USDC(2993.7024)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 4.68,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 24,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "1000000000000000"
+    },
+    {
+      "oid": "0x58a5d7d953d90b61",
+      "corridor": "100000022:USDC(1703.5041)->8453:ETH(1.1706)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 9,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "50000000000000000"
+    },
+    {
+      "oid": "0xc2a59dab6647924a",
+      "corridor": "1:USDC(1498.8)->8453:USDC(1497.8057)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 6.63,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 19,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "0"
+    },
+    {
+      "oid": "0x1f596c33b3d041d6",
+      "corridor": "1:USDC(999.6)->42161:USDC(999.0033)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 5.97,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 29,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "1000000000000000"
+    },
+    {
+      "oid": "0x64416eb2343f70d7",
+      "corridor": "56:USDC(999.5989)->1:AAVE(11.1387)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 2,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "5000000000000000"
+    },
+    {
+      "oid": "0x1f8bfb57d91a7915",
+      "corridor": "100000022:USDC(937.7282)->8453:ETH(0.6454)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 5,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "50000000000000000"
+    },
+    {
+      "oid": "0x2471b3b782a97430",
+      "corridor": "1:USDC(927.2576)->8453:USDC(926.4977)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 8.2,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 24,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "0"
+    },
+    {
+      "oid": "0x669ee8e3979f73c1",
+      "corridor": "56:USDC(616.3443)->43114:JOE(35399.7051)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 2,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "5000000000000000"
+    },
+    {
+      "oid": "0xef2b233890c8569a",
+      "corridor": "100000022:USDC(429.6267)->42161:USDC(429.2741)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": 8.21,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 6,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "50000000000000000"
+    },
+    {
+      "oid": "0x97fa7ae1477b500d",
+      "corridor": "4663:USDG(410.3451)->8453:ETH(0.2822)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 7,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "1000000000000000"
+    },
+    {
+      "oid": "0xb81e0622f2cc59df",
+      "corridor": "43114:USDC(292.1805)->56:BMT(20653.7398)",
+      "state": "Fulfilled",
+      "ext_call": "NoExtCall",
+      "same_unit_margin_bps": null,
+      "allowedTakerDst": null,
+      "taker": null,
+      "fill_sec": 4,
+      "send_unlock_sec": null,
+      "claim_unlock_sec": null,
+      "fixFee_raw": "50000000000000000"
+    }
+  ]
+}

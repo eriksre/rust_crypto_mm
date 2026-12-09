@@ -1,0 +1,224 @@
+{
+  "checked_at_utc": "2026-12-09T11:27:02.630719+00:00",
+  "dln_latency_summary": {
+    "n": 20,
+    "min_s": 1,
+    "p25_s": 2,
+    "p50_s": 5,
+    "p75_s": 8,
+    "p95_s": 44,
+    "max_s": 44,
+    "unique_takers": 4,
+    "top_takers": [
+      [
+        "0x663dc15d3c1ac63ff12e45ab68fea3f0a883c251",
+        11
+      ],
+      [
+        "2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS",
+        5
+      ],
+      [
+        "TRsqznGXF7mSYhRxU49L3HY13QW1v9yBZa",
+        2
+      ],
+      [
+        "0x555ce236c0220695b68341bc48c68d52210cc35b",
+        2
+      ]
+    ],
+    "corridors": {
+      "56->7565164": {
+        "n": 3,
+        "unique_takers": 1,
+        "p50_lat_s": 3,
+        "stable_samples": [
+          [
+            199.69,
+            30.97
+          ],
+          [
+            10.55,
+            523.05
+          ]
+        ]
+      },
+      "42161->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 21,
+        "stable_samples": []
+      },
+      "4663->8453": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 7,
+        "stable_samples": []
+      },
+      "7565164->100000026": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": 6,
+        "stable_samples": []
+      },
+      "100000026->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 44,
+        "stable_samples": []
+      },
+      "100000022->8453": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 5,
+        "stable_samples": []
+      },
+      "100000019->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 21,
+        "stable_samples": []
+      },
+      "100000022->42161": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 6,
+        "stable_samples": [
+          [
+            429.63,
+            8.21
+          ]
+        ]
+      },
+      "4663->7565164": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": 5,
+        "stable_samples": []
+      },
+      "7565164->56": {
+        "n": 3,
+        "unique_takers": 1,
+        "p50_lat_s": 2,
+        "stable_samples": [
+          [
+            151.28,
+            58.3
+          ]
+        ]
+      },
+      "137->56": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 8,
+        "stable_samples": [
+          [
+            3183.35,
+            54.91
+          ]
+        ]
+      },
+      "7565164->4663": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": 2,
+        "stable_samples": []
+      },
+      "1->8453": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": 20,
+        "stable_samples": []
+      }
+    }
+  },
+  "uniswapx_recency_and_fillers": {
+    "Ethereum": {
+      "n": 50,
+      "newest_utc": "2026-12-09T11:25:02+00:00",
+      "oldest_utc": "2026-12-09T10:12:31+00:00",
+      "fillers_checked": 0,
+      "unique_fillers": 0,
+      "hhi": null,
+      "top_fillers": []
+    },
+    "Arbitrum": {
+      "n": 50,
+      "newest_utc": "2026-12-09T11:16:09+00:00",
+      "oldest_utc": "2026-12-09T04:56:19+00:00",
+      "fillers_checked": 0,
+      "unique_fillers": 0,
+      "hhi": null,
+      "top_fillers": []
+    },
+    "Base": {
+      "n": 50,
+      "newest_utc": "2026-12-09T11:24:39+00:00",
+      "oldest_utc": "2026-12-09T08:32:21+00:00",
+      "fillers_checked": 0,
+      "unique_fillers": 0,
+      "hhi": null,
+      "top_fillers": []
+    },
+    "Unichain": {
+      "n": 50,
+      "newest_utc": "2026-09-28T05:55:51+00:00",
+      "oldest_utc": "2025-12-15T05:07:30+00:00",
+      "fillers_checked": 25,
+      "unique_fillers": 10,
+      "hhi": 0.1744,
+      "top_fillers": [
+        [
+          "0x1d93a938203384d61da544310217e59e60a03eca",
+          7
+        ],
+        [
+          "0x8f761f127ae9daa245b4203c9cc2cc5285fe25a8",
+          6
+        ],
+        [
+          "0x32c21a717e5f731931288a9e8966cd104f0751d5",
+          3
+        ],
+        [
+          "0xb7ebadac72a3dda2f363db26b9cde03c539aeca3",
+          3
+        ],
+        [
+          "0xa17fbb0b5a251a7aca3bd7377e7ecc4f700a2c09",
+          1
+        ]
+      ]
+    },
+    "Polygon": {
+      "n": 50,
+      "newest_utc": "2023-10-16T19:15:52+00:00",
+      "oldest_utc": "2023-06-28T14:56:28+00:00",
+      "fillers_checked": 25,
+      "unique_fillers": 11,
+      "hhi": 0.1232,
+      "top_fillers": [
+        [
+          "0x99ed4eb1a2f9a43b47dcd1bf86a73bfcf170283e",
+          5
+        ],
+        [
+          "0x326b39ad29df260ce36defc3025ae444f2d19438",
+          4
+        ],
+        [
+          "0x8528fe29b65f566de5a24ef9112a953109112ed3",
+          4
+        ],
+        [
+          "0xe557206b5c3c98c547c222dfd189c27d079f8cc3",
+          2
+        ],
+        [
+          "0x9675e6d51b877ae8addbbfa28d2a97a56d876802",
+          2
+        ]
+      ]
+    }
+  }
+}

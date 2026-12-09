@@ -1,0 +1,502 @@
+{
+  "utc": "2026-12-09T11:51:47.318328+00:00",
+  "strusd_gov": {
+    "MAX_DAILY_LOSS_BPS()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}",
+    "LOSS_INTERVAL()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}",
+    "remainingDailyLoss()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}",
+    "defaultAdmin()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}",
+    "defaultAdminDelay()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}",
+    "vestingAmount()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}",
+    "getUnvestedAmount()": "err:{'code': 3, 'message': 'execution reverted', 'data': '0x'}"
+  },
+  "dln_unlock": {
+    "claimed_samples": [
+      {
+        "oid": "0x5d92f3ca2310cfcc",
+        "top_keys": [
+          "orderId",
+          "makerOrderNonce",
+          "makerSrc",
+          "giveOfferWithMetadata",
+          "receiverDst",
+          "takeOfferWithMetadata",
+          "actualFulfillAmount",
+          "givePatchAuthoritySrc",
+          "orderAuthorityAddressDst",
+          "allowedTakerDst",
+          "allowedCancelBeneficiarySrc",
+          "state",
+          "externalCallState",
+          "referralCode",
+          "percentFee",
+          "finalPercentFee",
+          "fixFee",
+          "unlockBeneficiarySrc",
+          "cancelBeneficiarySrc",
+          "taker",
+          "unlockAuthorityDst",
+          "affiliateFee",
+          "createdSrcEventMetadata",
+          "fulfilledDstEventMetadata",
+          "sentUnlockDstEventInfo",
+          "claimedUnlockSrcEventInfo",
+          "orderCancelledDstEventMetadata",
+          "sentOrderCancelDstEventInfo",
+          "claimedOrderCancelSrcEventInfo",
+          "preswapData",
+          "externalCallData",
+          "orderMetadata"
+        ],
+        "ts_fields": {
+          "createdSrcEventMetadata": {
+            "blockTimeStamp": 1796816697,
+            "transactionHash": {
+              "stringValue": "2nsTMQhNBtX2sBSyLAhxHSD5qMtbibJGZm4562tMQ1chYKfvR9oxTpGffL6QEiygNFtLeB3sc6PKT4H5rGniejwj",
+              "bytesValue": "WZLOWKBJW7YmpmT0XMv8vgshL1x9StdOAY0rnJftg/rka2Y1VMq30jpVTStlZGSPN8Woy1e55+/xXkg8W+ghBg==",
+              "bytesArrayValue": "[89,146,206,88,160,73,91,182,38,166,100,244,92,203,252,190,11,33,47,92,125,74,215,78,1,141,43,156,151,237,131,250,228,107,102,53,84,202,183,210,58,85,77,43,101,100,100,143,55,197,168,203,87,185,231,239,241,94,72,60,91,232,33,6]"
+            }
+          },
+          "fulfilledDstEventMetadata": {
+            "blockTimeStamp": 1796816699,
+            "transactionHash": {
+              "stringValue": "0x416c80fd34075db0443d95253db4c0b68247a5fd3f4586c67378a8df3efac5e8",
+              "bytesValue": "QWyA/TQHXbBEPZUlPbTAtoJHpf0/RYbGc3io3z76xeg=",
+              "bytesArrayValue": "[65,108,128,253,52,7,93,176,68,61,149,37,61,180,192,182,130,71,165,253,63,69,134,198,115,120,168,223,62,250,197,232]"
+            }
+          }
+        },
+        "finalPercentFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY4=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,142]",
+          "bigIntegerValue": 398,
+          "stringValue": "398"
+        },
+        "fixFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADk4cA=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,228,225,192]",
+          "bigIntegerValue": 15000000,
+          "stringValue": "15000000"
+        }
+      },
+      {
+        "oid": "0xf9a85873232e0d0b",
+        "top_keys": [
+          "orderId",
+          "makerOrderNonce",
+          "makerSrc",
+          "giveOfferWithMetadata",
+          "receiverDst",
+          "takeOfferWithMetadata",
+          "actualFulfillAmount",
+          "givePatchAuthoritySrc",
+          "orderAuthorityAddressDst",
+          "allowedTakerDst",
+          "allowedCancelBeneficiarySrc",
+          "state",
+          "externalCallState",
+          "referralCode",
+          "percentFee",
+          "finalPercentFee",
+          "fixFee",
+          "unlockBeneficiarySrc",
+          "cancelBeneficiarySrc",
+          "taker",
+          "unlockAuthorityDst",
+          "affiliateFee",
+          "createdSrcEventMetadata",
+          "fulfilledDstEventMetadata",
+          "sentUnlockDstEventInfo",
+          "claimedUnlockSrcEventInfo",
+          "orderCancelledDstEventMetadata",
+          "sentOrderCancelDstEventInfo",
+          "claimedOrderCancelSrcEventInfo",
+          "preswapData",
+          "externalCallData",
+          "orderMetadata"
+        ],
+        "ts_fields": {
+          "createdSrcEventMetadata": {
+            "blockTimeStamp": 1796816566,
+            "transactionHash": {
+              "stringValue": "R7pudEAcyBNUU95CtvdikCZhXZaKcvwVnfQx1nNr3SDPjZhLWexqVcUur3g5UNocbLDn5awB7PZxgphHakcgGiv",
+              "bytesValue": "FMxVhKXEczDMLV+8NWxj6rSIEBniy9ZJMXKoFsIBjR0UNW0KHL4t1PsmHxT2gTuaCefkorkqu/RWNLSbRn+OAw==",
+              "bytesArrayValue": "[20,204,85,132,165,196,115,48,204,45,95,188,53,108,99,234,180,136,16,25,226,203,214,73,49,114,168,22,194,1,141,29,20,53,109,10,28,190,45,212,251,38,31,20,246,129,59,154,9,231,228,162,185,42,187,244,86,52,180,155,70,127,142,3]"
+            }
+          },
+          "fulfilledDstEventMetadata": {
+            "blockTimeStamp": 1796816567,
+            "transactionHash": {
+              "stringValue": "0x29beff4194c81e51796a398cfa0dcf9a1a8a6e7b7539a064cf5c8562726f7065",
+              "bytesValue": "Kb7/QZTIHlF5ajmM+g3PmhqKbnt1OaBkz1yFYnJvcGU=",
+              "bytesArrayValue": "[41,190,255,65,148,200,30,81,121,106,57,140,250,13,207,154,26,138,110,123,117,57,160,100,207,92,133,98,114,111,112,101]"
+            }
+          }
+        },
+        "finalPercentFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNI=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,210]",
+          "bigIntegerValue": 2258,
+          "stringValue": "2258"
+        },
+        "fixFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADk4cA=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,228,225,192]",
+          "bigIntegerValue": 15000000,
+          "stringValue": "15000000"
+        }
+      },
+      {
+        "oid": "0xe8043df1af51da8a",
+        "top_keys": [
+          "orderId",
+          "makerOrderNonce",
+          "makerSrc",
+          "giveOfferWithMetadata",
+          "receiverDst",
+          "takeOfferWithMetadata",
+          "actualFulfillAmount",
+          "givePatchAuthoritySrc",
+          "orderAuthorityAddressDst",
+          "allowedTakerDst",
+          "allowedCancelBeneficiarySrc",
+          "state",
+          "externalCallState",
+          "referralCode",
+          "percentFee",
+          "finalPercentFee",
+          "fixFee",
+          "unlockBeneficiarySrc",
+          "cancelBeneficiarySrc",
+          "taker",
+          "unlockAuthorityDst",
+          "affiliateFee",
+          "createdSrcEventMetadata",
+          "fulfilledDstEventMetadata",
+          "sentUnlockDstEventInfo",
+          "claimedUnlockSrcEventInfo",
+          "orderCancelledDstEventMetadata",
+          "sentOrderCancelDstEventInfo",
+          "claimedOrderCancelSrcEventInfo",
+          "preswapData",
+          "externalCallData",
+          "orderMetadata"
+        ],
+        "ts_fields": {
+          "createdSrcEventMetadata": {
+            "blockTimeStamp": 1796816554,
+            "transactionHash": {
+              "stringValue": "EQothrLEreT63FPqGBeZiercPqDw4KtuoDnZTjLUzkCopz7sPhRYuh4bCmvrb86Etq23gyHB2PmwQjkkwVdf49R",
+              "bytesValue": "C5CQEbd2CIsLbdcZSaBALurXTaDl78JnmSEpjeZVBRTaofvjsvfkwA0GY0nmXm+cAC03QNqV8jDNLx9Y6OUvBA==",
+              "bytesArrayValue": "[11,144,144,17,183,118,8,139,11,109,215,25,73,160,64,46,234,215,77,160,229,239,194,103,153,33,41,141,230,85,5,20,218,161,251,227,178,247,228,192,13,6,99,73,230,94,111,156,0,45,55,64,218,149,242,48,205,47,31,88,232,229,47,4]"
+            }
+          },
+          "fulfilledDstEventMetadata": {
+            "blockTimeStamp": 1796816558,
+            "transactionHash": {
+              "stringValue": "0x8bcf37214318fbe5c8b5df8851fe4753063ff3415aff2159d9dd60d31edbefc2",
+              "bytesValue": "i883IUMY++XItd+IUf5HUwY/80Fa/yFZ2d1g0x7b78I=",
+              "bytesArrayValue": "[139,207,55,33,67,24,251,229,200,181,223,136,81,254,71,83,6,63,243,65,90,255,33,89,217,221,96,211,30,219,239,194]"
+            }
+          }
+        },
+        "finalPercentFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJ/Q=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,39,244]",
+          "bigIntegerValue": 10228,
+          "stringValue": "10228"
+        },
+        "fixFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADk4cA=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,228,225,192]",
+          "bigIntegerValue": 15000000,
+          "stringValue": "15000000"
+        }
+      },
+      {
+        "oid": "0xa1955f906a741589",
+        "top_keys": [
+          "orderId",
+          "makerOrderNonce",
+          "makerSrc",
+          "giveOfferWithMetadata",
+          "receiverDst",
+          "takeOfferWithMetadata",
+          "actualFulfillAmount",
+          "givePatchAuthoritySrc",
+          "orderAuthorityAddressDst",
+          "allowedTakerDst",
+          "allowedCancelBeneficiarySrc",
+          "state",
+          "externalCallState",
+          "referralCode",
+          "percentFee",
+          "finalPercentFee",
+          "fixFee",
+          "unlockBeneficiarySrc",
+          "cancelBeneficiarySrc",
+          "taker",
+          "unlockAuthorityDst",
+          "affiliateFee",
+          "createdSrcEventMetadata",
+          "fulfilledDstEventMetadata",
+          "sentUnlockDstEventInfo",
+          "claimedUnlockSrcEventInfo",
+          "orderCancelledDstEventMetadata",
+          "sentOrderCancelDstEventInfo",
+          "claimedOrderCancelSrcEventInfo",
+          "preswapData",
+          "externalCallData",
+          "orderMetadata"
+        ],
+        "ts_fields": {
+          "createdSrcEventMetadata": {
+            "blockTimeStamp": 1796816493,
+            "transactionHash": {
+              "stringValue": "4U6zj6CKruub56UqHxRb41vp1aDvETSKCLY5y3LDtiHQy8JGHiNE2fjJPCQdqe697B1Gn5ECRF5eJXdBPp3LuRUw",
+              "bytesValue": "rWyFWl+14Tj3Z7T2Q6SHC/PvRYu4gy2VvjwlvNQndo9Ds0+4ip3rSEBjeeZYdKno5a+U9C6aHM75wJNxsNGkBA==",
+              "bytesArrayValue": "[173,108,133,90,95,181,225,56,247,103,180,246,67,164,135,11,243,239,69,139,184,131,45,149,190,60,37,188,212,39,118,143,67,179,79,184,138,157,235,72,64,99,121,230,88,116,169,232,229,175,148,244,46,154,28,206,249,192,147,113,176,209,164,4]"
+            }
+          },
+          "fulfilledDstEventMetadata": {
+            "blockTimeStamp": 1796816495,
+            "transactionHash": {
+              "stringValue": "0xd967a33bf7e4ae354c0ec987f6317d65242daee103c70465ae35865a41fe1dbc",
+              "bytesValue": "2WejO/fkrjVMDsmH9jF9ZSQtruEDxwRlrjWGWkH+Hbw=",
+              "bytesArrayValue": "[217,103,163,59,247,228,174,53,76,14,201,135,246,49,125,101,36,45,174,225,3,199,4,101,174,53,134,90,65,254,29,188]"
+            }
+          }
+        },
+        "finalPercentFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlg=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,88]",
+          "bigIntegerValue": 600,
+          "stringValue": "600"
+        },
+        "fixFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADk4cA=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,228,225,192]",
+          "bigIntegerValue": 15000000,
+          "stringValue": "15000000"
+        }
+      },
+      {
+        "oid": "0xdf31d032fd22e4b9",
+        "top_keys": [
+          "orderId",
+          "makerOrderNonce",
+          "makerSrc",
+          "giveOfferWithMetadata",
+          "receiverDst",
+          "takeOfferWithMetadata",
+          "actualFulfillAmount",
+          "givePatchAuthoritySrc",
+          "orderAuthorityAddressDst",
+          "allowedTakerDst",
+          "allowedCancelBeneficiarySrc",
+          "state",
+          "externalCallState",
+          "referralCode",
+          "percentFee",
+          "finalPercentFee",
+          "fixFee",
+          "unlockBeneficiarySrc",
+          "cancelBeneficiarySrc",
+          "taker",
+          "unlockAuthorityDst",
+          "affiliateFee",
+          "createdSrcEventMetadata",
+          "fulfilledDstEventMetadata",
+          "sentUnlockDstEventInfo",
+          "claimedUnlockSrcEventInfo",
+          "orderCancelledDstEventMetadata",
+          "sentOrderCancelDstEventInfo",
+          "claimedOrderCancelSrcEventInfo",
+          "preswapData",
+          "externalCallData",
+          "orderMetadata"
+        ],
+        "ts_fields": {
+          "createdSrcEventMetadata": {
+            "blockTimeStamp": 1796816120,
+            "transactionHash": {
+              "stringValue": "5Ntm5GnyHksGVvhLpQ6AqiP7HHm89xyS37Edp3EoxP6Q3QohNMT3vQVr8MSUQNVHLrqgK91VSUWykCPW8zMMYxcA",
+              "bytesValue": "2vJ6Sytia/XADxHQ06efFGSR3pZ5gTaJNwp5gQt9JH3RGTq006bOvpJyIbRc3L/qcCDIaU2JmG+GrfpCNcBmCw==",
+              "bytesArrayValue": "[218,242,122,75,43,98,107,245,192,15,17,208,211,167,159,20,100,145,222,150,121,129,54,137,55,10,121,129,11,125,36,125,209,25,58,180,211,166,206,190,146,114,33,180,92,220,191,234,112,32,200,105,77,137,152,111,134,173,250,66,53,192,102,11]"
+            }
+          },
+          "fulfilledDstEventMetadata": {
+            "blockTimeStamp": 1796816123,
+            "transactionHash": {
+              "stringValue": "0xffb3774227a11c30026cdc7cfbcca5230920e6ce327efa0035481d1577b22101",
+              "bytesValue": "/7N3QiehHDACbNx8+8ylIwkg5s4yfvoANUgdFXeyIQE=",
+              "bytesArrayValue": "[255,179,119,66,39,161,28,48,2,108,220,124,251,204,165,35,9,32,230,206,50,126,250,0,53,72,29,21,119,178,33,1]"
+            }
+          }
+        },
+        "finalPercentFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJvI=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,38,242]",
+          "bigIntegerValue": 9970,
+          "stringValue": "9970"
+        },
+        "fixFee": {
+          "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADk4cA=",
+          "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,228,225,192]",
+          "bigIntegerValue": 15000000,
+          "stringValue": "15000000"
+        }
+      }
+    ],
+    "gate_fees": {
+      "arbitrum": {
+        "error": "{'code': 3, 'message': 'execution reverted', 'data': '0x'}"
+      },
+      "base": {
+        "error": "{'code': 3, 'message': 'execution reverted'}"
+      },
+      "bsc": {
+        "error": "{'code': 3, 'message': 'execution reverted'}"
+      },
+      "polygon": {
+        "error": "{'code': 3, 'message': 'execution reverted', 'data': '0x'}"
+      },
+      "hyperevm": {
+        "error": "{'code': 3, 'message': 'execution reverted'}"
+      }
+    }
+  },
+  "morpho_addresses_err": "HTTP Error 400: Bad Request",
+  "hip3_dex_fee_scales": [
+    {
+      "name": "xyz",
+      "deployerFeeScale": null,
+      "lastDeployerFeeScaleChangeTime": null,
+      "collateralToken": null
+    },
+    {
+      "name": "para",
+      "deployerFeeScale": null,
+      "lastDeployerFeeScaleChangeTime": null,
+      "collateralToken": null
+    },
+    {
+      "name": "mkts",
+      "deployerFeeScale": null,
+      "lastDeployerFeeScaleChangeTime": null,
+      "collateralToken": null
+    },
+    {
+      "name": "io",
+      "deployerFeeScale": null,
+      "lastDeployerFeeScaleChangeTime": null,
+      "collateralToken": null
+    }
+  ],
+  "flare_sq1_summary": [
+    {
+      "pair_tokens": [
+        "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+        "0xe7cd86e13ac4309349f30b3435a9d337750fc82d"
+      ],
+      "low_pool": {
+        "address": "0x927485d88a66253c63af9163dca5f21c25a57393",
+        "name": "FXRP / USD\u20ae0 0.05%",
+        "dex": "sparkdex-v4",
+        "base": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+        "quote": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+        "liq_usd": 1219828.25,
+        "vol_24h": 533034.47,
+        "gt_base_price_usd": 0.797320227727508,
+        "onchain_p10": 0.7960625347915986,
+        "fee_bps": 10.0,
+        "liq_L": 2985837228135
+      },
+      "high_pool": {
+        "address": "0x3d6efe2e110f13ea22231be6b01b428b38cafc92",
+        "name": "FXRP / USD\u20ae0",
+        "dex": "blazeswap-flare",
+        "base": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+        "quote": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+        "liq_usd": 57275.87,
+        "vol_24h": 1827.55,
+        "gt_base_price_usd": 0.797103988881418,
+        "onchain_p10": 0.7978609677106465,
+        "fee_bps": 30.0,
+        "liq_L": null
+      },
+      "onchain_spread_bps": 22.59,
+      "total_fee_bps": 40.0,
+      "net_spread_bps": -17.41
+    },
+    {
+      "pair_tokens": [
+        "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+        "0xe7cd86e13ac4309349f30b3435a9d337750fc82d"
+      ],
+      "low_pool": {
+        "address": "0x19228319d394d871e78e428286418c5df3b9d857",
+        "name": "USD\u20ae0 / WFLR 0.05%",
+        "dex": "sparkdex-v4",
+        "base": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+        "quote": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+        "liq_usd": 947753.08,
+        "vol_24h": 464461.18,
+        "gt_base_price_usd": 1.00050970933593,
+        "onchain_p10": 0.004024157252656126,
+        "fee_bps": 10.0,
+        "liq_L": 35702704709023610518
+      },
+      "high_pool": {
+        "address": "0x3c2a7b76795e58829faaa034486d417dd0155162",
+        "name": "USD\u20ae0 / WFLR 0.3%",
+        "dex": "enosys-v3-flare",
+        "base": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+        "quote": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+        "liq_usd": 297068.25,
+        "vol_24h": 106711.36,
+        "gt_base_price_usd": 1.00117564862432,
+        "onchain_p10": 0.004029841824142338,
+        "fee_bps": 30.0,
+        "liq_L": 42581767919244033009
+      },
+      "onchain_spread_bps": 14.13,
+      "total_fee_bps": 40.0,
+      "net_spread_bps": -25.87
+    },
+    {
+      "pair_tokens": [
+        "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+        "0xad552a648c74d49e10027ab8a618a3ad4901c5be"
+      ],
+      "low_pool": {
+        "address": "0xb4cb11a84cfbd8f6336dc9417ac45c1f8e5b59e7",
+        "name": "FXRP / WFLR 0.3%",
+        "dex": "enosys-v3-flare",
+        "base": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+        "quote": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+        "liq_usd": 557486.2,
+        "vol_24h": 77148.94,
+        "gt_base_price_usd": 0.801487456087484,
+        "onchain_p10": 0.0050467686849397396,
+        "fee_bps": 30.0,
+        "liq_L": 104175598496923439212
+      },
+      "high_pool": {
+        "address": "0x9f6c46f190351275e47d7ad8d3f2c9487569211e",
+        "name": "FXRP / WFLR 0.05%",
+        "dex": "sparkdex-v4",
+        "base": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+        "quote": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+        "liq_usd": 722009.39,
+        "vol_24h": 442927.61,
+        "gt_base_price_usd": 0.796562499304484,
+        "onchain_p10": 0.005054658626755854,
+        "fee_bps": 1.54,
+        "liq_L": 52259257252157504505
+      },
+      "onchain_spread_bps": 15.63,
+      "total_fee_bps": 31.54,
+      "net_spread_bps": -15.91
+    }
+  ]
+}

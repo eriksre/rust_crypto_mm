@@ -1,0 +1,2120 @@
+{
+  "fetched_at_utc": "2026-12-09T11:19:54.655945+00:00",
+  "chains": {
+    "polygon": {
+      "network": "polygon",
+      "rpc_used": "https://polygon-bor-rpc.publicnode.com",
+      "onchain_scan": {
+        "head_block": 98739701,
+        "from_block": 98723706,
+        "span_hours": 6.665,
+        "n_settlements": 89,
+        "settlements_per_hour": 13.35,
+        "unique_winning_solvers": 10,
+        "winner_hhi": 0.24,
+        "top_5_winners": [
+          [
+            "0x1abdbc2349720818d5dca0a2bb569948e25b23c3",
+            38
+          ],
+          [
+            "0xbee162fa5ae892be74f3f3e01c23da89adbccccc",
+            16
+          ],
+          [
+            "0xe25e4203bb3c4881214f791d0659cd4d6a6b897a",
+            8
+          ],
+          [
+            "0x9da8b48441583a2b93e2ef8213aad0ec0b392c69",
+            8
+          ],
+          [
+            "0x8518181b9e31c139542bda727ae147d7ae67f2d4",
+            6
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 34,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 5,
+        "solvers_per_auction_mean": 4.62,
+        "solvers_per_auction_max": 8,
+        "pct_monopoly_1_solver": 17.6,
+        "pct_le_2_solvers": 20.6,
+        "pct_le_3_solvers": 26.5,
+        "pct_zero_reference_score": 20.6,
+        "unique_bidding_solvers": 8,
+        "top_5_bidders": [
+          [
+            "0xbee162fa5ae892be74f3f3e01c23da89adbccccc",
+            40
+          ],
+          [
+            "0x1abdbc2349720818d5dca0a2bb569948e25b23c3",
+            25
+          ],
+          [
+            "0x58c53d90658b8319bad56e30e2492615254257cb",
+            23
+          ],
+          [
+            "0xe25e4203bb3c4881214f791d0659cd4d6a6b897a",
+            23
+          ],
+          [
+            "0x8518181b9e31c139542bda727ae147d7ae67f2d4",
+            17
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 4.849,
+        "rank1_vs_rank2_score_gap_pct_p90": 30.613,
+        "median_open_orderbook_size": 716,
+        "mean_cleared_orders_per_auction": 1.12
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "expired": 30,
+          "fulfilled": 5
+        },
+        "class_status_counts": {
+          "limit:expired": 30,
+          "limit:fulfilled": 5
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 75.77,
+        "user_surplus_vs_limit_bps_p90": 527.81,
+        "executed_fee_bps_p50": 15.42,
+        "executed_fee_bps_p90": 131.02,
+        "sample_trades": [
+          {
+            "uid": "0x0fde3886397cc7fe",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 101.58,
+            "fee_bps": 86.34,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x11e4945ef61b0d85",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+            "buyToken": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+            "surplus_bps": 101.1,
+            "fee_bps": 7.39,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x26d890ffd38412ad",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xeb51d9a39ad5eef215dc0bf39a8821ff804a0f01",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 528.6,
+            "fee_bps": 0.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xa9521af38189bc69",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+            "buyToken": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+            "surplus_bps": 101.08,
+            "fee_bps": 6.88,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x69f93aa67690b298",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x229b1b6c23ff8953d663c4cbb519717e323a0a84",
+            "buyToken": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+            "surplus_bps": 185.41,
+            "fee_bps": 171.08,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x3c80863fd501676e",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+            "buyToken": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+            "surplus_bps": 65.43,
+            "fee_bps": 3.9,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x1ceb9c60bd960ac8",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x6ab707aca953edaefbc4fd23ba73294241490620",
+            "buyToken": "0x078f358208685046a11c85e8ad32895ded33a249",
+            "surplus_bps": 72.52,
+            "fee_bps": 28.95,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x5aee8745a15ff40c",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+            "buyToken": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+            "surplus_bps": 1.47,
+            "fee_bps": 13.17,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x88316fefb7e63df2",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+            "buyToken": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+            "surplus_bps": 75.77,
+            "fee_bps": 2.27,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xc0d5e07d7aff7998",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+            "buyToken": "0x7ceb23fd6bc0add59e62ac25578270cff1b9f619",
+            "surplus_bps": 37.11,
+            "fee_bps": 21.07,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 13.5
+    },
+    "arbitrum_one": {
+      "network": "arbitrum_one",
+      "rpc_used": "https://arb1.arbitrum.io/rpc",
+      "onchain_scan": {
+        "head_block": 531706184,
+        "from_block": 531666185,
+        "span_hours": 3.079,
+        "n_settlements": 164,
+        "settlements_per_hour": 53.26,
+        "unique_winning_solvers": 16,
+        "winner_hhi": 0.1849,
+        "top_5_winners": [
+          [
+            "0x4cdba844ceb949567ea18b9ef185515fa626c69d",
+            48
+          ],
+          [
+            "0x9da8b48441583a2b93e2ef8213aad0ec0b392c69",
+            44
+          ],
+          [
+            "0xc9a8f83f653ffa849f98db9334e71d93cc764fb2",
+            19
+          ],
+          [
+            "0x9a0b8755c887e02c272afe89b083d54a20abff74",
+            11
+          ],
+          [
+            "0xbee162fa5ae892be74f3f3e01c23da89adbccccc",
+            11
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 34,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 10,
+        "solvers_per_auction_mean": 9.85,
+        "solvers_per_auction_max": 21,
+        "pct_monopoly_1_solver": 14.7,
+        "pct_le_2_solvers": 17.6,
+        "pct_le_3_solvers": 17.6,
+        "pct_zero_reference_score": 14.7,
+        "unique_bidding_solvers": 17,
+        "top_5_bidders": [
+          [
+            "0xdd5aecdd8ba8498706e2583f6e2ff90e08e1c01b",
+            62
+          ],
+          [
+            "0x5c3593481cba011737e36ded62f1797c9f6afce1",
+            34
+          ],
+          [
+            "0x09498cf3414616c1d58979fce65438473c998c47",
+            29
+          ],
+          [
+            "0x9a0b8755c887e02c272afe89b083d54a20abff74",
+            27
+          ],
+          [
+            "0xba36cefb45d1cdd2ae30a899c432c5081e095ff8",
+            25
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 0.459,
+        "rank1_vs_rank2_score_gap_pct_p90": 19.844,
+        "median_open_orderbook_size": 1320,
+        "mean_cleared_orders_per_auction": 1.24
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "fulfilled": 5,
+          "expired": 30
+        },
+        "class_status_counts": {
+          "limit:fulfilled": 5,
+          "limit:expired": 30
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 66.7,
+        "user_surplus_vs_limit_bps_p90": 527.69,
+        "executed_fee_bps_p50": 4.12,
+        "executed_fee_bps_p90": 29.05,
+        "sample_trades": [
+          {
+            "uid": "0x866a403993411dc3",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "buyToken": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+            "surplus_bps": 50.25,
+            "fee_bps": 0.02,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x38a3dee4d8238774",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 50.25,
+            "fee_bps": 0.02,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xf27cd6cbd76f2a86",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x724dc807b04555b71ed48a6896b6f41593b8c637",
+            "buyToken": "0xe50fa9b3c56ffb159cb0fca61f5c9d750e8128c8",
+            "surplus_bps": 71.17,
+            "fee_bps": 26.99,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xc63ec443b4b1a00e",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "buyToken": "0x092baadb7def4c3981454dd9c0a0d7ff07bcfc86",
+            "surplus_bps": 16083.58,
+            "fee_bps": 4.66,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x06fe87f7b6fbf349",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "buyToken": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+            "surplus_bps": 50.25,
+            "fee_bps": 0.09,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x73b1724716191386",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "buyToken": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+            "surplus_bps": 50.25,
+            "fee_bps": 0.03,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x366773d73a9282de",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "buyToken": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "surplus_bps": 527.69,
+            "fee_bps": 3.31,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x04a88dfbf91048c8",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "buyToken": "0x004b506865409877c9fa29bfb1eba929984b9bbc",
+            "surplus_bps": 2.0,
+            "fee_bps": 0.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x6c4a425a67223cbe",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "buyToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "surplus_bps": 6473.9,
+            "fee_bps": 17.18,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xa2c2e96ef07810ff",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "buyToken": "0x5979d7b546e38e414f7e9822514be443a4800529",
+            "surplus_bps": 4010.05,
+            "fee_bps": 7.5,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 13.9
+    },
+    "bnb": {
+      "network": "bnb",
+      "rpc_used": "https://bsc-rpc.publicnode.com",
+      "onchain_scan": {
+        "head_block": 138329168,
+        "from_block": 138319169,
+        "span_hours": 1.251,
+        "n_settlements": 463,
+        "settlements_per_hour": 370.24,
+        "unique_winning_solvers": 17,
+        "winner_hhi": 0.1597,
+        "top_5_winners": [
+          [
+            "0x6e43ab35c1909bbf74bfe657fd0b019459680c36",
+            124
+          ],
+          [
+            "0x5920fe8e1e7f0014f217d0ed3920a403659f73cd",
+            103
+          ],
+          [
+            "0x993118b07f47fae57379827ddb515ae3337893e4",
+            52
+          ],
+          [
+            "0xf8ee61761106777b5b219ca9156d4ba58c9a7bb4",
+            48
+          ],
+          [
+            "0x5c3593481cba011737e36ded62f1797c9f6afce1",
+            38
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 35,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 10,
+        "solvers_per_auction_mean": 10.54,
+        "solvers_per_auction_max": 25,
+        "pct_monopoly_1_solver": 8.6,
+        "pct_le_2_solvers": 14.3,
+        "pct_le_3_solvers": 17.1,
+        "pct_zero_reference_score": 8.6,
+        "unique_bidding_solvers": 18,
+        "top_5_bidders": [
+          [
+            "0x4914895fe025d44b2fafbe65f7d988c6ef0c1378",
+            75
+          ],
+          [
+            "0x6e43ab35c1909bbf74bfe657fd0b019459680c36",
+            33
+          ],
+          [
+            "0x5c3593481cba011737e36ded62f1797c9f6afce1",
+            31
+          ],
+          [
+            "0x943c94cd0374cb2ba3c88bab1bdc8393745c5fe9",
+            30
+          ],
+          [
+            "0x5af0b24913490c0cc15fd08bb82b3cb2f3acab8e",
+            28
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 4.794,
+        "rank1_vs_rank2_score_gap_pct_p90": 39.454,
+        "median_open_orderbook_size": 2293,
+        "mean_cleared_orders_per_auction": 1.31
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "open": 7,
+          "expired": 16,
+          "fulfilled": 12
+        },
+        "class_status_counts": {
+          "limit:open": 7,
+          "limit:expired": 16,
+          "limit:fulfilled": 12
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 101.02,
+        "user_surplus_vs_limit_bps_p90": 234.28,
+        "executed_fee_bps_p50": 74.55,
+        "executed_fee_bps_p90": 147.43,
+        "sample_trades": [
+          {
+            "uid": "0x02232458d1169554",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xd955c9ba56fb1ab30e34766e252a97ccce3d31a6",
+            "buyToken": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+            "surplus_bps": 101.49,
+            "fee_bps": 147.43,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xfb7f8bc7fa62fd3e",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x55d398326f99059ff775485246999027b3197955",
+            "buyToken": "0x791055a7d52aa392eae8de04250497f33807e46a",
+            "surplus_bps": 100.45,
+            "fee_bps": 72.97,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xe1e781864db1c766",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+            "buyToken": "0x55d398326f99059ff775485246999027b3197955",
+            "surplus_bps": 205.31,
+            "fee_bps": 72.7,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x19d022a54591afbb",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x55d398326f99059ff775485246999027b3197955",
+            "buyToken": "0xce24439f2d9c6a2289f741120fe202248b666666",
+            "surplus_bps": 101.44,
+            "fee_bps": 41.69,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xf511113de37b9fd1",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+            "buyToken": "0x55d398326f99059ff775485246999027b3197955",
+            "surplus_bps": 0.01,
+            "fee_bps": 0.26,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xa4ddf9af65418b49",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x55d398326f99059ff775485246999027b3197955",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 780.56,
+            "fee_bps": 169.3,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x1bb0e1becb3a1a87",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x55d398326f99059ff775485246999027b3197955",
+            "buyToken": "0xce24439f2d9c6a2289f741120fe202248b666666",
+            "surplus_bps": 100.9,
+            "fee_bps": 3.16,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xd2b8a3b2bccc354b",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x154d91190b442f6ef880ed1baef6bd04e34659c2",
+            "buyToken": "0x67db74b6d1ea807cb47248489c99d144323d348d",
+            "surplus_bps": 157.52,
+            "fee_bps": 169.3,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x9bbee58aa2e6d846",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x55d398326f99059ff775485246999027b3197955",
+            "buyToken": "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+            "surplus_bps": 0.0,
+            "fee_bps": 0.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x8624700020ca2bb8",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x5bfdaa3f7c28b9994b56135403bf1acea02595b0",
+            "buyToken": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+            "surplus_bps": 24.46,
+            "fee_bps": 8.6,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 14.5
+    },
+    "base": {
+      "network": "base",
+      "rpc_used": "https://base-rpc.publicnode.com",
+      "onchain_scan": {
+        "head_block": 68123404,
+        "from_block": 68107405,
+        "span_hours": 0.889,
+        "n_settlements": 114,
+        "settlements_per_hour": 128.25,
+        "unique_winning_solvers": 14,
+        "winner_hhi": 0.1634,
+        "top_5_winners": [
+          [
+            "0xa95157266e0f53d2762fd8a885d4cdb2409eb29e",
+            33
+          ],
+          [
+            "0xffd98b05962fca73cdfd22ed73198dfb2e5241eb",
+            22
+          ],
+          [
+            "0xa2e28dedaab59d732ae375832fb855510aa7fe57",
+            16
+          ],
+          [
+            "0x9da8b48441583a2b93e2ef8213aad0ec0b392c69",
+            13
+          ],
+          [
+            "0x1bf5223fb3bce63195d81fd23af3b59c40ee8141",
+            6
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 35,
+        "solvers_per_auction_min": 2,
+        "solvers_per_auction_p50": 14,
+        "solvers_per_auction_mean": 13.37,
+        "solvers_per_auction_max": 26,
+        "pct_monopoly_1_solver": 0.0,
+        "pct_le_2_solvers": 5.7,
+        "pct_le_3_solvers": 11.4,
+        "pct_zero_reference_score": 0.0,
+        "unique_bidding_solvers": 19,
+        "top_5_bidders": [
+          [
+            "0x4c7bdd2d75050c4fdb84ad47dd328dc5c07d7743",
+            80
+          ],
+          [
+            "0xa95157266e0f53d2762fd8a885d4cdb2409eb29e",
+            39
+          ],
+          [
+            "0x5c3593481cba011737e36ded62f1797c9f6afce1",
+            38
+          ],
+          [
+            "0xb222da0155640eb2f604164d4a3684139dcc1f95",
+            35
+          ],
+          [
+            "0xa2e28dedaab59d732ae375832fb855510aa7fe57",
+            31
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 0.477,
+        "rank1_vs_rank2_score_gap_pct_p90": 5.71,
+        "median_open_orderbook_size": 2248,
+        "mean_cleared_orders_per_auction": 1.23
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "fulfilled": 10,
+          "open": 11,
+          "expired": 13,
+          "cancelled": 1
+        },
+        "class_status_counts": {
+          "limit:fulfilled": 10,
+          "limit:open": 11,
+          "limit:expired": 13,
+          "limit:cancelled": 1
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 88.0,
+        "user_surplus_vs_limit_bps_p90": 526.52,
+        "executed_fee_bps_p50": 11.96,
+        "executed_fee_bps_p90": 71.4,
+        "sample_trades": [
+          {
+            "uid": "0x341576373d84e1eb",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x63706e401c06ac8513145b7687a14804d17f814b",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 82.78,
+            "fee_bps": 29.25,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x3a6b66cb7493273c",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 60.85,
+            "fee_bps": 2.73,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x830223a17b8abd34",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
+            "buyToken": "0x6bb7a212910682dcfdbd5bcbb3e28fb4e8da10ee",
+            "surplus_bps": 71.35,
+            "fee_bps": 2.39,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xefb7f3bc4ba5c3dc",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0x4200000000000000000000000000000000000006",
+            "buyToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "surplus_bps": 82.31,
+            "fee_bps": 28.6,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x6a89ba2f9a02efb9",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0x4200000000000000000000000000000000000006",
+            "buyToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "surplus_bps": 82.3,
+            "fee_bps": 2.6,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x23a52111544fece5",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
+            "buyToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "surplus_bps": 73.67,
+            "fee_bps": 3.08,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x95afe7224a7837a4",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf",
+            "buyToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "surplus_bps": 4695.65,
+            "fee_bps": 14.79,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x10500ffc4c32b1cb",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 103.47,
+            "fee_bps": 71.4,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x770ed77882d00183",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf",
+            "buyToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "surplus_bps": 5315.78,
+            "fee_bps": 14.08,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x7612cd2c49a68355",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
+            "buyToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "surplus_bps": 65.81,
+            "fee_bps": 26.98,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 14.5
+    },
+    "mainnet": {
+      "network": "mainnet",
+      "rpc_used": "https://ethereum-rpc.publicnode.com",
+      "onchain_scan": {
+        "head_block": 26592277,
+        "from_block": 26588278,
+        "span_hours": 13.4,
+        "n_settlements": 4082,
+        "settlements_per_hour": 304.63,
+        "unique_winning_solvers": 28,
+        "winner_hhi": 0.0777,
+        "top_5_winners": [
+          [
+            "0xa883710b6dbf008a1cc25722c54583e35884a209",
+            592
+          ],
+          [
+            "0x5c3593481cba011737e36ded62f1797c9f6afce1",
+            494
+          ],
+          [
+            "0xa7842153fde380a864726d0e91f14f6ffab7d46c",
+            434
+          ],
+          [
+            "0xbee162fa5ae892be74f3f3e01c23da89adbccccc",
+            340
+          ],
+          [
+            "0x5ed864e8f37dcb4f79c5172a815d1b3a9147eaab",
+            323
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 35,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 20,
+        "solvers_per_auction_mean": 22.51,
+        "solvers_per_auction_max": 58,
+        "pct_monopoly_1_solver": 11.4,
+        "pct_le_2_solvers": 11.4,
+        "pct_le_3_solvers": 11.4,
+        "pct_zero_reference_score": 11.4,
+        "unique_bidding_solvers": 25,
+        "top_5_bidders": [
+          [
+            "0x1b2e668df159c7e06fec46bfc5949d0f7029ec04",
+            94
+          ],
+          [
+            "0xa7842153fde380a864726d0e91f14f6ffab7d46c",
+            78
+          ],
+          [
+            "0x95480d3f27658e73b2785d30beb0c847d78294c7",
+            60
+          ],
+          [
+            "0x5c3593481cba011737e36ded62f1797c9f6afce1",
+            59
+          ],
+          [
+            "0xbee162fa5ae892be74f3f3e01c23da89adbccccc",
+            49
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 3.58,
+        "rank1_vs_rank2_score_gap_pct_p90": 37.934,
+        "median_open_orderbook_size": 6497,
+        "mean_cleared_orders_per_auction": 2.2
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "expired": 26,
+          "fulfilled": 2,
+          "open": 4,
+          "cancelled": 3
+        },
+        "class_status_counts": {
+          "limit:expired": 26,
+          "limit:fulfilled": 2,
+          "limit:open": 4,
+          "limit:cancelled": 3
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 30.23,
+        "user_surplus_vs_limit_bps_p90": 101.06,
+        "executed_fee_bps_p50": 8.55,
+        "executed_fee_bps_p90": 76.5,
+        "sample_trades": [
+          {
+            "uid": "0x83bae12508b70ffb",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x491604c0fdf08347dd1fa4ee062a822a5dd06b5d",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 40.24,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xe947bbe9601b36d2",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            "buyToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "surplus_bps": 0.0,
+            "fee_bps": 0.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xcb6d8f0cc462e36e",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "buyToken": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            "surplus_bps": 30.23,
+            "fee_bps": 17.2,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x6775fb755b9853d5",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+            "buyToken": "0x6b175474e89094c44da98b954eedeac495271d0f",
+            "surplus_bps": 15.71,
+            "fee_bps": 0.06,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x29aa4a344e47efcd",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x8236a87084f8b84306f72007f36f2618a5634494",
+            "buyToken": "0x72dfb2e44f59c5ad2bafe84314e5b99a7cd5075e",
+            "surplus_bps": 1.45,
+            "fee_bps": 6.87,
+            "status": "open"
+          },
+          {
+            "uid": "0x666757ba37e3b63c",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xe343167631d89b6ffc58b88d6b7fb0228795491d",
+            "buyToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "surplus_bps": 0.51,
+            "fee_bps": 0.56,
+            "status": "open"
+          },
+          {
+            "uid": "0x3fa146fc75997506",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x62b9c7356a2dc64a1969e19c23e4f579f9810aa7",
+            "buyToken": "0xd533a949740bb3306d119cc777fa900ba034cd52",
+            "surplus_bps": 54.67,
+            "fee_bps": 59.32,
+            "status": "open"
+          },
+          {
+            "uid": "0xbac0099308b6c47a",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            "buyToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "surplus_bps": 212.78,
+            "fee_bps": 137.18,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x73a22734ae33000f",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x8292bb45bf1ee4d140127049757c2e0ff06317ed",
+            "buyToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "surplus_bps": 10.01,
+            "fee_bps": 0.09,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x05938e092de3ccf5",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "buyToken": "0x6b175474e89094c44da98b954eedeac495271d0f",
+            "surplus_bps": 9.54,
+            "fee_bps": 0.07,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 16.9
+    },
+    "xdai": {
+      "network": "xdai",
+      "rpc_used": "https://gnosis-rpc.publicnode.com",
+      "onchain_scan": {
+        "head_block": 49698827,
+        "from_block": 49693828,
+        "span_hours": 7.119,
+        "n_settlements": 103,
+        "settlements_per_hour": 14.47,
+        "unique_winning_solvers": 6,
+        "winner_hhi": 0.7366,
+        "top_5_winners": [
+          [
+            "0xfa5d3f85da8395d4562d18422cb27e032a676af1",
+            88
+          ],
+          [
+            "0x423cec87f19f0778f549846e0801ee267a917935",
+            7
+          ],
+          [
+            "0x71b2ea049f4247bf0c0265dfc156483c0df58056",
+            4
+          ],
+          [
+            "0x5fa8c6f28fc234d3b71f27913429b29091fe0f1d",
+            2
+          ],
+          [
+            "0x4799d639954bf7a2c420c20a72ebd7caf900bfc4",
+            1
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 32,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 3,
+        "solvers_per_auction_mean": 3.0,
+        "solvers_per_auction_max": 14,
+        "pct_monopoly_1_solver": 25.0,
+        "pct_le_2_solvers": 46.9,
+        "pct_le_3_solvers": 68.8,
+        "pct_zero_reference_score": 81.2,
+        "unique_bidding_solvers": 6,
+        "top_5_bidders": [
+          [
+            "0xfa5d3f85da8395d4562d18422cb27e032a676af1",
+            57
+          ],
+          [
+            "0x71b2ea049f4247bf0c0265dfc156483c0df58056",
+            11
+          ],
+          [
+            "0xc306627b7955f3180e90d77fe5703d1933ba895b",
+            10
+          ],
+          [
+            "0x4799d639954bf7a2c420c20a72ebd7caf900bfc4",
+            9
+          ],
+          [
+            "0x5fa8c6f28fc234d3b71f27913429b29091fe0f1d",
+            8
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 11.493,
+        "rank1_vs_rank2_score_gap_pct_p90": 99.322,
+        "median_open_orderbook_size": 310,
+        "mean_cleared_orders_per_auction": 1.31
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "expired": 30,
+          "fulfilled": 5
+        },
+        "class_status_counts": {
+          "limit:expired": 30,
+          "limit:fulfilled": 5
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 35.12,
+        "user_surplus_vs_limit_bps_p90": 443.83,
+        "executed_fee_bps_p50": 2.0,
+        "executed_fee_bps_p90": 9.83,
+        "sample_trades": [
+          {
+            "uid": "0x1d3d89819cd53af1",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+            "buyToken": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+            "surplus_bps": 9.01,
+            "fee_bps": 0.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xc5f12342a5a325bc",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x177127622c4a00f3d409b75571e12cb3c8973d3c",
+            "buyToken": "0xe2e73a1c69ecf83f464efce6a5be353a37ca09b2",
+            "surplus_bps": 169.25,
+            "fee_bps": 16.38,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x1d95f1fe2c13b656",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+            "buyToken": "0x2a22f9c3b484c3629090feed35f17ff8f88f76f0",
+            "surplus_bps": 101.2,
+            "fee_bps": 9.83,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x104f5676e6035e80",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 18.95,
+            "fee_bps": 22.86,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xab02df316c1c3988",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x2a22f9c3b484c3629090feed35f17ff8f88f76f0",
+            "buyToken": "0x4ecaba5870353805a9f068101a40e0f32ed605c6",
+            "surplus_bps": 4.28,
+            "fee_bps": 0.02,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xd07a88516e7d2b88",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+            "buyToken": "0x4ecaba5870353805a9f068101a40e0f32ed605c6",
+            "surplus_bps": null,
+            "fee_bps": null,
+            "status": "open"
+          },
+          {
+            "uid": "0x05906f43a2f44cf6",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x4ecaba5870353805a9f068101a40e0f32ed605c6",
+            "buyToken": "0x2a22f9c3b484c3629090feed35f17ff8f88f76f0",
+            "surplus_bps": 2.03,
+            "fee_bps": 2.03,
+            "status": "expired"
+          },
+          {
+            "uid": "0x30b9d9f49f7765e0",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+            "buyToken": "0xddafbb505ad214d7b80b1f830fccc89b60fb7a83",
+            "surplus_bps": 0.05,
+            "fee_bps": 0.05,
+            "status": "open"
+          },
+          {
+            "uid": "0xc34352dcdb5035e7",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x2a22f9c3b484c3629090feed35f17ff8f88f76f0",
+            "buyToken": "0x420ca0f9b9b604ce0fd9c18ef134c705e5fa3430",
+            "surplus_bps": 35.12,
+            "fee_bps": 0.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x53c9839dd6e4481f",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+            "buyToken": "0x2a22f9c3b484c3629090feed35f17ff8f88f76f0",
+            "surplus_bps": 0.18,
+            "fee_bps": 0.18,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 11.3
+    },
+    "linea": {
+      "network": "linea",
+      "rpc_used": "https://rpc.linea.build",
+      "onchain_scan": {
+        "head_block": 32851953,
+        "from_block": 32758630,
+        "span_hours": 190.417,
+        "n_settlements": 31,
+        "settlements_per_hour": 0.16,
+        "unique_winning_solvers": 2,
+        "winner_hhi": 0.9376,
+        "top_5_winners": [
+          [
+            "0xd72728c165c2e941d41749026c41d414c6679636",
+            30
+          ],
+          [
+            "0x6a18b02a1e4530886842dc1d0c41869f5819c98a",
+            1
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 31,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 1,
+        "solvers_per_auction_mean": 1.0,
+        "solvers_per_auction_max": 1,
+        "pct_monopoly_1_solver": 100.0,
+        "pct_le_2_solvers": 100.0,
+        "pct_le_3_solvers": 100.0,
+        "pct_zero_reference_score": 100.0,
+        "unique_bidding_solvers": 2,
+        "top_5_bidders": [
+          [
+            "0xd72728c165c2e941d41749026c41d414c6679636",
+            30
+          ],
+          [
+            "0x6a18b02a1e4530886842dc1d0c41869f5819c98a",
+            1
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": null,
+        "rank1_vs_rank2_score_gap_pct_p90": null,
+        "median_open_orderbook_size": 94,
+        "mean_cleared_orders_per_auction": 1.0
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 14,
+        "status_counts": {
+          "open": 8,
+          "fulfilled": 6
+        },
+        "class_status_counts": {
+          "limit:open": 8,
+          "limit:fulfilled": 6
+        },
+        "n_cleared_orders_inspected": 7,
+        "user_surplus_vs_limit_bps_p50": 39.93,
+        "user_surplus_vs_limit_bps_p90": 260.6,
+        "executed_fee_bps_p50": 44.24,
+        "executed_fee_bps_p90": 221.95,
+        "sample_trades": [
+          {
+            "uid": "0x3a9d3c991782a18f",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x1789e0043623282d5dcc7f213d703c6d8bafbb04",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 11.2,
+            "fee_bps": 16.2,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xc999d79354a65e7a",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x1789e0043623282d5dcc7f213d703c6d8bafbb04",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 23.94,
+            "fee_bps": 30.68,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x228a64592b336af7",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x1789e0043623282d5dcc7f213d703c6d8bafbb04",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 19.37,
+            "fee_bps": 25.12,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xb5c2d323a54a79c2",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x1789e0043623282d5dcc7f213d703c6d8bafbb04",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 39.93,
+            "fee_bps": 44.24,
+            "status": "open"
+          },
+          {
+            "uid": "0xe0200320d4b45f0f",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x7d43aabc515c356145049227cee54b608342c0ad",
+            "buyToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "surplus_bps": 260.6,
+            "fee_bps": 221.95,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x3160ac33c848c790",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x176211869ca2b568f2a7d4ee941e073a821ee1ff",
+            "buyToken": "0xe5d7c2a44ffddf6b295a15c148167daaaf5cf34f",
+            "surplus_bps": 145.46,
+            "fee_bps": 73.63,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x33296b32b8531c30",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xa219439258ca9da29e9cc4ce5596924745e12b93",
+            "buyToken": "0x176211869ca2b568f2a7d4ee941e073a821ee1ff",
+            "surplus_bps": 119.05,
+            "fee_bps": 127.68,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 12.8
+    },
+    "avalanche": {
+      "network": "avalanche",
+      "rpc_used": "https://avalanche-c-chain-rpc.publicnode.com",
+      "onchain_scan": {
+        "head_block": 102653886,
+        "from_block": 102578887,
+        "span_hours": 20.269,
+        "n_settlements": 87,
+        "settlements_per_hour": 4.29,
+        "unique_winning_solvers": 7,
+        "winner_hhi": 0.2213,
+        "top_5_winners": [
+          [
+            "0x647b20db778e8f4d0959e89c5d26b791d613e19a",
+            30
+          ],
+          [
+            "0x423cec87f19f0778f549846e0801ee267a917935",
+            20
+          ],
+          [
+            "0x9da8b48441583a2b93e2ef8213aad0ec0b392c69",
+            15
+          ],
+          [
+            "0x8cd4beaa599ab64dd7fa2fa8734bb0d6ec4e0af7",
+            10
+          ],
+          [
+            "0xad3ce441a497bc64f77b5e05fb598f2caffae30e",
+            5
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 26,
+        "solvers_per_auction_min": 1,
+        "solvers_per_auction_p50": 3,
+        "solvers_per_auction_mean": 2.65,
+        "solvers_per_auction_max": 4,
+        "pct_monopoly_1_solver": 11.5,
+        "pct_le_2_solvers": 30.8,
+        "pct_le_3_solvers": 92.3,
+        "pct_zero_reference_score": 11.5,
+        "unique_bidding_solvers": 5,
+        "top_5_bidders": [
+          [
+            "0xad3ce441a497bc64f77b5e05fb598f2caffae30e",
+            20
+          ],
+          [
+            "0x6c273074c5de2711ceb7a87fd525b00a15c65318",
+            17
+          ],
+          [
+            "0x647b20db778e8f4d0959e89c5d26b791d613e19a",
+            17
+          ],
+          [
+            "0x8cd4beaa599ab64dd7fa2fa8734bb0d6ec4e0af7",
+            11
+          ],
+          [
+            "0x6335f78ee3fc66deae8f2d51823c605e5f507ae5",
+            4
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 22.069,
+        "rank1_vs_rank2_score_gap_pct_p90": 36.566,
+        "median_open_orderbook_size": 325,
+        "mean_cleared_orders_per_auction": 1.0
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 35,
+        "status_counts": {
+          "expired": 30,
+          "fulfilled": 5
+        },
+        "class_status_counts": {
+          "limit:expired": 30,
+          "limit:fulfilled": 5
+        },
+        "n_cleared_orders_inspected": 25,
+        "user_surplus_vs_limit_bps_p50": 161.7,
+        "user_surplus_vs_limit_bps_p90": 424.65,
+        "executed_fee_bps_p50": 36.48,
+        "executed_fee_bps_p90": 104.87,
+        "sample_trades": [
+          {
+            "uid": "0x74e73b82840d7f5a",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+            "buyToken": "0x420fca0121dc28039145009570975747295f2329",
+            "surplus_bps": 87.17,
+            "fee_bps": 71.99,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xa04a8713b7b584d7",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+            "buyToken": "0x152b9d0fdc40c096757f570a51e494bd4b943e50",
+            "surplus_bps": 1.06,
+            "fee_bps": 2.82,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xd9e840ff55683c70",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x5947bb275c521040051d82396192181b413227a3",
+            "buyToken": "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7",
+            "surplus_bps": 165.33,
+            "fee_bps": 21.21,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x2be75f5b3d9def87",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x6e84a6216ea6dacc71ee8e6b0a5b7322eebc0fdd",
+            "buyToken": "0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7",
+            "surplus_bps": 175.65,
+            "fee_bps": 2.72,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x6e82b4e34c973046",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7",
+            "buyToken": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+            "surplus_bps": 106.92,
+            "fee_bps": 104.87,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x49ba36748e05cf67",
+            "class": "limit",
+            "kind": "buy",
+            "sellToken": "0x49d5c2bdffac6ce2bfdb6640f4f80f226bc10bab",
+            "buyToken": "0xc891eb4cbdeff6e073e859e987815ed1505c2acd",
+            "surplus_bps": 73.34,
+            "fee_bps": 36.48,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xf1f2f4b196d89f46",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x5947bb275c521040051d82396192181b413227a3",
+            "buyToken": "0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7",
+            "surplus_bps": 176.25,
+            "fee_bps": 37.18,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x13374561edf3d2ee",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+            "buyToken": "0xe916beb9addfecc2c7c12c241d8ec65e0c55897f",
+            "surplus_bps": 101.26,
+            "fee_bps": 82.37,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xdb34864e960fc61a",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7",
+            "buyToken": "0x5947bb275c521040051d82396192181b413227a3",
+            "surplus_bps": 170.44,
+            "fee_bps": 28.7,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x62f0a27a3cdb7540",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+            "buyToken": "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7",
+            "surplus_bps": 541.47,
+            "fee_bps": 16.35,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 13.9
+    },
+    "plasma": {
+      "network": "plasma",
+      "rpc_used": "https://rpc.plasma.to",
+      "onchain_scan": {
+        "head_block": 39839395,
+        "from_block": 39746072,
+        "span_hours": 25.923,
+        "n_settlements": 20,
+        "settlements_per_hour": 0.77,
+        "unique_winning_solvers": 4,
+        "winner_hhi": 0.375,
+        "top_5_winners": [
+          [
+            "0x66ed980bb4e0d3a896a60a46396b636be80657b9",
+            9
+          ],
+          [
+            "0xb3d7f3ff96768cdacdc1210a56c69cbaee2b207a",
+            8
+          ],
+          [
+            "0x2cbf4401d37489c081c9e58c2d348ba5be225135",
+            2
+          ],
+          [
+            "0x423cec87f19f0778f549846e0801ee267a917935",
+            1
+          ]
+        ]
+      },
+      "auction_competition": {
+        "n_auctions_sampled": 19,
+        "solvers_per_auction_min": 2,
+        "solvers_per_auction_p50": 4,
+        "solvers_per_auction_mean": 3.68,
+        "solvers_per_auction_max": 5,
+        "pct_monopoly_1_solver": 0.0,
+        "pct_le_2_solvers": 10.5,
+        "pct_le_3_solvers": 26.3,
+        "pct_zero_reference_score": 0.0,
+        "unique_bidding_solvers": 5,
+        "top_5_bidders": [
+          [
+            "0x04ec43ce3ff7765943db03ea49429e93ec22ee7e",
+            17
+          ],
+          [
+            "0x3980daa7eaad0b7e0c53cfc5c2760037270da54d",
+            17
+          ],
+          [
+            "0xb3d7f3ff96768cdacdc1210a56c69cbaee2b207a",
+            17
+          ],
+          [
+            "0x66ed980bb4e0d3a896a60a46396b636be80657b9",
+            16
+          ],
+          [
+            "0x2cbf4401d37489c081c9e58c2d348ba5be225135",
+            3
+          ]
+        ],
+        "rank1_vs_rank2_score_gap_pct_p50": 0.001,
+        "rank1_vs_rank2_score_gap_pct_p90": 27.953,
+        "median_open_orderbook_size": 36,
+        "mean_cleared_orders_per_auction": 1.0
+      },
+      "order_forensics": {
+        "n_older_orderbook_sampled": 22,
+        "status_counts": {
+          "expired": 5,
+          "open": 7,
+          "fulfilled": 10
+        },
+        "class_status_counts": {
+          "limit:expired": 5,
+          "limit:open": 7,
+          "limit:fulfilled": 10
+        },
+        "n_cleared_orders_inspected": 19,
+        "user_surplus_vs_limit_bps_p50": 152.29,
+        "user_surplus_vs_limit_bps_p90": 189.38,
+        "executed_fee_bps_p50": 2.0,
+        "executed_fee_bps_p90": 3.42,
+        "sample_trades": [
+          {
+            "uid": "0x92f2b2cd2e0c34ed",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "buyToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x564cd7c7c815e624",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "buyToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x9b6db4d400ae9713",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "buyToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x1677655202097352",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "buyToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "surplus_bps": 152.28,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x146c1f6cba147548",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "buyToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xa09b113fcb521896",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "buyToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x24c5ff58ccf8bc63",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x6100e367285b01f48d07953803a2d8dca5d19873",
+            "buyToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "surplus_bps": 75.25,
+            "fee_bps": 3.42,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0x245a7a4f86f06242",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "buyToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xbb01d06a5622980f",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "buyToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          },
+          {
+            "uid": "0xb9b21049dcdb3ddc",
+            "class": "limit",
+            "kind": "sell",
+            "sellToken": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+            "buyToken": "0x9895d81bb462a195b4922ed7de0e3acd007c32cb",
+            "surplus_bps": 152.29,
+            "fee_bps": 2.0,
+            "status": "fulfilled"
+          }
+        ]
+      },
+      "elapsed_s": 22.6
+    }
+  },
+  "quote_spread_audit": {
+    "prices": {
+      "WETH": 1444.0996437,
+      "WBTC": 48590.108933799995,
+      "USDC": 0.9998297101999999,
+      "WBNB": 448.8670355,
+      "WAVAX": 5.70340459,
+      "WPOL": null,
+      "WXDAI": 1.0
+    },
+    "quotes": [
+      {
+        "network": "mainnet",
+        "label": "ETH USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.692226,
+            "buy_usd_at_spot": 999.64,
+            "all_in_spread_vs_spot_bps": 1.87,
+            "quoted_gas_fee_bps": 0.38,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.459485,
+            "buy_usd_at_spot": 4995.84,
+            "all_in_spread_vs_spot_bps": 6.62,
+            "quoted_gas_fee_bps": 0.08,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.300684,
+            "buy_usd_at_spot": 24983.91,
+            "all_in_spread_vs_spot_bps": 4.73,
+            "quoted_gas_fee_bps": 0.02,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "mainnet",
+        "label": "ETH USDC->WBTC",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.020583,
+            "buy_usd_at_spot": 1000.15,
+            "all_in_spread_vs_spot_bps": -3.18,
+            "quoted_gas_fee_bps": 0.43,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 0.102927,
+            "buy_usd_at_spot": 5001.24,
+            "all_in_spread_vs_spot_bps": -4.18,
+            "quoted_gas_fee_bps": 0.09,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 0.51454,
+            "buy_usd_at_spot": 25001.54,
+            "all_in_spread_vs_spot_bps": -2.32,
+            "quoted_gas_fee_bps": 0.12,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "arbitrum_one",
+        "label": "ARB USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.691978,
+            "buy_usd_at_spot": 999.29,
+            "all_in_spread_vs_spot_bps": 5.44,
+            "quoted_gas_fee_bps": 0.13,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.460158,
+            "buy_usd_at_spot": 4996.81,
+            "all_in_spread_vs_spot_bps": 4.67,
+            "quoted_gas_fee_bps": 0.02,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.301292,
+            "buy_usd_at_spot": 24984.79,
+            "all_in_spread_vs_spot_bps": 4.38,
+            "quoted_gas_fee_bps": 0.02,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "arbitrum_one",
+        "label": "ARB USDC->WBTC",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.020622,
+            "buy_usd_at_spot": 1002.01,
+            "all_in_spread_vs_spot_bps": -21.83,
+            "quoted_gas_fee_bps": 0.16,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 0.103115,
+            "buy_usd_at_spot": 5010.37,
+            "all_in_spread_vs_spot_bps": -22.45,
+            "quoted_gas_fee_bps": 0.06,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 0.515566,
+            "buy_usd_at_spot": 25051.4,
+            "all_in_spread_vs_spot_bps": -22.27,
+            "quoted_gas_fee_bps": 0.02,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "base",
+        "label": "BASE USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.692454,
+            "buy_usd_at_spot": 999.97,
+            "all_in_spread_vs_spot_bps": -1.43,
+            "quoted_gas_fee_bps": 0.03,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.462238,
+            "buy_usd_at_spot": 4999.82,
+            "all_in_spread_vs_spot_bps": -1.34,
+            "quoted_gas_fee_bps": 0.01,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.308426,
+            "buy_usd_at_spot": 24995.09,
+            "all_in_spread_vs_spot_bps": 0.26,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "polygon",
+        "label": "POL USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.692121,
+            "buy_usd_at_spot": 999.49,
+            "all_in_spread_vs_spot_bps": 3.39,
+            "quoted_gas_fee_bps": 0.08,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.460623,
+            "buy_usd_at_spot": 4997.49,
+            "all_in_spread_vs_spot_bps": 3.33,
+            "quoted_gas_fee_bps": 0.08,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.301624,
+            "buy_usd_at_spot": 24985.27,
+            "all_in_spread_vs_spot_bps": 4.19,
+            "quoted_gas_fee_bps": 0.01,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "polygon",
+        "label": "POL USDC->WBTC",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.020585,
+            "buy_usd_at_spot": 1000.21,
+            "all_in_spread_vs_spot_bps": -3.76,
+            "quoted_gas_fee_bps": 0.08,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 0.102919,
+            "buy_usd_at_spot": 5000.85,
+            "all_in_spread_vs_spot_bps": -3.4,
+            "quoted_gas_fee_bps": 0.03,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 0.514486,
+            "buy_usd_at_spot": 24998.93,
+            "all_in_spread_vs_spot_bps": -1.28,
+            "quoted_gas_fee_bps": 0.01,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "bnb",
+        "label": "BNB USDC->WBNB",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 2.228443,
+            "buy_usd_at_spot": 1000.27,
+            "all_in_spread_vs_spot_bps": -4.45,
+            "quoted_gas_fee_bps": 0.23,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 11.141504,
+            "buy_usd_at_spot": 5001.05,
+            "all_in_spread_vs_spot_bps": -3.81,
+            "quoted_gas_fee_bps": 0.06,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 55.710299,
+            "buy_usd_at_spot": 25006.52,
+            "all_in_spread_vs_spot_bps": -4.31,
+            "quoted_gas_fee_bps": 0.01,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "bnb",
+        "label": "BNB USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.69242,
+            "buy_usd_at_spot": 999.92,
+            "all_in_spread_vs_spot_bps": -0.94,
+            "quoted_gas_fee_bps": 0.17,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.462278,
+            "buy_usd_at_spot": 4999.87,
+            "all_in_spread_vs_spot_bps": -1.45,
+            "quoted_gas_fee_bps": 0.03,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.311038,
+            "buy_usd_at_spot": 24998.86,
+            "all_in_spread_vs_spot_bps": -1.25,
+            "quoted_gas_fee_bps": 0.01,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "avalanche",
+        "label": "AVAX USDC->WAVAX",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 175.336953,
+            "buy_usd_at_spot": 1000.02,
+            "all_in_spread_vs_spot_bps": -1.88,
+            "quoted_gas_fee_bps": 0.18,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 876.641186,
+            "buy_usd_at_spot": 4999.84,
+            "all_in_spread_vs_spot_bps": -1.38,
+            "quoted_gas_fee_bps": 0.04,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 4382.268071,
+            "buy_usd_at_spot": 24993.85,
+            "all_in_spread_vs_spot_bps": 0.76,
+            "quoted_gas_fee_bps": 0.02,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "avalanche",
+        "label": "AVAX USDC->WETH.e",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.692458,
+            "buy_usd_at_spot": 999.98,
+            "all_in_spread_vs_spot_bps": -1.49,
+            "quoted_gas_fee_bps": 0.16,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.462303,
+            "buy_usd_at_spot": 4999.91,
+            "all_in_spread_vs_spot_bps": -1.53,
+            "quoted_gas_fee_bps": 0.03,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.31074,
+            "buy_usd_at_spot": 24998.43,
+            "all_in_spread_vs_spot_bps": -1.08,
+            "quoted_gas_fee_bps": 0.01,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "xdai",
+        "label": "GNO WXDAI->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.691974,
+            "buy_usd_at_spot": 999.28,
+            "all_in_spread_vs_spot_bps": 7.21,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.459164,
+            "buy_usd_at_spot": 4995.38,
+            "all_in_spread_vs_spot_bps": 9.24,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.205379,
+            "buy_usd_at_spot": 24846.28,
+            "all_in_spread_vs_spot_bps": 61.49,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "xdai",
+        "label": "GNO USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.691927,
+            "buy_usd_at_spot": 999.21,
+            "all_in_spread_vs_spot_bps": 6.18,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 3.458698,
+            "buy_usd_at_spot": 4994.7,
+            "all_in_spread_vs_spot_bps": 8.89,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 17.19537,
+            "buy_usd_at_spot": 24831.83,
+            "all_in_spread_vs_spot_bps": 65.58,
+            "quoted_gas_fee_bps": 0.0,
+            "verified": true
+          }
+        }
+      },
+      {
+        "network": "linea",
+        "label": "LINEA USDC->WETH",
+        "quotes": {
+          "1000": {
+            "ok": true,
+            "buy_units": 0.445232,
+            "buy_usd_at_spot": 642.96,
+            "all_in_spread_vs_spot_bps": 3569.31,
+            "quoted_gas_fee_bps": 1.93,
+            "verified": true
+          },
+          "5000": {
+            "ok": true,
+            "buy_units": 0.87572,
+            "buy_usd_at_spot": 1264.63,
+            "all_in_spread_vs_spot_bps": 7470.31,
+            "quoted_gas_fee_bps": 0.41,
+            "verified": true
+          },
+          "25000": {
+            "ok": true,
+            "buy_units": 1.082843,
+            "buy_usd_at_spot": 1563.73,
+            "all_in_spread_vs_spot_bps": 9374.4,
+            "quoted_gas_fee_bps": 0.09,
+            "verified": true
+          }
+        }
+      }
+    ]
+  }
+}

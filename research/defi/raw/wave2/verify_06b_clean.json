@@ -1,0 +1,674 @@
+{
+  "strusd_gov": {
+    "MAX_DAILY_LOSS_BPS()": 500,
+    "LOSS_INTERVAL()": 86400,
+    "remainingDailyLoss()": 2746167184825374990960710,
+    "defaultAdmin()": "0x0c6bbfd2d5666d44bf28580edeec0263692c8316",
+    "defaultAdminDelay()": 86400,
+    "vestingAmount()": 5781285714285714285714,
+    "getUnvestedAmount()": 2112578154761904761904,
+    "defaultAdmin_is_contract": true
+  },
+  "dln_gate_fees": {
+    "arbitrum": {
+      "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "globalFixedNativeFee_native": 0.001,
+      "maxBatchUnlock": 50
+    },
+    "base": {
+      "gate": "0xc1656b63d9eeba6d114f6be19565177893e5bcbf",
+      "globalFixedNativeFee_native": 0.001,
+      "maxBatchUnlock": 50
+    },
+    "bsc": {
+      "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "globalFixedNativeFee_native": 0.005,
+      "maxBatchUnlock": 50
+    },
+    "polygon": {
+      "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "globalFixedNativeFee_native": 0.5,
+      "maxBatchUnlock": 50
+    },
+    "hyperevm": {
+      "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "globalFixedNativeFee_native": 0.05,
+      "maxBatchUnlock": 50
+    },
+    "avalanche": {
+      "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "globalFixedNativeFee_native": 0.05,
+      "maxBatchUnlock": 50
+    }
+  },
+  "dln_unlock_latencies": [
+    {
+      "oid": "0x5d92f3ca2310cfcc",
+      "c_ts": 1796816697,
+      "f_ts": 1796816699,
+      "su_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "0xf6bddd442473f07cd88241d531a9e7e995ecd4fa749c94454f1d895bed591e78",
+            "bytesValue": "9r3dRCRz8HzYgkHVMann6ZXs1Pp0nJRFTx2JW+1ZHng=",
+            "bytesArrayValue": "[246,189,221,68,36,115,240,124,216,130,65,213,49,169,231,233,149,236,212,250,116,156,148,69,79,29,137,91,237,89,30,120]"
+          },
+          "blockNumber": 133863969,
+          "blockHash": {
+            "bytesValue": "BSHVhcDS4mIUMxnL5yxqAZQmbJCHm4spPgnKeK3SdQg=",
+            "bytesArrayValue": "[5,33,213,133,192,210,226,98,20,51,25,203,231,44,106,1,148,38,108,144,135,155,139,41,62,9,202,120,173,210,117,8]",
+            "stringValue": "0x0521d585c0d2e262143319cbe72c6a0194266c90879b8b293e09ca78add27508"
+          },
+          "blockTimeStamp": 1796816701,
+          "initiator": {
+            "Base64Value": "VVziNsAiBpW2g0G8SMaNUiEMw1s=",
+            "bytesArrayValue": "[85,92,226,54,192,34,6,149,182,131,65,188,72,198,141,82,33,12,195,91]",
+            "stringValue": "0x555ce236c0220695b68341bc48c68d52210cc35b"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      },
+      "cu_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "3MMwxpPWx5cyFfQB4fgcU2euwZyoakWQF4TJw2451ajguavKGC42vD4Nxfp1ru7xsuko8wdkfFJULcG3dDS8nWkV",
+            "bytesValue": "dZe6wZKABg7M3WdW1xI8vO+OKMUd88MSzR9ZYtSnKdaJz4NuVzUc6RE8nrP4l7OzCXKPBeE6PHVorqKyeYHZBg==",
+            "bytesArrayValue": "[117,151,186,193,146,128,6,14,204,221,103,86,215,18,60,188,239,142,40,197,29,243,195,18,205,31,89,98,212,167,41,214,137,207,131,110,87,53,28,233,17,60,158,179,248,151,179,179,9,114,143,5,225,58,60,117,104,174,162,178,121,129,217,6]"
+          },
+          "blockNumber": 479384522,
+          "blockHash": {
+            "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAByS08o=",
+            "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,146,211,202]",
+            "stringValue": "1111111111111111111111111111jMyKP"
+          },
+          "blockTimeStamp": 1796816752,
+          "initiator": {
+            "Base64Value": "1hzuNO2i52kbLFlyK60dTcQYCG+0onuPCHfZA+p/bWY=",
+            "bytesArrayValue": "[214,28,238,52,237,162,231,105,27,44,89,114,43,173,29,77,196,24,8,111,180,162,123,143,8,119,217,3,234,127,109,102]",
+            "stringValue": "FQoqMDsERz7QhC8XKxXDaH2QY57o9xmKNKJtsL755MYq"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      }
+    },
+    {
+      "oid": "0xf9a85873232e0d0b",
+      "c_ts": 1796816566,
+      "f_ts": 1796816567,
+      "su_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "0xdfa7cf7fa88657600b5ed842f58c499406071d33c00fec7ab8c8484ddf42de55",
+            "bytesValue": "36fPf6iGV2ALXthC9YxJlAYHHTPAD+x6uMhITd9C3lU=",
+            "bytesArrayValue": "[223,167,207,127,168,134,87,96,11,94,216,66,245,140,73,148,6,7,29,51,192,15,236,122,184,200,72,77,223,66,222,85]"
+          },
+          "blockNumber": 26592404,
+          "blockHash": {
+            "bytesValue": "qBLHUT8sm/0ZwlsARJnqhd2n8tSswPCx4FbVbkC4xy8=",
+            "bytesArrayValue": "[168,18,199,81,63,44,155,253,25,194,91,0,68,153,234,133,221,167,242,212,172,192,240,177,224,86,213,110,64,184,199,47]",
+            "stringValue": "0xa812c7513f2c9bfd19c25b004499ea85dda7f2d4acc0f0b1e056d56e40b8c72f"
+          },
+          "blockTimeStamp": 1796816603,
+          "initiator": {
+            "Base64Value": "VVziNsAiBpW2g0G8SMaNUiEMw1s=",
+            "bytesArrayValue": "[85,92,226,54,192,34,6,149,182,131,65,188,72,198,141,82,33,12,195,91]",
+            "stringValue": "0x555ce236c0220695b68341bc48c68d52210cc35b"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "FnpvkUbDz3NYkG+Refdb7KKrU7nMn76jffRWQGTTAyo=",
+          "bytesArrayValue": "[22,122,111,145,70,195,207,115,88,144,111,145,121,247,91,236,162,171,83,185,204,159,190,163,125,244,86,64,100,211,3,42]",
+          "stringValue": "0x167a6f9146c3cf7358906f9179f75beca2ab53b9cc9fbea37df4564064d3032a"
+        }
+      },
+      "cu_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "4Q87pFkNGK7dPKZ9AxZVazV17zXKsibimJDJ5ViHghGUpPDXu7vwtu3ngV27SwotUuDoDP8Cv22e57p76RgYf2Pc",
+            "bytesValue": "qf270y2Cj5LddZ5zuPy5CSEBL4eg70psF2yFhbP/XvriyUUCjf4Mqz/A8PFlDMnP5sTrvnWOk/Scmz4F8AGTAw==",
+            "bytesArrayValue": "[169,253,187,211,45,130,143,146,221,117,158,115,184,252,185,9,33,1,47,135,160,239,74,108,23,108,133,133,179,255,94,250,226,201,69,2,141,254,12,171,63,192,240,241,101,12,201,207,230,196,235,190,117,142,147,244,156,155,62,5,240,1,147,3]"
+          },
+          "blockNumber": 479384654,
+          "blockHash": {
+            "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAByS1E4=",
+            "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,146,212,78]",
+            "stringValue": "1111111111111111111111111111jMyMf"
+          },
+          "blockTimeStamp": 1796816781,
+          "initiator": {
+            "Base64Value": "A323m1V6DpKpBn8/uDPdbjk4dsJ+UVIIPQ/3PGDMd6I=",
+            "bytesArrayValue": "[3,125,183,155,85,122,14,146,169,6,127,63,184,51,221,110,57,56,118,194,126,81,82,8,61,15,247,60,96,204,119,162]",
+            "stringValue": "EdQfdT6chn3S2F7KXXSykZX38CJoLgZovB8PvvbfkhP"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "FnpvkUbDz3NYkG+Refdb7KKrU7nMn76jffRWQGTTAyo=",
+          "bytesArrayValue": "[22,122,111,145,70,195,207,115,88,144,111,145,121,247,91,236,162,171,83,185,204,159,190,163,125,244,86,64,100,211,3,42]",
+          "stringValue": "0x167a6f9146c3cf7358906f9179f75beca2ab53b9cc9fbea37df4564064d3032a"
+        }
+      }
+    },
+    {
+      "oid": "0xe8043df1af51da8a",
+      "c_ts": 1796816554,
+      "f_ts": 1796816558,
+      "su_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "0xf6bddd442473f07cd88241d531a9e7e995ecd4fa749c94454f1d895bed591e78",
+            "bytesValue": "9r3dRCRz8HzYgkHVMann6ZXs1Pp0nJRFTx2JW+1ZHng=",
+            "bytesArrayValue": "[246,189,221,68,36,115,240,124,216,130,65,213,49,169,231,233,149,236,212,250,116,156,148,69,79,29,137,91,237,89,30,120]"
+          },
+          "blockNumber": 133863969,
+          "blockHash": {
+            "bytesValue": "BSHVhcDS4mIUMxnL5yxqAZQmbJCHm4spPgnKeK3SdQg=",
+            "bytesArrayValue": "[5,33,213,133,192,210,226,98,20,51,25,203,231,44,106,1,148,38,108,144,135,155,139,41,62,9,202,120,173,210,117,8]",
+            "stringValue": "0x0521d585c0d2e262143319cbe72c6a0194266c90879b8b293e09ca78add27508"
+          },
+          "blockTimeStamp": 1796816701,
+          "initiator": {
+            "Base64Value": "VVziNsAiBpW2g0G8SMaNUiEMw1s=",
+            "bytesArrayValue": "[85,92,226,54,192,34,6,149,182,131,65,188,72,198,141,82,33,12,195,91]",
+            "stringValue": "0x555ce236c0220695b68341bc48c68d52210cc35b"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      },
+      "cu_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "oQjXreeFqJv6KCSR9SKv3ibDgBQz5sc9tgvB8WHXqeAK5kymAVDgDBjDHs5CnecxQgrCcWT3cJtt932rKuMwmHG",
+            "bytesValue": "KAWC3hsfUeO6BSoV6HmgBmkZS3XwyH6sApv4dnwG/NozG/VlF9dvZhPHZxlADdbti09cVWGMIQQnBu876wwEDw==",
+            "bytesArrayValue": "[40,5,130,222,27,31,81,227,186,5,42,21,232,121,160,6,105,25,75,117,240,200,126,172,2,155,248,118,124,6,252,218,51,27,245,101,23,215,111,102,19,199,103,25,64,13,214,237,139,79,92,85,97,140,33,4,39,6,239,59,235,12,4,15]"
+          },
+          "blockNumber": 479384522,
+          "blockHash": {
+            "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAByS08o=",
+            "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,146,211,202]",
+            "stringValue": "1111111111111111111111111111jMyKP"
+          },
+          "blockTimeStamp": 1796816752,
+          "initiator": {
+            "Base64Value": "1hzuNO2i52kbLFlyK60dTcQYCG+0onuPCHfZA+p/bWY=",
+            "bytesArrayValue": "[214,28,238,52,237,162,231,105,27,44,89,114,43,173,29,77,196,24,8,111,180,162,123,143,8,119,217,3,234,127,109,102]",
+            "stringValue": "FQoqMDsERz7QhC8XKxXDaH2QY57o9xmKNKJtsL755MYq"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      }
+    },
+    {
+      "oid": "0xa1955f906a741589",
+      "c_ts": 1796816493,
+      "f_ts": 1796816495,
+      "su_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "0xf6bddd442473f07cd88241d531a9e7e995ecd4fa749c94454f1d895bed591e78",
+            "bytesValue": "9r3dRCRz8HzYgkHVMann6ZXs1Pp0nJRFTx2JW+1ZHng=",
+            "bytesArrayValue": "[246,189,221,68,36,115,240,124,216,130,65,213,49,169,231,233,149,236,212,250,116,156,148,69,79,29,137,91,237,89,30,120]"
+          },
+          "blockNumber": 133863969,
+          "blockHash": {
+            "bytesValue": "BSHVhcDS4mIUMxnL5yxqAZQmbJCHm4spPgnKeK3SdQg=",
+            "bytesArrayValue": "[5,33,213,133,192,210,226,98,20,51,25,203,231,44,106,1,148,38,108,144,135,155,139,41,62,9,202,120,173,210,117,8]",
+            "stringValue": "0x0521d585c0d2e262143319cbe72c6a0194266c90879b8b293e09ca78add27508"
+          },
+          "blockTimeStamp": 1796816701,
+          "initiator": {
+            "Base64Value": "VVziNsAiBpW2g0G8SMaNUiEMw1s=",
+            "bytesArrayValue": "[85,92,226,54,192,34,6,149,182,131,65,188,72,198,141,82,33,12,195,91]",
+            "stringValue": "0x555ce236c0220695b68341bc48c68d52210cc35b"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      },
+      "cu_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "56ZmZ3EcYz1cKc7ZnkvwM73fMA4ot7swNhgB6HBE2866UGcqt9tMKAJbFpW8csCkB68UUwff6PjHASfgTXNpc8P",
+            "bytesValue": "A4g9l+UeKaDFpG6NlLiPNwue+K4j84q2Z8fyiQhk5anf2CqGGGz4XEmuk9fiIC2frOBe61AMe+J7cAPvyxHGAA==",
+            "bytesArrayValue": "[3,136,61,151,229,30,41,160,197,164,110,141,148,184,143,55,11,158,248,174,35,243,138,182,103,199,242,137,8,100,229,169,223,216,42,134,24,108,248,92,73,174,147,215,226,32,45,159,172,224,94,235,80,12,123,226,123,112,3,239,203,17,198,0]"
+          },
+          "blockNumber": 479384522,
+          "blockHash": {
+            "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAByS08o=",
+            "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,146,211,202]",
+            "stringValue": "1111111111111111111111111111jMyKP"
+          },
+          "blockTimeStamp": 1796816752,
+          "initiator": {
+            "Base64Value": "1hzuNO2i52kbLFlyK60dTcQYCG+0onuPCHfZA+p/bWY=",
+            "bytesArrayValue": "[214,28,238,52,237,162,231,105,27,44,89,114,43,173,29,77,196,24,8,111,180,162,123,143,8,119,217,3,234,127,109,102]",
+            "stringValue": "FQoqMDsERz7QhC8XKxXDaH2QY57o9xmKNKJtsL755MYq"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      }
+    },
+    {
+      "oid": "0xdf31d032fd22e4b9",
+      "c_ts": 1796816120,
+      "f_ts": 1796816123,
+      "su_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "0xf6bddd442473f07cd88241d531a9e7e995ecd4fa749c94454f1d895bed591e78",
+            "bytesValue": "9r3dRCRz8HzYgkHVMann6ZXs1Pp0nJRFTx2JW+1ZHng=",
+            "bytesArrayValue": "[246,189,221,68,36,115,240,124,216,130,65,213,49,169,231,233,149,236,212,250,116,156,148,69,79,29,137,91,237,89,30,120]"
+          },
+          "blockNumber": 133863969,
+          "blockHash": {
+            "bytesValue": "BSHVhcDS4mIUMxnL5yxqAZQmbJCHm4spPgnKeK3SdQg=",
+            "bytesArrayValue": "[5,33,213,133,192,210,226,98,20,51,25,203,231,44,106,1,148,38,108,144,135,155,139,41,62,9,202,120,173,210,117,8]",
+            "stringValue": "0x0521d585c0d2e262143319cbe72c6a0194266c90879b8b293e09ca78add27508"
+          },
+          "blockTimeStamp": 1796816701,
+          "initiator": {
+            "Base64Value": "VVziNsAiBpW2g0G8SMaNUiEMw1s=",
+            "bytesArrayValue": "[85,92,226,54,192,34,6,149,182,131,65,188,72,198,141,82,33,12,195,91]",
+            "stringValue": "0x555ce236c0220695b68341bc48c68d52210cc35b"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      },
+      "cu_info": {
+        "transactionMetadata": {
+          "transactionHash": {
+            "stringValue": "oQjXreeFqJv6KCSR9SKv3ibDgBQz5sc9tgvB8WHXqeAK5kymAVDgDBjDHs5CnecxQgrCcWT3cJtt932rKuMwmHG",
+            "bytesValue": "KAWC3hsfUeO6BSoV6HmgBmkZS3XwyH6sApv4dnwG/NozG/VlF9dvZhPHZxlADdbti09cVWGMIQQnBu876wwEDw==",
+            "bytesArrayValue": "[40,5,130,222,27,31,81,227,186,5,42,21,232,121,160,6,105,25,75,117,240,200,126,172,2,155,248,118,124,6,252,218,51,27,245,101,23,215,111,102,19,199,103,25,64,13,214,237,139,79,92,85,97,140,33,4,39,6,239,59,235,12,4,15]"
+          },
+          "blockNumber": 479384522,
+          "blockHash": {
+            "bytesValue": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAByS08o=",
+            "bytesArrayValue": "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,146,211,202]",
+            "stringValue": "1111111111111111111111111111jMyKP"
+          },
+          "blockTimeStamp": 1796816752,
+          "initiator": {
+            "Base64Value": "1hzuNO2i52kbLFlyK60dTcQYCG+0onuPCHfZA+p/bWY=",
+            "bytesArrayValue": "[214,28,238,52,237,162,231,105,27,44,89,114,43,173,29,77,196,24,8,111,180,162,123,143,8,119,217,3,234,127,109,102]",
+            "stringValue": "FQoqMDsERz7QhC8XKxXDaH2QY57o9xmKNKJtsL755MYq"
+          }
+        },
+        "submissionId": {
+          "bytesValue": "IaZD0HtrRuBSD1MOwH6BVwiLOgJNXmtubpx6K+mB2PY=",
+          "bytesArrayValue": "[33,166,67,208,123,107,70,224,82,15,83,14,192,126,129,87,8,139,58,2,77,94,107,110,110,156,122,43,233,129,216,246]",
+          "stringValue": "0x21a643d07b6b46e0520f530ec07e8157088b3a024d5e6b6e6e9c7a2be981d8f6"
+        }
+      }
+    }
+  ],
+  "morpho_blues": [
+    {
+      "address": "0xD5D960E8C380B724a48AC59E2DfF1b2CB4a1eAee",
+      "chain": {
+        "id": 143,
+        "network": "Monad"
+      }
+    },
+    {
+      "address": "0xD50F2DffFd62f94Ee4AEd9ca05C61d0753268aBc",
+      "chain": {
+        "id": 747474,
+        "network": "Katana"
+      }
+    },
+    {
+      "address": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+      "chain": {
+        "id": 1,
+        "network": "Ethereum"
+      }
+    },
+    {
+      "address": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+      "chain": {
+        "id": 8453,
+        "network": "Base"
+      }
+    },
+    {
+      "address": "0x68e37dE8d93d3496ae143F2E900490f6280C57cD",
+      "chain": {
+        "id": 999,
+        "network": "HyperEVM"
+      }
+    }
+  ],
+  "hip3_fee_modes_sample": {
+    "xyz:XYZ100": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 30,
+      "isDelisted": null
+    },
+    "xyz:ANT": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:NVDA": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:NET": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:SKHX": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:MU": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:SNDK": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:DRAM": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 20,
+      "isDelisted": null
+    },
+    "xyz:CRWD": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:SMCI": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:UNITREE": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:SMH": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 20,
+      "isDelisted": null
+    },
+    "xyz:RBLX": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:SHEIN": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:DKNG": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:EBAY": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:RDDT": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:NATGAS": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "xyz:CL": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 20,
+      "isDelisted": null
+    },
+    "io:NVDA": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 25,
+      "isDelisted": null
+    },
+    "io:ANTH": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 15,
+      "isDelisted": null
+    },
+    "io:SNDK": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 15,
+      "isDelisted": null
+    },
+    "io:OAI": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 6,
+      "isDelisted": null
+    },
+    "io:NBIS": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 15,
+      "isDelisted": null
+    },
+    "io:DRAM": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 25,
+      "isDelisted": null
+    },
+    "io:SKHX": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": null,
+      "onlyIsolated": null,
+      "maxLeverage": 15,
+      "isDelisted": null
+    },
+    "io:IONQ": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "io:MU": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 15,
+      "isDelisted": null
+    },
+    "para:UNITREE": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:NET": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:DRV": {
+      "growthMode": null,
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 5,
+      "isDelisted": null
+    },
+    "para:ANTH": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "strictIsolated",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:CRDO": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:SMCI": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:CRWD": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:SMH": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "para:RDDT": {
+      "growthMode": "enabled",
+      "deployerFeeScale": "1.0",
+      "marginMode": "noCross",
+      "onlyIsolated": true,
+      "maxLeverage": 10,
+      "isDelisted": null
+    },
+    "mkts:BVIV": {
+      "growthMode": null,
+      "deployerFeeScale": "1.0",
+      "marginMode": "strictIsolated",
+      "onlyIsolated": true,
+      "maxLeverage": 5,
+      "isDelisted": null
+    }
+  }
+}

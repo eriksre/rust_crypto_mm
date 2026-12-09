@@ -1,0 +1,175 @@
+{
+  "total": 222,
+  "matched": [
+    {
+      "id": "avax",
+      "name": "Avalanche",
+      "coingecko_asset_platform_id": "avalanche"
+    },
+    {
+      "id": "arbitrum",
+      "name": "Arbitrum",
+      "coingecko_asset_platform_id": "arbitrum-one"
+    },
+    {
+      "id": "celo",
+      "name": "CELO",
+      "coingecko_asset_platform_id": "celo"
+    },
+    {
+      "id": "xdai",
+      "name": "Gnosis XDAI",
+      "coingecko_asset_platform_id": "xdai"
+    },
+    {
+      "id": "optimism",
+      "name": "Optimism",
+      "coingecko_asset_platform_id": "optimistic-ethereum"
+    },
+    {
+      "id": "arbitrum_nova",
+      "name": "Arbitrum Nova",
+      "coingecko_asset_platform_id": "arbitrum-nova"
+    },
+    {
+      "id": "flare",
+      "name": "Flare",
+      "coingecko_asset_platform_id": "flare-network"
+    },
+    {
+      "id": "mantle",
+      "name": "Mantle",
+      "coingecko_asset_platform_id": "mantle"
+    },
+    {
+      "id": "linea",
+      "name": "Linea",
+      "coingecko_asset_platform_id": "linea"
+    },
+    {
+      "id": "base",
+      "name": "Base",
+      "coingecko_asset_platform_id": "base"
+    },
+    {
+      "id": "sei-network",
+      "name": "Sei Network",
+      "coingecko_asset_platform_id": "sei-network"
+    },
+    {
+      "id": "scroll",
+      "name": "Scroll",
+      "coingecko_asset_platform_id": "scroll"
+    },
+    {
+      "id": "lightlink-phoenix",
+      "name": "LightLink Phoenix",
+      "coingecko_asset_platform_id": "lightlink"
+    },
+    {
+      "id": "mode",
+      "name": "Mode",
+      "coingecko_asset_platform_id": "mode"
+    },
+    {
+      "id": "zklink-nova",
+      "name": "zkLink Nova",
+      "coingecko_asset_platform_id": "zklink-nova"
+    },
+    {
+      "id": "sei-evm",
+      "name": "Sei V2",
+      "coingecko_asset_platform_id": "sei-v2"
+    },
+    {
+      "id": "etherlink",
+      "name": "Etherlink",
+      "coingecko_asset_platform_id": "etherlink"
+    },
+    {
+      "id": "world-chain",
+      "name": "World Chain",
+      "coingecko_asset_platform_id": "world-chain"
+    },
+    {
+      "id": "sonic",
+      "name": "Sonic",
+      "coingecko_asset_platform_id": "sonic"
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "coingecko_asset_platform_id": "ink"
+    },
+    {
+      "id": "soneium",
+      "name": "Soneium",
+      "coingecko_asset_platform_id": "soneium"
+    },
+    {
+      "id": "berachain",
+      "name": "Berachain",
+      "coingecko_asset_platform_id": "berachain"
+    },
+    {
+      "id": "unichain",
+      "name": "Unichain",
+      "coingecko_asset_platform_id": "unichain"
+    },
+    {
+      "id": "hyperevm",
+      "name": "HyperEVM",
+      "coingecko_asset_platform_id": "hyperevm"
+    },
+    {
+      "id": "hyperliquid",
+      "name": "Hyperliquid",
+      "coingecko_asset_platform_id": "hyperliquid"
+    },
+    {
+      "id": "sonic-svm",
+      "name": "Sonic SVM",
+      "coingecko_asset_platform_id": "sonic-svm"
+    },
+    {
+      "id": "katana",
+      "name": "Katana",
+      "coingecko_asset_platform_id": "katana"
+    },
+    {
+      "id": "besc-hyperchain",
+      "name": "BESC HyperChain",
+      "coingecko_asset_platform_id": "besc-hyperchain"
+    },
+    {
+      "id": "plasma",
+      "name": "Plasma",
+      "coingecko_asset_platform_id": "plasma"
+    },
+    {
+      "id": "monad",
+      "name": "Monad",
+      "coingecko_asset_platform_id": "monad"
+    },
+    {
+      "id": "megaeth",
+      "name": "MegaETH",
+      "coingecko_asset_platform_id": "megaeth"
+    },
+    {
+      "id": "robinhood",
+      "name": "Robinhood",
+      "coingecko_asset_platform_id": "robinhood"
+    },
+    {
+      "id": "arc",
+      "name": "Arc",
+      "coingecko_asset_platform_id": "arc"
+    },
+    {
+      "id": "elysium",
+      "name": "Elysium",
+      "coingecko_asset_platform_id": "elysium-kinetiq"
+    }
+  ]
+}

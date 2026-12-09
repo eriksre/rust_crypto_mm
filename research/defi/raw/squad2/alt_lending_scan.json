@@ -1,0 +1,1910 @@
+{
+  "timestamp_utc": "2026-12-09T11:18:23Z",
+  "kamino": {
+    "endpoint": "https://api.kamino.finance/v2/kamino-market",
+    "total_markets": 52,
+    "total_supply_usd": 1702212238.4,
+    "total_borrow_usd": 671497142.18,
+    "active_markets": [
+      {
+        "name": "SOL/BTC Market",
+        "lending_market": "7u3HeHxYDLhnCoErrtycNokbQYbWGzLs6JSDqGAv5PfF",
+        "is_primary": true,
+        "is_curated": false,
+        "supply_usd": 733502830.92,
+        "borrow_usd": 306284207.51,
+        "reserve_count": 58,
+        "top_reserves": [
+          {
+            "token": "SOL",
+            "supply_usd": 154938377.39,
+            "borrow_usd": 132041436.45,
+            "ltv_max": "0.74",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 159286844.82,
+            "borrow_usd": 112755559.0,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          },
+          {
+            "token": "dSOL",
+            "supply_usd": 106426399.29,
+            "borrow_usd": 61.48,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 47120779.32,
+            "borrow_usd": 28514276.25,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          },
+          {
+            "token": "JITOSOL",
+            "supply_usd": 67865586.06,
+            "borrow_usd": 302389.92,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "PYUSD",
+            "supply_usd": 25967782.4,
+            "borrow_usd": 22668616.72,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          },
+          {
+            "token": "dfdvSOL",
+            "supply_usd": 42296172.27,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "cbBTC",
+            "supply_usd": 31773704.86,
+            "borrow_usd": 557473.22,
+            "ltv_max": "0.79",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "OnRe Market",
+        "lending_market": "47tfyEG9SsdEnUm9cw5kY9BXngQGqu3LBoop9j5uTAv8",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 239774762.55,
+        "borrow_usd": 84379845.09,
+        "reserve_count": 16,
+        "top_reserves": [
+          {
+            "token": "ONyc",
+            "supply_usd": 151433340.57,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.66",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 50094959.51,
+            "borrow_usd": 48379055.8,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 20420881.87,
+            "borrow_usd": 19317138.45,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 15083787.64,
+            "borrow_usd": 15085718.44,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 1360969.25,
+            "borrow_usd": 1361668.6,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PT-ONyc-10JAN27",
+            "supply_usd": 1099213.9,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.6",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDS",
+            "supply_usd": 281018.75,
+            "borrow_usd": 236238.26,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Figure Market",
+        "lending_market": "CqAoLuqWtavaVE8deBjMKe8ZfSt9ghR6Vb8nfsyabyHA",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 153376581.81,
+        "borrow_usd": 68438822.25,
+        "reserve_count": 9,
+        "top_reserves": [
+          {
+            "token": "PRIME",
+            "supply_usd": 81611924.68,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.88",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 24784609.86,
+            "borrow_usd": 24795223.18,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "CASH",
+            "supply_usd": 23815440.33,
+            "borrow_usd": 21682749.56,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PYUSD",
+            "supply_usd": 17473109.22,
+            "borrow_usd": 16781497.45,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 4999834.4,
+            "borrow_usd": 4500757.03,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDS",
+            "supply_usd": 691602.68,
+            "borrow_usd": 678590.66,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "AUTO Market",
+        "lending_market": "Btu8835QDYgdTnMJJBSidbfQhrZzryZbMhCpty6h6Xdk",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 160771337.9,
+        "borrow_usd": 64247357.69,
+        "reserve_count": 8,
+        "top_reserves": [
+          {
+            "token": "AUTO",
+            "supply_usd": 90314888.97,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.78",
+            "liq_thresh": null
+          },
+          {
+            "token": "wYLDS",
+            "supply_usd": 25186310.46,
+            "borrow_usd": 21468728.94,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "wYLDS",
+            "supply_usd": 20188809.65,
+            "borrow_usd": 18696889.19,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "wYLDS",
+            "supply_usd": 10098729.39,
+            "borrow_usd": 9482944.81,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "wYLDS",
+            "supply_usd": 7585811.7,
+            "borrow_usd": 7419912.5,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 3961328.86,
+            "borrow_usd": 3964928.73,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PYUSD",
+            "supply_usd": 3435458.78,
+            "borrow_usd": 3213953.52,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Maple Market",
+        "lending_market": "6WEGfej9B9wjxRs6t4BYpb9iCXd8CpTpJ8fVSNzHCC5y",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 77446282.44,
+        "borrow_usd": 33784641.84,
+        "reserve_count": 7,
+        "top_reserves": [
+          {
+            "token": "PYUSD",
+            "supply_usd": 35379467.41,
+            "borrow_usd": 31908980.53,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "syrupUSDC",
+            "supply_usd": 39996940.09,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.88",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 1394354.11,
+            "borrow_usd": 1261727.3,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 521459.32,
+            "borrow_usd": 471867.51,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "CASH",
+            "supply_usd": 142344.97,
+            "borrow_usd": 130796.82,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "JLP Market",
+        "lending_market": "DxXdAyU3kCjnyggvHmY5nAwg5cRbbmdyX3npfDMjjMek",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 49957867.54,
+        "borrow_usd": 17201654.87,
+        "reserve_count": 7,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 18189116.62,
+            "borrow_usd": 14182194.89,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "JLP",
+            "supply_usd": 28436082.25,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.84",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDT",
+            "supply_usd": 1610294.78,
+            "borrow_usd": 1478874.76,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PYUSD",
+            "supply_usd": 1188320.27,
+            "borrow_usd": 1092464.45,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 531826.22,
+            "borrow_usd": 445875.16,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Sentora Huma PST Market",
+        "lending_market": "CyyFApdfEzHM5dVowALutPiL3fZepMrThtQUed77A1KN",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 39093333.65,
+        "borrow_usd": 15718960.65,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "PYUSD",
+            "supply_usd": 18629527.41,
+            "borrow_usd": 15718960.65,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PST",
+            "supply_usd": 20463806.24,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.84",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Jito Market",
+        "lending_market": "H6rHXmXoCQvq8Ue81MqNh7ow5ysPa1dSozwW3PU1dDH6",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 24176339.4,
+        "borrow_usd": 10618813.66,
+        "reserve_count": 4,
+        "top_reserves": [
+          {
+            "token": "SOL",
+            "supply_usd": 12109131.75,
+            "borrow_usd": 10471470.41,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "JITOSOL",
+            "supply_usd": 11795182.06,
+            "borrow_usd": 147343.25,
+            "ltv_max": "0.45",
+            "liq_thresh": null
+          },
+          {
+            "token": "ezSOL",
+            "supply_usd": 247609.88,
+            "borrow_usd": 0.0,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Plume Vaults Market",
+        "lending_market": "HMNm3ZrAvG4zKVv5zpMDA6DKduc612156RUsdAAZf4TC",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 27637292.23,
+        "borrow_usd": 10416313.68,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 12656926.72,
+            "borrow_usd": 10416313.68,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "nOPAL",
+            "supply_usd": 14980365.4,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.75",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Huma Market",
+        "lending_market": "52FSGeeokLpgvgAMdqxyt5Hoc2TbUYj5b8yxrEdZ37Vf",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 20707323.74,
+        "borrow_usd": 8719181.5,
+        "reserve_count": 5,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 7960560.2,
+            "borrow_usd": 7706201.08,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PST",
+            "supply_usd": 11729181.12,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.82",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 1003701.85,
+            "borrow_usd": 1004296.66,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Offchain Collateral Market",
+        "lending_market": "4pEmnimmqXkx9dRbQdLCGuYu9ZhhATjhTkC9wu9ezKUc",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 28850518.2,
+        "borrow_usd": 8014156.08,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "aSOL",
+            "supply_usd": 18806745.08,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 10043773.12,
+            "borrow_usd": 8014156.08,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "xStocks Market",
+        "lending_market": "5wJeMrUYECGq41fxRESKALVcHnNX26TAWy4W98yULsua",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 29319143.38,
+        "borrow_usd": 5859900.02,
+        "reserve_count": 13,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 6373290.79,
+            "borrow_usd": 5688208.63,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          },
+          {
+            "token": "MSTRx",
+            "supply_usd": 5711458.94,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.3",
+            "liq_thresh": null
+          },
+          {
+            "token": "QQQx",
+            "supply_usd": 3820468.86,
+            "borrow_usd": 57119.76,
+            "ltv_max": "0.7",
+            "liq_thresh": null
+          },
+          {
+            "token": "SPYx",
+            "supply_usd": 3388898.98,
+            "borrow_usd": 86149.55,
+            "ltv_max": "0.73",
+            "liq_thresh": null
+          },
+          {
+            "token": "GOOGLx",
+            "supply_usd": 3339067.81,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.6",
+            "liq_thresh": null
+          },
+          {
+            "token": "CRCLx",
+            "supply_usd": 2212405.88,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.3",
+            "liq_thresh": null
+          },
+          {
+            "token": "TSLAx",
+            "supply_usd": 2178576.03,
+            "borrow_usd": 903.78,
+            "ltv_max": "0.55",
+            "liq_thresh": null
+          },
+          {
+            "token": "NVDAx",
+            "supply_usd": 1474861.01,
+            "borrow_usd": 351.05,
+            "ltv_max": "0.55",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "OnRe srONyc Market",
+        "lending_market": "B8zJcFyc6qH5BeVthzaptq1hZP4BN9XkS16hym4iG7w5",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 11778010.22,
+        "borrow_usd": 4498887.8,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 6573956.49,
+            "borrow_usd": 4498887.8,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "srONyc",
+            "supply_usd": 5204053.73,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.89",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "reUSD Market",
+        "lending_market": "45MBhfB6SNw2rRSWzUwBqG3e9JJnS6UWvDDdQvBsUnds",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 10388413.9,
+        "borrow_usd": 4362040.78,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "USDG",
+            "supply_usd": 4630145.39,
+            "borrow_usd": 4335942.1,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "reUSD",
+            "supply_usd": 5730104.82,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "GM-Solblaze",
+        "lending_market": "C7h9YnjPrDvNhe2cWWDhCu4CZEB1XTTH4RzjmsHuengV",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 8621120.92,
+        "borrow_usd": 3822110.9,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "SOL",
+            "supply_usd": 4271603.3,
+            "borrow_usd": 3822110.9,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "BSOL",
+            "supply_usd": 4349517.62,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.9",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Sentora xStocks Market",
+        "lending_market": "8BNUWRSibVasaAmhYpBCFpGgMisGKfVAf9ho3Cmf6vjr",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 17143918.67,
+        "borrow_usd": 3593086.54,
+        "reserve_count": 4,
+        "top_reserves": [
+          {
+            "token": "PYUSD",
+            "supply_usd": 11486266.46,
+            "borrow_usd": 3593086.54,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "SPYx",
+            "supply_usd": 3002325.44,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.72",
+            "liq_thresh": null
+          },
+          {
+            "token": "QQQx",
+            "supply_usd": 1440154.16,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.7",
+            "liq_thresh": null
+          },
+          {
+            "token": "NVDAx",
+            "supply_usd": 1215172.61,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.62",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "PAXG Market",
+        "lending_market": "7G9hUEyKbxLdRmvNwpe5V1D23gXdcXoSuwoFRCBa2c2j",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 8951819.43,
+        "borrow_usd": 3324850.6,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "USDG",
+            "supply_usd": 3673523.2,
+            "borrow_usd": 3324850.6,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PAX Gold",
+            "supply_usd": 5278296.23,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.75",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Schuman EUROP Prime Market",
+        "lending_market": "2jhQAxCiHhP4kdG5YzgF6m8ZvrXVofTyMaLjzW6MH5WW",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 11466988.04,
+        "borrow_usd": 3267599.53,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "EUROP",
+            "supply_usd": 4138915.64,
+            "borrow_usd": 3267599.53,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "JupSOL",
+            "supply_usd": 7328068.82,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Superstate Opening Bell Market",
+        "lending_market": "CF32kn7AY8X1bW7ZkGcHc4X9ZWTxqKGCJk6QwrQkDcdw",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 11559847.97,
+        "borrow_usd": 2524128.62,
+        "reserve_count": 7,
+        "top_reserves": [
+          {
+            "token": "FWDI",
+            "supply_usd": 8885508.07,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.25",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 2674257.17,
+            "borrow_usd": 2524128.62,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "MF-ONE Market",
+        "lending_market": "9tN8sAJfHU4FppipfRdByfxH9xtWSjzDBor1nwemM6FZ",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 5754823.19,
+        "borrow_usd": 2362497.65,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "USDG",
+            "supply_usd": 2202732.07,
+            "borrow_usd": 1976784.99,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "mF-ONE",
+            "supply_usd": 3142621.38,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 409469.75,
+            "borrow_usd": 385712.67,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Marinade Market",
+        "lending_market": "GVDUXFwS8uvBG35RjZv6Y8S1AkV5uASiMJ9qTUKqb5PL",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 3191700.51,
+        "borrow_usd": 1328329.32,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "SOL",
+            "supply_usd": 1569569.03,
+            "borrow_usd": 1328329.32,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "MSOL",
+            "supply_usd": 1622131.49,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.45",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Raiku Market",
+        "lending_market": "E6UUxGzgDwL44yHySozsJM1dhdnNgVXK1RtwprdwPcjV",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 3152753.7,
+        "borrow_usd": 1320461.06,
+        "reserve_count": 4,
+        "top_reserves": [
+          {
+            "token": "SOL",
+            "supply_usd": 1379345.71,
+            "borrow_usd": 1320461.06,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "rkuSOL",
+            "supply_usd": 1479626.81,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.9",
+            "liq_thresh": null
+          },
+          {
+            "token": "PT-rkuSOL-14JAN27",
+            "supply_usd": 291335.81,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "sUSDai Market",
+        "lending_market": "BVJ1FvFfYuLbGX4qDNezqU6z2N3p8M2XNeGzabm86BzE",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 2765841.08,
+        "borrow_usd": 1218223.73,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 1241820.14,
+            "borrow_usd": 1218223.73,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "sUSDai",
+            "supply_usd": 1524020.94,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.8",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "ZEC Market",
+        "lending_market": "GBJ3bzUiMfwC9ugaF3MM68EXMDyTUb5UryRRAcVjEowd",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 3834602.97,
+        "borrow_usd": 955373.25,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "ZEC",
+            "supply_usd": 2669774.82,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.4",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 1164828.15,
+            "borrow_usd": 955373.25,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "PT-ONyc USDG Market",
+        "lending_market": "AYninZeX272BYiEVZNa7wnebFVN49ncEMfNK1M1rAg4X",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 3970179.17,
+        "borrow_usd": 893000.46,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "PT-ONyc-10JAN27",
+            "supply_usd": 2970264.1,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 999915.07,
+            "borrow_usd": 893000.46,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Apyx Market",
+        "lending_market": "3aUnPBJLWVy62i9jPt8WpVRm6KWuo2qBaWJmEJVdYywS",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 2561888.12,
+        "borrow_usd": 823941.01,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 1008317.91,
+            "borrow_usd": 775144.95,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "apyUSD",
+            "supply_usd": 1451597.05,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.7",
+            "liq_thresh": null
+          },
+          {
+            "token": "apxUSD",
+            "supply_usd": 101973.16,
+            "borrow_usd": 48796.06,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Ethena Market",
+        "lending_market": "BJnbcRHqvppTyGesLzWASGKnmnF1wq9jZu6ExrjT7wvF",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 1721344.83,
+        "borrow_usd": 809057.56,
+        "reserve_count": 6,
+        "top_reserves": [
+          {
+            "token": "PYUSD",
+            "supply_usd": 771846.82,
+            "borrow_usd": 754689.97,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDe",
+            "supply_usd": 881343.93,
+            "borrow_usd": 1025.83,
+            "ltv_max": "0.92",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDG",
+            "supply_usd": 53303.62,
+            "borrow_usd": 53311.57,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "GM-Sanctum",
+        "lending_market": "eNLm5e5KVDX2vEcCkt75PpZ2GMfXcZES3QrFshgpVzp",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 1402607.89,
+        "borrow_usd": 550989.34,
+        "reserve_count": 3,
+        "top_reserves": [
+          {
+            "token": "SOL",
+            "supply_usd": 661401.77,
+            "borrow_usd": 550989.34,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "INF",
+            "supply_usd": 741137.49,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.9",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "PT-ONyc Market",
+        "lending_market": "JEHjKcf2JhU6sZTsGSAZ31XCMRcQqDkZ5rTB2cFYz7XZ",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 2007003.53,
+        "borrow_usd": 501312.57,
+        "reserve_count": 4,
+        "top_reserves": [
+          {
+            "token": "PT-ONyc-10JAN27",
+            "supply_usd": 1470225.23,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 536769.04,
+            "borrow_usd": 501311.06,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Solstice Market",
+        "lending_market": "9Y7uwXgQ68mGqRtZfuFaP4hc4fxeJ7cE9zTtqTxVhfGU",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 965709.58,
+        "borrow_usd": 353439.67,
+        "reserve_count": 12,
+        "top_reserves": [
+          {
+            "token": "USX",
+            "supply_usd": 385952.89,
+            "borrow_usd": 338532.07,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "eUSX",
+            "supply_usd": 524422.87,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.75",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Backpack Market",
+        "lending_market": "4iRHKGsTq3e4uut6e4PfyV9AEbNuXaMu9JaSP378p9qy",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 1691759.93,
+        "borrow_usd": 272346.55,
+        "reserve_count": 5,
+        "top_reserves": [
+          {
+            "token": "USDC",
+            "supply_usd": 700096.36,
+            "borrow_usd": 272346.55,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "SPCX",
+            "supply_usd": 926366.77,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.3",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "HYPE Market",
+        "lending_market": "FteaGMVCLDF4eonrTiQkRQ5kby5ohwCfaMD2mNiPkZL7",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 1079931.45,
+        "borrow_usd": 259033.89,
+        "reserve_count": 2,
+        "top_reserves": [
+          {
+            "token": "HYPE",
+            "supply_usd": 800505.17,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.55",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 279426.28,
+            "borrow_usd": 259033.89,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "PT-reUSD Market",
+        "lending_market": "2XqjBVY1hQNqoihSVawnY1iXF57pp9KY9nwuh3FbFf3o",
+        "is_primary": false,
+        "is_curated": true,
+        "supply_usd": 738459.86,
+        "borrow_usd": 254103.98,
+        "reserve_count": 4,
+        "top_reserves": [
+          {
+            "token": "USDG",
+            "supply_usd": 244109.26,
+            "borrow_usd": 148402.08,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "PT-reUSD-10DEC26",
+            "supply_usd": 344948.38,
+            "borrow_usd": 0.0,
+            "ltv_max": "0.75",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 149402.21,
+            "borrow_usd": 105701.91,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Bitcoin Market",
+        "lending_market": "GMqmFygF5iSm5nkckYU6tieggFcR42SyjkkhK5rswFRs",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 612236.17,
+        "borrow_usd": 189071.53,
+        "reserve_count": 7,
+        "top_reserves": [
+          {
+            "token": "WBTC",
+            "supply_usd": 355674.93,
+            "borrow_usd": 243.69,
+            "ltv_max": "0.82",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 169508.35,
+            "borrow_usd": 135562.44,
+            "ltv_max": "0",
+            "liq_thresh": null
+          }
+        ]
+      },
+      {
+        "name": "Altcoins Market",
+        "lending_market": "ByYiZxp8QrdN9qbdtaAiePN8AAr3qvTPppNJDpf5DVJ5",
+        "is_primary": false,
+        "is_curated": false,
+        "supply_usd": 1047527.88,
+        "borrow_usd": 87613.43,
+        "reserve_count": 24,
+        "top_reserves": [
+          {
+            "token": "INF",
+            "supply_usd": 402283.89,
+            "borrow_usd": 0.0,
+            "ltv_max": "0",
+            "liq_thresh": null
+          },
+          {
+            "token": "USDC",
+            "supply_usd": 244850.29,
+            "borrow_usd": 87019.72,
+            "ltv_max": "0.65",
+            "liq_thresh": null
+          },
+          {
+            "token": "BONK",
+            "supply_usd": 179755.06,
+            "borrow_usd": 4.78,
+            "ltv_max": "0.3",
+            "liq_thresh": null
+          }
+        ]
+      }
+    ]
+  },
+  "hyperlend": {
+    "endpoint": "https://api.hyperlend.finance/data/markets?chain=hyperEvm",
+    "total_supply_usd": 350765179.03,
+    "total_borrow_usd": 128529814.24,
+    "reserves": [
+      {
+        "symbol": "WHYPE",
+        "underlying": "0x5555555555555555555555555555555555555555",
+        "decimals": 18,
+        "price_usd": 61.445,
+        "ltv_bps": 6500,
+        "liq_threshold_bps": 8147,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 94561990.29,
+        "borrow_usd": 75079580.45,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "kHYPE",
+        "underlying": "0xfD739d4e423301CE9385c1fb8850539D657C296D",
+        "decimals": 18,
+        "price_usd": 63.2593,
+        "ltv_bps": 5900,
+        "liq_threshold_bps": 7400,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 161835799.05,
+        "borrow_usd": 107419.67,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USDC",
+        "underlying": "0xb88339CB7199b77E23DB6E890353E22632Ba630f",
+        "decimals": 6,
+        "price_usd": 0.9998,
+        "ltv_bps": 6200,
+        "liq_threshold_bps": 7140,
+        "liq_bonus_bps": 800,
+        "supply_usd": 48430189.83,
+        "borrow_usd": 43267778.05,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "wstHYPE",
+        "underlying": "0x94e8396e0869c9F2200760aF0621aFd240E1CF38",
+        "decimals": 18,
+        "price_usd": 63.8221,
+        "ltv_bps": 5900,
+        "liq_threshold_bps": 7400,
+        "liq_bonus_bps": 1500,
+        "supply_usd": 28762195.66,
+        "borrow_usd": 588824.18,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "UETH",
+        "underlying": "0xBe6727B535545C67d5cAa73dEa54865B92CF7907",
+        "decimals": 18,
+        "price_usd": 1448.1266,
+        "ltv_bps": 6500,
+        "liq_threshold_bps": 7550,
+        "liq_bonus_bps": 1500,
+        "supply_usd": 5072232.31,
+        "borrow_usd": 3854990.4,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "UBTC",
+        "underlying": "0x9FDBdA0A5e284c32744D2f17Ee5c74B284993463",
+        "decimals": 8,
+        "price_usd": 48642.79,
+        "ltv_bps": 5900,
+        "liq_threshold_bps": 6550,
+        "liq_bonus_bps": 2000,
+        "supply_usd": 5458510.43,
+        "borrow_usd": 2493001.07,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USD\u20ae0",
+        "underlying": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb",
+        "decimals": 6,
+        "price_usd": 0.9992,
+        "ltv_bps": 6200,
+        "liq_threshold_bps": 7140,
+        "liq_bonus_bps": 800,
+        "supply_usd": 3655880.43,
+        "borrow_usd": 2575118.57,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "beHYPE",
+        "underlying": "0xd8FC8F0b03eBA61F64D08B0bef69d80916E5DdA9",
+        "decimals": 18,
+        "price_usd": 63.0298,
+        "ltv_bps": 5900,
+        "liq_threshold_bps": 7400,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 2192332.34,
+        "borrow_usd": 68684.54,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USOL",
+        "underlying": "0x068f321Fa8Fb9f0D135f290Ef6a3e2813e1c8A29",
+        "decimals": 9,
+        "price_usd": 60.5603,
+        "ltv_bps": 5600,
+        "liq_threshold_bps": 6454,
+        "liq_bonus_bps": 2000,
+        "supply_usd": 466726.55,
+        "borrow_usd": 305537.54,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USDe",
+        "underlying": "0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34",
+        "decimals": 18,
+        "price_usd": 0.9997,
+        "ltv_bps": 0,
+        "liq_threshold_bps": 0,
+        "liq_bonus_bps": 0,
+        "supply_usd": 223471.29,
+        "borrow_usd": 182778.34,
+        "is_frozen": false,
+        "usage_as_collateral": false
+      },
+      {
+        "symbol": "PT-kHYPE-13NOV2025",
+        "underlying": "0x311dB0FDe558689550c68355783c95eFDfe25329",
+        "decimals": 18,
+        "price_usd": 61.6856,
+        "ltv_bps": 5,
+        "liq_threshold_bps": 10,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 90151.54,
+        "borrow_usd": 0.0,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USDH",
+        "underlying": "0x111111a1a0667d36bD57c0A9f569b98057111111",
+        "decimals": 6,
+        "price_usd": 0.9998,
+        "ltv_bps": 6200,
+        "liq_threshold_bps": 7140,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 4814.81,
+        "borrow_usd": 4608.52,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USDHL",
+        "underlying": "0xb50A96253aBDF803D85efcDce07Ad8becBc52BD5",
+        "decimals": 6,
+        "price_usd": 0.9978,
+        "ltv_bps": 0,
+        "liq_threshold_bps": 0,
+        "liq_bonus_bps": 0,
+        "supply_usd": 7426.49,
+        "borrow_usd": 1489.67,
+        "is_frozen": false,
+        "usage_as_collateral": false
+      },
+      {
+        "symbol": "PT-kHYPE-19MAR2026",
+        "underlying": "0xea84ca9849D9e76a78B91F221F84e9Ca065FC9f5",
+        "decimals": 18,
+        "price_usd": 61.6856,
+        "ltv_bps": 5,
+        "liq_threshold_bps": 10,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 2359.15,
+        "borrow_usd": 0.0,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "USR",
+        "underlying": "0x0aD339d66BF4AeD5ce31c64Bc37B3244b6394A77",
+        "decimals": 18,
+        "price_usd": 0.5,
+        "ltv_bps": 0,
+        "liq_threshold_bps": 0,
+        "liq_bonus_bps": 0,
+        "supply_usd": 560.53,
+        "borrow_usd": 3.24,
+        "is_frozen": true,
+        "usage_as_collateral": false
+      },
+      {
+        "symbol": "sUSDe",
+        "underlying": "0x211Cc4DD073734dA055fbF44a2b4667d5E5fE5d2",
+        "decimals": 18,
+        "price_usd": 1.2621,
+        "ltv_bps": 5900,
+        "liq_threshold_bps": 6800,
+        "liq_bonus_bps": 800,
+        "supply_usd": 468.7,
+        "borrow_usd": 0.0,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "PT-kHYPE-24SEP2026",
+        "underlying": "0x50fC4EDC6346F36993Bb30Fe60E932504Ed17391",
+        "decimals": 18,
+        "price_usd": 61.445,
+        "ltv_bps": 5,
+        "liq_threshold_bps": 10,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 68.18,
+        "borrow_usd": 0.0,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      },
+      {
+        "symbol": "PT-sUSDE-25SEP2025",
+        "underlying": "0xb7379d395F3c83952ad794896205f7E33E358735",
+        "decimals": 18,
+        "price_usd": 0.999,
+        "ltv_bps": 5,
+        "liq_threshold_bps": 10,
+        "liq_bonus_bps": 1000,
+        "supply_usd": 1.45,
+        "borrow_usd": 0.0,
+        "is_frozen": false,
+        "usage_as_collateral": true
+      }
+    ],
+    "onchain_liquidation_forensics": {
+      "rpc": "https://rpc.hyperliquid.xyz/evm",
+      "head_block": 53434015,
+      "blocks_scanned": 900,
+      "events_found": 0,
+      "unique_liquidators": 0,
+      "top_liquidators": [],
+      "pools_seen": [],
+      "sample_events": []
+    }
+  },
+  "sui": {
+    "suilend_endpoint": "https://api.suilend.fi/markets",
+    "suilend_markets": [
+      {
+        "name": "Main Market",
+        "id": "0x84030d26d85eaa7035084a057f2f11f701b7e2e4eda87551becbc7c97505ece1",
+        "type": "0xf95b06141ed4a174f239417323bde3f209b972f5930d8521ea38a52aff3a6ddf::suilend::MAIN_POOL",
+        "reserve_count": 44,
+        "is_hidden": false
+      },
+      {
+        "name": "Bitwise Market",
+        "id": "0x2d7a85c0ad7c4d3c9c89a3785e32aa8d83ef3034148f49ce2d7c441bbba227be",
+        "type": "0x699a706a737d36c4b52b8cbd8c4e6b16bdda9f7031c53720cb605c48e9ce1dcb::bitwise::BITWISE",
+        "reserve_count": 0,
+        "is_hidden": false
+      },
+      {
+        "name": "Ember Market",
+        "id": "0x74d92cb095b618f344486f77bcce87fbffc0fe0b46584bb1828bb291a222dda8",
+        "type": "0x423f05ea163ae1bc5c03d75ef70d3e5d887455084118e46c4f76878530a03619::ember_market::EMBER_MARKET",
+        "reserve_count": 3,
+        "is_hidden": false
+      },
+      {
+        "name": "Securitize Market",
+        "id": "0x13ec4438ef30dce971edde6e542b82c17a87fc2afeeee4be383b49f66d97a73b",
+        "type": "0xc23f390508c4638809df6277cbc075e8016c260f04faa0fbb88d92a2d86a1de8::securitize::SECURITIZE",
+        "reserve_count": 0,
+        "is_hidden": false
+      },
+      {
+        "name": "Matrixdock Market",
+        "id": "0x8a8d8e138a28de1c637d0b0955e621b017da7010de388db5a18493eca99c5e82",
+        "type": "0xd382f7d6e7596585b3063d5f4607de30a7a81adeb521d6b862b4c57defca746e::Matrixdock_gold::MATRIXDOCK_GOLD",
+        "reserve_count": 2,
+        "is_hidden": false
+      },
+      {
+        "name": "Elixir Market",
+        "id": "0x0d3a7f758d19d11e8526f66cca43403a99da16862c570c43efe0f8c4a500f7f2",
+        "type": "0x3628b6ea618a6cca71793bab63e88ea69e10d3a99b5c7b3df88ba01f165015d4::elixir::ELIXIR",
+        "reserve_count": 2,
+        "is_hidden": false
+      },
+      {
+        "name": "Bucket Market",
+        "id": "0xd12df5fede59f1ac5e1f8413bc86bd6bc77fff2001366878df58ef6a26d58c67",
+        "type": "0x7f3d30c31420e0c083a38b9c6f52e97e899f41bb31fa465a57044d29ea3f56e1::bucket_market::BUCKET_MARKET",
+        "reserve_count": 2,
+        "is_hidden": false
+      }
+    ],
+    "navi_endpoint": "https://open-api.naviprotocol.io/api/navi/pools",
+    "navi_total_supply_usd": 97870958.99,
+    "navi_total_borrow_usd": 39398657.44,
+    "navi_pools": [
+      {
+        "id": 10,
+        "symbol": "USDC",
+        "is_isolated": false,
+        "price_usd": 0.999849,
+        "supply_usd": 17410066.42,
+        "borrow_usd": 15892767.8,
+        "ltv": 0.8,
+        "liq_bonus": "0.08",
+        "liq_threshold": "0.85",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 0,
+        "symbol": "SUI",
+        "is_isolated": false,
+        "price_usd": 0.58789,
+        "supply_usd": 13273193.9,
+        "borrow_usd": 10243104.17,
+        "ltv": 0.75,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.8",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 18,
+        "symbol": "BUCK",
+        "is_isolated": false,
+        "price_usd": 0.999016,
+        "supply_usd": 16474587.42,
+        "borrow_usd": 1665837.77,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.75",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 6,
+        "symbol": "haSUI",
+        "is_isolated": false,
+        "price_usd": 0.588702,
+        "supply_usd": 11388848.03,
+        "borrow_usd": 317735.55,
+        "ltv": 0.7,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.75",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 34,
+        "symbol": "USDSUI",
+        "is_isolated": false,
+        "price_usd": 0.999841,
+        "supply_usd": 5781536.87,
+        "borrow_usd": 5255720.2,
+        "ltv": 0.75,
+        "liq_bonus": "0.08",
+        "liq_threshold": "0.78",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 28,
+        "symbol": "enzoBTC",
+        "is_isolated": false,
+        "price_usd": 48568.090353,
+        "supply_usd": 9470774.81,
+        "borrow_usd": 0.0,
+        "ltv": 0.62,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.77",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 5,
+        "symbol": "vSUI",
+        "is_isolated": false,
+        "price_usd": 0.588295,
+        "supply_usd": 7865849.14,
+        "borrow_usd": 232242.57,
+        "ltv": 0.75,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.8",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 1,
+        "symbol": "wUSDC",
+        "is_isolated": false,
+        "price_usd": 0.99984,
+        "supply_usd": 2341121.09,
+        "borrow_usd": 2193891.32,
+        "ltv": 0.0,
+        "liq_bonus": "0",
+        "liq_threshold": "0.85",
+        "liq_ratio": "0"
+      },
+      {
+        "id": 12,
+        "symbol": "USDY",
+        "is_isolated": false,
+        "price_usd": 1.155813,
+        "supply_usd": 1896903.52,
+        "borrow_usd": 1093498.3,
+        "ltv": 0.7,
+        "liq_bonus": "0.08",
+        "liq_threshold": "0.75",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 19,
+        "symbol": "suiUSDT",
+        "is_isolated": false,
+        "price_usd": 0.999335,
+        "supply_usd": 2019281.12,
+        "borrow_usd": 531933.43,
+        "ltv": 0.8,
+        "liq_bonus": "0.08",
+        "liq_threshold": "0.85",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 15,
+        "symbol": "DEEP",
+        "is_isolated": false,
+        "price_usd": 0.009976,
+        "supply_usd": 2333316.64,
+        "borrow_usd": 132872.45,
+        "ltv": 0.47,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.52",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 24,
+        "symbol": "WAL",
+        "is_isolated": false,
+        "price_usd": 0.019089,
+        "supply_usd": 2117995.84,
+        "borrow_usd": 185983.12,
+        "ltv": 0.6,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.65",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 2,
+        "symbol": "wUSDT",
+        "is_isolated": false,
+        "price_usd": 0.999335,
+        "supply_usd": 1065866.33,
+        "borrow_usd": 1020991.68,
+        "ltv": 0.0,
+        "liq_bonus": "0.08",
+        "liq_threshold": "0.85",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 26,
+        "symbol": "XBTC",
+        "is_isolated": false,
+        "price_usd": 48560.462882,
+        "supply_usd": 894812.41,
+        "borrow_usd": 373537.44,
+        "ltv": 0.67,
+        "liq_bonus": "0.15",
+        "liq_threshold": "0.7",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 7,
+        "symbol": "NAVX",
+        "is_isolated": false,
+        "price_usd": 0.004867,
+        "supply_usd": 1185039.14,
+        "borrow_usd": 5700.29,
+        "ltv": 0.45,
+        "liq_bonus": "0.05",
+        "liq_threshold": "0.65",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 11,
+        "symbol": "suiETH",
+        "is_isolated": false,
+        "price_usd": 1447.236444,
+        "supply_usd": 996070.32,
+        "borrow_usd": 27723.39,
+        "ltv": 0.7,
+        "liq_bonus": "0.15",
+        "liq_threshold": "0.75",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 21,
+        "symbol": "wBTC",
+        "is_isolated": false,
+        "price_usd": 48560.462882,
+        "supply_usd": 498134.41,
+        "borrow_usd": 40709.48,
+        "ltv": 0.65,
+        "liq_bonus": "0.15",
+        "liq_threshold": "0.7",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 32,
+        "symbol": "WBTC",
+        "is_isolated": false,
+        "price_usd": 48560.462882,
+        "supply_usd": 238201.73,
+        "borrow_usd": 99590.05,
+        "ltv": 0.65,
+        "liq_bonus": "0.15",
+        "liq_threshold": "0.7",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 23,
+        "symbol": "LBTC",
+        "is_isolated": false,
+        "price_usd": 48627.514756,
+        "supply_usd": 156283.77,
+        "borrow_usd": 34646.27,
+        "ltv": 0.65,
+        "liq_bonus": "0.15",
+        "liq_threshold": "0.7",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 31,
+        "symbol": "XAUm",
+        "is_isolated": false,
+        "price_usd": 3797.693,
+        "supply_usd": 123259.93,
+        "borrow_usd": 32.9,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.45",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 3,
+        "symbol": "WETH",
+        "is_isolated": false,
+        "price_usd": 1447.236444,
+        "supply_usd": 90590.18,
+        "borrow_usd": 12480.99,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.8",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 4,
+        "symbol": "CETUS",
+        "is_isolated": false,
+        "price_usd": 0.01301,
+        "supply_usd": 50125.79,
+        "borrow_usd": 9255.82,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.4",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 22,
+        "symbol": "SOL",
+        "is_isolated": false,
+        "price_usd": 60.505348,
+        "supply_usd": 43382.97,
+        "borrow_usd": 138.79,
+        "ltv": 0.6,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.65",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 33,
+        "symbol": "suiUSDe",
+        "is_isolated": false,
+        "price_usd": 0.99984,
+        "supply_usd": 19217.02,
+        "borrow_usd": 15254.93,
+        "ltv": 0.75,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.8",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 16,
+        "symbol": "FDUSD",
+        "is_isolated": false,
+        "price_usd": 0.995496,
+        "supply_usd": 26653.84,
+        "borrow_usd": 3761.39,
+        "ltv": 0.7,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.75",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 13,
+        "symbol": "NS",
+        "is_isolated": false,
+        "price_usd": 0.004364,
+        "supply_usd": 28789.38,
+        "borrow_usd": 682.63,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.35",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 14,
+        "symbol": "stBTC",
+        "is_isolated": false,
+        "price_usd": 48568.090353,
+        "supply_usd": 24508.27,
+        "borrow_usd": 708.66,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.6",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 27,
+        "symbol": "IKA",
+        "is_isolated": false,
+        "price_usd": 0.000418,
+        "supply_usd": 14967.84,
+        "borrow_usd": 5882.98,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.2",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 8,
+        "symbol": "WBTC",
+        "is_isolated": false,
+        "price_usd": 48568.090353,
+        "supply_usd": 19755.49,
+        "borrow_usd": 667.5,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.45",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 25,
+        "symbol": "HAEDAL",
+        "is_isolated": false,
+        "price_usd": 0.014337,
+        "supply_usd": 9386.12,
+        "borrow_usd": 30.44,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.4",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 17,
+        "symbol": "BLUE",
+        "is_isolated": false,
+        "price_usd": 0.004085,
+        "supply_usd": 4847.4,
+        "borrow_usd": 27.76,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.3",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 9,
+        "symbol": "AUSD",
+        "is_isolated": false,
+        "price_usd": 0.999867,
+        "supply_usd": 2257.69,
+        "borrow_usd": 898.12,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.85",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 20,
+        "symbol": "stSUI",
+        "is_isolated": false,
+        "price_usd": 0.588702,
+        "supply_usd": 2622.61,
+        "borrow_usd": 349.25,
+        "ltv": 0.7,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.75",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 30,
+        "symbol": "YBTC.B",
+        "is_isolated": false,
+        "price_usd": 48560.462882,
+        "supply_usd": 2699.09,
+        "borrow_usd": 0.0,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.45",
+        "liq_ratio": "0.35"
+      },
+      {
+        "id": 29,
+        "symbol": "MBTC",
+        "is_isolated": false,
+        "price_usd": 48568.090353,
+        "supply_usd": 12.47,
+        "borrow_usd": 0.0,
+        "ltv": 0.0,
+        "liq_bonus": "0.1",
+        "liq_threshold": "0.7",
+        "liq_ratio": "0.35"
+      }
+    ]
+  }
+}

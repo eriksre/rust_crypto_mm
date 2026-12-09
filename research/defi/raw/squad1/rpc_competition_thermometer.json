@@ -1,0 +1,1518 @@
+{
+  "script": "research/defi/scripts/squad1/02_rpc_thermometer.py",
+  "started_utc": "2026-12-09T11:11:38.061933+00:00",
+  "finished_utc": "2026-12-09T11:12:03.725967+00:00",
+  "chains_attempted": 14,
+  "chains_ok": 14,
+  "results": [
+    {
+      "chain": "Base",
+      "role": "baseline_shark_tank",
+      "status": "ok",
+      "rpc_url": "https://mainnet.base.org",
+      "chain_id": 8453,
+      "expected_chain_id": 8453,
+      "probe_latency_ms": 357.6,
+      "fetched_utc": "2026-12-09T11:11:38.062147+00:00",
+      "block_range": [
+        68121588,
+        68121612
+      ],
+      "n_blocks": 25,
+      "avg_block_time_s": 0.208,
+      "block_time_min_max_s": [
+        0,
+        1
+      ],
+      "total_txs_in_blocks": 1005,
+      "txs_per_block_mean": 40.2,
+      "txs_per_block_max": 96,
+      "gas_util_pct_mean": 21.47,
+      "base_fee_gwei": {
+        "n": 25,
+        "p50": 0.005197,
+        "p90": 0.005203,
+        "p99": 0.005204,
+        "max": 0.005205
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 12,
+      "n_receipts": 479,
+      "revert_count": 69,
+      "revert_rate_pct": 14.41,
+      "top5_tx_count": 60,
+      "top5_revert_rate_pct": 13.33,
+      "swap_tx_count": 176,
+      "swap_tx_share_pct": 36.74,
+      "multi_swap_tx_count": 40,
+      "swap_families": {
+        "uni_v3_swap": 103,
+        "uni_v4_swap": 118,
+        "pcs_v3_swap": 3,
+        "solidly_swap": 2,
+        "uni_v2_swap": 2
+      },
+      "priority_fee_gwei_all": {
+        "n": 479,
+        "p50": 0.002579,
+        "p90": 0.02171,
+        "p99": 0.254395,
+        "max": 0.550515
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 176,
+        "p50": 0.002579,
+        "p90": 0.006268,
+        "p99": 0.066831,
+        "max": 0.550515
+      },
+      "priority_fee_gwei_multi_swaps": {
+        "n": 40,
+        "p50": 0.002397,
+        "p90": 0.026734,
+        "p99": 0.36191,
+        "max": 0.550515
+      },
+      "priority_fee_gwei_reverts": {
+        "n": 69,
+        "p50": 0.0201,
+        "p90": 0.13915,
+        "p99": 0.426151,
+        "max": 0.495161
+      },
+      "candidate_bot_count": 21,
+      "top_candidate_bots": [
+        {
+          "contract": "0xecd4ccce64c13499895a61cf9f16bcf3280167cd",
+          "txs": 6,
+          "distinct_senders": 2,
+          "swap_txs": 4,
+          "multi_swap_txs": 4,
+          "total_swaps": 8,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.046643,
+          "tip_max_gwei": 0.279052,
+          "median_tx_idx": 4.5,
+          "median_gas": 109968
+        },
+        {
+          "contract": "0xa3cdbb6f86e6df8249e7a28fc70ae476cee575b5",
+          "txs": 3,
+          "distinct_senders": 1,
+          "swap_txs": 2,
+          "multi_swap_txs": 2,
+          "total_swaps": 4,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.001,
+          "tip_max_gwei": 0.001,
+          "median_tx_idx": 31,
+          "median_gas": 261909
+        },
+        {
+          "contract": "0xd8413bf7e7782b536abdeebbcb9e7c4fc481e2e7",
+          "txs": 3,
+          "distinct_senders": 3,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 2,
+          "revert_pct": 66.7,
+          "tip_p50_gwei": 0.002071,
+          "tip_max_gwei": 0.002151,
+          "median_tx_idx": 25,
+          "median_gas": 129786
+        },
+        {
+          "contract": "0x527fea5227533f649221765a197cbf1cfe9a714a",
+          "txs": 3,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.000518,
+          "tip_max_gwei": 0.000518,
+          "median_tx_idx": 87,
+          "median_gas": 60796
+        },
+        {
+          "contract": "0x0413987c60741b1ab91aa6e65e219feab40277ac",
+          "txs": 2,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.001,
+          "tip_max_gwei": 0.001,
+          "median_tx_idx": 27.0,
+          "median_gas": 168984
+        },
+        {
+          "contract": "0xe143175ee1e7aee3639c08f5e57dad0d9e964eb5",
+          "txs": 2,
+          "distinct_senders": 2,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 1,
+          "revert_pct": 50.0,
+          "tip_p50_gwei": 0.001321,
+          "tip_max_gwei": 0.002642,
+          "median_tx_idx": 54.0,
+          "median_gas": 183072
+        },
+        {
+          "contract": "0x19cb4d2bf6dd7ad7e6c6ca3bbd6f15e67e87666e",
+          "txs": 2,
+          "distinct_senders": 2,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 1,
+          "revert_pct": 50.0,
+          "tip_p50_gwei": 0.003969,
+          "tip_max_gwei": 0.004512,
+          "median_tx_idx": 8.0,
+          "median_gas": 296544
+        },
+        {
+          "contract": "0x24e5feea6f5c6b8bfe0bc29a5e7cc2d83de773a2",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.00408,
+          "tip_max_gwei": 0.00408,
+          "median_tx_idx": 6,
+          "median_gas": 182758
+        },
+        {
+          "contract": "0x67633b85680420b13bf0130ea6a8a260c3bb7c9b",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.001,
+          "tip_max_gwei": 0.001,
+          "median_tx_idx": 16,
+          "median_gas": 216866
+        },
+        {
+          "contract": "0x65d5201b9513c5c62958bdc1e9c477b750b24e30",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.550515,
+          "tip_max_gwei": 0.550515,
+          "median_tx_idx": 2,
+          "median_gas": 421412
+        },
+        {
+          "contract": "0x26e480b26e74e63be576bb932f287bf4583e2ff3",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.002306,
+          "tip_max_gwei": 0.002306,
+          "median_tx_idx": 65,
+          "median_gas": 234039
+        },
+        {
+          "contract": "0x35d055a725bbea9869fa921929b7b6f3da70e61b",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.002642,
+          "tip_max_gwei": 0.002642,
+          "median_tx_idx": 13,
+          "median_gas": 423471
+        }
+      ],
+      "shared_router_count": 9,
+      "top_shared_routers": [
+        {
+          "contract": "0x6aba0315493b7e6989041c91181337b662fb1b90",
+          "txs": 94,
+          "distinct_senders": 65,
+          "swap_txs": 94,
+          "multi_swap_txs": 3,
+          "total_swaps": 99,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.002642,
+          "tip_max_gwei": 0.002817,
+          "median_tx_idx": 15.5,
+          "median_gas": 374265
+        },
+        {
+          "contract": "0xb300000b72deaeb607a12d5f54773d1c19c7028d",
+          "txs": 14,
+          "distinct_senders": 14,
+          "swap_txs": 13,
+          "multi_swap_txs": 3,
+          "total_swaps": 20,
+          "reverts": 1,
+          "revert_pct": 7.1,
+          "tip_p50_gwei": 0.002758,
+          "tip_max_gwei": 0.005439,
+          "median_tx_idx": 16.0,
+          "median_gas": 308212
+        },
+        {
+          "contract": "0x278d858f05b94576c1e6f73285886876ff6ef8d2",
+          "txs": 19,
+          "distinct_senders": 9,
+          "swap_txs": 9,
+          "multi_swap_txs": 0,
+          "total_swaps": 9,
+          "reverts": 8,
+          "revert_pct": 42.1,
+          "tip_p50_gwei": 0.00405,
+          "tip_max_gwei": 0.199564,
+          "median_tx_idx": 10,
+          "median_gas": 200074
+        },
+        {
+          "contract": "0xf61f776983cfc74584417e7bdf835f24046f67a7",
+          "txs": 36,
+          "distinct_senders": 17,
+          "swap_txs": 9,
+          "multi_swap_txs": 9,
+          "total_swaps": 18,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.001,
+          "tip_max_gwei": 0.001,
+          "median_tx_idx": 28.0,
+          "median_gas": 39478
+        },
+        {
+          "contract": "0x29be31e7ef434a74d69da1cb6b51ad65c83e9a7b",
+          "txs": 6,
+          "distinct_senders": 6,
+          "swap_txs": 5,
+          "multi_swap_txs": 0,
+          "total_swaps": 5,
+          "reverts": 1,
+          "revert_pct": 16.7,
+          "tip_p50_gwei": 0.002326,
+          "tip_max_gwei": 0.050136,
+          "median_tx_idx": 15.5,
+          "median_gas": 327628
+        }
+      ]
+    },
+    {
+      "chain": "Arbitrum",
+      "role": "baseline_major_l2",
+      "status": "ok",
+      "rpc_url": "https://arb1.arbitrum.io/rpc",
+      "chain_id": 42161,
+      "expected_chain_id": 42161,
+      "probe_latency_ms": 373.4,
+      "fetched_utc": "2026-12-09T11:11:38.062357+00:00",
+      "block_range": [
+        531704834,
+        531704863
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 0.31,
+      "block_time_min_max_s": [
+        0,
+        1
+      ],
+      "total_txs_in_blocks": 119,
+      "txs_per_block_mean": 3.97,
+      "txs_per_block_max": 8,
+      "gas_util_pct_mean": 0.0,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 0.020013,
+        "p90": 0.020059,
+        "p99": 0.020097,
+        "max": 0.0201
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 59,
+      "revert_count": 0,
+      "revert_rate_pct": 0.0,
+      "top5_tx_count": 58,
+      "top5_revert_rate_pct": 0.0,
+      "swap_tx_count": 6,
+      "swap_tx_share_pct": 10.17,
+      "multi_swap_tx_count": 2,
+      "swap_families": {
+        "curve_exchange": 1,
+        "uni_v4_swap": 2,
+        "uni_v3_swap": 4,
+        "uni_v2_swap": 3,
+        "pcs_v3_swap": 1
+      },
+      "priority_fee_gwei_all": {
+        "n": 59,
+        "p50": 0.0,
+        "p90": 0.009958,
+        "p99": 0.018913,
+        "max": 0.02018
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 6,
+        "p50": 0.002941,
+        "p90": 0.006809,
+        "p99": 0.007517,
+        "max": 0.007596
+      },
+      "priority_fee_gwei_multi_swaps": {
+        "n": 2,
+        "p50": 0.003798,
+        "p90": 0.006836,
+        "p99": 0.00752,
+        "max": 0.007596
+      },
+      "priority_fee_gwei_reverts": null,
+      "candidate_bot_count": 2,
+      "top_candidate_bots": [
+        {
+          "contract": "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.0,
+          "tip_max_gwei": 0.0,
+          "median_tx_idx": 1,
+          "median_gas": 937283
+        },
+        {
+          "contract": "0xbc1d9760bd6ca468ca9fb5ff2cfbeac35d86c973",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 5,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.007596,
+          "tip_max_gwei": 0.007596,
+          "median_tx_idx": 2,
+          "median_gas": 2010821
+        }
+      ],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "HyperEVM",
+      "role": "emerging_high_vol",
+      "status": "ok",
+      "rpc_url": "https://rpc.hyperliquid.xyz/evm",
+      "chain_id": 999,
+      "expected_chain_id": 999,
+      "probe_latency_ms": 300.5,
+      "fetched_utc": "2026-12-09T11:11:38.062452+00:00",
+      "block_range": [
+        53433503,
+        53433532
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 1.0,
+      "block_time_min_max_s": [
+        1,
+        1
+      ],
+      "total_txs_in_blocks": 77,
+      "txs_per_block_mean": 2.57,
+      "txs_per_block_max": 8,
+      "gas_util_pct_mean": 24.09,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 0.1,
+        "p90": 0.102782,
+        "p99": 0.110148,
+        "max": 0.110445
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 36,
+      "revert_count": 3,
+      "revert_rate_pct": 8.33,
+      "top5_tx_count": 34,
+      "top5_revert_rate_pct": 5.88,
+      "swap_tx_count": 5,
+      "swap_tx_share_pct": 13.89,
+      "multi_swap_tx_count": 1,
+      "swap_families": {
+        "uni_v3_swap": 7
+      },
+      "priority_fee_gwei_all": {
+        "n": 36,
+        "p50": 0.020188,
+        "p90": 0.13,
+        "p99": 10.491587,
+        "max": 15.226568
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 5,
+        "p50": 0.1,
+        "p90": 9.815162,
+        "p99": 14.685428,
+        "max": 15.226568
+      },
+      "priority_fee_gwei_multi_swaps": {
+        "n": 1,
+        "p50": 0.1,
+        "p90": 0.1,
+        "p99": 0.1,
+        "max": 0.1
+      },
+      "priority_fee_gwei_reverts": {
+        "n": 3,
+        "p50": 0.031,
+        "p90": 0.040167,
+        "p99": 0.042229,
+        "max": 0.042458
+      },
+      "candidate_bot_count": 2,
+      "top_candidate_bots": [
+        {
+          "contract": "0x6131b5fae19ea4f9d964eac0408e4408b66337b5",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.1,
+          "tip_max_gwei": 0.1,
+          "median_tx_idx": 0,
+          "median_gas": 437368
+        },
+        {
+          "contract": "0x9e9ead6e46268a45c7559c8dfa5a778bad6ad331",
+          "txs": 2,
+          "distinct_senders": 2,
+          "swap_txs": 2,
+          "multi_swap_txs": 0,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 8.46231,
+          "tip_max_gwei": 15.226568,
+          "median_tx_idx": 0.5,
+          "median_gas": 123831
+        }
+      ],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Monad",
+      "role": "emerging_high_vol",
+      "status": "ok",
+      "rpc_url": "https://rpc.monad.xyz",
+      "chain_id": 143,
+      "expected_chain_id": 143,
+      "probe_latency_ms": 409.3,
+      "fetched_utc": "2026-12-09T11:11:38.062647+00:00",
+      "block_range": [
+        129279746,
+        129279775
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 0.31,
+      "block_time_min_max_s": [
+        0,
+        1
+      ],
+      "total_txs_in_blocks": 404,
+      "txs_per_block_mean": 13.47,
+      "txs_per_block_max": 28,
+      "gas_util_pct_mean": 5.08,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 100.0,
+        "p90": 100.0,
+        "p99": 100.0,
+        "max": 100.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 231,
+      "revert_count": 7,
+      "revert_rate_pct": 3.03,
+      "top5_tx_count": 75,
+      "top5_revert_rate_pct": 0.0,
+      "swap_tx_count": 5,
+      "swap_tx_share_pct": 2.16,
+      "multi_swap_tx_count": 1,
+      "swap_families": {
+        "uni_v4_swap": 4,
+        "pcs_v3_swap": 1,
+        "curve_exchange": 1
+      },
+      "priority_fee_gwei_all": {
+        "n": 231,
+        "p50": 10.0,
+        "p90": 25.0,
+        "p99": 120.0,
+        "max": 120.0
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 5,
+        "p50": 16.0,
+        "p90": 46.0,
+        "p99": 58.6,
+        "max": 60.0
+      },
+      "priority_fee_gwei_multi_swaps": {
+        "n": 1,
+        "p50": 2.5,
+        "p90": 2.5,
+        "p99": 2.5,
+        "max": 2.5
+      },
+      "priority_fee_gwei_reverts": {
+        "n": 7,
+        "p50": 2.0,
+        "p90": 7.2,
+        "p99": 14.22,
+        "max": 15.0
+      },
+      "candidate_bot_count": 1,
+      "top_candidate_bots": [
+        {
+          "contract": "0xf42df81ac9e0d6cf56d79b69cb10ea312561ad97",
+          "txs": 14,
+          "distinct_senders": 2,
+          "swap_txs": 0,
+          "multi_swap_txs": 0,
+          "total_swaps": 0,
+          "reverts": 6,
+          "revert_pct": 42.9,
+          "tip_p50_gwei": 20.0,
+          "tip_max_gwei": 120.0,
+          "median_tx_idx": 5.5,
+          "median_gas": 750000
+        }
+      ],
+      "shared_router_count": 1,
+      "top_shared_routers": [
+        {
+          "contract": "0xd32edf6642d917dbbe7b8bf8e5d6f5df6a9fff58",
+          "txs": 76,
+          "distinct_senders": 48,
+          "swap_txs": 4,
+          "multi_swap_txs": 1,
+          "total_swaps": 5,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 15.0,
+          "tip_max_gwei": 60.0,
+          "median_tx_idx": 5.0,
+          "median_gas": 1008831
+        }
+      ]
+    },
+    {
+      "chain": "Unichain",
+      "role": "emerging_mid_tier",
+      "status": "ok",
+      "rpc_url": "https://mainnet.unichain.org",
+      "chain_id": 130,
+      "expected_chain_id": 130,
+      "probe_latency_ms": 1236.0,
+      "fetched_utc": "2026-12-09T11:11:38.062761+00:00",
+      "block_range": [
+        66066307,
+        66066336
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 1.0,
+      "block_time_min_max_s": [
+        1,
+        1
+      ],
+      "total_txs_in_blocks": 351,
+      "txs_per_block_mean": 11.7,
+      "txs_per_block_max": 18,
+      "gas_util_pct_mean": 0.89,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 0.0005,
+        "p90": 0.0005,
+        "p99": 0.0005,
+        "max": 0.0005
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 166,
+      "revert_count": 0,
+      "revert_rate_pct": 0.0,
+      "top5_tx_count": 75,
+      "top5_revert_rate_pct": 0.0,
+      "swap_tx_count": 1,
+      "swap_tx_share_pct": 0.6,
+      "multi_swap_tx_count": 0,
+      "swap_families": {
+        "uni_v4_swap": 1
+      },
+      "priority_fee_gwei_all": {
+        "n": 166,
+        "p50": 1e-05,
+        "p90": 0.0001,
+        "p99": 0.000415,
+        "max": 0.001
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 1,
+        "p50": 0.001,
+        "p90": 0.001,
+        "p99": 0.001,
+        "max": 0.001
+      },
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": null,
+      "candidate_bot_count": 0,
+      "top_candidate_bots": [],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Ink",
+      "role": "emerging_mid_tier",
+      "status": "ok",
+      "rpc_url": "https://rpc-gel.inkonchain.com",
+      "chain_id": 57073,
+      "expected_chain_id": 57073,
+      "probe_latency_ms": 1450.0,
+      "fetched_utc": "2026-12-09T11:11:38.062886+00:00",
+      "block_range": [
+        63316256,
+        63316285
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 1.0,
+      "block_time_min_max_s": [
+        1,
+        1
+      ],
+      "total_txs_in_blocks": 434,
+      "txs_per_block_mean": 14.47,
+      "txs_per_block_max": 23,
+      "gas_util_pct_mean": 16.78,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 5e-06,
+        "p90": 5e-06,
+        "p99": 5e-06,
+        "max": 5e-06
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 222,
+      "revert_count": 15,
+      "revert_rate_pct": 6.76,
+      "top5_tx_count": 75,
+      "top5_revert_rate_pct": 13.33,
+      "swap_tx_count": 0,
+      "swap_tx_share_pct": 0.0,
+      "multi_swap_tx_count": 0,
+      "swap_families": {},
+      "priority_fee_gwei_all": {
+        "n": 222,
+        "p50": 0.0,
+        "p90": 2.9e-05,
+        "p99": 0.001201,
+        "max": 0.5
+      },
+      "priority_fee_gwei_swaps": null,
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": {
+        "n": 15,
+        "p50": 0.0,
+        "p90": 5e-05,
+        "p99": 5e-05,
+        "max": 5e-05
+      },
+      "candidate_bot_count": 1,
+      "top_candidate_bots": [
+        {
+          "contract": "0xaba421443f5a6bd7e6ef7f11d7e178995379b547",
+          "txs": 15,
+          "distinct_senders": 1,
+          "swap_txs": 0,
+          "multi_swap_txs": 0,
+          "total_swaps": 0,
+          "reverts": 15,
+          "revert_pct": 100.0,
+          "tip_p50_gwei": 0.0,
+          "tip_max_gwei": 5e-05,
+          "median_tx_idx": 3,
+          "median_gas": 43650
+        }
+      ],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Mantle",
+      "role": "mid_tier_l2",
+      "status": "ok",
+      "rpc_url": "https://rpc.mantle.xyz",
+      "chain_id": 5000,
+      "expected_chain_id": 5000,
+      "probe_latency_ms": 421.1,
+      "fetched_utc": "2026-12-09T11:11:41.956954+00:00",
+      "block_range": [
+        104342163,
+        104342192
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 2.0,
+      "block_time_min_max_s": [
+        2,
+        2
+      ],
+      "total_txs_in_blocks": 44,
+      "txs_per_block_mean": 1.47,
+      "txs_per_block_max": 4,
+      "gas_util_pct_mean": 0.15,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 50.0,
+        "p90": 50.0,
+        "p99": 50.0,
+        "max": 50.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 24,
+      "revert_count": 2,
+      "revert_rate_pct": 8.33,
+      "top5_tx_count": 24,
+      "top5_revert_rate_pct": 8.33,
+      "swap_tx_count": 3,
+      "swap_tx_share_pct": 12.5,
+      "multi_swap_tx_count": 0,
+      "swap_families": {
+        "pcs_v3_swap": 2,
+        "uni_v3_swap": 1
+      },
+      "priority_fee_gwei_all": {
+        "n": 24,
+        "p50": 0.0,
+        "p90": 294.101696,
+        "p99": 1016.13818,
+        "max": 1213.651192
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 3,
+        "p50": 152.241402,
+        "p90": 1001.369234,
+        "p99": 1192.422996,
+        "max": 1213.651192
+      },
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": {
+        "n": 2,
+        "p50": 354.898965,
+        "p90": 354.898965,
+        "p99": 354.898965,
+        "max": 354.898965
+      },
+      "candidate_bot_count": 0,
+      "top_candidate_bots": [],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Sonic",
+      "role": "mid_tier_alt_l1",
+      "status": "ok",
+      "rpc_url": "https://rpc.soniclabs.com",
+      "chain_id": 146,
+      "expected_chain_id": 146,
+      "probe_latency_ms": 1136.2,
+      "fetched_utc": "2026-12-09T11:11:42.017536+00:00",
+      "block_range": [
+        83852173,
+        83852202
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 2.724,
+      "block_time_min_max_s": [
+        0,
+        5
+      ],
+      "total_txs_in_blocks": 24,
+      "txs_per_block_mean": 0.8,
+      "txs_per_block_max": 2,
+      "gas_util_pct_mean": 0.0,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 50.0,
+        "p90": 50.0,
+        "p99": 50.0,
+        "max": 50.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 10,
+      "revert_count": 0,
+      "revert_rate_pct": 0.0,
+      "top5_tx_count": 10,
+      "top5_revert_rate_pct": 0.0,
+      "swap_tx_count": 6,
+      "swap_tx_share_pct": 60.0,
+      "multi_swap_tx_count": 0,
+      "swap_families": {
+        "uni_v3_swap": 6
+      },
+      "priority_fee_gwei_all": {
+        "n": 10,
+        "p50": 0.16784,
+        "p90": 16.0,
+        "p99": 16.0,
+        "max": 16.0
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 6,
+        "p50": 0.173652,
+        "p90": 16.0,
+        "p99": 16.0,
+        "max": 16.0
+      },
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": null,
+      "candidate_bot_count": 1,
+      "top_candidate_bots": [
+        {
+          "contract": "0x6abc9355f945c6e45083233512b5538b0ca8fd86",
+          "txs": 3,
+          "distinct_senders": 1,
+          "swap_txs": 3,
+          "multi_swap_txs": 0,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.172215,
+          "tip_max_gwei": 0.17509,
+          "median_tx_idx": 0,
+          "median_gas": 303471
+        }
+      ],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Berachain",
+      "role": "mid_tier_alt_l1",
+      "status": "ok",
+      "rpc_url": "https://rpc.berachain.com",
+      "chain_id": 80094,
+      "expected_chain_id": 80094,
+      "probe_latency_ms": 980.8,
+      "fetched_utc": "2026-12-09T11:11:42.745860+00:00",
+      "block_range": [
+        29899961,
+        29899990
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 2.0,
+      "block_time_min_max_s": [
+        1,
+        7
+      ],
+      "total_txs_in_blocks": 173,
+      "txs_per_block_mean": 5.77,
+      "txs_per_block_max": 11,
+      "gas_util_pct_mean": 2.83,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 1.0,
+        "p90": 1.0,
+        "p99": 1.0,
+        "max": 1.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 81,
+      "revert_count": 1,
+      "revert_rate_pct": 1.23,
+      "top5_tx_count": 63,
+      "top5_revert_rate_pct": 1.59,
+      "swap_tx_count": 3,
+      "swap_tx_share_pct": 3.7,
+      "multi_swap_tx_count": 0,
+      "swap_families": {
+        "uni_v3_swap": 1,
+        "uni_v2_swap": 2
+      },
+      "priority_fee_gwei_all": {
+        "n": 81,
+        "p50": 1.0,
+        "p90": 1.4,
+        "p99": 4.4,
+        "max": 10.0
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 3,
+        "p50": 1.65055,
+        "p90": 2.73011,
+        "p99": 2.973011,
+        "max": 3.0
+      },
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": {
+        "n": 1,
+        "p50": 3.0,
+        "p90": 3.0,
+        "p99": 3.0,
+        "max": 3.0
+      },
+      "candidate_bot_count": 1,
+      "top_candidate_bots": [
+        {
+          "contract": "0xd91dd58387ccd9b66b390ae2d7c66dbd46bc6022",
+          "txs": 2,
+          "distinct_senders": 2,
+          "swap_txs": 2,
+          "multi_swap_txs": 0,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 1.325275,
+          "tip_max_gwei": 1.65055,
+          "median_tx_idx": 1.0,
+          "median_gas": 115857
+        }
+      ],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Sei",
+      "role": "mid_tier_alt_l1",
+      "status": "ok",
+      "rpc_url": "https://evm-rpc.sei-apis.com",
+      "chain_id": 1329,
+      "expected_chain_id": 1329,
+      "probe_latency_ms": 576.0,
+      "fetched_utc": "2026-12-09T11:11:43.287655+00:00",
+      "block_range": [
+        247812756,
+        247812785
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 0.517,
+      "block_time_min_max_s": [
+        0,
+        1
+      ],
+      "total_txs_in_blocks": 2,
+      "txs_per_block_mean": 0.07,
+      "txs_per_block_max": 1,
+      "gas_util_pct_mean": 0.07,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 50.0,
+        "p90": 50.0,
+        "p99": 50.0,
+        "max": 50.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 1,
+      "revert_count": 0,
+      "revert_rate_pct": 0.0,
+      "top5_tx_count": 1,
+      "top5_revert_rate_pct": 0.0,
+      "swap_tx_count": 1,
+      "swap_tx_share_pct": 100.0,
+      "multi_swap_tx_count": 0,
+      "swap_families": {
+        "uni_v3_swap": 1
+      },
+      "priority_fee_gwei_all": {
+        "n": 1,
+        "p50": 50.0,
+        "p90": 50.0,
+        "p99": 50.0,
+        "max": 50.0
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 1,
+        "p50": 50.0,
+        "p90": 50.0,
+        "p99": 50.0,
+        "max": 50.0
+      },
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": null,
+      "candidate_bot_count": 0,
+      "top_candidate_bots": [],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Flare",
+      "role": "mid_tier_alt_l1",
+      "status": "ok",
+      "rpc_url": "https://flare-api.flare.network/ext/C/rpc",
+      "chain_id": 14,
+      "expected_chain_id": 14,
+      "probe_latency_ms": 636.3,
+      "fetched_utc": "2026-12-09T11:11:45.183321+00:00",
+      "block_range": [
+        76446965,
+        76446994
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 1.207,
+      "block_time_min_max_s": [
+        1,
+        6
+      ],
+      "total_txs_in_blocks": 159,
+      "txs_per_block_mean": 5.3,
+      "txs_per_block_max": 60,
+      "gas_util_pct_mean": 1.99,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 500.0,
+        "p90": 500.0,
+        "p99": 500.820023,
+        "max": 500.821692
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 40,
+      "revert_count": 7,
+      "revert_rate_pct": 17.5,
+      "top5_tx_count": 38,
+      "top5_revert_rate_pct": 13.16,
+      "swap_tx_count": 0,
+      "swap_tx_share_pct": 0.0,
+      "multi_swap_tx_count": 0,
+      "swap_families": {},
+      "priority_fee_gwei_all": {
+        "n": 40,
+        "p50": 1001.641777,
+        "p90": 1004.938261,
+        "p99": 1125.688541,
+        "max": 1202.449929
+      },
+      "priority_fee_gwei_swaps": null,
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": {
+        "n": 7,
+        "p50": 1001.641777,
+        "p90": 1001.641777,
+        "p99": 1001.641777,
+        "max": 1001.641777
+      },
+      "candidate_bot_count": 0,
+      "top_candidate_bots": [],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Gnosis",
+      "role": "mid_tier_sidechain",
+      "status": "ok",
+      "rpc_url": "https://rpc.gnosischain.com",
+      "chain_id": 100,
+      "expected_chain_id": 100,
+      "probe_latency_ms": 756.5,
+      "fetched_utc": "2026-12-09T11:11:46.523051+00:00",
+      "block_range": [
+        49698730,
+        49698754
+      ],
+      "n_blocks": 25,
+      "avg_block_time_s": 5.208,
+      "block_time_min_max_s": [
+        5,
+        10
+      ],
+      "total_txs_in_blocks": 1096,
+      "txs_per_block_mean": 43.84,
+      "txs_per_block_max": 84,
+      "gas_util_pct_mean": 49.0,
+      "base_fee_gwei": {
+        "n": 25,
+        "p50": 0.005154,
+        "p90": 0.00576,
+        "p99": 0.005863,
+        "max": 0.005867
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 613,
+      "revert_count": 39,
+      "revert_rate_pct": 6.36,
+      "top5_tx_count": 75,
+      "top5_revert_rate_pct": 8.0,
+      "swap_tx_count": 12,
+      "swap_tx_share_pct": 1.96,
+      "multi_swap_tx_count": 11,
+      "swap_families": {
+        "uni_v2_swap": 13,
+        "balancer_v2_swap": 3,
+        "uni_v3_swap": 17,
+        "curve_exchange": 2
+      },
+      "priority_fee_gwei_all": {
+        "n": 613,
+        "p50": 0.01,
+        "p90": 1.495385,
+        "p99": 1.5,
+        "max": 102.627737
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 12,
+        "p50": 0.05,
+        "p90": 0.06151,
+        "p99": 91.345514,
+        "max": 102.627737
+      },
+      "priority_fee_gwei_multi_swaps": {
+        "n": 11,
+        "p50": 0.05,
+        "p90": 0.056467,
+        "p99": 0.06151,
+        "max": 0.06207
+      },
+      "priority_fee_gwei_reverts": {
+        "n": 39,
+        "p50": 0.05,
+        "p90": 1.019665,
+        "p99": 1.152222,
+        "max": 1.152222
+      },
+      "candidate_bot_count": 9,
+      "top_candidate_bots": [
+        {
+          "contract": "0x4215b9502c54e62945830d8cb5d34721547a39b8",
+          "txs": 2,
+          "distinct_senders": 1,
+          "swap_txs": 2,
+          "multi_swap_txs": 2,
+          "total_swaps": 6,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.05,
+          "tip_max_gwei": 0.05,
+          "median_tx_idx": 47.0,
+          "median_gas": 1014328
+        },
+        {
+          "contract": "0x0000000d93261368fecc9c85b75c66611f01b6a7",
+          "txs": 2,
+          "distinct_senders": 1,
+          "swap_txs": 2,
+          "multi_swap_txs": 2,
+          "total_swaps": 6,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.036992,
+          "tip_max_gwei": 0.056467,
+          "median_tx_idx": 13.0,
+          "median_gas": 1004887
+        },
+        {
+          "contract": "0x3f44f0fc896864e470f5440f154a316778d1260e",
+          "txs": 4,
+          "distinct_senders": 2,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 3,
+          "revert_pct": 75.0,
+          "tip_p50_gwei": 0.001198,
+          "tip_max_gwei": 0.015675,
+          "median_tx_idx": 30.0,
+          "median_gas": 972570
+        },
+        {
+          "contract": "0x2e0cc1f4bd8b3a3e9f0e97cf5181c6e09d34eed5",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 2,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.001,
+          "tip_max_gwei": 0.001,
+          "median_tx_idx": 46,
+          "median_gas": 365879
+        },
+        {
+          "contract": "0xc87de04e2ec1f4282dff2933a2d58199f688fc3d",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 5,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.05,
+          "tip_max_gwei": 0.05,
+          "median_tx_idx": 39,
+          "median_gas": 625250
+        },
+        {
+          "contract": "0x46e03db2fe0cd09b71cc209f0e88f6c854b53e98",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.06207,
+          "tip_max_gwei": 0.06207,
+          "median_tx_idx": 13,
+          "median_gas": 784436
+        },
+        {
+          "contract": "0x22d525a5333ee56de75b176eafc77a577359b3ad",
+          "txs": 15,
+          "distinct_senders": 1,
+          "swap_txs": 0,
+          "multi_swap_txs": 0,
+          "total_swaps": 0,
+          "reverts": 15,
+          "revert_pct": 100.0,
+          "tip_p50_gwei": 0.01,
+          "tip_max_gwei": 0.5,
+          "median_tx_idx": 16,
+          "median_gas": 27542
+        },
+        {
+          "contract": "0xd1a785c49b3ef0cf649d30f53a422d939d4f0924",
+          "txs": 10,
+          "distinct_senders": 1,
+          "swap_txs": 0,
+          "multi_swap_txs": 0,
+          "total_swaps": 0,
+          "reverts": 7,
+          "revert_pct": 70.0,
+          "tip_p50_gwei": 1.019665,
+          "tip_max_gwei": 1.152222,
+          "median_tx_idx": 4.0,
+          "median_gas": 26531
+        },
+        {
+          "contract": "0xc93f365bfef0d7a0f0a2111b5a452aa3dca1486c",
+          "txs": 7,
+          "distinct_senders": 1,
+          "swap_txs": 0,
+          "multi_swap_txs": 0,
+          "total_swaps": 0,
+          "reverts": 7,
+          "revert_pct": 100.0,
+          "tip_p50_gwei": 0.500644,
+          "tip_max_gwei": 0.550702,
+          "median_tx_idx": 7,
+          "median_gas": 34098
+        }
+      ],
+      "shared_router_count": 1,
+      "top_shared_routers": [
+        {
+          "contract": "0x4abc8c53b126f89b041019bed793be95daa31ebf",
+          "txs": 6,
+          "distinct_senders": 6,
+          "swap_txs": 3,
+          "multi_swap_txs": 3,
+          "total_swaps": 10,
+          "reverts": 3,
+          "revert_pct": 50.0,
+          "tip_p50_gwei": 0.025,
+          "tip_max_gwei": 0.06207,
+          "median_tx_idx": 43.0,
+          "median_gas": 362303
+        }
+      ]
+    },
+    {
+      "chain": "Linea",
+      "role": "mid_tier_zk_l2",
+      "status": "ok",
+      "rpc_url": "https://rpc.linea.build",
+      "chain_id": 59144,
+      "expected_chain_id": 59144,
+      "probe_latency_ms": 451.4,
+      "fetched_utc": "2026-12-09T11:11:49.409956+00:00",
+      "block_range": [
+        32851893,
+        32851917
+      ],
+      "n_blocks": 25,
+      "avg_block_time_s": 8.0,
+      "block_time_min_max_s": [
+        3,
+        22
+      ],
+      "total_txs_in_blocks": 46,
+      "txs_per_block_mean": 1.84,
+      "txs_per_block_max": 10,
+      "gas_util_pct_mean": 0.01,
+      "base_fee_gwei": {
+        "n": 25,
+        "p50": 0.0,
+        "p90": 0.0,
+        "p99": 0.0,
+        "max": 0.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 12,
+      "n_receipts": 30,
+      "revert_count": 0,
+      "revert_rate_pct": 0.0,
+      "top5_tx_count": 22,
+      "top5_revert_rate_pct": 0.0,
+      "swap_tx_count": 2,
+      "swap_tx_share_pct": 6.67,
+      "multi_swap_tx_count": 1,
+      "swap_families": {
+        "uni_v3_swap": 2,
+        "uni_v2_swap": 1,
+        "pcs_v3_swap": 1
+      },
+      "priority_fee_gwei_all": {
+        "n": 30,
+        "p50": 0.234627,
+        "p90": 0.236164,
+        "p99": 0.821302,
+        "max": 1.0
+      },
+      "priority_fee_gwei_swaps": {
+        "n": 2,
+        "p50": 0.213559,
+        "p90": 0.349752,
+        "p99": 0.380395,
+        "max": 0.3838
+      },
+      "priority_fee_gwei_multi_swaps": {
+        "n": 1,
+        "p50": 0.043318,
+        "p90": 0.043318,
+        "p99": 0.043318,
+        "max": 0.043318
+      },
+      "priority_fee_gwei_reverts": null,
+      "candidate_bot_count": 1,
+      "top_candidate_bots": [
+        {
+          "contract": "0x6131b5fae19ea4f9d964eac0408e4408b66337b5",
+          "txs": 1,
+          "distinct_senders": 1,
+          "swap_txs": 1,
+          "multi_swap_txs": 1,
+          "total_swaps": 3,
+          "reverts": 0,
+          "revert_pct": 0.0,
+          "tip_p50_gwei": 0.043318,
+          "tip_max_gwei": 0.043318,
+          "median_tx_idx": 0,
+          "median_gas": 591192
+        }
+      ],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    },
+    {
+      "chain": "Plasma",
+      "role": "emerging_mid_tier",
+      "status": "ok",
+      "rpc_url": "https://rpc.plasma.to",
+      "chain_id": 9745,
+      "expected_chain_id": 9745,
+      "probe_latency_ms": 904.2,
+      "fetched_utc": "2026-12-09T11:11:53.198584+00:00",
+      "block_range": [
+        39839006,
+        39839035
+      ],
+      "n_blocks": 30,
+      "avg_block_time_s": 1.0,
+      "block_time_min_max_s": [
+        1,
+        1
+      ],
+      "total_txs_in_blocks": 279,
+      "txs_per_block_mean": 9.3,
+      "txs_per_block_max": 25,
+      "gas_util_pct_mean": 8.37,
+      "base_fee_gwei": {
+        "n": 30,
+        "p50": 0.0,
+        "p90": 0.0,
+        "p99": 0.0,
+        "max": 0.0
+      },
+      "receipt_method": "eth_getBlockReceipts",
+      "receipt_blocks_covered": 15,
+      "n_receipts": 123,
+      "revert_count": 1,
+      "revert_rate_pct": 0.81,
+      "top5_tx_count": 75,
+      "top5_revert_rate_pct": 1.33,
+      "swap_tx_count": 0,
+      "swap_tx_share_pct": 0.0,
+      "multi_swap_tx_count": 0,
+      "swap_families": {},
+      "priority_fee_gwei_all": {
+        "n": 123,
+        "p50": 0.009003,
+        "p90": 1.0,
+        "p99": 1.0,
+        "max": 5.0
+      },
+      "priority_fee_gwei_swaps": null,
+      "priority_fee_gwei_multi_swaps": null,
+      "priority_fee_gwei_reverts": {
+        "n": 1,
+        "p50": 0.1,
+        "p90": 0.1,
+        "p99": 0.1,
+        "max": 0.1
+      },
+      "candidate_bot_count": 0,
+      "top_candidate_bots": [],
+      "shared_router_count": 0,
+      "top_shared_routers": []
+    }
+  ]
+}

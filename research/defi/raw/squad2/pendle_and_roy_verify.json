@@ -1,0 +1,157 @@
+{
+  "pendle_eth_morpho": [
+    {
+      "pair": "PT-reUSD-10DEC2026/USDC",
+      "borrow_usd": 92936111.93,
+      "amm_liq_usd": 8737927.57,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 10.64,
+      "expiry": "2026-12-10T00:00:00.000Z",
+      "market_addr": "0x13285bcbc27f92b47b4edb99d744c07b48c977c0"
+    },
+    {
+      "pair": "PT-USD3-17DEC2026/USDC",
+      "borrow_usd": 10566111.68,
+      "amm_liq_usd": 5527608.67,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.91,
+      "expiry": "2026-12-17T00:00:00.000Z",
+      "market_addr": "0x4a5067c3ff1abb7449244025b0e37feaf77d8e3e"
+    },
+    {
+      "pair": "PT-USD3-17DEC2026/USDT",
+      "borrow_usd": 10167529.01,
+      "amm_liq_usd": 5527608.67,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.84,
+      "expiry": "2026-12-17T00:00:00.000Z",
+      "market_addr": "0x4a5067c3ff1abb7449244025b0e37feaf77d8e3e"
+    },
+    {
+      "pair": "PT-USD3-17DEC2026/USDC",
+      "borrow_usd": 9729584.79,
+      "amm_liq_usd": 5527608.67,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.76,
+      "expiry": "2026-12-17T00:00:00.000Z",
+      "market_addr": "0x4a5067c3ff1abb7449244025b0e37feaf77d8e3e"
+    },
+    {
+      "pair": "PT-USDat-14JAN2027/USDC",
+      "borrow_usd": 8721979.19,
+      "amm_liq_usd": 627430.48,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 13.9,
+      "expiry": "2027-01-14T00:00:00.000Z",
+      "market_addr": "0x4ccf6deb3d1895373f604b418ff55d8adae8b846"
+    },
+    {
+      "pair": "PT-reUSD-10DEC2026/USDT",
+      "borrow_usd": 6005055.24,
+      "amm_liq_usd": 8737927.57,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 0.69,
+      "expiry": "2026-12-10T00:00:00.000Z",
+      "market_addr": "0x13285bcbc27f92b47b4edb99d744c07b48c977c0"
+    },
+    {
+      "pair": "PT-siUSD-7JAN2027/USDC",
+      "borrow_usd": 4651765.82,
+      "amm_liq_usd": 17005559.0,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 0.27,
+      "expiry": "2027-01-07T00:00:00.000Z",
+      "market_addr": "0xd44f2630260ff3805d7cb317d4f6740b0044c408"
+    },
+    {
+      "pair": "PT-apxUSD-11FEB2027/apxUSD",
+      "borrow_usd": 2515291.73,
+      "amm_liq_usd": 476552.57,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 5.28,
+      "expiry": "2027-02-11T00:00:00.000Z",
+      "market_addr": "0x99f8c4d0038cda3adcbcd78eb37fcb5916d23e7a"
+    },
+    {
+      "pair": "PT-USDat-14JAN2027/USDT",
+      "borrow_usd": 2197947.9,
+      "amm_liq_usd": 627430.48,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 3.5,
+      "expiry": "2027-01-14T00:00:00.000Z",
+      "market_addr": "0x4ccf6deb3d1895373f604b418ff55d8adae8b846"
+    },
+    {
+      "pair": "PT-fxSAVE-29APR2027/USDC",
+      "borrow_usd": 2037632.04,
+      "amm_liq_usd": 1185317.07,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.72,
+      "expiry": "2027-04-29T00:00:00.000Z",
+      "market_addr": "0x9df10b8c99dc1a48dd7048a9a524bff9b54a0a30"
+    },
+    {
+      "pair": "PT-apyUSD-11FEB2027/apxUSD",
+      "borrow_usd": 1825256.01,
+      "amm_liq_usd": 2506125.14,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 0.73,
+      "expiry": "2027-02-11T00:00:00.000Z",
+      "market_addr": "0x313826e7029fdf742f3076741ed220e0e7b4968d"
+    },
+    {
+      "pair": "PT-sUSDat-14JAN2027/USDC",
+      "borrow_usd": 1333664.94,
+      "amm_liq_usd": 1088899.39,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.22,
+      "expiry": "2027-01-14T00:00:00.000Z",
+      "market_addr": "0xb6fe0f0811931a38aa97534bac3c147437223e38"
+    },
+    {
+      "pair": "PT-apyUSD-11FEB2027/USDC",
+      "borrow_usd": 1248285.52,
+      "amm_liq_usd": 2506125.14,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 0.5,
+      "expiry": "2027-02-11T00:00:00.000Z",
+      "market_addr": "0x313826e7029fdf742f3076741ed220e0e7b4968d"
+    },
+    {
+      "pair": "PT-trUSD-25FEB2027/USDC",
+      "borrow_usd": 796736.93,
+      "amm_liq_usd": 644179.59,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.24,
+      "expiry": "2027-02-25T00:00:00.000Z",
+      "market_addr": "0x5bcaed9fc1f605a7049058691cadd0935fa3164a"
+    },
+    {
+      "pair": "PT-apxUSD-11FEB2027/USDC",
+      "borrow_usd": 571329.26,
+      "amm_liq_usd": 476552.57,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 1.2,
+      "expiry": "2027-02-11T00:00:00.000Z",
+      "market_addr": "0x99f8c4d0038cda3adcbcd78eb37fcb5916d23e7a"
+    },
+    {
+      "pair": "PT-reUSD-20MAY2027/USDT",
+      "borrow_usd": 379798.19,
+      "amm_liq_usd": 493991.36,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 0.77,
+      "expiry": "2027-05-20T00:00:00.000Z",
+      "market_addr": "0x081e16e607d66c87066ec56aa82dc98844bcb411"
+    },
+    {
+      "pair": "PT-reUSD-20MAY2027/USDC",
+      "borrow_usd": 108997.85,
+      "amm_liq_usd": 493991.36,
+      "vol_24h": 0,
+      "borrow_to_amm_ratio": 0.22,
+      "expiry": "2027-05-20T00:00:00.000Z",
+      "market_addr": "0x081e16e607d66c87066ec56aa82dc98844bcb411"
+    }
+  ]
+}

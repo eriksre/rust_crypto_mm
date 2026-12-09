@@ -1,0 +1,250 @@
+{
+  "utc": "2026-12-09T11:48:35.515760+00:00",
+  "base_b20": {
+    "nvdac": "0xb20000000000000000000078ee7ce2fe4908108c",
+    "pool": "0xf668e21993f0acd7ab00bb1cfbaed0df28a3c8ec",
+    "eip1967_impl": "0x0000000000000000000000000000000000000000",
+    "blockscout_err": "<urlopen error [Errno 8] nodename nor servname provided, or not known>",
+    "pool_nvdac_balance_raw": "3095621053256",
+    "sim_transfer_pool_to_random_eoa": {
+      "ok": true,
+      "result": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "recent_2k_blks_transfers": 233,
+    "recent_unique_receivers": 46,
+    "sim_transfer_holder_to_random_eoa": {
+      "holder": "0xb699df6ac91e2e3420a9d11a853d8d34a33d7c89",
+      "is_contract": false,
+      "ok": true,
+      "result": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "monad_kuru": {
+    "sample_markets": [
+      {
+        "market": null,
+        "symbol": "WETHUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "XAUT0USDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "CBBTCUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "SPYXUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "MONUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "EWYXUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "QQQXUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      },
+      {
+        "market": null,
+        "symbol": "NVDAXUSDC",
+        "takerFeePps": 100000,
+        "makerFeePps": 100000,
+        "keys": [
+          "marketAddress",
+          "symbol",
+          "baseToken",
+          "quoteToken",
+          "status",
+          "pricePrecision",
+          "sizePrecision",
+          "tickSize",
+          "minQuoteNotionalX18",
+          "takerFeePps",
+          "makerFeePps",
+          "createdAt",
+          "lastPrice",
+          "priceChange24hPct",
+          "volume24h",
+          "tradeCount24h"
+        ]
+      }
+    ],
+    "monusdc_getMarketParams_words": [
+      100000000,
+      10000000000,
+      100,
+      10000000,
+      5000000000000,
+      100000,
+      100000
+    ]
+  },
+  "flare": {
+    "sq1_sample_keys": [
+      "script",
+      "started_utc",
+      "finished_utc",
+      "robinhood_gt_error",
+      "robinhood_top_pools",
+      "cex_dex_targets",
+      "cex_dex_snapshots"
+    ],
+    "block": 76448978
+  },
+  "across": {
+    "eth_spokepool_impl": "0x456ac26e5ec083ee9889eba0d1a0a582502b8e84",
+    "name": "Ethereum_SpokePool",
+    "fillV3Relay_snippet": "not_found",
+    "megaeth_to_base_live_fee": {
+      "totalRelayFee_pct": "20074857379019167",
+      "lpFee_pct": "19999497143101695",
+      "relayerCapitalFee_pct": "75220588235294",
+      "exclusiveRelayer": "0xFD03AbCAdaF3F930fA4E37Eb2f6ea3A44a41b7F0"
+    }
+  }
+}

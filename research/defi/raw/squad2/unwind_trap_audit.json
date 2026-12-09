@@ -1,0 +1,806 @@
+{
+  "timestamp_utc": "2026-12-09T11:21:53Z",
+  "hyperevm_audit": {
+    "sample_tx_transfers": [
+      {
+        "sym": "USD\u20ae0",
+        "token": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+        "from": "0x68e37de8d93d3496ae143f2e900490f6280c57cd",
+        "to": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "amt": 152628.9097
+      },
+      {
+        "sym": "kHYPE",
+        "token": "0xfd739d4e423301ce9385c1fb8850539d657c296d",
+        "from": "0x68e37de8d93d3496ae143f2e900490f6280c57cd",
+        "to": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "amt": 2540.8997
+      },
+      {
+        "sym": "USD\u20ae0",
+        "token": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+        "from": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "to": "0x68e37de8d93d3496ae143f2e900490f6280c57cd",
+        "amt": 152628.9097
+      },
+      {
+        "sym": "WHYPE",
+        "token": "0x5555555555555555555555555555555555555555",
+        "from": "0xa83d60b1a9ca6dd1d0d2d9275c700114f2f3a8d6",
+        "to": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "amt": 2609.3064
+      },
+      {
+        "sym": "kHYPE",
+        "token": "0xfd739d4e423301ce9385c1fb8850539d657c296d",
+        "from": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "to": "0xa83d60b1a9ca6dd1d0d2d9275c700114f2f3a8d6",
+        "amt": 2540.8997
+      },
+      {
+        "sym": "USDC",
+        "token": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "from": "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285",
+        "to": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "amt": 153595.9784
+      },
+      {
+        "sym": "WHYPE",
+        "token": "0x5555555555555555555555555555555555555555",
+        "from": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "to": "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285",
+        "amt": 2353.9076
+      },
+      {
+        "sym": "USD\u20ae0",
+        "token": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+        "from": "0x613bc619741354a6171692b04228c9640373e54b",
+        "to": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "amt": 152628.9097
+      },
+      {
+        "sym": "USDC",
+        "token": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "from": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "to": "0x613bc619741354a6171692b04228c9640373e54b",
+        "amt": 152798.1944
+      },
+      {
+        "sym": "USD\u20ae0",
+        "token": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+        "from": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "to": "0x68e37de8d93d3496ae143f2e900490f6280c57cd",
+        "amt": 152628.9097
+      },
+      {
+        "sym": "USDC",
+        "token": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "from": "0x9be3e318072e0927b089cfed47e4fdb6ff0a5006",
+        "to": "0xa1123239642567b2c275d96694ef1bb271dc5d9f",
+        "amt": 797.7839
+      }
+    ],
+    "pool_depths": [
+      {
+        "pool": "0x613bc619741354a6171692b04228c9640373e54b",
+        "balances": {
+          "USD\u20ae0": 111428.08,
+          "USDC": 173738.0
+        },
+        "tvl_usd_est": 285166.08
+      },
+      {
+        "pool": "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285",
+        "balances": {
+          "WHYPE": 171178.15,
+          "USDC": 3462354.71
+        },
+        "tvl_usd_est": 13979540.25
+      },
+      {
+        "pool": "0xa83d60b1a9ca6dd1d0d2d9275c700114f2f3a8d6",
+        "balances": {
+          "kHYPE": 18768.11,
+          "WHYPE": 47844.89
+        },
+        "tvl_usd_est": 4132303.43
+      }
+    ],
+    "block_competition": [
+      {
+        "pair": "kHYPE/USDC",
+        "block": 52910114,
+        "tx_hash": "0x832a52f7453677c6af43a81c9319d15ef340a5c5b4b4b5d68116a9b2e6c9c9de",
+        "bonus_usd": 44801.79,
+        "prio_gwei": 250.0,
+        "gas_usd_at_61_44": 42.46,
+        "block_txs": 7,
+        "reverted_txs": 1,
+        "distinct_high_gas_contracts": 6
+      },
+      {
+        "pair": "WHYPE/USDC",
+        "block": 48899230,
+        "tx_hash": "0x96e0f2e0df552c32b1a7a99f888687ca058b2bc1ad453901ec69e039b5973067",
+        "bonus_usd": 76020.61,
+        "prio_gwei": 2.6186,
+        "gas_usd_at_61_44": 0.36,
+        "block_txs": 3,
+        "reverted_txs": 0,
+        "distinct_high_gas_contracts": 0
+      },
+      {
+        "pair": "kHYPE/USD\u20ae0",
+        "block": 48816704,
+        "tx_hash": "0xed854c7f5655cbbdaeeca0e95906772f1d9d65960e984b6035202e1907a73bb0",
+        "bonus_usd": 54993.84,
+        "prio_gwei": 250.0,
+        "gas_usd_at_61_44": 35.88,
+        "block_txs": 7,
+        "reverted_txs": 0,
+        "distinct_high_gas_contracts": 5
+      },
+      {
+        "pair": "WHYPE/USDC",
+        "block": 50750082,
+        "tx_hash": "0x42e86f9809439c83791333becab02b647a45caefeb01fc20aecaa4cdcb75b5b7",
+        "bonus_usd": 32117.74,
+        "prio_gwei": 250.0,
+        "gas_usd_at_61_44": 35.49,
+        "block_txs": 8,
+        "reverted_txs": 1,
+        "distinct_high_gas_contracts": 5
+      },
+      {
+        "pair": "kHYPE/USDC",
+        "block": 51272918,
+        "tx_hash": "0x1ba41e27c1547714c25102b89f2b021924642367330d71a81fa766315cc7b67e",
+        "bonus_usd": 29416.3,
+        "prio_gwei": 1.7889,
+        "gas_usd_at_61_44": 0.34,
+        "block_txs": 1,
+        "reverted_txs": 0,
+        "distinct_high_gas_contracts": 0
+      },
+      {
+        "pair": "kHYPE/USDC",
+        "block": 51209684,
+        "tx_hash": "0xe3cf0e197a71687925e752560af46f0e35ca77ddecd3d9ff1b8132127faef03b",
+        "bonus_usd": 38023.78,
+        "prio_gwei": 19280.7513,
+        "gas_usd_at_61_44": 1503.41,
+        "block_txs": 21,
+        "reverted_txs": 11,
+        "distinct_high_gas_contracts": 10
+      }
+    ]
+  },
+  "katana_audit": [
+    {
+      "pair": "vbWBTC/vbUSDC",
+      "tx_hash": "0x7f0e295c14f9c97c84b33827d430367e92221b12a88b502240252ef36dac7ff2",
+      "block": 49733509,
+      "tx_index": 2,
+      "block_tx_count": 3,
+      "gas_used": 787732,
+      "eff_gwei": 0.051,
+      "prio_gwei": 0.001,
+      "gas_usd_eth1450": 0.0583,
+      "from": "0xb189664aada437b73790ff43178fc20c87e0dfa0",
+      "to": "0xc08f0815e1e6e22f86573d39c0bbccdba7b969eb",
+      "transfers": [
+        {
+          "sym": "weETH",
+          "amt": 0.78019,
+          "from": "0x747db91db068a515b40edf9496e179b336094480",
+          "to": "0xc08f0815e1e6e22f86573d39c0bbccdba7b969eb"
+        },
+        {
+          "sym": "vbWBTC",
+          "amt": 0.02657,
+          "from": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+          "to": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c"
+        },
+        {
+          "sym": "vbUSDC",
+          "amt": 1043.99324,
+          "from": "0x2a2c512beaa8eb15495726c235472d82effb7a6b",
+          "to": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c"
+        },
+        {
+          "sym": "vbETH",
+          "amt": 0.85485,
+          "from": "0xdfc0ba24be7f93bf1a9401635815ece4cc579282",
+          "to": "0x2a2c512beaa8eb15495726c235472d82effb7a6b"
+        },
+        {
+          "sym": "weETH",
+          "amt": 0.77436,
+          "from": "0xc08f0815e1e6e22f86573d39c0bbccdba7b969eb",
+          "to": "0xdfc0ba24be7f93bf1a9401635815ece4cc579282"
+        },
+        {
+          "sym": "vbUSDC",
+          "amt": 1043.99324,
+          "from": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          "to": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc"
+        },
+        {
+          "sym": "vbWBTC",
+          "amt": 0.02657,
+          "from": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          "to": "0x747db91db068a515b40edf9496e179b336094480"
+        }
+      ]
+    },
+    {
+      "pair": "weETH/vbUSDC",
+      "tx_hash": "0x9057b9f8c6cca04df6136806cf2822fc9f04914f1638f2d1d826698ea5baffcc",
+      "block": 49733329,
+      "tx_index": 54,
+      "block_tx_count": 114,
+      "gas_used": 620266,
+      "eff_gwei": 0.0722,
+      "prio_gwei": 0.0222,
+      "gas_usd_eth1450": 0.0649,
+      "from": "0x76adbd25f178de6da6754b5ea88d769b608986ce",
+      "to": "0xc08f0815e1e6e22f86573d39c0bbccdba7b969eb",
+      "transfers": [
+        {
+          "sym": "vbETH",
+          "amt": 0.62747,
+          "from": "0xdfc0ba24be7f93bf1a9401635815ece4cc579282",
+          "to": "0xc08f0815e1e6e22f86573d39c0bbccdba7b969eb"
+        },
+        {
+          "sym": "weETH",
+          "amt": 0.56834,
+          "from": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+          "to": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c"
+        },
+        {
+          "sym": "vbUSDC",
+          "amt": 757.04826,
+          "from": "0x2a2c512beaa8eb15495726c235472d82effb7a6b",
+          "to": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c"
+        },
+        {
+          "sym": "vbETH",
+          "amt": 0.62432,
+          "from": "0xc08f0815e1e6e22f86573d39c0bbccdba7b969eb",
+          "to": "0x2a2c512beaa8eb15495726c235472d82effb7a6b"
+        },
+        {
+          "sym": "vbUSDC",
+          "amt": 757.04826,
+          "from": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          "to": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc"
+        },
+        {
+          "sym": "weETH",
+          "amt": 0.56834,
+          "from": "0xecace9cf70b7528a6fe0e48e11209ab2022a381c",
+          "to": "0xdfc0ba24be7f93bf1a9401635815ece4cc579282"
+        }
+      ]
+    },
+    {
+      "pair": "weETH/vbUSDT",
+      "tx_hash": "0x94a28a0cfc696987e3869a21835c0f64ff4c416ca7a5640ca564bce558a59098",
+      "block": 49681674,
+      "tx_index": 1,
+      "block_tx_count": 14,
+      "gas_used": 671504,
+      "eff_gwei": 0.788,
+      "prio_gwei": 0.738,
+      "gas_usd_eth1450": 0.7673,
+      "from": "0x0dd6f1691e30f6f916cd14c948040759702fee36",
+      "to": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+      "transfers": [
+        {
+          "sym": "vbUSDT",
+          "amt": 683.76631,
+          "from": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+          "to": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec"
+        },
+        {
+          "sym": "weETH",
+          "amt": 0.45666,
+          "from": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+          "to": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec"
+        },
+        {
+          "sym": "vbUSDT",
+          "amt": 683.76631,
+          "from": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+          "to": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc"
+        },
+        {
+          "sym": "vbETH",
+          "amt": 0.5025,
+          "from": "0xdfc0ba24be7f93bf1a9401635815ece4cc579282",
+          "to": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec"
+        },
+        {
+          "sym": "weETH",
+          "amt": 0.45666,
+          "from": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+          "to": "0xdfc0ba24be7f93bf1a9401635815ece4cc579282"
+        },
+        {
+          "sym": "vbUSDC",
+          "amt": 685.55997,
+          "from": "0x2a2c512beaa8eb15495726c235472d82effb7a6b",
+          "to": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec"
+        },
+        {
+          "sym": "vbETH",
+          "amt": 0.5025,
+          "from": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+          "to": "0x2a2c512beaa8eb15495726c235472d82effb7a6b"
+        },
+        {
+          "sym": "vbUSDT",
+          "amt": 686.23189,
+          "from": "0x5f88eeb3a5662489eb2d5da9f0c73f03355f3009",
+          "to": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec"
+        },
+        {
+          "sym": "vbUSDC",
+          "amt": 685.55997,
+          "from": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+          "to": "0x5f88eeb3a5662489eb2d5da9f0c73f03355f3009"
+        },
+        {
+          "sym": "vbUSDT",
+          "amt": 683.76631,
+          "from": "0xcd57d32446afe2c735854cc9fdb15ca19e16cfec",
+          "to": "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc"
+        }
+      ]
+    }
+  ],
+  "pendle_pt_audit": [
+    {
+      "chain": "Ethereum",
+      "pair": "PT-reUSD-10DEC2026/USDC",
+      "borrow_usd": 92936111.93,
+      "collateral_usd": 112379549.99,
+      "lif_bps": 261.67,
+      "collat_addr": "0xecfafdc7741323a945a163ed068b5a3c43483957",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2026-12-10T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Monad",
+      "pair": "PT-USDat-14JAN2027/USDC",
+      "borrow_usd": 13901566.72,
+      "collateral_usd": 16363267.91,
+      "lif_bps": 261.67,
+      "collat_addr": "0xa08a69ab9dd3b04d0992bc7afb2c0b907bbdc147",
+      "pendle_amm_active": false,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": null,
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-USD3-17DEC2026/USDC",
+      "borrow_usd": 10566111.68,
+      "collateral_usd": 14644397.57,
+      "lif_bps": 438.41,
+      "collat_addr": "0x7f47c3e6b2c00fc4eb4d5ae50d0ab0ab6888eb4d",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2026-12-17T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-USD3-17DEC2026/USDT",
+      "borrow_usd": 10167529.01,
+      "collateral_usd": 11999363.1,
+      "lif_bps": 261.67,
+      "collat_addr": "0x7f47c3e6b2c00fc4eb4d5ae50d0ab0ab6888eb4d",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2026-12-17T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-USD3-17DEC2026/USDC",
+      "borrow_usd": 9729584.79,
+      "collateral_usd": 13155675.05,
+      "lif_bps": 438.41,
+      "collat_addr": "0x7f47c3e6b2c00fc4eb4d5ae50d0ab0ab6888eb4d",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2026-12-17T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-USDat-14JAN2027/USDC",
+      "borrow_usd": 8721979.19,
+      "collateral_usd": 10075324.86,
+      "lif_bps": 261.67,
+      "collat_addr": "0xba96292ee7673e3b546cc90db6d97111cd9a314f",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-01-14T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-reUSD-10DEC2026/USDT",
+      "borrow_usd": 6005055.24,
+      "collateral_usd": 7742721.06,
+      "lif_bps": 261.67,
+      "collat_addr": "0xecfafdc7741323a945a163ed068b5a3c43483957",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2026-12-10T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-siUSD-7JAN2027/USDC",
+      "borrow_usd": 4651765.82,
+      "collateral_usd": 5875950.26,
+      "lif_bps": 438.41,
+      "collat_addr": "0x76543ac61ba84c6feeee76c6a918127bf0ca5fd1",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-01-07T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-apxUSD-11FEB2027/apxUSD",
+      "borrow_usd": 2515291.73,
+      "collateral_usd": 2740490.17,
+      "lif_bps": 167.77,
+      "collat_addr": "0x70a3b0fd5d7781b759a60398a1e9edb465aa420e",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-02-11T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-USDat-14JAN2027/USDT",
+      "borrow_usd": 2197947.9,
+      "collateral_usd": 2523458.24,
+      "lif_bps": 261.67,
+      "collat_addr": "0xba96292ee7673e3b546cc90db6d97111cd9a314f",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-01-14T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-fxSAVE-29APR2027/USDC",
+      "borrow_usd": 2037632.04,
+      "collateral_usd": 2435325.81,
+      "lif_bps": 261.67,
+      "collat_addr": "0xc1ea9419dd1dab4dd54aa13b13a766e4de22ebc3",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-04-29T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-apyUSD-11FEB2027/apxUSD",
+      "borrow_usd": 1825256.01,
+      "collateral_usd": 2901070.59,
+      "lif_bps": 261.67,
+      "collat_addr": "0x60b1e75ede859e496c281d308bc94b6965ac4847",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-02-11T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-sUSDat-14JAN2027/USDC",
+      "borrow_usd": 1333664.94,
+      "collateral_usd": 1648541.84,
+      "lif_bps": 261.67,
+      "collat_addr": "0x0b985c624bb2949432cce77cfd246f01390a0517",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-01-14T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-apyUSD-11FEB2027/USDC",
+      "borrow_usd": 1248285.52,
+      "collateral_usd": 1733248.32,
+      "lif_bps": 438.41,
+      "collat_addr": "0x60b1e75ede859e496c281d308bc94b6965ac4847",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-02-11T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Monad",
+      "pair": "PT-siUSD-7JAN2027-(ETH)/AUSD",
+      "borrow_usd": 1028581.0,
+      "collateral_usd": 1162618.09,
+      "lif_bps": 261.67,
+      "collat_addr": "0xdbc05cfa3c359654704c81c3498874e2df8a7af4",
+      "pendle_amm_active": false,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": null,
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-trUSD-25FEB2027/USDC",
+      "borrow_usd": 796736.93,
+      "collateral_usd": 919178.97,
+      "lif_bps": 167.77,
+      "collat_addr": "0x93d246c13d880702ea1fe6c47bd022a1027fc7fb",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-02-25T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-apxUSD-11FEB2027/USDC",
+      "borrow_usd": 571329.26,
+      "collateral_usd": 1540663.11,
+      "lif_bps": 438.41,
+      "collat_addr": "0x70a3b0fd5d7781b759a60398a1e9edb465aa420e",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-02-11T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-reUSD-20MAY2027/USDT",
+      "borrow_usd": 379798.19,
+      "collateral_usd": 430019.24,
+      "lif_bps": 261.67,
+      "collat_addr": "0x5fa2b8e778eefc416811cd13322fac6eb36f29e0",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-05-20T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    },
+    {
+      "chain": "Ethereum",
+      "pair": "PT-reUSD-20MAY2027/USDC",
+      "borrow_usd": 108997.85,
+      "collateral_usd": 125762.7,
+      "lif_bps": 261.67,
+      "collat_addr": "0x5fa2b8e778eefc416811cd13322fac6eb36f29e0",
+      "pendle_amm_active": true,
+      "pendle_amm_liquidity_usd": null,
+      "pendle_expiry": "2027-05-20T00:00:00.000Z",
+      "borrow_to_amm_liq_ratio": null
+    }
+  ],
+  "live_hf_traps": {
+    "ROY_ST_apyUSD": {
+      "address": "0xBd373c9D3D8976a4FECC504a93c768BBE8C3227C",
+      "name": "Royco Senior Tranche apyUSD",
+      "decimals": 18,
+      "oracle_address": "0xfcC6676c57E70daA29478cc6633122D135cD5A6F",
+      "oracle_price_usd": 1.188293,
+      "erc4626_asset": "0x38eeb52f0771140d10c4e9a9a72349a329fe8a6a",
+      "borrow_usd_market": 284811.9
+    },
+    "sNUSD_trap": {
+      "market_id": "0xae60b71b407e0517ead445b7113a7ffa07ea4a9379d526ade541a3e9ec777cb4",
+      "hf_observed": 0.15794,
+      "borrow_usd": 6988.84,
+      "onchain_collat_tokens": 1133.53,
+      "diagnosis": "BAD DEBT TRAP: 1,133.53 sNUSD collateral (~$1.1k max even at $1) vs $6,988.84 USDC debt -> HF=0.158, insolvent by ~$5.8k, unprofitable to liquidate!"
+    }
+  },
+  "kamino_unwind_audit": [
+    {
+      "market": "OnRe Market",
+      "token": "ONyc",
+      "mint": "5Y8NV33Vv7WbnLfq3zBcKSdYPrk7g2KoiQoe7M2tcxp5",
+      "supply_usd": 151433340.57,
+      "max_ltv": "0.66",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 7.1,
+      "jup_50k_sell_impact_pct": 0.023,
+      "route_labels": [
+        "Whirlpool",
+        "Whirlpool",
+        "Whirlpool",
+        "Raydium CLMM",
+        "Whirlpool"
+      ]
+    },
+    {
+      "market": "OnRe Market",
+      "token": "PT-ONyc-10JAN27",
+      "mint": "HH7FiYbEfDwQoK2ZJpkMz1T6wG6TqPsWcxWCtEVgigrZ",
+      "supply_usd": 1099213.9,
+      "jup_error": "HTTP Error 400: Bad Request"
+    },
+    {
+      "market": "Figure Market",
+      "token": "PRIME",
+      "mint": "3b8X44fLF9ooXaUm3hhSgjpmVs6rZZ3pPoGnGahc3Uu7",
+      "supply_usd": 81610795.02,
+      "max_ltv": "0.88",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 4.8,
+      "jup_50k_sell_impact_pct": 0.027,
+      "route_labels": [
+        "Whirlpool",
+        "Perena",
+        "Deriverse",
+        "Whirlpool"
+      ]
+    },
+    {
+      "market": "Maple Market",
+      "token": "syrupUSDC",
+      "mint": "AvZZF1YaZDziPY2RCK4oJrRVrbN3mTD9NL24hPeaZeUj",
+      "supply_usd": 39996103.42,
+      "max_ltv": "0.88",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 2.3,
+      "jup_50k_sell_impact_pct": 0.005,
+      "route_labels": [
+        "Whirlpool"
+      ]
+    },
+    {
+      "market": "JLP Market",
+      "token": "JLP",
+      "mint": "27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4",
+      "supply_usd": 28427768.74,
+      "max_ltv": "0.84",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 29.9,
+      "jup_50k_sell_impact_pct": 0.12,
+      "route_labels": [
+        "Perps",
+        "Whirlpool",
+        "BisonFi",
+        "Deriverse",
+        "BisonFi"
+      ]
+    },
+    {
+      "market": "Sentora Huma PST Market",
+      "token": "PST",
+      "mint": "59obFNBzyTBGowrkif5uK7ojS58vsuWz3ZCvg6tfZAGw",
+      "supply_usd": 20463806.24,
+      "max_ltv": "0.84",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 2.4,
+      "jup_50k_sell_impact_pct": 0.007,
+      "route_labels": [
+        "JupLend AMM"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "SPYx",
+      "mint": "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
+      "supply_usd": 3388898.98,
+      "max_ltv": "0.73",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 79.1,
+      "jup_50k_sell_impact_pct": 0.488,
+      "route_labels": [
+        "Raydium CLMM",
+        "Raydium CLMM",
+        "Byreal"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "QQQx",
+      "mint": "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ",
+      "supply_usd": 3820468.86,
+      "max_ltv": "0.7",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 113.1,
+      "jup_50k_sell_impact_pct": 0.565,
+      "route_labels": [
+        "Meteora DLMM",
+        "Whirlpool",
+        "Meteora DLMM",
+        "Raydium CLMM"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "GOOGLx",
+      "mint": "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
+      "supply_usd": 3339067.81,
+      "max_ltv": "0.6",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 208.3,
+      "jup_50k_sell_impact_pct": 1.048,
+      "route_labels": [
+        "Raydium CLMM",
+        "Byreal",
+        "Whirlpool"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "CRCLx",
+      "mint": "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+      "supply_usd": 2212405.88,
+      "max_ltv": "0.3",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 138.1,
+      "jup_50k_sell_impact_pct": 0.745,
+      "route_labels": [
+        "Raydium CLMM",
+        "Raydium CLMM",
+        "BisonFi",
+        "Scorch"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "TSLAx",
+      "mint": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+      "supply_usd": 2178576.03,
+      "max_ltv": "0.55",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 99.0,
+      "jup_50k_sell_impact_pct": 0.435,
+      "route_labels": [
+        "Raydium CLMM",
+        "Meteora DLMM",
+        "Denali",
+        "Whirlpool"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "NVDAx",
+      "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+      "supply_usd": 1474861.01,
+      "max_ltv": "0.55",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 107.3,
+      "jup_50k_sell_impact_pct": 0.599,
+      "route_labels": [
+        "Raydium CLMM",
+        "BisonFi",
+        "Raydium CLMM",
+        "GoonFi V2"
+      ]
+    },
+    {
+      "market": "xStocks Market",
+      "token": "MSTRx",
+      "mint": "XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ",
+      "supply_usd": 5711458.94,
+      "max_ltv": "0.3",
+      "liq_ltv": null,
+      "jup_50k_roundtrip_bps": 509.2,
+      "jup_50k_sell_impact_pct": 2.058,
+      "route_labels": [
+        "Raydium CLMM",
+        "Meteora DLMM",
+        "Raydium CLMM",
+        "BisonFi"
+      ]
+    }
+  ]
+}

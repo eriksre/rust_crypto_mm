@@ -1,0 +1,1353 @@
+{
+  "script": "research/defi/scripts/squad1/03_dislocation_scanner.py",
+  "started_utc": "2026-12-09T11:13:55.402199+00:00",
+  "finished_utc": "2026-12-09T11:19:25.052996+00:00",
+  "snapshot_timestamps_utc": [
+    "2026-12-09T11:18:20.527934+00:00",
+    "2026-12-09T11:18:40.530919+00:00",
+    "2026-12-09T11:19:00.535296+00:00",
+    "2026-12-09T11:19:20.537581+00:00"
+  ],
+  "snapshot_interval_s": 20.0,
+  "gt_discovery_stats": [
+    {
+      "chain": "Base",
+      "gt_network": "base",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 26,
+      "errors": []
+    },
+    {
+      "chain": "Arbitrum",
+      "gt_network": "arbitrum",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 16,
+      "errors": []
+    },
+    {
+      "chain": "HyperEVM",
+      "gt_network": "hyperevm",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 17,
+      "errors": []
+    },
+    {
+      "chain": "Monad",
+      "gt_network": "monad",
+      "pools_discovered": 20,
+      "unique_tokens_selected": 14,
+      "errors": [
+        "p1:HTTP 429"
+      ]
+    },
+    {
+      "chain": "Robinhood",
+      "gt_network": "robinhood",
+      "pools_discovered": 20,
+      "unique_tokens_selected": 17,
+      "errors": [
+        "p1:HTTP 429"
+      ]
+    },
+    {
+      "chain": "Unichain",
+      "gt_network": "unichain",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 15,
+      "errors": []
+    },
+    {
+      "chain": "Ink",
+      "gt_network": "ink",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 19,
+      "errors": []
+    },
+    {
+      "chain": "Mantle",
+      "gt_network": "mantle",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 21,
+      "errors": []
+    },
+    {
+      "chain": "Sonic",
+      "gt_network": "sonic",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 12,
+      "errors": []
+    },
+    {
+      "chain": "Berachain",
+      "gt_network": "berachain",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 20,
+      "errors": []
+    },
+    {
+      "chain": "Sei",
+      "gt_network": "sei-evm",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 18,
+      "errors": []
+    },
+    {
+      "chain": "Flare",
+      "gt_network": "flare",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 16,
+      "errors": []
+    },
+    {
+      "chain": "Gnosis",
+      "gt_network": "xdai",
+      "pools_discovered": 40,
+      "unique_tokens_selected": 18,
+      "errors": []
+    }
+  ],
+  "chain_persistence_summary": {
+    "Base": {
+      "t0_clean_pairs_30_500bps": 2,
+      "persisted_20s": 2,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "price_moved_count": 1,
+      "same_quote_t0": 1,
+      "same_quote_persisted_60s": 1,
+      "t0_summary": {
+        "total_pairs_ds": 13,
+        "multi_pool_tokens_all": 3,
+        "multi_pool_tokens_clean": 2,
+        "clean_spread_30_500_bps": 2,
+        "clean_spread_50_500_bps": 2,
+        "clean_spread_100_500_bps": 1,
+        "same_quote_spread_30_500_bps": 1,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 1,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Arbitrum": {
+      "t0_clean_pairs_30_500bps": 2,
+      "persisted_20s": 2,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 10,
+        "multi_pool_tokens_all": 2,
+        "multi_pool_tokens_clean": 2,
+        "clean_spread_30_500_bps": 2,
+        "clean_spread_50_500_bps": 2,
+        "clean_spread_100_500_bps": 2,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "HyperEVM": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 24,
+        "multi_pool_tokens_all": 3,
+        "multi_pool_tokens_clean": 1,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 1,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 1,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Monad": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 1,
+        "multi_pool_tokens_all": 0,
+        "multi_pool_tokens_clean": 0,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Robinhood": {
+      "t0_clean_pairs_30_500bps": 2,
+      "persisted_20s": 2,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "price_moved_count": 0,
+      "same_quote_t0": 1,
+      "same_quote_persisted_60s": 1,
+      "t0_summary": {
+        "total_pairs_ds": 25,
+        "multi_pool_tokens_all": 4,
+        "multi_pool_tokens_clean": 2,
+        "clean_spread_30_500_bps": 2,
+        "clean_spread_50_500_bps": 1,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 1,
+        "traps_low_liq_lt10k": 1,
+        "traps_low_vol_lt500": 1,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Unichain": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 0,
+        "multi_pool_tokens_all": 0,
+        "multi_pool_tokens_clean": 0,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Ink": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 7,
+        "multi_pool_tokens_all": 2,
+        "multi_pool_tokens_clean": 1,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 1,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Mantle": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 13,
+        "multi_pool_tokens_all": 4,
+        "multi_pool_tokens_clean": 1,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 3,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Sonic": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 8,
+        "multi_pool_tokens_all": 2,
+        "multi_pool_tokens_clean": 0,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 2,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Berachain": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 0,
+        "multi_pool_tokens_all": 0,
+        "multi_pool_tokens_clean": 0,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Sei": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 7,
+        "multi_pool_tokens_all": 2,
+        "multi_pool_tokens_clean": 1,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 1,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Flare": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 0,
+        "multi_pool_tokens_all": 0,
+        "multi_pool_tokens_clean": 0,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    },
+    "Gnosis": {
+      "t0_clean_pairs_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "price_moved_count": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "t0_summary": {
+        "total_pairs_ds": 0,
+        "multi_pool_tokens_all": 0,
+        "multi_pool_tokens_clean": 0,
+        "clean_spread_30_500_bps": 0,
+        "clean_spread_50_500_bps": 0,
+        "clean_spread_100_500_bps": 0,
+        "same_quote_spread_30_500_bps": 0,
+        "traps_low_liq_lt10k": 0,
+        "traps_low_vol_lt500": 0,
+        "traps_exotic_quote": 0,
+        "traps_extreme_gt500_bps": 0
+      }
+    }
+  },
+  "gt_only_fallback": {
+    "Unichain": {
+      "note": "DexScreener returned 0 pairs for discovered tokens; showing GeckoTerminal Stage-1 pools",
+      "pool_count": 40,
+      "sample_pools": [
+        {
+          "pool_address": "0x3258f413c7a88cda2fa8709a589d221a80f6574f63df5a5b6774485d8acc39d9",
+          "name": "USDC / ETH 0.05%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0x0000000000000000000000000000000000000000",
+          "base_price_usd": 1.00080384318626,
+          "quote_price_usd": 1447.51,
+          "reserve_usd": 2349473.8909,
+          "vol_24h": 2326411.79334237
+        },
+        {
+          "pool_address": "0xc4f393785b36430779a93eedd52dd20857a46142bbe48c88d4c655303a53279c",
+          "name": "HYPE / USDC 0.05%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d",
+          "quote_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "base_price_usd": 61.5827118417851,
+          "quote_price_usd": 1.00067247778623,
+          "reserve_usd": 290117.7544,
+          "vol_24h": 525916.80413612
+        },
+        {
+          "pool_address": "0x04b7dd024db64cfbe325191c818266e4776918cd9eaf021c26949a859e654b16",
+          "name": "USD0 / ETH 0.05%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x9151434b16b9763660705744891fa906f660ecc5",
+          "quote_addr": "0x0000000000000000000000000000000000000000",
+          "base_price_usd": 0.99997733177813,
+          "quote_price_usd": 1447.08,
+          "reserve_usd": 406295.9453,
+          "vol_24h": 23060.673007367
+        },
+        {
+          "pool_address": "0x5d3e7f5da38fbf476e8b36e3b90d02fc4c1a08c3",
+          "name": "USDC / HYPE 0.3%",
+          "dex_id": "uniswap-v3-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d",
+          "base_price_usd": 1.00332199499191,
+          "quote_price_usd": 61.8836464630427,
+          "reserve_usd": 6759246.1021,
+          "vol_24h": 7621240.22589933
+        },
+        {
+          "pool_address": "0x51f9d63dda41107d6513047f7ed18133346ce4f3f4c4faf899151d8939b3496e",
+          "name": "WBTC / ETH 0.05%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+          "quote_addr": "0x0000000000000000000000000000000000000000",
+          "base_price_usd": 48568.3437339343,
+          "quote_price_usd": 1447.51,
+          "reserve_usd": 1477025.5974,
+          "vol_24h": 603819.608917404
+        },
+        {
+          "pool_address": "0x05dbb214bd7b9461f9c2f6690b612629b65b9f81d7312fdd3e552d2dda85f771",
+          "name": "WBTC / USD0 0.05%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+          "quote_addr": "0x9151434b16b9763660705744891fa906f660ecc5",
+          "base_price_usd": 48500.4947994377,
+          "quote_price_usd": 0.998992644034101,
+          "reserve_usd": 213153.871,
+          "vol_24h": 1473.5036179549
+        },
+        {
+          "pool_address": "0x75b19237e8069600566be945953c5fd815cdfb26bd3972821d0ae8d6b7d5e51d",
+          "name": "USDC / SOL 0.03%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0xbde8a5331e8ac4831cf8ea9e42e229219eafab97",
+          "base_price_usd": 1.00079692921784,
+          "quote_price_usd": 60.5591521667583,
+          "reserve_usd": 189893.9063,
+          "vol_24h": 3079.0634978004
+        },
+        {
+          "pool_address": "0x9bdd72519ad7e2b5f0d5441d7af389771cc04a8406cd577fac0c68a8b6b396bd",
+          "name": "USDC / ETH 0.01%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0x0000000000000000000000000000000000000000",
+          "base_price_usd": 1.00050644204049,
+          "quote_price_usd": 1447.36,
+          "reserve_usd": 1142.0696,
+          "vol_24h": 255.7362274849
+        },
+        {
+          "pool_address": "0x8d7280c56ed55fd100d20c49a3e2bfc6ca9b364c077165a4c918c2c00de5b8f5",
+          "name": "HYPE / USDC",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d",
+          "quote_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "base_price_usd": 61.5562432422347,
+          "quote_price_usd": 0.999289935171633,
+          "reserve_usd": 13534.5176,
+          "vol_24h": 8926.9773524467
+        },
+        {
+          "pool_address": "0x65081cb48d74a32e9ccfed75164b8c09972dbcf1",
+          "name": "USDC / WETH 0.05%",
+          "dex_id": "uniswap-v3-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0x4200000000000000000000000000000000000006",
+          "base_price_usd": 1.0010883552355,
+          "quote_price_usd": 1448.71,
+          "reserve_usd": 8822.7888,
+          "vol_24h": 693.4928357365
+        },
+        {
+          "pool_address": "0x8927058918e3cff6f55efe45a58db1be1f069e49",
+          "name": "USDC / WETH 0.3%",
+          "dex_id": "uniswap-v3-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0x4200000000000000000000000000000000000006",
+          "base_price_usd": 1.00108501861719,
+          "quote_price_usd": 1445.48,
+          "reserve_usd": 775100.5236,
+          "vol_24h": 167403.911528591
+        },
+        {
+          "pool_address": "0x5cbba0e9f8bfe322fd873263095b31777fad6ae4642310808eff8d5fa9fa9ef9",
+          "name": "USDC / UNI 0.3%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "quote_addr": "0x8f187aa05619a017077f5308904739877ce9ea21",
+          "base_price_usd": 1.00079692921784,
+          "quote_price_usd": 3.84795678562032,
+          "reserve_usd": 130400.5753,
+          "vol_24h": 27085.5073911085
+        },
+        {
+          "pool_address": "0xfba6c86c07d717783c0f8a21f3566442c13effb9c3fa050689a775edee1c922e",
+          "name": "SOL / ETH 0.05%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0xbde8a5331e8ac4831cf8ea9e42e229219eafab97",
+          "quote_addr": "0x0000000000000000000000000000000000000000",
+          "base_price_usd": 60.5255653614622,
+          "quote_price_usd": 1447.6,
+          "reserve_usd": 7533.7681,
+          "vol_24h": 7154.4368702396
+        },
+        {
+          "pool_address": "0xaa13f0671e530c61ed83117e215a0c3e4b8c4ebf60e5dfa3127b0aae4e475ce1",
+          "name": "HYPE / USDC 0.219%",
+          "dex_id": "uniswap-v4-unichain",
+          "base_addr": "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d",
+          "quote_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+          "base_price_usd": 61.6019257328507,
+          "quote_price_usd": 0.999717523368041,
+          "reserve_usd": 6838.7607,
+          "vol_24h": 1717.7867302175
+        },
+        {
+          "pool_address": "0x501174e799c8e8fc889aeb79426d556b1916462d",
+          "name": "HYPE / WETH 0.3%",
+          "dex_id": "uniswap-v3-unichain",
+          "base_addr": "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d",
+          "quote_addr": "0x4200000000000000000000000000000000000006",
+          "base_price_usd": 61.5566779447161,
+          "quote_price_usd": 1447.51,
+          "reserve_usd": 96983.7553,
+          "vol_24h": 69506.9105852381
+        }
+      ]
+    },
+    "Berachain": {
+      "note": "DexScreener returned 0 pairs for discovered tokens; showing GeckoTerminal Stage-1 pools",
+      "pool_count": 40,
+      "sample_pools": [
+        {
+          "pool_address": "0x69fbaa80b560e425ff0ab0222335dc7f1eca7d90",
+          "name": "USDC.e / WETH 0.05%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x549943e04f40284185054145c6e4e9568c1d3241",
+          "quote_addr": "0x2f6f07cdcf3588944bf4c42ac74ff24bf56e7590",
+          "base_price_usd": 1.00540100064057,
+          "quote_price_usd": 1453.79797635988,
+          "reserve_usd": 94467.5423,
+          "vol_24h": 53332.464333583
+        },
+        {
+          "pool_address": "0xad7b9583a24346065fcd5731bdd600719497d285",
+          "name": "USD\u20ae0 / WBTC 0.05%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+          "quote_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+          "base_price_usd": 1.00349130807858,
+          "quote_price_usd": 48688.2327281319,
+          "reserve_usd": 201869.9471,
+          "vol_24h": 136839.650557032
+        },
+        {
+          "pool_address": "0xb16ffd445d3c785476f87017b79423ec9057406b",
+          "name": "USDC.e / HONEY 0.01%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x549943e04f40284185054145c6e4e9568c1d3241",
+          "quote_addr": "0xfcbd14dc51f0a4d49d5e53c2e0950e0bc26d0dce",
+          "base_price_usd": 0.996687813717071,
+          "quote_price_usd": 0.995422191917532,
+          "reserve_usd": 112580.044,
+          "vol_24h": 251984.031858991
+        },
+        {
+          "pool_address": "0xe28fa473cf95aa2af0c91889fe1b2c545e1a7065",
+          "name": "sWBERA / BCM",
+          "dex_id": "kodiak-v2",
+          "base_addr": "0x118d2ceee9785eaf70c15cd74cd84c9f8c3eec9a",
+          "quote_addr": "0xa7d88557352bc2cc7cdf53b64ca2310a579bc285",
+          "base_price_usd": 0.0929876096316405,
+          "quote_price_usd": 9.59201019396184e-05,
+          "reserve_usd": 46589.8689,
+          "vol_24h": 361.1985068069
+        },
+        {
+          "pool_address": "0x33c6a8903d2737d3d89fd6e6d13455c8deddc8d9",
+          "name": "USD\u20ae0 / HONEY 0.01%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+          "quote_addr": "0xfcbd14dc51f0a4d49d5e53c2e0950e0bc26d0dce",
+          "base_price_usd": 1.00213112683567,
+          "quote_price_usd": 1.00125141174941,
+          "reserve_usd": 100165.3812,
+          "vol_24h": 273923.560082395
+        },
+        {
+          "pool_address": "0x1127f801cb3ab7bdf8923272949aa7dba94b5805",
+          "name": "WBERA / HONEY 0.3%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x6969696969696969696969696969696969696969",
+          "quote_addr": "0xfcbd14dc51f0a4d49d5e53c2e0950e0bc26d0dce",
+          "base_price_usd": 0.063611,
+          "quote_price_usd": 1.00344296140622,
+          "reserve_usd": 49187.2748,
+          "vol_24h": 13219.0277134146
+        },
+        {
+          "pool_address": "0xcd1929ee788b25581a2b3ac55a138a14347d3304",
+          "name": "USDC.e / USD\u20ae0 0.01%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x549943e04f40284185054145c6e4e9568c1d3241",
+          "quote_addr": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+          "base_price_usd": 0.998630705495237,
+          "quote_price_usd": 0.998062103894215,
+          "reserve_usd": 129849.1507,
+          "vol_24h": 257388.948804782
+        },
+        {
+          "pool_address": "0x545bea6ea7f8fd8dcc5c9a6802a8ebf3dbfc1c6e",
+          "name": "HONEY / WBTC 0.3%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0xfcbd14dc51f0a4d49d5e53c2e0950e0bc26d0dce",
+          "quote_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+          "base_price_usd": 1.00343099701905,
+          "quote_price_usd": 48723.4093243639,
+          "reserve_usd": 66633.2891,
+          "vol_24h": 19839.2774571504
+        },
+        {
+          "pool_address": "0xcda0ca7c3a609773067261d86e817bf777a2870d",
+          "name": "WETH / WBERA 0.3%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x2f6f07cdcf3588944bf4c42ac74ff24bf56e7590",
+          "quote_addr": "0x6969696969696969696969696969696969696969",
+          "base_price_usd": 1455.07782869165,
+          "quote_price_usd": 0.063667,
+          "reserve_usd": 56070.2107,
+          "vol_24h": 13289.2570767256
+        },
+        {
+          "pool_address": "0x9eb897d400f245e151dafd4c81176397d7798c9c",
+          "name": "HONEY / WETH 0.3%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0xfcbd14dc51f0a4d49d5e53c2e0950e0bc26d0dce",
+          "quote_addr": "0x2f6f07cdcf3588944bf4c42ac74ff24bf56e7590",
+          "base_price_usd": 1.0020444962513,
+          "quote_price_usd": 1448.73959372214,
+          "reserve_usd": 112047.4924,
+          "vol_24h": 30927.4373887746
+        },
+        {
+          "pool_address": "0x3a13ee050a132b3913ff363f093ab2ca567d9a73",
+          "name": "KDK / WBTC 0.05%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0xc0d1ac00a30fa4e30e44afc7313d6312c87e21df",
+          "quote_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+          "base_price_usd": 0.03216676881996,
+          "quote_price_usd": 48723.4093243639,
+          "reserve_usd": 78339.1176,
+          "vol_24h": 3162.0855947144
+        },
+        {
+          "pool_address": "0x2c4a603a2aa5596287a06886862dc29d56dbc354",
+          "name": "HONEY / WBERA 0.3%",
+          "dex_id": "bex",
+          "base_addr": "0xfcbd14dc51f0a4d49d5e53c2e0950e0bc26d0dce",
+          "quote_addr": "0x6969696969696969696969696969696969696969",
+          "base_price_usd": 1.00222641665805,
+          "quote_price_usd": 0.063731,
+          "reserve_usd": 83304.1749,
+          "vol_24h": 7165.1591096669
+        },
+        {
+          "pool_address": "0x7cdd3096e66db59e83e6df262dcea7a6c5134107",
+          "name": "KDK / USD\u20ae0 0.3%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0xc0d1ac00a30fa4e30e44afc7313d6312c87e21df",
+          "quote_addr": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+          "base_price_usd": 0.0321818769068663,
+          "quote_price_usd": 0.998260901458369,
+          "reserve_usd": 250179.2738,
+          "vol_24h": 3380.9107997529
+        },
+        {
+          "pool_address": "0x7b23ed09b60fb5481802a5e33601203cb029976a",
+          "name": "KDK / WBERA 0.05%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0xc0d1ac00a30fa4e30e44afc7313d6312c87e21df",
+          "quote_addr": "0x6969696969696969696969696969696969696969",
+          "base_price_usd": 0.0322322159462797,
+          "quote_price_usd": 0.063735,
+          "reserve_usd": 14791.6268,
+          "vol_24h": 1509.9623428638
+        },
+        {
+          "pool_address": "0xfc3cc4aad0fb8c9ebee7b2f7619a56838ec8221c",
+          "name": "USD\u20ae0 / IR 0.3%",
+          "dex_id": "kodiak-v3",
+          "base_addr": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+          "quote_addr": "0xa1b644aec990ad6023811ced36e6a2d6d128c7c9",
+          "base_price_usd": 1.00235452989898,
+          "quote_price_usd": 0.00153464748966479,
+          "reserve_usd": 37970.4969,
+          "vol_24h": 5104.0463819046
+        }
+      ]
+    },
+    "Flare": {
+      "note": "DexScreener returned 0 pairs for discovered tokens; showing GeckoTerminal Stage-1 pools",
+      "pool_count": 40,
+      "sample_pools": [
+        {
+          "pool_address": "0x88d46717b16619b37fa2dfd2f038defb4459f1f7",
+          "name": "FXRP / USD\u20ae0 0.05%",
+          "dex_id": "sparkdex-v3-1",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "base_price_usd": 0.798585547576048,
+          "quote_price_usd": 1.00076638564501,
+          "reserve_usd": 383713.6259,
+          "vol_24h": 1015105.90575171
+        },
+        {
+          "pool_address": "0x19228319d394d871e78e428286418c5df3b9d857",
+          "name": "USD\u20ae0 / WFLR 0.05%",
+          "dex_id": "sparkdex-v4",
+          "base_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 1.00095001299898,
+          "quote_price_usd": 0.00402722,
+          "reserve_usd": 948100.7862,
+          "vol_24h": 462170.060267293
+        },
+        {
+          "pool_address": "0x927485d88a66253c63af9163dca5f21c25a57393",
+          "name": "FXRP / USD\u20ae0 0.05%",
+          "dex_id": "sparkdex-v4",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "base_price_usd": 0.798585547576048,
+          "quote_price_usd": 1.00076638564501,
+          "reserve_usd": 1220393.5337,
+          "vol_24h": 523698.789701355
+        },
+        {
+          "pool_address": "0x9f6c46f190351275e47d7ad8d3f2c9487569211e",
+          "name": "FXRP / WFLR 0.05%",
+          "dex_id": "sparkdex-v4",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 0.798472810786342,
+          "quote_price_usd": 0.00402722,
+          "reserve_usd": 722921.1707,
+          "vol_24h": 440074.427173975
+        },
+        {
+          "pool_address": "0xbfe5eafd86cf270cf0ecca07f4fd0de67ee8bcfb",
+          "name": "WETH / USD\u20ae0 0.05%",
+          "dex_id": "sparkdex-v4",
+          "base_addr": "0x1502fa4be69d526124d453619276faccab275d3d",
+          "quote_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "base_price_usd": 1450.79268849695,
+          "quote_price_usd": 1.00246091821663,
+          "reserve_usd": 146472.0368,
+          "vol_24h": 49397.9222402924
+        },
+        {
+          "pool_address": "0x686f53f0950ef193c887527ec027e6a574a4dbe1",
+          "name": "FXRP / USD\u20ae0 0.3%",
+          "dex_id": "enosys-v3-flare",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "base_price_usd": 0.798585547576048,
+          "quote_price_usd": 1.00076638564501,
+          "reserve_usd": 456507.1899,
+          "vol_24h": 475507.728019455
+        },
+        {
+          "pool_address": "0x488d13f980609a38565cc8bddc6987f069c65749",
+          "name": "WETH / WFLR 0.05%",
+          "dex_id": "sparkdex-v4",
+          "base_addr": "0x1502fa4be69d526124d453619276faccab275d3d",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 1450.43920832544,
+          "quote_price_usd": 0.00403405,
+          "reserve_usd": 51843.791,
+          "vol_24h": 20268.7347032485
+        },
+        {
+          "pool_address": "0x0b40111b4cf6dd1001f36f9c631956fefa56bc3b",
+          "name": "USD\u20ae0 / USDC.e 0.01%",
+          "dex_id": "sparkdex-v3-1",
+          "base_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "quote_addr": "0xfbda5f676cb37624f28265a144a48b0d6e87d3b6",
+          "base_price_usd": 1.00076638564501,
+          "quote_price_usd": 1.00053713583698,
+          "reserve_usd": 2001945.513,
+          "vol_24h": 12634.8207161939
+        },
+        {
+          "pool_address": "0x3bc1ecbcd645e525508c570a0ff04480a5614a86",
+          "name": "USDC.e / WFLR 0.05%",
+          "dex_id": "sparkdex-v3-1",
+          "base_addr": "0xfbda5f676cb37624f28265a144a48b0d6e87d3b6",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 1.00199549991626,
+          "quote_price_usd": 0.00403309,
+          "reserve_usd": 17698.8316,
+          "vol_24h": 14941.7113256294
+        },
+        {
+          "pool_address": "0x3c2a7b76795e58829faaa034486d417dd0155162",
+          "name": "USD\u20ae0 / WFLR 0.3%",
+          "dex_id": "enosys-v3-flare",
+          "base_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 1.00343027196872,
+          "quote_price_usd": 0.00403575,
+          "reserve_usd": 297123.9223,
+          "vol_24h": 105958.655161754
+        },
+        {
+          "pool_address": "0xb4cb11a84cfbd8f6336dc9417ac45c1f8e5b59e7",
+          "name": "FXRP / WFLR 0.3%",
+          "dex_id": "enosys-v3-flare",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 0.801487456087484,
+          "quote_price_usd": 0.00403405,
+          "reserve_usd": 557890.6321,
+          "vol_24h": 77827.830185698
+        },
+        {
+          "pool_address": "0x975f0369d31f1dd79abf057ad369ae7d5b9f6fb4",
+          "name": "CDP / USD\u20ae0 0.05%",
+          "dex_id": "enosys-v3-flare",
+          "base_addr": "0x6cd3a5ba46fa254d4d2e3c2b37350ae337e94a0f",
+          "quote_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "base_price_usd": 0.996129678308149,
+          "quote_price_usd": 1.00072986985783,
+          "reserve_usd": 457252.7772,
+          "vol_24h": 51974.2627074296
+        },
+        {
+          "pool_address": "0x589689984a06e4640593edec64e415c415940c7f",
+          "name": "FXRP / WFLR 0.05%",
+          "dex_id": "sparkdex-v3-1",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0x1d80c49bbbcd1c0911346656b529df9e5c2f783d",
+          "base_price_usd": 0.798542014786275,
+          "quote_price_usd": 0.00402722,
+          "reserve_usd": 38689.8969,
+          "vol_24h": 4004.9069052677
+        },
+        {
+          "pool_address": "0x8cd69c359806af83120bc4b4e77663f1e31553e7",
+          "name": "WETH / USDC.e 0.05%",
+          "dex_id": "sparkdex-v3-1",
+          "base_addr": "0x1502fa4be69d526124d453619276faccab275d3d",
+          "quote_addr": "0xfbda5f676cb37624f28265a144a48b0d6e87d3b6",
+          "base_price_usd": 1452.68297032383,
+          "quote_price_usd": 1.00253623424938,
+          "reserve_usd": 1207.2552,
+          "vol_24h": 1759.6423242108
+        },
+        {
+          "pool_address": "0x3d6efe2e110f13ea22231be6b01b428b38cafc92",
+          "name": "FXRP / USD\u20ae0",
+          "dex_id": "blazeswap-flare",
+          "base_addr": "0xad552a648c74d49e10027ab8a618a3ad4901c5be",
+          "quote_addr": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+          "base_price_usd": 0.798844755622024,
+          "quote_price_usd": 1.00082994026397,
+          "reserve_usd": 57328.0219,
+          "vol_24h": 1818.1734238464
+        }
+      ]
+    },
+    "Gnosis": {
+      "note": "DexScreener returned 0 pairs for discovered tokens; showing GeckoTerminal Stage-1 pools",
+      "pool_count": 40,
+      "sample_pools": [
+        {
+          "pool_address": "0x06a2e1521afde7f7dc30d351dcf04408042f536e",
+          "name": "sDAI / WETH",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0xaf204776c7245bf4147c2612bf6e5972ee483701",
+          "quote_addr": "0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1",
+          "base_price_usd": 1.27383393255922,
+          "quote_price_usd": 1447.75446861722,
+          "reserve_usd": 9794.2216,
+          "vol_24h": 257845.209748524
+        },
+        {
+          "pool_address": "0x8682fa9c4b6495ddf38643807ca088ebe0d22b8b",
+          "name": "sDAI / WETH",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0xaf204776c7245bf4147c2612bf6e5972ee483701",
+          "quote_addr": "0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1",
+          "base_price_usd": 1.27371992574684,
+          "quote_price_usd": 1447.75446861722,
+          "reserve_usd": 2918.2523,
+          "vol_24h": 21437.7021382204
+        },
+        {
+          "pool_address": "0x05da2f0e0c93127815923fc7717bad37b07dbf59",
+          "name": "sDAI / WETH",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0xaf204776c7245bf4147c2612bf6e5972ee483701",
+          "quote_addr": "0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1",
+          "base_price_usd": 1.2731377995564,
+          "quote_price_usd": 1447.75446861722,
+          "reserve_usd": 44338.9224,
+          "vol_24h": 113214.900066252
+        },
+        {
+          "pool_address": "0xb3341ca63b6cecf1e1a0d1a99bf0587f4c305652",
+          "name": "wstETH / sDAI",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0x6c76971f98945ae98dd7d4dfca8711ebea946ea6",
+          "quote_addr": "0xaf204776c7245bf4147c2612bf6e5972ee483701",
+          "base_price_usd": 1809.28892856581,
+          "quote_price_usd": 1.27002583182258,
+          "reserve_usd": 13861.0438,
+          "vol_24h": 34225.939685116
+        },
+        {
+          "pool_address": "0x7f90122bf0700f9e7e1f688fe926940e8839f353",
+          "name": "USDC / WXDAI / USDT",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0xddafbb505ad214d7b80b1f830fccc89b60fb7a83",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 1.0015890578124,
+          "quote_price_usd": 1.00165232064075,
+          "reserve_usd": 432371.4148,
+          "vol_24h": 163369.7204270402
+        },
+        {
+          "pool_address": "0x0f9d54d9ee044220a3925f9b97509811924fd269",
+          "name": "GNO / WXDAI",
+          "dex_id": "sushiswap_xdai",
+          "base_addr": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 75.6684374376494,
+          "quote_price_usd": 1.00165232064075,
+          "reserve_usd": 22663.8965,
+          "vol_24h": 3264.8168556479
+        },
+        {
+          "pool_address": "0x27f363a0ea6ef8b406aea8c0cc09c9c8f69bb25c",
+          "name": "XGT / WXDAI",
+          "dex_id": "honeyswap",
+          "base_addr": "0xc25af3123d2420054c8fcd144c21113aa2853f39",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 0.00042096894499108,
+          "quote_price_usd": 1.00158296937671,
+          "reserve_usd": 3602.0719,
+          "vol_24h": 0.2116851551
+        },
+        {
+          "pool_address": "0x38954fab337e695737a305331d81494bed5f87ea",
+          "name": "wstETH / GNO 0.3%",
+          "dex_id": "oku-trade-gnosis",
+          "base_addr": "0x6c76971f98945ae98dd7d4dfca8711ebea946ea6",
+          "quote_addr": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+          "base_price_usd": 1808.6203270779,
+          "quote_price_usd": 75.6390907512226,
+          "reserve_usd": 258348.7544,
+          "vol_24h": 98682.7896475643
+        },
+        {
+          "pool_address": "0x9ea52f774e21ff2fd4dd452160d612c764d21581",
+          "name": "GNO / WXDAI 0.05%",
+          "dex_id": "sushiswap-v3-gnosis",
+          "base_addr": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 75.8186698687324,
+          "quote_price_usd": 0.999967478977872,
+          "reserve_usd": 1622.0464,
+          "vol_24h": 73.8107999759
+        },
+        {
+          "pool_address": "0x8189c4c96826d016a99986394103dfa9ae41e7ee",
+          "name": "GNO / WXDAI 0.1%",
+          "dex_id": "balancer-gnosis",
+          "base_addr": "0x9c58bacc331c9aa871afd802db6379a98e80cedb",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 75.9027531307425,
+          "quote_price_usd": 1.00165232064075,
+          "reserve_usd": 3407.4126,
+          "vol_24h": 489.2880544986
+        },
+        {
+          "pool_address": "0x672099254bbbc741893bee2d556ed75ba8b71a37",
+          "name": "wstETH / sDAI 0.3%",
+          "dex_id": "oku-trade-gnosis",
+          "base_addr": "0x6c76971f98945ae98dd7d4dfca8711ebea946ea6",
+          "quote_addr": "0xaf204776c7245bf4147c2612bf6e5972ee483701",
+          "base_price_usd": 1808.36648410337,
+          "quote_price_usd": 1.27127941787787,
+          "reserve_usd": 835609.4687,
+          "vol_24h": 200669.416013334
+        },
+        {
+          "pool_address": "0x9e3015393a42a1ee63b9878be253414a47a8d36c",
+          "name": "sDAI / WBTC",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0xaf204776c7245bf4147c2612bf6e5972ee483701",
+          "quote_addr": "0x8e5bbbb09ed1ebde8674cda39a0c169401db4252",
+          "base_price_usd": 1.27054396600481,
+          "quote_price_usd": 48635.6561219052,
+          "reserve_usd": 7412.9962,
+          "vol_24h": 1397.9670651478
+        },
+        {
+          "pool_address": "0x056c6c5e684cec248635ed86033378cc444459b0",
+          "name": "x3CRV / EURe",
+          "dex_id": "curve-gnosis",
+          "base_addr": "0x1337bedc9d22ecbe766df105c9623922a27963ec",
+          "quote_addr": "0xcb444e90d8198415266c6a2724b7900fb12fc56e",
+          "base_price_usd": 1.01344316383664,
+          "quote_price_usd": 1.08794693192639,
+          "reserve_usd": 221834.4361,
+          "vol_24h": 282004.569126269
+        },
+        {
+          "pool_address": "0xf5e40cc12f69121b0329c256a99f4ab3ebdfaa2e",
+          "name": "USDC.e / WXDAI 0.01%",
+          "dex_id": "oku-trade-gnosis",
+          "base_addr": "0x2a22f9c3b484c3629090feed35f17ff8f88f76f0",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 0.999895623656258,
+          "quote_price_usd": 0.999967478977872,
+          "reserve_usd": 101126.2625,
+          "vol_24h": 91887.9007326654
+        },
+        {
+          "pool_address": "0x0202121875fae6f981a3be37b5cbab334c794f5d",
+          "name": "WETH / WXDAI 0.01%",
+          "dex_id": "sushiswap-v3-gnosis",
+          "base_addr": "0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1",
+          "quote_addr": "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d",
+          "base_price_usd": 1446.14750305191,
+          "quote_price_usd": 0.99996010436473,
+          "reserve_usd": 4.5816,
+          "vol_24h": 2.7373867408
+        }
+      ]
+    }
+  },
+  "top_persistent_opportunities": [
+    {
+      "chain": "Base",
+      "base_addr": "0x07b3d902783c3c12b077508c3b5c00113d1291d0",
+      "base_sym": "XDP",
+      "same_quote": true,
+      "spread_bps": 243.39,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xe94518ab70e13333c28900ab3bd1b7b3842219ccaba78f83a327aafb90f127ea",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "price_usd": 0.01438,
+        "price_native": 0.01438,
+        "liq_usd": 20051.77,
+        "vol_24h": 686329.71,
+        "txns_24h": 3339
+      },
+      "sell_pool": {
+        "pair_address": "0x1ef035205f94c7734827961c438474d089a334a0",
+        "dex_id": "aerodrome",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "price_usd": 0.01473,
+        "price_native": 0.01473,
+        "liq_usd": 38302.27,
+        "vol_24h": 13197.53,
+        "txns_24h": 4088
+      },
+      "bps_trajectory_0_20_40_60s": [
+        243.39,
+        243.39,
+        236.44,
+        236.44
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "Robinhood",
+      "base_addr": "0xbbb6c29bcc3a1028a2b54310df73f4f7a3bcb373",
+      "base_sym": "ANT",
+      "same_quote": true,
+      "spread_bps": 58.28,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x1ae25be5c687ccb1e4510aa86f00384950af1436",
+        "dex_id": "uniswap",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "USDG",
+        "quote_addr": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "price_usd": 114.96,
+        "price_native": 114.9602,
+        "liq_usd": 23302.55,
+        "vol_24h": 14578.33,
+        "txns_24h": 334
+      },
+      "sell_pool": {
+        "pair_address": "0x2f7a8107d478db53f870fbd973b95cf7ad6baeb7ed5d9bf3a04927e1700d7988",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDG",
+        "quote_addr": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "price_usd": 115.63,
+        "price_native": 115.6313,
+        "liq_usd": 422422.35,
+        "vol_24h": 687596.72,
+        "txns_24h": 3461
+      },
+      "bps_trajectory_0_20_40_60s": [
+        58.28,
+        58.28,
+        58.28,
+        58.28
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Arbitrum",
+      "base_addr": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+      "base_sym": "USDC",
+      "same_quote": false,
+      "spread_bps": 217.91,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x843ac8dc6d34aeb07a56812b8b36429ee46bdd07",
+        "dex_id": "pancakeswap",
+        "labels": [],
+        "quote_sym": "WBTC",
+        "quote_addr": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+        "price_usd": 0.9793,
+        "price_native": 2.062e-05,
+        "liq_usd": 143708.76,
+        "vol_24h": 352424.9,
+        "txns_24h": 2807
+      },
+      "sell_pool": {
+        "pair_address": "0xf3eb87c1f6020982173c908e7eb31aa66c1f0296",
+        "dex_id": "sushiswap",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WETH",
+        "quote_addr": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+        "price_usd": 1.00064,
+        "price_native": 0.0006921,
+        "liq_usd": 233511.2,
+        "vol_24h": 657451.51,
+        "txns_24h": 5704
+      },
+      "bps_trajectory_0_20_40_60s": [
+        217.91,
+        217.91,
+        217.91,
+        217.91
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Arbitrum",
+      "base_addr": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+      "base_sym": "WETH",
+      "same_quote": false,
+      "spread_bps": 211.84,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x4bfc22a4da7f31f8a912a79a7e44a822398b4390",
+        "dex_id": "pancakeswap",
+        "labels": [],
+        "quote_sym": "WBTC",
+        "quote_addr": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+        "price_usd": 1415.19,
+        "price_native": 0.02979,
+        "liq_usd": 538731.1,
+        "vol_24h": 1849236.11,
+        "txns_24h": 7954
+      },
+      "sell_pool": {
+        "pair_address": "0xc31e54c7a869b9fcbecc14363cf510d1c41fa443",
+        "dex_id": "uniswap",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8",
+        "price_usd": 1445.17,
+        "price_native": 1445.1765,
+        "liq_usd": 526048.96,
+        "vol_24h": 82872.04,
+        "txns_24h": 2827
+      },
+      "bps_trajectory_0_20_40_60s": [
+        211.84,
+        211.84,
+        211.84,
+        211.84
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Base",
+      "base_addr": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
+      "base_sym": "cbBTC",
+      "same_quote": false,
+      "spread_bps": 94.72,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x0e7c44658fb8dcf8f9cbce5dcee9fce924d3d8a3",
+        "dex_id": "quickswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "cbETH",
+        "quote_addr": "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22",
+        "price_usd": 48233.15,
+        "price_native": 29.3555,
+        "liq_usd": 24385.71,
+        "vol_24h": 2773.34,
+        "txns_24h": 235
+      },
+      "sell_pool": {
+        "pair_address": "0xe6195a1f1c8f5d0bcf0a880db26738a1df4f6863017700a8f6377a72d45366f2",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "ETH",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 48690.033,
+        "price_native": 33.5816,
+        "liq_usd": 118592.11,
+        "vol_24h": 9592.66,
+        "txns_24h": 153
+      },
+      "bps_trajectory_0_20_40_60s": [
+        94.72,
+        94.72,
+        94.72,
+        94.72
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Robinhood",
+      "base_addr": "0x4a0e65a3eccec6dbe60ae065f2e7bb85fae35eea",
+      "base_sym": "SPCX",
+      "same_quote": false,
+      "spread_bps": 43.98,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x39910df82a4009ea98d01e9df0b9f1b5b01583cc62ea5889c6c8a8e41fbef470",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "ETH",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 131.89,
+        "price_native": 0.09152,
+        "liq_usd": 21321.9,
+        "vol_24h": 1356.77,
+        "txns_24h": 77
+      },
+      "sell_pool": {
+        "pair_address": "0xc3c9f0171490ef0f4536fe493f3b0ebb5ee0cb5e",
+        "dex_id": "uniswap",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WETH",
+        "quote_addr": "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+        "price_usd": 132.47,
+        "price_native": 0.09154,
+        "liq_usd": 495098.03,
+        "vol_24h": 736428.92,
+        "txns_24h": 8943
+      },
+      "bps_trajectory_0_20_40_60s": [
+        43.98,
+        43.98,
+        43.98,
+        43.98
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "price_moved_during_60s": false
+    }
+  ]
+}

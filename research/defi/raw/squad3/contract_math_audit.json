@@ -1,0 +1,142 @@
+{
+  "ts_utc": "2026-12-09T11:29:30.191544+00:00",
+  "strUSD": {
+    "proxy": "0x280839980a7ed0d7717f64125fe241012e5f5815",
+    "impl": "0x6561272e3ebc9f2e07cdb12b7c474db9132b977a",
+    "asset_trUSD": "0xd0580192e98ea6ceb9c7b6191ed2e27560911697",
+    "convertToAssets": 1.04622971,
+    "previewRedeem": 1.04622971,
+    "redeemFee_bps": 0.0,
+    "cooldownDuration_sec": 604800,
+    "cooldownDuration_days": 7.0,
+    "cycles": {
+      "$10k": {
+        "trUSD_to_trUSD_gross_bps": 47.86,
+        "usdc_to_usdc_gross_bps": 45.69,
+        "usdc_out": 10045.69,
+        "dex_gas_usd": 0.14,
+        "u2s_exchanges": [
+          "fluid-dex-t1",
+          "curve-stable-ng"
+        ],
+        "t2u_exchanges": [
+          "fluid-dex-t1"
+        ]
+      },
+      "$25k": {
+        "trUSD_to_trUSD_gross_bps": 44.95,
+        "usdc_to_usdc_gross_bps": 42.53,
+        "usdc_out": 25106.33,
+        "dex_gas_usd": 0.138,
+        "u2s_exchanges": [
+          "fluid-dex-t1",
+          "curve-stable-ng"
+        ],
+        "t2u_exchanges": [
+          "fluid-dex-t1"
+        ]
+      },
+      "$50k": {
+        "trUSD_to_trUSD_gross_bps": 40.53,
+        "usdc_to_usdc_gross_bps": 37.71,
+        "usdc_out": 50188.55,
+        "dex_gas_usd": 0.138,
+        "u2s_exchanges": [
+          "fluid-dex-t1",
+          "curve-stable-ng"
+        ],
+        "t2u_exchanges": [
+          "fluid-dex-t1"
+        ]
+      },
+      "$100k": {
+        "trUSD_to_trUSD_gross_bps": 32.95,
+        "usdc_to_usdc_gross_bps": 18.51,
+        "usdc_out": 100185.08,
+        "dex_gas_usd": 0.229,
+        "u2s_exchanges": [
+          "fluid-dex-t1",
+          "curve-stable-ng"
+        ],
+        "t2u_exchanges": [
+          "fluid-dex-t1",
+          "curve-stable-ng",
+          "lista-v3",
+          "uniswap-v4"
+        ]
+      }
+    }
+  },
+  "apyUSD": {
+    "proxy": "0x38eeb52f0771140d10c4e9a9a72349a329fe8a6a",
+    "unlockToken": "0x93775e2dfa4e716c361a1f53f212c7ae031bf4e6",
+    "apyUSD_views": {
+      "DOMAIN_SEPARATOR()": "83814623467853517700795451716742935972612220864715626629264945497322146798319",
+      "UPGRADE_INTERFACE_VERSION()": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000",
+      "asset()": "871523636336148864382368954537161385325382551141",
+      "authority()": "1286824347743388533190513290947791517175371147300",
+      "decimals()": "18",
+      "denyList()": "252067925214344022142449133550096858614031513258",
+      "eip712Domain()": "0x0f0000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "feeWallet()": "636984841604735772078306595450089430941400705500",
+      "getCCIPAdmin()": "1424531094738644972215282915318490801302038527202",
+      "isConsumingScheduledOp()": "0",
+      "name()": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000",
+      "paused()": "0",
+      "proxiableUUID()": "{'err': 'execution reverted'}",
+      "receipt()": "890359970085146811167927821425708190146270343735",
+      "symbol()": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000",
+      "totalAssets()": "125132501163299101340950201",
+      "totalSupply()": "85026530686392246149118751",
+      "unlockToken()": "841883636190027949708395758512988942641508644070",
+      "unlockingFee()": "1000000000000000",
+      "vesting()": "76418102682833226582706769440287840803543632287"
+    },
+    "unlockToken_views": {
+      "asset()": "871523636336148864382368954537161385325382551141",
+      "authority()": "1286824347743388533190513290947791517175371147300",
+      "decimals()": "18",
+      "denyList()": "252067925214344022142449133550096858614031513258",
+      "isConsumingScheduledOp()": "0",
+      "name()": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000",
+      "paused()": "0",
+      "supplyCap()": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      "supplyCapRemaining()": "115792089237316195423570985008687907853269984665640564039269563301739983297173",
+      "symbol()": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000",
+      "totalAssets()": "188020706173146342762",
+      "totalSupply()": "188020706173146342762",
+      "unlockingDelay()": "1728000",
+      "vault()": "325026843850301927752349225219908987757111708266"
+    }
+  },
+  "USD3_availableWithdrawLimit_src": "function availableWithdrawLimit(address) public view override returns (uint256) {\n        // Get available liquidity first\n        uint256 idleAsset = asset.balanceOf(address(this));\n        uint256 totalAssets = TokenizedStrategy.totalAssets();\n\n        // Loss-waterfall guard: while nav trails totalAssets, an unrealized loss is pending, so halt withdrawals until\n        // report() applies the locked-profit-then-sUSD3 waterfall rather than paying exiting senior holders at a stale\n        // price. The +2 tolerance absorbs the <=1-unit waUSDC wrap/unwrap rounding drift. Deposit-side drift is\n",
+  "osETH": {
+    "controller": "0x2a261e60fb14586b474c208b1b7ac6d0f5000306",
+    "genesis_vault": "0xAC0F906E433d58FA868F936E8A43230473652885",
+    "genesis_impl": "0xf113bfd6423291b1dd2ca76f897bff54456e7c88",
+    "burnShares_src": "function burnShares(address owner, uint256 shares) external override returns (uint256 assets) {\n    if (!IVaultsRegistry(_registry).vaults(msg.sender)) revert Errors.AccessDenied();\n    if (shares == 0) revert Errors.InvalidShares();\n\n    // pull accumulated rewards\n    updateState();\n\n    // calculate amount of assets to burn\n    assets = convertToAssets(shares);\n\n    // burn shares\n    IOsToken(_osToken).burn(owner, shares);\n\n    // update counters\n    unchecked {\n      // cannot underflow because the sum of all shares can't exceed the _total",
+    "redeemOsToken_src": "function redeemOsToken(uint256 osTokenShares, address owner, address receiver) external;\n\n    /**\n     * @notice Transfers minted osToken shares to the OsTokenVaultEscrow contract, enters the exit queue for staked assets\n     * @param osTokenShares The number of osToken shares to transfer\n     * @return positionTicket The exit position ticket\n     */\n    function transferOsTokenPositionToEscrow(uint256 osTokenShares) external returns (uint256 positionTicket);\n}\n\n// SPDX-License-Identifier: BUSL-1.1\n\npragma solidity ^0.8.22;\n\nimport {Initializable} from \"@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol\";\nimport {SafeCast} from",
+    "genesis_funcs": [
+      "burnOsToken",
+      "calculateExitedAssets",
+      "claimExitedAssets",
+      "convertToShares",
+      "deposit",
+      "depositAndMintOsToken",
+      "enterExitQueue",
+      "feePercent",
+      "feeRecipient",
+      "getExitQueueData",
+      "getExitQueueIndex",
+      "liquidateOsToken",
+      "mintOsToken",
+      "osTokenPositions",
+      "redeemOsToken",
+      "setFeePercent",
+      "setFeeRecipient",
+      "transferOsTokenPositionToEscrow",
+      "updateStateAndDeposit",
+      "updateStateAndDepositAndMintOsToken"
+    ]
+  }
+}

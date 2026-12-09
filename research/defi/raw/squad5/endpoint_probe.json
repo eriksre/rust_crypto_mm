@@ -1,0 +1,133 @@
+{
+  "probed_at_local_utc": "2026-12-09T11:09:35.754164+00:00",
+  "endpoints": {
+    "across_routes": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:36 GMT",
+      "bytes": 257211,
+      "preview": "list(len=1041, first_keys=['originChainId', 'originToken', 'destinationChainId', 'destinationToken', 'originTokenSymbol', 'destinationTokenSymbol', 'isNative'])"
+    },
+    "across_swap_chains": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:36 GMT",
+      "bytes": 4768,
+      "preview": "list(len=24, first_keys=['chainId', 'name', 'publicRpcUrl', 'explorerUrl', 'logoUrl'])"
+    },
+    "across_deposits": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:38 GMT",
+      "bytes": 21168,
+      "preview": "list(len=5, first_keys=['depositAddress', 'sweepTxnRef', 'bridgedInputToken', 'bridgedInputAmount', 'depositRefundAddress', 'actionsTargetRecipient', 'actionsTargetToken', 'actionsTargetAmount', 'actionsTargetTxnRef', 'actionsTargetBlockTimestamp'])"
+    },
+    "cow_mainnet_auction": {
+      "status": 403,
+      "error": "<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<center><h1>403 Forbidden</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+    },
+    "cow_mainnet_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_arb_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_base_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_xdai_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_polygon_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_avax_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_bnb_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_linea_solver_latest": {
+      "status": 404,
+      "error": ""
+    },
+    "cow_lens_solver_latest": {
+      "status": 404,
+      "error": "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+    },
+    "relay_chains": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:08:49 GMT",
+      "bytes": 161794,
+      "preview": "dict(keys=['chains'])"
+    },
+    "relay_requests": {
+      "status": 404,
+      "error": "{\"message\":\"Route GET:/requests/v2?limit=5 not found\",\"error\":\"Not Found\",\"statusCode\":404}"
+    },
+    "debridge_chains": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:45 GMT",
+      "bytes": 1143,
+      "preview": "dict(keys=['chains'])"
+    },
+    "debridge_stats_orders": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:47 GMT",
+      "bytes": 30189,
+      "preview": "dict(keys=['orders', 'totalCount'])"
+    },
+    "mayan_tokens": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:48 GMT",
+      "bytes": 477537,
+      "preview": "dict(keys=['solana', 'ethereum', 'bsc', 'polygon', 'avalanche', 'sui', 'aptos', 'arbitrum', 'optimism', 'base', 'linea', 'unichain', 'hyperevm', 'monad', 'fogo'])"
+    },
+    "uniswapx_orders_eth": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:50 GMT",
+      "bytes": 18260,
+      "preview": "dict(keys=['orders'])"
+    },
+    "uniswapx_orders_arb": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:51 GMT",
+      "bytes": 23466,
+      "preview": "dict(keys=['orders'])"
+    },
+    "uniswapx_orders_base": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:52 GMT",
+      "bytes": 23643,
+      "preview": "dict(keys=['orders'])"
+    },
+    "uniswapx_orders_uni": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:54 GMT",
+      "bytes": 16430,
+      "preview": "dict(keys=['orders'])"
+    },
+    "jup_lite_quote": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:54 GMT",
+      "bytes": 1050,
+      "preview": "dict(keys=['inputMint', 'inAmount', 'outputMint', 'outAmount', 'otherAmountThreshold', 'swapMode', 'slippageBps', 'platformFee', 'priceImpactPct', 'routePlan', 'contextSlot', 'timeTaken', 'swapUsdValue', 'mostReliableAmmsQuoteReport', 'longtailMarketQuoteReport'])"
+    },
+    "defillama_prices": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:56 GMT",
+      "bytes": 414,
+      "preview": "dict(keys=['coins'])"
+    },
+    "binance_ticker": {
+      "status": 200,
+      "date": "Wed, 09 Dec 2026 11:09:57 GMT",
+      "bytes": 44,
+      "preview": "dict(keys=['symbol', 'price'])"
+    }
+  }
+}

@@ -1,0 +1,1365 @@
+{
+  "script": "research/defi/scripts/squad1/03b_wide_persistence_scan.py",
+  "started_utc": "2026-12-09T11:21:24.492677+00:00",
+  "finished_utc": "2026-12-09T11:26:14.537397+00:00",
+  "snapshot_timestamps_utc": [
+    "2026-12-09T11:25:09.059011+00:00",
+    "2026-12-09T11:25:29.063257+00:00",
+    "2026-12-09T11:25:49.068266+00:00",
+    "2026-12-09T11:26:09.072423+00:00"
+  ],
+  "chain_summary": {
+    "Base": {
+      "total_pools_enumerated": 30,
+      "multi_pool_tokens_all": 1,
+      "multi_pool_tokens_clean": 1,
+      "monitored_pairs_count": 5,
+      "traps_low_liq_lt10k": 0,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Arbitrum": {
+      "total_pools_enumerated": 30,
+      "multi_pool_tokens_all": 1,
+      "multi_pool_tokens_clean": 1,
+      "monitored_pairs_count": 5,
+      "traps_low_liq_lt10k": 0,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 1,
+      "persisted_20s": 1,
+      "persisted_40s": 1,
+      "persisted_60s": 1,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 1,
+      "extreme_gt500_bps_traps": 0
+    },
+    "HyperEVM": {
+      "total_pools_enumerated": 187,
+      "multi_pool_tokens_all": 13,
+      "multi_pool_tokens_clean": 10,
+      "monitored_pairs_count": 41,
+      "traps_low_liq_lt10k": 1,
+      "traps_low_vol_lt500": 2,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 4,
+      "persisted_20s": 4,
+      "persisted_40s": 4,
+      "persisted_60s": 4,
+      "closed_within_60s": 0,
+      "same_quote_t0": 3,
+      "same_quote_persisted_60s": 3,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Monad": {
+      "total_pools_enumerated": 68,
+      "multi_pool_tokens_all": 7,
+      "multi_pool_tokens_clean": 1,
+      "monitored_pairs_count": 2,
+      "traps_low_liq_lt10k": 6,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Robinhood": {
+      "total_pools_enumerated": 0,
+      "multi_pool_tokens_all": 0,
+      "multi_pool_tokens_clean": 0,
+      "monitored_pairs_count": 0,
+      "traps_low_liq_lt10k": 0,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Arc": {
+      "total_pools_enumerated": 120,
+      "multi_pool_tokens_all": 11,
+      "multi_pool_tokens_clean": 4,
+      "monitored_pairs_count": 11,
+      "traps_low_liq_lt10k": 7,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 2,
+      "persisted_20s": 2,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "closed_within_60s": 0,
+      "same_quote_t0": 2,
+      "same_quote_persisted_60s": 2,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Elysium": {
+      "total_pools_enumerated": 173,
+      "multi_pool_tokens_all": 16,
+      "multi_pool_tokens_clean": 7,
+      "monitored_pairs_count": 24,
+      "traps_low_liq_lt10k": 6,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 3,
+      "t0_clean_30_500bps": 8,
+      "persisted_20s": 8,
+      "persisted_40s": 7,
+      "persisted_60s": 7,
+      "closed_within_60s": 1,
+      "same_quote_t0": 3,
+      "same_quote_persisted_60s": 2,
+      "price_moved_count": 4,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Unichain": {
+      "total_pools_enumerated": 135,
+      "multi_pool_tokens_all": 15,
+      "multi_pool_tokens_clean": 7,
+      "monitored_pairs_count": 19,
+      "traps_low_liq_lt10k": 6,
+      "traps_low_vol_lt500": 2,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 2,
+      "persisted_20s": 2,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Ink": {
+      "total_pools_enumerated": 174,
+      "multi_pool_tokens_all": 26,
+      "multi_pool_tokens_clean": 5,
+      "monitored_pairs_count": 15,
+      "traps_low_liq_lt10k": 13,
+      "traps_low_vol_lt500": 3,
+      "traps_exotic_quote": 5,
+      "t0_clean_30_500bps": 3,
+      "persisted_20s": 3,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "closed_within_60s": 1,
+      "same_quote_t0": 1,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 1,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Mantle": {
+      "total_pools_enumerated": 129,
+      "multi_pool_tokens_all": 9,
+      "multi_pool_tokens_clean": 4,
+      "monitored_pairs_count": 11,
+      "traps_low_liq_lt10k": 4,
+      "traps_low_vol_lt500": 1,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 0,
+      "persisted_20s": 0,
+      "persisted_40s": 0,
+      "persisted_60s": 0,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Sonic": {
+      "total_pools_enumerated": 133,
+      "multi_pool_tokens_all": 13,
+      "multi_pool_tokens_clean": 3,
+      "monitored_pairs_count": 11,
+      "traps_low_liq_lt10k": 10,
+      "traps_low_vol_lt500": 0,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 1,
+      "persisted_20s": 1,
+      "persisted_40s": 1,
+      "persisted_60s": 1,
+      "closed_within_60s": 0,
+      "same_quote_t0": 1,
+      "same_quote_persisted_60s": 1,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Berachain": {
+      "total_pools_enumerated": 126,
+      "multi_pool_tokens_all": 15,
+      "multi_pool_tokens_clean": 2,
+      "monitored_pairs_count": 5,
+      "traps_low_liq_lt10k": 9,
+      "traps_low_vol_lt500": 1,
+      "traps_exotic_quote": 3,
+      "t0_clean_30_500bps": 1,
+      "persisted_20s": 1,
+      "persisted_40s": 1,
+      "persisted_60s": 1,
+      "closed_within_60s": 0,
+      "same_quote_t0": 0,
+      "same_quote_persisted_60s": 0,
+      "price_moved_count": 1,
+      "extreme_gt500_bps_traps": 0
+    },
+    "Sei": {
+      "total_pools_enumerated": 58,
+      "multi_pool_tokens_all": 12,
+      "multi_pool_tokens_clean": 3,
+      "monitored_pairs_count": 7,
+      "traps_low_liq_lt10k": 7,
+      "traps_low_vol_lt500": 2,
+      "traps_exotic_quote": 0,
+      "t0_clean_30_500bps": 2,
+      "persisted_20s": 2,
+      "persisted_40s": 2,
+      "persisted_60s": 2,
+      "closed_within_60s": 0,
+      "same_quote_t0": 1,
+      "same_quote_persisted_60s": 1,
+      "price_moved_count": 0,
+      "extreme_gt500_bps_traps": 0
+    }
+  },
+  "dislocations": [
+    {
+      "chain": "HyperEVM",
+      "base_addr": "0x9ba2edc44e0a4632eb4723e81d4142353e1bb160",
+      "base_sym": "vkHYPE",
+      "same_quote": true,
+      "price_basis": "usd",
+      "spread_bps": 77.09,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x97584240245b1ec7f890c4446b539c0ec0016ccd",
+        "dex_id": "hybra-finance",
+        "labels": [],
+        "quote_sym": "kHYPE",
+        "quote_addr": "0xfd739d4e423301ce9385c1fb8850539d657c296d",
+        "price_usd": 60.97,
+        "price_native": 1.008685,
+        "liq_usd": 26869.85,
+        "vol_24h": 2114.61,
+        "txns_24h": 49
+      },
+      "sell_pool": {
+        "pair_address": "0xf9959a7f5b777460fd190cd0d78a12964542bb77",
+        "dex_id": "ramses",
+        "labels": [],
+        "quote_sym": "kHYPE",
+        "quote_addr": "0xfd739d4e423301ce9385c1fb8850539d657c296d",
+        "price_usd": 61.44,
+        "price_native": 1.008873,
+        "liq_usd": 35730.0,
+        "vol_24h": 3338.92,
+        "txns_24h": 66
+      },
+      "bps_trajectory_0_20_40_60s": [
+        77.09,
+        77.09,
+        77.09,
+        77.09
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "HyperEVM",
+      "base_addr": "0x000000000000780555bd0bca3791f89f9542c2d6",
+      "base_sym": "KNTQ",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 55.81,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x99cb209d412cbf9f525b6002d2c975b52bd2bd08",
+        "dex_id": "prjx",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "price_usd": 0.1971,
+        "price_native": 0.1971,
+        "liq_usd": 233989.08,
+        "vol_24h": 1107.87,
+        "txns_24h": 73
+      },
+      "sell_pool": {
+        "pair_address": "0xf4106e8f30bfec809ac92c2508a363cb8fb90556",
+        "dex_id": "nest",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "price_usd": 0.1982,
+        "price_native": 0.1982,
+        "liq_usd": 88896.6,
+        "vol_24h": 23930.73,
+        "txns_24h": 575
+      },
+      "bps_trajectory_0_20_40_60s": [
+        55.81,
+        55.81,
+        55.81,
+        55.81
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Arc",
+      "base_addr": "0xece5ca8bf9220718e5727754026757512212cb3c",
+      "base_sym": "ARGUS",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 42.21,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xb3f441e8871840ecfcb284e5cbb5b9c21a50e961e1c50109bdced25e429f00cc",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x3600000000000000000000000000000000000000",
+        "price_usd": 0.002606,
+        "price_native": 0.002606,
+        "liq_usd": 97605.73,
+        "vol_24h": 7939.11,
+        "txns_24h": 157
+      },
+      "sell_pool": {
+        "pair_address": "0x6a3bacaa6493734c1ac221ebf42cf530a96c1e02",
+        "dex_id": "uniswap",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x3600000000000000000000000000000000000000",
+        "price_usd": 0.002617,
+        "price_native": 0.002617,
+        "liq_usd": 241416.97,
+        "vol_24h": 34123.93,
+        "txns_24h": 234
+      },
+      "bps_trajectory_0_20_40_60s": [
+        42.21,
+        42.21,
+        42.21,
+        42.21
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0",
+      "base_sym": "KNTQ",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 40.93,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xa3f234a829d1c4a980e9776ccddf4b0c12070e03a0558d1eed2e9c0090d3cd7a",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0xba876237b0f021a6c6d852d6c26e107997cc5e81",
+        "price_usd": 0.1951,
+        "price_native": 0.003176,
+        "liq_usd": 874583.87,
+        "vol_24h": 239650.96,
+        "txns_24h": 1225
+      },
+      "sell_pool": {
+        "pair_address": "0x5ecb73050f35d8bd67231512c3bef91ad0b3dcc7",
+        "dex_id": "aero",
+        "labels": [],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0xba876237b0f021a6c6d852d6c26e107997cc5e81",
+        "price_usd": 0.1959,
+        "price_native": 0.003189,
+        "liq_usd": 851647.53,
+        "vol_24h": 216006.32,
+        "txns_24h": 907
+      },
+      "bps_trajectory_0_20_40_60s": [
+        40.93,
+        40.93,
+        37.78,
+        37.78
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "HyperEVM",
+      "base_addr": "0xfd739d4e423301ce9385c1fb8850539d657c296d",
+      "base_sym": "kHYPE",
+      "same_quote": true,
+      "price_basis": "usd",
+      "spread_bps": 146.96,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xf37befa5de220e52fb06b02087f5ba650377d0ad",
+        "dex_id": "hybra-finance",
+        "labels": [],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0x5555555555555555555555555555555555555555",
+        "price_usd": 62.6,
+        "price_native": 1.02888,
+        "liq_usd": 16420.7,
+        "vol_24h": 2172.79,
+        "txns_24h": 21
+      },
+      "sell_pool": {
+        "pair_address": "0xbe352daf66af94ccf2012a154a67daef95facb91",
+        "dex_id": "prjx",
+        "labels": [],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0x5555555555555555555555555555555555555555",
+        "price_usd": 63.52,
+        "price_native": 1.02899,
+        "liq_usd": 702266.94,
+        "vol_24h": 14602.39,
+        "txns_24h": 525
+      },
+      "bps_trajectory_0_20_40_60s": [
+        146.96,
+        146.96,
+        146.96,
+        146.96
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Arc",
+      "base_addr": "0x10dedcbc9601aec2a941edbb4d13fca7fc820f38",
+      "base_sym": "XTEN",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 63.88,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x74a865613b93f362d7cc09d338dfce0043ed2af45756e7e5e22eea17f46ed04c",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x3600000000000000000000000000000000000000",
+        "price_usd": 0.1409,
+        "price_native": 0.1409,
+        "liq_usd": 231987.75,
+        "vol_24h": 327800.6,
+        "txns_24h": 1300
+      },
+      "sell_pool": {
+        "pair_address": "0x2a0d6dd2ffc21110d1a1e68674bc373b4191fb3592aca7b0bda615ec657974d7",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x3600000000000000000000000000000000000000",
+        "price_usd": 0.1418,
+        "price_native": 0.1418,
+        "liq_usd": 12034.16,
+        "vol_24h": 118626.07,
+        "txns_24h": 1589
+      },
+      "bps_trajectory_0_20_40_60s": [
+        63.88,
+        63.88,
+        63.88,
+        63.88
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Sonic",
+      "base_addr": "0x50c42deacd8fc9773493ed674b675be577f2634b",
+      "base_sym": "WETH",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 52.19,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x6fb30f3fcb864d49cdff15061ed5c6adfee40b40",
+        "dex_id": "shadow-exchange",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0x29219dd400f2bf60e5a23d13be72b486d4038894",
+        "price_usd": 1443.8,
+        "price_native": 1443.8071,
+        "liq_usd": 74542.14,
+        "vol_24h": 83180.89,
+        "txns_24h": 1647
+      },
+      "sell_pool": {
+        "pair_address": "0xec4ee7d6988ab06f7a8daaf8c5fdffde6321be68",
+        "dex_id": "swapx",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x29219dd400f2bf60e5a23d13be72b486d4038894",
+        "price_usd": 1451.34,
+        "price_native": 1451.3424,
+        "liq_usd": 24332.16,
+        "vol_24h": 3713.83,
+        "txns_24h": 163
+      },
+      "bps_trajectory_0_20_40_60s": [
+        52.19,
+        52.19,
+        52.19,
+        52.19
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0x063f7cc5339f92a5fd7baf3d22233044fda1f327",
+      "base_sym": "MONTRA",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 39.96,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xabfd78975d69a01f38f172b3a7f26c7fc86a9dd4b29558d280e2b091cbb4a2e8",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+        "price_usd": 0.02002,
+        "price_native": 0.02002,
+        "liq_usd": 209569.45,
+        "vol_24h": 2563.34,
+        "txns_24h": 151
+      },
+      "sell_pool": {
+        "pair_address": "0xe98103c93647a86c48041dc6c8ae32abe22a1c43630ac15c3a6068568e278b80",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+        "price_usd": 0.0201,
+        "price_native": 0.0201,
+        "liq_usd": 19720.6,
+        "vol_24h": 13669.13,
+        "txns_24h": 1071
+      },
+      "bps_trajectory_0_20_40_60s": [
+        39.96,
+        39.96,
+        39.96,
+        39.96
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Sei",
+      "base_addr": "0xe30fedd158a2e3b13e9badaeabafc5516e95e8c7",
+      "base_sym": "WSEI",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 34.84,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x882f62fe8e9594470d1da0f70bc85096f6c60423",
+        "dex_id": "dragonswap",
+        "labels": [
+          "V2"
+        ],
+        "quote_sym": "USDC.n",
+        "quote_addr": "0x3894085ef7ff0f0aedf52e2a2704928d1ec074f1",
+        "price_usd": 0.3444,
+        "price_native": 0.3444,
+        "liq_usd": 20692.41,
+        "vol_24h": 1060.29,
+        "txns_24h": 37
+      },
+      "sell_pool": {
+        "pair_address": "0xc75c669a62a7ece0c8d37904b747970467432ad3",
+        "dex_id": "dragonswap",
+        "labels": [],
+        "quote_sym": "USDC.n",
+        "quote_addr": "0x3894085ef7ff0f0aedf52e2a2704928d1ec074f1",
+        "price_usd": 0.3456,
+        "price_native": 0.3456,
+        "liq_usd": 38328.89,
+        "vol_24h": 1904.46,
+        "txns_24h": 38
+      },
+      "bps_trajectory_0_20_40_60s": [
+        34.84,
+        34.84,
+        34.84,
+        34.84
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+      "base_sym": "USDC",
+      "same_quote": true,
+      "price_basis": "native",
+      "spread_bps": 30.71,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xb3032695ffb0a66e6342876dd2386835471466cb2bb70f341947d98a69e265cc",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "HYPE",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 1.00074,
+        "price_native": 0.01628,
+        "liq_usd": 152693.2,
+        "vol_24h": 326091.0,
+        "txns_24h": 25637
+      },
+      "sell_pool": {
+        "pair_address": "0xf3ac4f8eedc7d6f26e56d6d41955216fe2a2530891a565e53db50e4b6d186573",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "HYPE",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 1.0035,
+        "price_native": 0.01633,
+        "liq_usd": 163569.29,
+        "vol_24h": 232368.93,
+        "txns_24h": 1598
+      },
+      "bps_trajectory_0_20_40_60s": [
+        30.71,
+        30.71,
+        18.4,
+        18.4
+      ],
+      "persisted_20s": true,
+      "persisted_40s": false,
+      "persisted_60s": false,
+      "closed_below_20bps_within_60s": true,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "Ink",
+      "base_addr": "0x73e0c0d45e048d25fc26fa3159b0aa04bfa4db98",
+      "base_sym": "kBTC",
+      "same_quote": true,
+      "price_basis": "usd",
+      "spread_bps": 34.6,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x5697efeb250053d9ed30169545c9ac3807c4641cfcce25112709a552351b5ed3",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "WETH",
+        "quote_addr": "0x4200000000000000000000000000000000000006",
+        "price_usd": 48403.86,
+        "price_native": 33.5806,
+        "liq_usd": 620769.32,
+        "vol_24h": 1002376.22,
+        "txns_24h": 1513
+      },
+      "sell_pool": {
+        "pair_address": "0xedafd349bdac6baaefc13d06b3aa2db779534656",
+        "dex_id": "velodrome",
+        "labels": [],
+        "quote_sym": "WETH",
+        "quote_addr": "0x4200000000000000000000000000000000000006",
+        "price_usd": 48571.34,
+        "price_native": 33.5794,
+        "liq_usd": 17524.46,
+        "vol_24h": 2937.49,
+        "txns_24h": 136
+      },
+      "bps_trajectory_0_20_40_60s": [
+        34.6,
+        34.6,
+        19.86,
+        19.86
+      ],
+      "persisted_20s": true,
+      "persisted_40s": false,
+      "persisted_60s": false,
+      "closed_below_20bps_within_60s": true,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "Arbitrum",
+      "base_addr": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+      "base_sym": "WETH",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 203.89,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x4bfc22a4da7f31f8a912a79a7e44a822398b4390",
+        "dex_id": "pancakeswap",
+        "labels": [],
+        "quote_sym": "WBTC",
+        "quote_addr": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+        "price_usd": 1416.45,
+        "price_native": 0.02982,
+        "liq_usd": 539010.81,
+        "vol_24h": 1851681.17,
+        "txns_24h": 7965
+      },
+      "sell_pool": {
+        "pair_address": "0x17c14d2c404d167802b16c450d3c99f88f2c4f4d",
+        "dex_id": "uniswap",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8",
+        "price_usd": 1445.33,
+        "price_native": 1445.3351,
+        "liq_usd": 199861.0,
+        "vol_24h": 13393.9,
+        "txns_24h": 393
+      },
+      "bps_trajectory_0_20_40_60s": [
+        203.89,
+        203.89,
+        202.88,
+        202.88
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0x063f7cc5339f92a5fd7baf3d22233044fda1f327",
+      "base_sym": "MONTRA",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 89.91,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xabfd78975d69a01f38f172b3a7f26c7fc86a9dd4b29558d280e2b091cbb4a2e8",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+        "price_usd": 0.02002,
+        "price_native": 0.02002,
+        "liq_usd": 209569.45,
+        "vol_24h": 2563.34,
+        "txns_24h": 151
+      },
+      "sell_pool": {
+        "pair_address": "0xfaaf52394737a2cca1853798e5641a6d8e7e4d92",
+        "dex_id": "ramses",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0xba876237b0f021a6c6d852d6c26e107997cc5e81",
+        "price_usd": 0.0202,
+        "price_native": 0.0003277,
+        "liq_usd": 147832.87,
+        "vol_24h": 28613.85,
+        "txns_24h": 437
+      },
+      "bps_trajectory_0_20_40_60s": [
+        89.91,
+        89.91,
+        69.93,
+        69.93
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0",
+      "base_sym": "KNTQ",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 82.35,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x4d5cca6bf05af4fd6c59714b2f7caa6dbfeeca79",
+        "dex_id": "aero",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+        "price_usd": 0.1943,
+        "price_native": 0.1943,
+        "liq_usd": 220829.13,
+        "vol_24h": 125698.64,
+        "txns_24h": 706
+      },
+      "sell_pool": {
+        "pair_address": "0x5ecb73050f35d8bd67231512c3bef91ad0b3dcc7",
+        "dex_id": "aero",
+        "labels": [],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0xba876237b0f021a6c6d852d6c26e107997cc5e81",
+        "price_usd": 0.1959,
+        "price_native": 0.003189,
+        "liq_usd": 851647.53,
+        "vol_24h": 216006.32,
+        "txns_24h": 907
+      },
+      "bps_trajectory_0_20_40_60s": [
+        82.35,
+        82.35,
+        92.64,
+        92.64
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "HyperEVM",
+      "base_addr": "0x000000000000780555bd0bca3791f89f9542c2d6",
+      "base_sym": "KNTQ",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 76.1,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x99cb209d412cbf9f525b6002d2c975b52bd2bd08",
+        "dex_id": "prjx",
+        "labels": [],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "price_usd": 0.1971,
+        "price_native": 0.1971,
+        "liq_usd": 233989.08,
+        "vol_24h": 1107.87,
+        "txns_24h": 73
+      },
+      "sell_pool": {
+        "pair_address": "0xc8e5ee73b80bb3f6c9b5348771de8217abd412e7",
+        "dex_id": "nest",
+        "labels": [],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0x5555555555555555555555555555555555555555",
+        "price_usd": 0.1986,
+        "price_native": 0.003228,
+        "liq_usd": 562923.34,
+        "vol_24h": 180266.75,
+        "txns_24h": 1556
+      },
+      "bps_trajectory_0_20_40_60s": [
+        76.1,
+        76.1,
+        76.1,
+        76.1
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Berachain",
+      "base_addr": "0x2f6f07cdcf3588944bf4c42ac74ff24bf56e7590",
+      "base_sym": "WETH",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 63.87,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x69fbaa80b560e425ff0ab0222335dc7f1eca7d90",
+        "dex_id": "kodiak",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "USDC.e",
+        "quote_addr": "0x549943e04f40284185054145c6e4e9568c1d3241",
+        "price_usd": 1443.47,
+        "price_native": 1443.4711,
+        "liq_usd": 93993.66,
+        "vol_24h": 53708.68,
+        "txns_24h": 3901
+      },
+      "sell_pool": {
+        "pair_address": "0x3c098ca2e84143742a7dcec3a341cabdd706412b",
+        "dex_id": "kodiak",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WBTC",
+        "quote_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+        "price_usd": 1452.69,
+        "price_native": 0.02976,
+        "liq_usd": 642474.98,
+        "vol_24h": 49206.4,
+        "txns_24h": 176
+      },
+      "bps_trajectory_0_20_40_60s": [
+        63.87,
+        63.87,
+        60.6,
+        60.6
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": true
+    },
+    {
+      "chain": "Sei",
+      "base_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+      "base_sym": "WBTC",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 36.99,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xe62fd4661c85e126744cc335e9bca8ae3d5d19d1",
+        "dex_id": "dragonswap",
+        "labels": [
+          "V2"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0xe15fc38f6d8c56af07bbcbe3baf5708a2bf42392",
+        "price_usd": 48450.97,
+        "price_native": 48574.8516,
+        "liq_usd": 1026468.67,
+        "vol_24h": 192656.06,
+        "txns_24h": 605
+      },
+      "sell_pool": {
+        "pair_address": "0x3e00dd875fef6ce2209007c1e625d9a656e32556",
+        "dex_id": "dragonswap",
+        "labels": [
+          "V2"
+        ],
+        "quote_sym": "WSEI",
+        "quote_addr": "0xe30fedd158a2e3b13e9badaeabafc5516e95e8c7",
+        "price_usd": 48630.21,
+        "price_native": 1575833.3218,
+        "liq_usd": 215147.06,
+        "vol_24h": 20775.76,
+        "txns_24h": 259
+      },
+      "bps_trajectory_0_20_40_60s": [
+        36.99,
+        36.99,
+        36.99,
+        36.99
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Ink",
+      "base_addr": "0x0200c29006150606b650577bbe7b6248f58470c1",
+      "base_sym": "USD\u20ae0",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 35.13,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xbeb76cc0b8368dc0e4968de92ee0386f2135463f4ab0737edd7c88b9c58430c6",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "WETH",
+        "quote_addr": "0x4200000000000000000000000000000000000006",
+        "price_usd": 0.9964,
+        "price_native": 0.0006913,
+        "liq_usd": 1039755.64,
+        "vol_24h": 349434.4,
+        "txns_24h": 345
+      },
+      "sell_pool": {
+        "pair_address": "0x31826a86cd62c6fa12a0a8441ec4c8bcfee8a453",
+        "dex_id": "velodrome",
+        "labels": [],
+        "quote_sym": "USDG",
+        "quote_addr": "0xe343167631d89b6ffc58b88d6b7fb0228795491d",
+        "price_usd": 0.9999,
+        "price_native": 0.9999,
+        "liq_usd": 30710.64,
+        "vol_24h": 162668.76,
+        "txns_24h": 662
+      },
+      "bps_trajectory_0_20_40_60s": [
+        35.13,
+        35.13,
+        35.13,
+        35.13
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Unichain",
+      "base_addr": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+      "base_sym": "WBTC",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 30.69,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x410723c1949069324d0f6013dba28829c4a0562f7c81d0f7cb79ded668691e1f",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "ETH",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 48462.4,
+        "price_native": 33.5977,
+        "liq_usd": 474851.88,
+        "vol_24h": 46736.08,
+        "txns_24h": 523
+      },
+      "sell_pool": {
+        "pair_address": "0xbd0f3a7cf4cf5f48ebe850474c8c0012fa5fe893ab811a8b8743a52b83aa8939",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+        "price_usd": 48611.13,
+        "price_native": 48611.1351,
+        "liq_usd": 105033.13,
+        "vol_24h": 4541.58,
+        "txns_24h": 284
+      },
+      "bps_trajectory_0_20_40_60s": [
+        30.69,
+        30.69,
+        30.69,
+        30.69
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0xbb5629257e6a28fe3dbd8f9eb032129fe238d7b6",
+      "base_sym": "LONGCAT",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 353.21,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x368c63a70f07827c28165b96aaaf9f13f3daaf545c6111de637fb01ff39b6545",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+        "price_usd": 0.0001727,
+        "price_native": 0.0001727,
+        "liq_usd": 11839.56,
+        "vol_24h": 302028.54,
+        "txns_24h": 1904
+      },
+      "sell_pool": {
+        "pair_address": "0xea5ce625c5dc4d657755d526ca8ef16936ca1ba13d60cfe653c38048631f35f7",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "HYPE",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 0.0001788,
+        "price_native": 2.911e-06,
+        "liq_usd": 41810.23,
+        "vol_24h": 359086.73,
+        "txns_24h": 3272
+      },
+      "bps_trajectory_0_20_40_60s": [
+        353.21,
+        353.21,
+        353.21,
+        353.21
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0x5ebd8efb0ff0387702365ec0baccda20621f54eb",
+      "base_sym": "YTR",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 286.55,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xf6ddf0b9b161d0477b43fa08721b620dba84329b",
+        "dex_id": "ramses",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0xba876237b0f021a6c6d852d6c26e107997cc5e81",
+        "price_usd": 0.0003071,
+        "price_native": 4.998e-06,
+        "liq_usd": 10903.8,
+        "vol_24h": 39054.7,
+        "txns_24h": 483
+      },
+      "sell_pool": {
+        "pair_address": "0xee608adaff92fff7334dcdabbcfbd0218f617b6a84046f7f48ca6ce2fce385d5",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "HYPE",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 0.0003159,
+        "price_native": 5.142e-06,
+        "liq_usd": 54696.26,
+        "vol_24h": 287098.65,
+        "txns_24h": 2052
+      },
+      "bps_trajectory_0_20_40_60s": [
+        286.55,
+        286.55,
+        286.55,
+        286.55
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Elysium",
+      "base_addr": "0xd12609ddb1cd18280c7c14fb2cb5091cfea37f2d",
+      "base_sym": "LiquidV",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 268.26,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0xf8fd4b7062bba1c01d8d981e982cc80a8598a787280ce0c4ef08fee659a5217a",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "HYPE",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 0.001342,
+        "price_native": 2.184e-05,
+        "liq_usd": 152754.79,
+        "vol_24h": 109781.65,
+        "txns_24h": 571
+      },
+      "sell_pool": {
+        "pair_address": "0x3d364901a3d4cb33597fc76c60ea2a93a5e413fe",
+        "dex_id": "ramses",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WHYPE",
+        "quote_addr": "0xba876237b0f021a6c6d852d6c26e107997cc5e81",
+        "price_usd": 0.001378,
+        "price_native": 2.232e-05,
+        "liq_usd": 18986.31,
+        "vol_24h": 16929.25,
+        "txns_24h": 187
+      },
+      "bps_trajectory_0_20_40_60s": [
+        268.26,
+        268.26,
+        268.26,
+        268.26
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Unichain",
+      "base_addr": "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d",
+      "base_sym": "HYPE",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 45.74,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x501174e799c8e8fc889aeb79426d556b1916462d",
+        "dex_id": "uniswap",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "WETH",
+        "quote_addr": "0x4200000000000000000000000000000000000006",
+        "price_usd": 61.22,
+        "price_native": 0.04245,
+        "liq_usd": 96378.87,
+        "vol_24h": 69421.86,
+        "txns_24h": 719
+      },
+      "sell_pool": {
+        "pair_address": "0xb25519988d42778f3ae75636bb92925597c0c99ce050a0b178a40e54ded540d7",
+        "dex_id": "uniswap",
+        "labels": [
+          "v4"
+        ],
+        "quote_sym": "USDC",
+        "quote_addr": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+        "price_usd": 61.5,
+        "price_native": 61.5062,
+        "liq_usd": 16240.31,
+        "vol_24h": 5358.48,
+        "txns_24h": 684
+      },
+      "bps_trajectory_0_20_40_60s": [
+        45.74,
+        45.74,
+        45.74,
+        45.74
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    },
+    {
+      "chain": "Ink",
+      "base_addr": "0x943bf64d566c32a2bcd41ac92fb63c111cc9de8f",
+      "base_sym": "wAAPLx",
+      "same_quote": false,
+      "price_basis": "usd",
+      "spread_bps": 36.81,
+      "suspect_extreme_gt500": false,
+      "buy_pool": {
+        "pair_address": "0x9a200a7cee225100c1365a0da330a976f3977c1606f6bdbf8c2411f4aae061bc",
+        "dex_id": "calamari",
+        "labels": [],
+        "quote_sym": "ETH",
+        "quote_addr": "0x0000000000000000000000000000000000000000",
+        "price_usd": 353.16,
+        "price_native": 0.2448,
+        "liq_usd": 23811.47,
+        "vol_24h": 1463.46,
+        "txns_24h": 149
+      },
+      "sell_pool": {
+        "pair_address": "0x8986bb68391ad5b0afd7605e8075b273ca0189d6",
+        "dex_id": "uniswap",
+        "labels": [
+          "v3"
+        ],
+        "quote_sym": "USDG",
+        "quote_addr": "0xe343167631d89b6ffc58b88d6b7fb0228795491d",
+        "price_usd": 354.46,
+        "price_native": 354.4685,
+        "liq_usd": 53391.14,
+        "vol_24h": 5086.14,
+        "txns_24h": 242
+      },
+      "bps_trajectory_0_20_40_60s": [
+        36.81,
+        36.81,
+        36.81,
+        36.81
+      ],
+      "persisted_20s": true,
+      "persisted_40s": true,
+      "persisted_60s": true,
+      "closed_below_20bps_within_60s": false,
+      "price_moved_during_60s": false
+    }
+  ]
+}

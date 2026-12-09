@@ -1,0 +1,922 @@
+{
+  "verified_at_utc": "2026-12-09T11:24:28.642282+00:00",
+  "check_1_across_relay_persistence": {
+    "base_usdt_swap_cost": {
+      "5000": {
+        "cow_usdt_to_usdc_bps": 17.85,
+        "relay_usdt_to_usdc_bps": 18.65
+      },
+      "25000": {
+        "cow_usdt_to_usdc_bps": 18.06,
+        "relay_usdt_to_usdc_bps": 18.87
+      }
+    },
+    "megaeth_relay_breakdown": {
+      "base->megaeth": {
+        "1000": {
+          "spread_bps": 101.15,
+          "fees": {
+            "gas": {
+              "usd": "0.000428",
+              "sym": "ETH"
+            },
+            "relayer": {
+              "usd": "10.105622",
+              "sym": "ETH"
+            },
+            "relayerGas": {
+              "usd": "0.000114",
+              "sym": "ETH"
+            },
+            "relayerService": {
+              "usd": "10.105507",
+              "sym": "ETH"
+            },
+            "app": {
+              "usd": "0",
+              "sym": "ETH"
+            },
+            "subsidized": {
+              "usd": "0",
+              "sym": "ETH"
+            }
+          },
+          "eta_s": 1
+        },
+        "5000": {
+          "spread_bps": 100.99,
+          "fees": {
+            "gas": {
+              "usd": "0.000428",
+              "sym": "ETH"
+            },
+            "relayer": {
+              "usd": "50.447656",
+              "sym": "ETH"
+            },
+            "relayerGas": {
+              "usd": "0.000114",
+              "sym": "ETH"
+            },
+            "relayerService": {
+              "usd": "50.447541",
+              "sym": "ETH"
+            },
+            "app": {
+              "usd": "0",
+              "sym": "ETH"
+            },
+            "subsidized": {
+              "usd": "0",
+              "sym": "ETH"
+            }
+          },
+          "eta_s": 1
+        },
+        "25000": {
+          "spread_bps": 100.96,
+          "fees": {
+            "gas": {
+              "usd": "0.000428",
+              "sym": "ETH"
+            },
+            "relayer": {
+              "usd": "252.157827",
+              "sym": "ETH"
+            },
+            "relayerGas": {
+              "usd": "0.000114",
+              "sym": "ETH"
+            },
+            "relayerService": {
+              "usd": "252.157712",
+              "sym": "ETH"
+            },
+            "app": {
+              "usd": "0",
+              "sym": "ETH"
+            },
+            "subsidized": {
+              "usd": "0",
+              "sym": "ETH"
+            }
+          },
+          "eta_s": 1
+        }
+      },
+      "megaeth->base": {
+        "1000": {
+          "spread_bps": 12.2,
+          "fees": {
+            "gas": {
+              "usd": "0.000177",
+              "sym": "ETH"
+            },
+            "relayer": {
+              "usd": "1.219204",
+              "sym": "ETH"
+            },
+            "relayerGas": {
+              "usd": "0.000333",
+              "sym": "ETH"
+            },
+            "relayerService": {
+              "usd": "1.218871",
+              "sym": "ETH"
+            },
+            "app": {
+              "usd": "0",
+              "sym": "ETH"
+            },
+            "subsidized": {
+              "usd": "0",
+              "sym": "ETH"
+            }
+          },
+          "eta_s": 1
+        },
+        "5000": {
+          "spread_bps": 12.04,
+          "fees": {
+            "gas": {
+              "usd": "0.000177",
+              "sym": "ETH"
+            },
+            "relayer": {
+              "usd": "6.014691",
+              "sym": "ETH"
+            },
+            "relayerGas": {
+              "usd": "0.000333",
+              "sym": "ETH"
+            },
+            "relayerService": {
+              "usd": "6.014358",
+              "sym": "ETH"
+            },
+            "app": {
+              "usd": "0",
+              "sym": "ETH"
+            },
+            "subsidized": {
+              "usd": "0",
+              "sym": "ETH"
+            }
+          },
+          "eta_s": 1
+        },
+        "25000": {
+          "spread_bps": 12.01,
+          "fees": {
+            "gas": {
+              "usd": "0.000177",
+              "sym": "ETH"
+            },
+            "relayer": {
+              "usd": "29.992625",
+              "sym": "ETH"
+            },
+            "relayerGas": {
+              "usd": "0.000332",
+              "sym": "ETH"
+            },
+            "relayerService": {
+              "usd": "29.992293",
+              "sym": "ETH"
+            },
+            "app": {
+              "usd": "0",
+              "sym": "ETH"
+            },
+            "subsidized": {
+              "usd": "0",
+              "sym": "ETH"
+            }
+          },
+          "eta_s": 1
+        }
+      }
+    },
+    "persistence_snapshots": [
+      {
+        "step": 0,
+        "ts_utc": "2026-12-09T11:23:21.350217+00:00",
+        "across_base_arb_usdt_25k_cap_bps": 25.0,
+        "across_base_arb_usdt_25k_tot_bps": 35.38,
+        "across_mega_base_weth_25k_lp_bps": 199.72,
+        "across_mega_base_weth_25k_tot_bps": 200.48,
+        "across_zksync_arb_weth_25k_cap_bps": 14.65,
+        "relay_base_mega_eth_5k_bps": 100.99,
+        "dln_arb_sol_usdc_5k_bps": 9.08
+      },
+      {
+        "step": 1,
+        "ts_utc": "2026-12-09T11:23:39.330643+00:00",
+        "across_base_arb_usdt_25k_cap_bps": 25.0,
+        "across_base_arb_usdt_25k_tot_bps": 35.38,
+        "across_mega_base_weth_25k_lp_bps": 199.72,
+        "across_mega_base_weth_25k_tot_bps": 200.48,
+        "across_zksync_arb_weth_25k_cap_bps": 14.65,
+        "relay_base_mega_eth_5k_bps": 100.99,
+        "dln_arb_sol_usdc_5k_bps": 9.08
+      },
+      {
+        "step": 2,
+        "ts_utc": "2026-12-09T11:23:56.441187+00:00",
+        "across_base_arb_usdt_25k_cap_bps": 25.0,
+        "across_base_arb_usdt_25k_tot_bps": 35.38,
+        "across_mega_base_weth_25k_lp_bps": 199.72,
+        "across_mega_base_weth_25k_tot_bps": 200.48,
+        "across_zksync_arb_weth_25k_cap_bps": 14.65,
+        "relay_base_mega_eth_5k_bps": 100.99,
+        "dln_arb_sol_usdc_5k_bps": 9.08
+      }
+    ],
+    "across_base_usdt_recent_deposits": {
+      "n": 50,
+      "total_vol_usd": 43822.1,
+      "oldest_ts": "2026-12-09T07:27:06.000Z",
+      "newest_ts": "2026-12-09T11:13:29.000Z",
+      "unique_relayers": 8,
+      "relayers": {
+        "0x07aE8551Be970cB1cCa11Dd7a11F47Ae82e70E67": 1,
+        "0x394311A6Aaa0D8E3411D8b62DE4578D41322d1bD": 17,
+        "0x0Dc1E92Fbcc8413b1341F4C1B1C203c3b1A03d73": 4,
+        "0xFD03AbCAdaF3F930fA4E37Eb2f6ea3A44a41b7F0": 8,
+        "0x78523764b9ab9d04145D50A51E1D9b2D615250AF": 9,
+        "0xeF1eC136931Ab5728B0783FD87D109c9D15D31F1": 9,
+        "0x511E6FD8C87E617575e3778ec068fC6FCCD47450": 1,
+        "0xfd0Aa7548823C40BE6Dd85682f0342F35Dee121A": 1
+      },
+      "p50_fee_bps": 21.41
+    }
+  },
+  "check_2_debridge_latency_margins": {
+    "n_detailed": 50,
+    "p50_lat_s": null,
+    "p95_lat_s": null,
+    "corridors": {
+      "7565164->4663": {
+        "n": 12,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "7565164->56": {
+        "n": 6,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            151.28,
+            58.3
+          ],
+          [
+            664.35,
+            22.56
+          ]
+        ]
+      },
+      "4663->7565164": {
+        "n": 3,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "56->7565164": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            10.55,
+            523.05
+          ]
+        ]
+      },
+      "7565164->100000026": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "1->8453": {
+        "n": 2,
+        "unique_takers": 2,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "100000026->1": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            49989.65,
+            22.26
+          ]
+        ]
+      },
+      "56->8453": {
+        "n": 2,
+        "unique_takers": 2,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            10.59,
+            192.85
+          ]
+        ]
+      },
+      "100000026->43114": {
+        "n": 2,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            58.17,
+            277.86
+          ],
+          [
+            999.6,
+            32.16
+          ]
+        ]
+      },
+      "4663->8453": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "100000019->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "100000022->42161": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            429.63,
+            8.21
+          ]
+        ]
+      },
+      "100000022->8453": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "137->56": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            3183.35,
+            54.91
+          ]
+        ]
+      },
+      "1->42161": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            999.6,
+            5.97
+          ]
+        ]
+      },
+      "42161->56": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            2.59,
+            1169.28
+          ]
+        ]
+      },
+      "1->7565164": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "7565164->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            796.4,
+            14.34
+          ]
+        ]
+      },
+      "42161->4663": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "7565164->42161": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            1020.34,
+            9.5
+          ]
+        ]
+      },
+      "7565164->8453": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            2171.44,
+            6.56
+          ]
+        ]
+      },
+      "42161->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "1->100000026": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            3010.53,
+            34.99
+          ]
+        ]
+      },
+      "56->43114": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      },
+      "137->42161": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": [
+          [
+            5.19,
+            369.52
+          ]
+        ]
+      },
+      "137->1": {
+        "n": 1,
+        "unique_takers": 1,
+        "p50_lat_s": null,
+        "same_stable_samples_usd_bps": []
+      }
+    }
+  },
+  "check_3_uniswapx_polygon_onchain": {
+    "n_txs_inspected": 0,
+    "unique_fillers": 0,
+    "filler_hhi": null,
+    "top_5_fillers": [],
+    "top_pairs": [
+      [
+        "->0x1bfd67",
+        11
+      ],
+      [
+        "->0x7ceb23",
+        6
+      ],
+      [
+        "->0xb33eaa",
+        5
+      ],
+      [
+        "->0x53e0bc",
+        4
+      ],
+      [
+        "->0x8f3cf7",
+        3
+      ],
+      [
+        "0xc2132d->0x000000",
+        2
+      ],
+      [
+        "->0x2791bc",
+        2
+      ],
+      [
+        "->0xc2132d",
+        2
+      ]
+    ],
+    "sample_orders": [
+      {
+        "tx": "0x0a110155c18d",
+        "filler": null,
+        "tokenIn": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+        "amountIn": "2000000",
+        "tokenOut": "0x0000000000000000000000000000000000000000",
+        "amountOut": "3720655796024573550",
+        "startOut": "3733064967495216665",
+        "endOut": "3691701062593072946",
+        "createdAt": 1697483752
+      },
+      {
+        "tx": "0x3a25f0a23ece",
+        "filler": null,
+        "tokenIn": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+        "amountIn": "1000000",
+        "tokenOut": "0x0000000000000000000000000000000000000000",
+        "amountOut": "1836108308389519380",
+        "startOut": "1852796713560341412",
+        "endOut": "1812744541150368534",
+        "createdAt": 1697483283
+      },
+      {
+        "tx": "0x804d1f3e0047",
+        "filler": null,
+        "tokenIn": "",
+        "amountIn": null,
+        "tokenOut": "0x53e0bca35ec356bd5dddfebbd1fc0fd03fabad39",
+        "amountOut": "2075026289757326396",
+        "startOut": "2083290661011222149",
+        "endOut": "2059678171714377138",
+        "createdAt": 1687964803
+      },
+      {
+        "tx": "0xf540007a25d3",
+        "filler": null,
+        "tokenIn": "",
+        "amountIn": null,
+        "tokenOut": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+        "amountOut": "43421",
+        "startOut": "43593",
+        "endOut": "43179",
+        "createdAt": 1687964799
+      },
+      {
+        "tx": "0x3252907a2ebc",
+        "filler": null,
+        "tokenIn": "",
+        "amountIn": null,
+        "tokenOut": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+        "amountOut": "43639",
+        "startOut": "43842",
+        "endOut": "43422",
+        "createdAt": 1687964795
+      },
+      {
+        "tx": "0xc31355d0ddf8",
+        "filler": null,
+        "tokenIn": "",
+        "amountIn": null,
+        "tokenOut": "0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6",
+        "amountOut": "41111",
+        "startOut": "41111",
+        "endOut": "40638",
+        "createdAt": 1687964795
+      },
+      {
+        "tx": "0xa3f770bb9796",
+        "filler": null,
+        "tokenIn": "",
+        "amountIn": null,
+        "tokenOut": "0xb33eaad8d922b1083446dc23f610c2567fb5180f",
+        "amountOut": "3940419077334340343",
+        "startOut": "3950986256471521413",
+        "endOut": "3913690330104999987",
+        "createdAt": 1687964794
+      },
+      {
+        "tx": "0xd4f070688965",
+        "filler": null,
+        "tokenIn": "",
+        "amountIn": null,
+        "tokenOut": "0x53e0bca35ec356bd5dddfebbd1fc0fd03fabad39",
+        "amountOut": "2217839869974381012",
+        "startOut": "2220633400843833030",
+        "endOut": "2199681919322942889",
+        "createdAt": 1687964791
+      }
+    ]
+  },
+  "check_4_cow_gnosis_avax": {
+    "xdai": {
+      "settlements_per_hour": 14.47,
+      "n_sample_trades": 10,
+      "priced_tokens": {
+        "0xe91d153e": {
+          "sym": "WXDAI",
+          "px": 1.0000557152710294
+        },
+        "0x9c58bacc": {
+          "sym": "gno",
+          "px": 75.2341112262423
+        },
+        "0x6a023ccd": {
+          "sym": "WETH",
+          "px": 1441.5324837855298
+        },
+        "0xe2e73a1c": {
+          "sym": "LINK",
+          "px": 7.290748426000001
+        },
+        "0x2a22f9c3": {
+          "sym": "USDC.e",
+          "px": 0.9998021609826931
+        },
+        "0x420ca0f9": {
+          "sym": "EURe",
+          "px": 1.0914464703921334
+        },
+        "0xeeeeeeee": {
+          "sym": "xDAI",
+          "px": 0.9999507265030012
+        },
+        "0xddafbb50": {
+          "sym": "USDC",
+          "px": 0.9998021609826931
+        },
+        "0x17712762": {
+          "sym": "COW",
+          "px": 0.0834
+        },
+        "0x4ecaba58": {
+          "sym": "USDT",
+          "px": 0.99933
+        }
+      },
+      "surplus_p50_bps": 35.12,
+      "fee_p50_bps": 2.0
+    },
+    "avalanche": {
+      "settlements_per_hour": 4.29,
+      "n_sample_trades": 10,
+      "priced_tokens": {
+        "0x49d5c2bd": {
+          "sym": "WETH",
+          "px": 1441.7603011669282
+        },
+        "0x152b9d0f": {
+          "sym": "btc.b",
+          "px": 48470.25231359813
+        },
+        "0xe916beb9": {
+          "sym": "PEAK",
+          "px": 0.0029073318820065086
+        },
+        "0x420fca01": {
+          "sym": "COQ",
+          "px": 5.903591613882647e-08
+        },
+        "0x5947bb27": {
+          "sym": "LINK",
+          "px": 7.290748426000001
+        },
+        "0xb31f66aa": {
+          "sym": "WAVAX",
+          "px": 5.708769360972986
+        },
+        "0xc891eb4c": {
+          "sym": "EURC",
+          "px": 1.08579
+        },
+        "0x9702230a": {
+          "sym": "USDT",
+          "px": 0.99933
+        },
+        "0x6e84a621": {
+          "sym": "joe",
+          "px": 0.016673904475
+        },
+        "0xb97ef9ef": {
+          "sym": "AvalancheUSDC",
+          "px": 0.9997847007500001
+        }
+      },
+      "surplus_p50_bps": 161.7,
+      "fee_p50_bps": 36.48
+    },
+    "polygon": {
+      "settlements_per_hour": 13.35,
+      "n_sample_trades": 10,
+      "priced_tokens": {
+        "0x3c499c54": {
+          "sym": "USDC",
+          "px": 0.9997847007500001
+        },
+        "0x7ceb23fd": {
+          "sym": "WETH",
+          "px": 1441.7603011669282
+        },
+        "0x1bfd6703": {
+          "sym": "WBTC",
+          "px": 48511.24994081566
+        },
+        "0xeb51d9a3": {
+          "sym": "LGNS",
+          "px": 0.19469565652417592
+        },
+        "0xc2132d05": {
+          "sym": "USDT0",
+          "px": 0.9993614658261556
+        },
+        "0x078f3582": {
+          "sym": "aPolWBTC",
+          "px": 48511.24994081566
+        },
+        "0x6ab707ac": {
+          "sym": "aPolUSDT",
+          "px": 0.9993614658261556
+        }
+      },
+      "surplus_p50_bps": 75.77,
+      "fee_p50_bps": 15.42
+    }
+  },
+  "check_5_binance_vs_jupiterz": [
+    {
+      "symbol": "SOL",
+      "binance_mid": 60.625,
+      "binance_top_spread_bps": 1.65,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 0.82,
+          "binance_sell_impact_bps": 0.82,
+          "binance_rt_slippage_bps": 1.65,
+          "jupiter_ultra_rt_bps": 4.26,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 1.31
+        },
+        "25000": {
+          "binance_buy_impact_bps": 0.82,
+          "binance_sell_impact_bps": 1.42,
+          "binance_rt_slippage_bps": 2.24,
+          "jupiter_ultra_rt_bps": 4.03,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 0.89
+        }
+      }
+    },
+    {
+      "symbol": "JUP",
+      "binance_mid": 0.19790000000000002,
+      "binance_top_spread_bps": 10.11,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 7.57,
+          "binance_sell_impact_bps": 9.84,
+          "binance_rt_slippage_bps": 17.41,
+          "jupiter_ultra_rt_bps": 20.2,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 1.4
+        },
+        "25000": {
+          "binance_buy_impact_bps": 19.74,
+          "binance_sell_impact_bps": 17.6,
+          "binance_rt_slippage_bps": 37.35,
+          "jupiter_ultra_rt_bps": 30.44,
+          "jupiter_router": "metis",
+          "gross_edge_oneway_vs_binance_bps": -3.45
+        }
+      }
+    },
+    {
+      "symbol": "RAY",
+      "binance_mid": 1.1761,
+      "binance_top_spread_bps": 1.7,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 13.02,
+          "binance_sell_impact_bps": 10.32,
+          "binance_rt_slippage_bps": 23.34,
+          "jupiter_ultra_rt_bps": 52.09,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 14.37
+        },
+        "25000": {
+          "binance_buy_impact_bps": 21.78,
+          "binance_sell_impact_bps": 20.1,
+          "binance_rt_slippage_bps": 41.88,
+          "jupiter_ultra_rt_bps": 96.32,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 27.22
+        }
+      }
+    },
+    {
+      "symbol": "JTO",
+      "binance_mid": 0.15205000000000002,
+      "binance_top_spread_bps": 6.58,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 19.53,
+          "binance_sell_impact_bps": 17.94,
+          "binance_rt_slippage_bps": 37.47,
+          "jupiter_ultra_rt_bps": 151.87,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 57.2
+        },
+        "25000": {
+          "binance_buy_impact_bps": 44.45,
+          "binance_sell_impact_bps": 32.88,
+          "binance_rt_slippage_bps": 77.33,
+          "jupiter_ultra_rt_bps": 990.42,
+          "jupiter_router": "metis",
+          "gross_edge_oneway_vs_binance_bps": 456.54
+        }
+      }
+    },
+    {
+      "symbol": "PYTH",
+      "binance_mid": 0.040805,
+      "binance_top_spread_bps": 7.35,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 9.24,
+          "binance_sell_impact_bps": 12.0,
+          "binance_rt_slippage_bps": 21.24,
+          "jupiter_ultra_rt_bps": 36.69,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 7.73
+        },
+        "25000": {
+          "binance_buy_impact_bps": 56.88,
+          "binance_sell_impact_bps": 25.14,
+          "binance_rt_slippage_bps": 82.02,
+          "jupiter_ultra_rt_bps": 258.51,
+          "jupiter_router": "metis",
+          "gross_edge_oneway_vs_binance_bps": 88.25
+        }
+      }
+    },
+    {
+      "symbol": "BONK",
+      "binance_mid": 1.885e-06,
+      "binance_top_spread_bps": 53.05,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 26.53,
+          "binance_sell_impact_bps": 26.53,
+          "binance_rt_slippage_bps": 53.05,
+          "jupiter_ultra_rt_bps": 33.95,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": -9.55
+        },
+        "25000": {
+          "binance_buy_impact_bps": 27.13,
+          "binance_sell_impact_bps": 26.53,
+          "binance_rt_slippage_bps": 53.66,
+          "jupiter_ultra_rt_bps": 65.75,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 6.05
+        }
+      }
+    },
+    {
+      "symbol": "WIF",
+      "binance_mid": 0.11524999999999999,
+      "binance_top_spread_bps": 8.68,
+      "sizes": {
+        "5000": {
+          "binance_buy_impact_bps": 11.29,
+          "binance_sell_impact_bps": 13.79,
+          "binance_rt_slippage_bps": 25.08,
+          "jupiter_ultra_rt_bps": 38.58,
+          "jupiter_router": "jupiterz",
+          "gross_edge_oneway_vs_binance_bps": 6.75
+        },
+        "25000": {
+          "binance_buy_impact_bps": 41.83,
+          "binance_sell_impact_bps": 33.09,
+          "binance_rt_slippage_bps": 74.92,
+          "jupiter_ultra_rt_bps": 219.36,
+          "jupiter_router": "metis",
+          "gross_edge_oneway_vs_binance_bps": 72.22
+        }
+      }
+    }
+  ]
+}
