@@ -51,9 +51,16 @@ fn deduplicator_tracks_sequence_winners_gaps_and_exact_latency_saved() {
         }
     );
 
-    // Stale BBO seq 102 arriving after 105 is dropped
+    // Stale BBO seq 102 arriving after 105 is dropped; conn 0 trails conn 1 (which set the
+    // high-water mark at t = 2_000_000) by at least 100 us.
     let e_stale = make_bbo(VenueId::BinanceFutures, 102, 0, 2_100_000, 10_500, 95_000 * SCALE);
-    assert!(matches!(dedup.check_and_record(&e_stale), DedupOutcome::Duplicate { .. }));
+    assert_eq!(
+        dedup.check_and_record(&e_stale),
+        DedupOutcome::Stale {
+            leader_conn_id: 1,
+            behind_ns: 100_000,
+        }
+    );
 
     // Conn 0 delivers duplicate seq 105 1_500 us later
     let e4 = make_bbo(VenueId::BinanceFutures, 105, 0, 3_500_000, 11_000, 95_001 * SCALE);
@@ -72,6 +79,43 @@ fn deduplicator_tracks_sequence_winners_gaps_and_exact_latency_saved() {
     assert_eq!(snap.conn_wins, vec![1, 1]);
     assert_eq!(snap.saved_samples, 2);
     assert!(snap.saved_max_us >= 1490.0 && snap.saved_max_us <= 1510.0);
+}
+
+#[test]
+fn a_socket_trailing_beyond_the_seen_window_is_reported_stale_against_the_leader() {
+    let mut dedup = PacketDeduplicator::default();
+    // Conn 0 delivers seq 1..=100, one per 10 us.
+    for seq in 1..=100u64 {
+        let ev = make_bbo(VenueId::BinanceFutures, seq, 0, seq * 10_000, seq as i64, 95_000 * SCALE);
+        assert!(matches!(dedup.check_and_record(&ev), DedupOutcome::Accept { .. }));
+    }
+    // Conn 1 finally delivers seq 10, long after it left the 64-entry seen window: it trails the
+    // leader by at least the time since the high-water update (seq 100 at 1_000_000 ns) arrived.
+    let late = make_bbo(VenueId::BinanceFutures, 10, 1, 1_400_000, 10, 95_000 * SCALE);
+    assert_eq!(
+        dedup.check_and_record(&late),
+        DedupOutcome::Stale {
+            leader_conn_id: 0,
+            behind_ns: 400_000,
+        }
+    );
+    // The leader re-delivering an old update is a self-reorder, not a race it lost.
+    let reorder = make_bbo(VenueId::BinanceFutures, 11, 0, 1_500_000, 11, 95_000 * SCALE);
+    assert_eq!(
+        dedup.check_and_record(&reorder),
+        DedupOutcome::Stale {
+            leader_conn_id: 0,
+            behind_ns: 500_000,
+        }
+    );
+
+    let snap = dedup.stats_for(VenueId::BinanceFutures, 2).unwrap();
+    assert_eq!(snap.accepted, 100);
+    assert_eq!(snap.duplicates_dropped, 2);
+    assert_eq!(
+        snap.saved_samples, 0,
+        "lower-bound stale lags never enter the exact race-savings histogram"
+    );
 }
 
 #[test]

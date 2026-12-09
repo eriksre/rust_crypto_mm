@@ -10,7 +10,17 @@ use serde_json::value::RawValue;
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::venues::{canonical_base, resolve_usd_or_base_symbol};
 
-const HYPERLIQUID_WS: &str = "wss://api.hyperliquid.xyz/ws";
+/// `api-ui.hyperliquid.xyz` won 70.1% vs 29.9% of contested ticks against `api.hyperliquid.xyz` in a
+/// live Tokyo `apne1-az4` race; `api2` is a third independent CloudFront/nginx pool (Squad 2,
+/// `tokyo_ws_race_hyperliquid.json`).
+const HYPERLIQUID_WS: &str = "wss://api-ui.hyperliquid.xyz/ws";
+
+/// Hosts serving identical `/ws` streams, fastest measured first.
+const HYPERLIQUID_HOST_POOL: &[&str] = &[
+    "api-ui.hyperliquid.xyz",
+    "api2.hyperliquid.xyz",
+    "api.hyperliquid.xyz",
+];
 
 /// Hyperliquid DEX Perpetuals adapter (`bbo` + `trades`, optional `l2Book`).
 ///
@@ -85,6 +95,10 @@ impl VenueAdapter for HyperliquidAdapter {
 
     fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
         vec![HYPERLIQUID_WS.to_string()]
+    }
+
+    fn ws_host_pool(&self) -> &'static [&'static str] {
+        HYPERLIQUID_HOST_POOL
     }
 
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {

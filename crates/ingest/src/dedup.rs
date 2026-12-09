@@ -98,6 +98,13 @@ pub enum DedupOutcome {
         /// Exact monotonic nanoseconds saved by the winning connection (`dup_mono - winner_mono`).
         latency_saved_ns: u64,
     },
+    /// Sequenced update older than the stream's high-water mark that is not in the seen window
+    /// (or older state on a stream that never accepts out-of-order updates); drop.
+    ///
+    /// The delivering connection trails `leader_conn_id` (which set the high-water mark) by at
+    /// least `behind_ns`, the time since that newer update arrived. `leader_conn_id` equal to the
+    /// delivering connection means that socket merely reordered its own updates.
+    Stale { leader_conn_id: u8, behind_ns: u64 },
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -111,6 +118,8 @@ struct WinnerMeta {
 struct StreamDedupState {
     initialized_seq: bool,
     high_water_seq: u64,
+    /// Connection + arrival of the update that set `high_water_seq`.
+    high_water_meta: WinnerMeta,
     seq_keys: [u64; SEEN_RING_CAP],
     seq_meta: [WinnerMeta; SEEN_RING_CAP],
     seq_cursor: usize,
@@ -129,6 +138,7 @@ impl Default for StreamDedupState {
         Self {
             initialized_seq: false,
             high_water_seq: 0,
+            high_water_meta: WinnerMeta::default(),
             seq_keys: [0; SEEN_RING_CAP],
             seq_meta: [WinnerMeta::default(); SEEN_RING_CAP],
             seq_cursor: 0,
@@ -162,13 +172,13 @@ impl StreamDedupState {
                 } else {
                     None
                 };
-                self.high_water_seq = seq;
+                self.set_high_water(seq, recv_mono_ns, conn_id);
                 self.push_seq(seq, recv_mono_ns, conn_id);
                 return DedupOutcome::Accept { seq_gap };
             }
         } else {
             self.initialized_seq = true;
-            self.high_water_seq = seq;
+            self.set_high_water(seq, recv_mono_ns, conn_id);
             self.push_seq(seq, recv_mono_ns, conn_id);
             return DedupOutcome::Accept { seq_gap: None };
         }
@@ -199,10 +209,19 @@ impl StreamDedupState {
             return DedupOutcome::Accept { seq_gap: None };
         }
 
-        DedupOutcome::Duplicate {
-            winner_conn_id: conn_id,
-            latency_saved_ns: 0,
+        DedupOutcome::Stale {
+            leader_conn_id: self.high_water_meta.winner_conn_id,
+            behind_ns: recv_mono_ns.saturating_sub(self.high_water_meta.winner_mono_ns),
         }
+    }
+
+    #[inline(always)]
+    fn set_high_water(&mut self, seq: u64, winner_mono_ns: u64, winner_conn_id: u8) {
+        self.high_water_seq = seq;
+        self.high_water_meta = WinnerMeta {
+            winner_mono_ns,
+            winner_conn_id,
+        };
     }
 
     #[inline(always)]
@@ -284,6 +303,8 @@ pub struct RaceStats {
     pub parse_errors: u64,
     pub control_frames: u64,
     pub channel_dropped: u64,
+    /// Sockets recycled by the racer's adaptive slow-shard churner.
+    pub shard_churns: u64,
     pub conn_wins: [u64; MAX_CONNS],
     pub latency_saved_ns: Histogram<u64>,
     pub parse_latency_ns: Histogram<u64>,
@@ -304,6 +325,7 @@ impl RaceStats {
             parse_errors: 0,
             control_frames: 0,
             channel_dropped: 0,
+            shard_churns: 0,
             conn_wins: [0; MAX_CONNS],
             latency_saved_ns: Histogram::new_with_bounds(1, MAX_SAVED_NS, 3)
                 .expect("valid hdrhistogram bounds"),
@@ -330,6 +352,7 @@ impl RaceStats {
             parse_errors: self.parse_errors,
             control_frames: self.control_frames,
             channel_dropped: self.channel_dropped,
+            shard_churns: self.shard_churns,
             dedup_ratio,
             conn_wins: self.conn_wins[..n].to_vec(),
             saved_samples: saved.len(),
@@ -376,6 +399,8 @@ pub struct RaceStatsSnapshot {
     pub parse_errors: u64,
     pub control_frames: u64,
     pub channel_dropped: u64,
+    /// Sockets recycled by the racer's adaptive slow-shard churner.
+    pub shard_churns: u64,
     pub dedup_ratio: f64,
     pub conn_wins: Vec<u64>,
     pub saved_samples: u64,
@@ -488,6 +513,9 @@ impl PacketDeduplicator {
                     stats.conn_wins[cid] += 1;
                 }
             }
+            // Stale updates are dropped like duplicates; their lag is only a lower bound, so it
+            // stays out of the exact race-savings histogram.
+            DedupOutcome::Stale { .. } => stats.duplicates_dropped += 1,
             DedupOutcome::Duplicate {
                 winner_conn_id,
                 latency_saved_ns,
@@ -515,6 +543,10 @@ impl PacketDeduplicator {
 
     pub fn record_channel_drop(&mut self, venue: VenueId) {
         self.stats_mut(venue).channel_dropped += 1;
+    }
+
+    pub fn record_shard_churn(&mut self, venue: VenueId) {
+        self.stats_mut(venue).shard_churns += 1;
     }
 
     pub fn stats_for(&self, venue: VenueId, num_conns: u8) -> Option<RaceStatsSnapshot> {

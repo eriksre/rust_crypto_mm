@@ -41,6 +41,27 @@ pub trait VenueAdapter: Send + Sync {
     /// JSON/text subscription frames sent immediately after WS handshake.
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String>;
 
+    /// Equivalent hostnames that serve the same streams for every URL returned by
+    /// [`ws_urls`](Self::ws_urls) (identical path, query, and payloads), fastest measured first.
+    ///
+    /// When non-empty, `MultiConnRacer` puts racing socket `i` on host `i % len` (so the primary
+    /// and the alternates race each other), and the slow-shard churner moves a recycled socket to
+    /// the next host. Empty (the default) keeps each URL's own host.
+    fn ws_host_pool(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// True only when every `StreamKind::Book` event (snapshot or delta) for a symbol carries
+    /// `seq == previous_seq + 1` on the merged racing feed, so a jump is a real lost update.
+    ///
+    /// When true, the racer emits `FeedStatusKind::SequenceGap` before a book event whose `seq`
+    /// skips ahead; downstream L2 consumers then treat that venue's books as unseeded until the
+    /// next snapshot. Venues whose book `seq` legitimately jumps (shared cross-stream sequence,
+    /// exchange offsets, or `seq = 0` multi-level frames) must leave this `false`.
+    fn book_seq_contiguous(&self) -> bool {
+        false
+    }
+
     /// Optional application-level heartbeat interval.
     fn heartbeat_interval(&self) -> Option<Duration> {
         None

@@ -9,7 +9,12 @@ use serde_json::value::RawValue;
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::venues::json_fast::{FastJsonErr, JsonCursor};
 
-const BYBIT_LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
+/// `stream.bytick.com` (distinct CloudFront distribution) beat `stream.bybit.com` 91.5% vs 8.5% of
+/// contested ticks in a live Tokyo `apne1-az4` IP-fanout race (Squad 2, `tokyo_ws_race_bybit.json`).
+const BYBIT_LINEAR_WS: &str = "wss://stream.bytick.com/v5/public/linear";
+
+/// Hosts serving identical `/v5/public/linear` streams, fastest measured first.
+const BYBIT_LINEAR_HOST_POOL: &[&str] = &["stream.bytick.com", "stream.bybit.com"];
 
 /// Bybit v5 USDT Linear Perpetuals adapter (`orderbook.1` + `publicTrade`).
 pub struct BybitLinearAdapter;
@@ -80,6 +85,10 @@ impl VenueAdapter for BybitLinearAdapter {
 
     fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
         vec![BYBIT_LINEAR_WS.to_string()]
+    }
+
+    fn ws_host_pool(&self) -> &'static [&'static str] {
+        BYBIT_LINEAR_HOST_POOL
     }
 
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {
