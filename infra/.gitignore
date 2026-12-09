@@ -5,6 +5,9 @@ aws/*.tfstate
 aws/*.tfstate.*
 aws/terraform.tfvars
 aws/*.tfvars.json
+aws/*.auto.tfvars
+aws/*.auto.tfvars.json
+aws/*.tfplan
 aws/crash.log
 aws/crash.*.log
 aws/override.tf

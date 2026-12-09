@@ -12,9 +12,10 @@ StartLimitBurst=5
 Type=simple
 NotifyAccess=main
 # WatchdogSec=15s
-User=mm
-Group=mm
-WorkingDirectory=/var/lib/mm
+User=mm-engine
+Group=mm-engine
+WorkingDirectory=/var/lib/mm/state
+# Read by systemd as root before dropping to mm-engine; /etc/mm is 0700 root:root.
 EnvironmentFile=/etc/mm/engine.env
 # Venue credentials rendered from Secrets Manager by infra/aws/sync_trading_secrets.sh (optional).
 EnvironmentFile=-/etc/mm/trading.env
@@ -23,14 +24,16 @@ EnvironmentFile=-/etc/mm/trading.env
 CPUAffinity=2 3
 Nice=-15
 
-# Optional real-time FIFO scheduling (enable after verifying core isolation & bounded CPU usage):
+# Optional real-time FIFO scheduling (enable after verifying core isolation & bounded CPU usage).
+# systemd applies it as root before dropping privileges, so the engine needs no capability for it.
 # CPUSchedulingPolicy=fifo
 # CPUSchedulingPriority=50
-# AmbientCapabilities=CAP_SYS_NICE
 
 LimitNOFILE=1048576
 LimitMEMLOCK=infinity
+LimitCORE=0
 OOMScoreAdjust=-500
+UMask=0077
 
 # LD_LIBRARY_PATH allows loading /opt/mm/lib/signer-{amd64,arm64}.so for Lighter signing
 Environment=LD_LIBRARY_PATH=/opt/mm/lib
@@ -41,12 +44,24 @@ RestartSec=2s
 TimeoutStopSec=10s
 KillSignal=SIGINT
 
-# Filesystem & privilege hardening
+# Filesystem & privilege hardening. Only settings systemd applies once, at start (mounts, namespaces,
+# capability sets), so the running engine pays nothing for them. Deliberately absent:
+# SystemCallFilter=/RestrictAddressFamilies= (a seccomp BPF program on every syscall),
+# IPAddressDeny= (a cgroup BPF program on every packet) and MemoryDenyWriteExecute= (the Go runtime
+# in the Lighter signer needs writable+executable mappings).
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/mm
+ReadWritePaths=/var/lib/mm/state /var/lib/mm/logs
+InaccessiblePaths=-/var/lib/mm/recordings -/var/lib/mm/probes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RemoveIPC=true
 
 StandardOutput=journal
 StandardError=journal

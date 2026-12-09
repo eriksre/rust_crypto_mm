@@ -6,9 +6,14 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=mm
-Group=mm
-WorkingDirectory=/var/lib/mm
+User=mm-recorder
+Group=mm-recorder
+# Group mm-rec shares segments with mm-r2-shipper (host_accounts.sh): the recordings directories are
+# 2770 root:mm-rec (setgid), and UMask=0007 keeps every new segment group-readable.
+SupplementaryGroups=mm-rec
+UMask=0007
+WorkingDirectory=/var/lib/mm/recordings
+# Read by systemd as root before dropping to mm-recorder; /etc/mm is 0700 root:root.
 EnvironmentFile=/etc/mm/recorder.env
 
 # Pin recorder onto dedicated isolated core 1 (adjust via `systemctl edit` on 8-core c7g.2xlarge)
@@ -16,10 +21,12 @@ CPUAffinity=1
 Nice=-10
 LimitNOFILE=1048576
 LimitMEMLOCK=infinity
+LimitCORE=0
 OOMScoreAdjust=-200
 
 # AsyncTickRecorder writes active segments as *.mmtick.zst.tmp and atomically renames to *.mmtick.zst on rotation/shutdown.
-ExecStartPre=/usr/bin/install -d -m 0750 /var/lib/mm/recordings/finalized /var/lib/mm/recordings/shipped
+# host_accounts.sh owns the directory layout (finalized/ and shipped/ are root:mm-rec 2770); if
+# finalized/ is missing, `mm record` creates it inside the setgid tree.
 ExecStart=/usr/bin/env bash -euo pipefail -c '\
   exec /opt/mm/bin/mm record \
     --venues "${MM_VENUES:-all}" \
@@ -36,12 +43,23 @@ RestartSec=2s
 TimeoutStopSec=15s
 KillSignal=SIGINT
 
-# Filesystem & privilege hardening
+# Filesystem & privilege hardening. Only settings systemd applies once, at start (mounts, namespaces,
+# capability sets), so the running recorder pays nothing for them. Deliberately absent:
+# SystemCallFilter=/RestrictAddressFamilies= (a seccomp BPF program on every syscall),
+# IPAddressDeny= (a cgroup BPF program on every packet) and MemoryDenyWriteExecute=.
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/mm
+ReadWritePaths=/var/lib/mm/recordings
+InaccessiblePaths=-/var/lib/mm/state -/var/lib/mm/logs -/var/lib/mm/probes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RemoveIPC=true
 
 StandardOutput=journal
 StandardError=journal

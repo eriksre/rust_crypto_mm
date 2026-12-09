@@ -6,9 +6,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=mm
-Group=mm
-WorkingDirectory=/var/lib/mm
+User=mm-shipper
+Group=mm-shipper
+# Group mm-rec lets the shipper read segments and move them from finalized/ to shipped/.
+SupplementaryGroups=mm-rec
+UMask=0007
+WorkingDirectory=/var/lib/mm/recordings
+# Read by systemd as root before dropping to mm-shipper; /etc/mm is 0700 root:root.
 EnvironmentFile=/etc/mm/r2-shipper.env
 
 # Strictly pinned to housekeeping core 0 with low CPU & disk I/O priority so hot cores are never disturbed
@@ -16,6 +20,7 @@ CPUAffinity=0
 Nice=10
 IOSchedulingClass=idle
 LimitNOFILE=65536
+LimitCORE=0
 
 ExecStart=/opt/mm/scripts/ship_r2.sh
 
@@ -23,12 +28,32 @@ Restart=always
 RestartSec=10s
 TimeoutStopSec=30s
 
-# Filesystem & privilege hardening
+# Filesystem & privilege hardening. The shipper polls every 15s on housekeeping core 0 and is not
+# latency-sensitive, so on top of the start-time settings the engine and recorder use, it also takes
+# the seccomp-backed ones (RestrictAddressFamilies=, RestrictNamespaces=, RestrictRealtime=,
+# RestrictSUIDSGID=, LockPersonality=, ProtectClock=).
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/mm/recordings
+InaccessiblePaths=-/var/lib/mm/state -/var/lib/mm/logs -/var/lib/mm/probes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RemoveIPC=true
+PrivateDevices=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+LockPersonality=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 StandardOutput=journal
 StandardError=journal

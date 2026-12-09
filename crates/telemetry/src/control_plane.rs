@@ -69,8 +69,12 @@ impl ApiToken {
         Ok(Self(trimmed.to_string()))
     }
 
-    fn bearer(&self) -> String {
-        format!("Bearer {}", self.0)
+    /// `Authorization` value marked sensitive, so `Debug` of the header or request never shows it.
+    fn bearer_header(&self) -> reqwest::header::HeaderValue {
+        let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {}", self.0))
+            .expect("ApiToken::new admits only printable ASCII, which is always a valid header value");
+        value.set_sensitive(true);
+        value
     }
 }
 
@@ -301,6 +305,22 @@ async fn read_bounded_body(resp: &mut reqwest::Response) -> String {
     }
 }
 
+/// The JSON `POST` every attempt clones. Its `Authorization` value is marked sensitive, so the
+/// request's `Debug` output (and any header dump built on it) shows `Sensitive`, never the token.
+fn build_post_request(
+    client: &reqwest::Client,
+    url: &Url,
+    token: &ApiToken,
+    body: Vec<u8>,
+) -> Result<reqwest::Request, reqwest::Error> {
+    client
+        .post(url.clone())
+        .header(reqwest::header::AUTHORIZATION, token.bearer_header())
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body)
+        .build()
+}
+
 /// `POST`s a JSON body with bearer auth, retrying only transient failures (timeouts, connect
 /// errors, `408`, `429`, `5xx`) under `policy`. Every retry is logged with the operation, attempt,
 /// reason and sleep; the token is never logged. The body is shared, not copied, across attempts.
@@ -314,12 +334,7 @@ pub async fn post_json(
 ) -> Result<PostSuccess, PostError> {
     let invalid = |reason: String| PostError::InvalidRequest { op, reason };
     policy.validate().map_err(|e| invalid(e.to_string()))?;
-    let request = client
-        .post(url.clone())
-        .header(reqwest::header::AUTHORIZATION, token.bearer())
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(body)
-        .build()
+    let request = build_post_request(client, url, token, body)
         .map_err(|e| invalid(format!("cannot build request: {e}")))?;
     let max_attempts = policy.max_attempts;
     let mut attempt: u32 = 0;
@@ -467,8 +482,25 @@ mod tests {
             Err(ControlPlaneConfigError::TokenCharset)
         ));
         let token = ApiToken::new("  0123456789abcdef0123  ").unwrap();
-        assert_eq!(token.bearer(), "Bearer 0123456789abcdef0123");
+        assert_eq!(
+            token.bearer_header().to_str().unwrap(),
+            "Bearer 0123456789abcdef0123"
+        );
         assert!(!format!("{token:?}").contains("0123456789abcdef"));
+    }
+
+    #[test]
+    fn the_sent_request_never_debug_prints_the_bearer_token() {
+        let client = build_http_client(Duration::from_secs(5)).unwrap();
+        let url = Url::parse("https://mm.example.workers.dev/api/telemetry").unwrap();
+        let token = ApiToken::new("live-bearer-0123456789abcdef").unwrap();
+        let request = build_post_request(&client, &url, &token, b"{}".to_vec()).unwrap();
+
+        let auth = &request.headers()[reqwest::header::AUTHORIZATION];
+        assert!(auth.is_sensitive());
+        assert_eq!(auth.to_str().unwrap(), "Bearer live-bearer-0123456789abcdef");
+        let shown = format!("{request:?} {:?}", request.headers());
+        assert!(!shown.contains("live-bearer-0123456789abcdef"), "{shown}");
     }
 
     #[tokio::test]

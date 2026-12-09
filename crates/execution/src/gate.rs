@@ -242,7 +242,8 @@ pub struct GateWsApiEnvelope<'a> {
     pub payload: GateWsApiPayload<'a>,
 }
 
-#[derive(Debug, Serialize)]
+/// `Debug` redacts `api_key` and `signature`, so a logged envelope never carries credentials.
+#[derive(Serialize)]
 pub struct GateWsApiPayload<'a> {
     pub req_id: String,
     pub timestamp: String,
@@ -250,6 +251,18 @@ pub struct GateWsApiPayload<'a> {
     pub signature: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub req_param: Option<Box<RawValue>>,
+}
+
+impl fmt::Debug for GateWsApiPayload<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GateWsApiPayload")
+            .field("req_id", &self.req_id)
+            .field("timestamp", &self.timestamp)
+            .field("api_key", &"[REDACTED]")
+            .field("signature", &"[REDACTED]")
+            .field("req_param", &self.req_param)
+            .finish()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -261,13 +274,24 @@ pub struct GateWsSubscribeEnvelope<'a> {
     pub auth: GateWsSubscribeAuth<'a>,
 }
 
-#[derive(Debug, Serialize)]
+/// `Debug` redacts `key` and `sign`, so a logged envelope never carries credentials.
+#[derive(Serialize)]
 pub struct GateWsSubscribeAuth<'a> {
     pub method: &'static str,
     #[serde(rename = "KEY")]
     pub key: &'a str,
     #[serde(rename = "SIGN")]
     pub sign: String,
+}
+
+impl fmt::Debug for GateWsSubscribeAuth<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GateWsSubscribeAuth")
+            .field("method", &self.method)
+            .field("key", &"[REDACTED]")
+            .field("sign", &"[REDACTED]")
+            .finish()
+    }
 }
 
 #[derive(Debug, Serialize)]

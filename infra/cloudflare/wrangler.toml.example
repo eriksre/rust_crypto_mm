@@ -1,6 +1,12 @@
 # Copy to wrangler.toml (gitignored) and fill in your real D1 database_id before deploying.
-# NEVER commit secrets (MM_API_TOKEN) or real account credentials to this file.
-# Set MM_API_TOKEN strictly via Worker secrets (`cf workers secrets put` / `wrangler secret put`).
+# NEVER commit secrets (MM_API_TOKEN, MM_INGEST_TOKEN) or real account credentials to this file.
+# Set both strictly via Worker secrets (`cf workers secrets put` / `wrangler secret put`):
+#   MM_API_TOKEN     required; operator token, reaches every /api route.
+#   MM_INGEST_TOKEN  optional; give this one (as MM_API_TOKEN in /etc/mm/*.env) to trading hosts.
+#                    It may only POST /api/telemetry and /api/probes and gets 403 on every read,
+#                    so a compromised host cannot read the dashboard, probes, experiments or
+#                    knowledge base. It must be 16..512 chars and differ from MM_API_TOKEN, or the
+#                    whole API fails closed with 503.
 
 name = "mm-control-plane"
 main = "src/index.ts"

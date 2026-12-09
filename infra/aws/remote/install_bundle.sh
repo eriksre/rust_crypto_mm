@@ -5,6 +5,10 @@
 # Promises:
 #   - /opt/mm/bin/mm is only replaced by a binary that already ran `mm --version` on this host.
 #   - Every file is swapped in with an atomic rename; the previous binary stays at /opt/mm/bin/mm.prev.
+#   - A bundle carrying host scripts runs host_accounts.sh (accounts + permissions) and the IMDS
+#     fence before any unit naming those accounts is installed or restarted.
+#   - A bundle that moves a running service to another account is refused, before anything changes,
+#     unless --restart includes that service (its old process would lose its directories).
 #   - systemd is reloaded only when a unit file changed.
 #   - A restarted service must stay active with the same PID for 4s, or the install fails loudly.
 
@@ -40,7 +44,38 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "${EUID}" -eq 0 ]] || die "must run as root"
-getent group mm >/dev/null || die "group 'mm' missing; host was not bootstrapped by user_data.sh.tftpl"
+
+restart_requested() {
+  local svc requested=()
+  IFS=',' read -r -a requested <<<"$RESTART"
+  for svc in "${requested[@]}"; do
+    [[ "$svc" == "$1" || "$svc" == "$1.service" ]] && return 0
+  done
+  return 1
+}
+
+# A running service whose unit moves it to another account (e.g. the pre-split `mm` to
+# mm-recorder) loses access to its directories the moment host_accounts.sh re-owns them, so the
+# install must restart it. Checked before anything on the host changes.
+refuse_unrestarted_account_moves() {
+  local unit svc new_user pid running_user moves=()
+  for unit in "${BUNDLE_DIR}"/systemd/*.service; do
+    [[ -f "$unit" ]] || continue
+    svc="$(basename "$unit" .service)"
+    new_user="$(sed -n 's/^User=//p' "$unit" | tail -n 1)"
+    [[ -n "$new_user" ]] || continue
+    systemctl is-active --quiet "$svc" || continue
+    pid="$(systemctl show -p MainPID --value "$svc")"
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
+    # The process may exit between the two calls; then there is nothing left to cut off.
+    running_user="$(ps -o user:32= -p "$pid" | tr -d ' ')" || continue
+    [[ -n "$running_user" && "$running_user" != "$new_user" ]] || continue
+    restart_requested "$svc" || moves+=("${svc} (runs as ${running_user}; the new unit runs it as ${new_user})")
+  done
+  if [[ ${#moves[@]} -gt 0 ]]; then
+    die "this bundle moves running services to new accounts and host_accounts.sh would cut their current processes off their directories: ${moves[*]}. Nothing was changed. Redeploy in a quiet window with --restart naming every service listed (plus any others you want restarted)."
+  fi
+}
 
 SWAPPED=false
 # swap_in <src> <dest> <mode> <owner> <group>: atomically replace dest; sets SWAPPED.
@@ -66,11 +101,11 @@ install_binary() {
   fi
   log "new binary reports: ${new_version}"
 
-  install -d -m 0755 /opt/mm/bin /opt/mm/lib
+  install -d -m 0755 -o root -g root /opt/mm/bin /opt/mm/lib
   # Libraries first, so the new binary never starts without them.
   for so in "${BUNDLE_DIR}"/lib/*.so; do
     [[ -f "$so" ]] || continue
-    swap_in "$so" "/opt/mm/lib/$(basename "$so")" 0755 root mm
+    swap_in "$so" "/opt/mm/lib/$(basename "$so")" 0755 root root
   done
 
   if [[ -f /opt/mm/bin/mm ]] && ! cmp -s "${BUNDLE_DIR}/bin/mm" /opt/mm/bin/mm; then
@@ -78,16 +113,28 @@ install_binary() {
     mv -f /opt/mm/bin/mm.prev.new /opt/mm/bin/mm.prev
     log "previous binary kept at /opt/mm/bin/mm.prev"
   fi
-  swap_in "${BUNDLE_DIR}/bin/mm" /opt/mm/bin/mm 0755 root mm
+  swap_in "${BUNDLE_DIR}/bin/mm" /opt/mm/bin/mm 0755 root root
 }
 
-install_scripts_and_units() {
-  local script unit units_changed=0
+install_scripts() {
+  local script
   for script in "${BUNDLE_DIR}"/scripts/*.sh; do
     [[ -f "$script" ]] || continue
-    install -d -m 0755 /opt/mm/scripts
+    install -d -m 0755 -o root -g root /opt/mm/scripts
     swap_in "$script" "/opt/mm/scripts/$(basename "$script")" 0755 root root
   done
+}
+
+# Accounts and permissions, then the IMDS fence for any account just created, before units that
+# name those accounts are installed or restarted. Only for bundles that carry host scripts.
+apply_host_accounts() {
+  [[ -f "${BUNDLE_DIR}/scripts/host_accounts.sh" ]] || return 0
+  /opt/mm/scripts/host_accounts.sh || die "host_accounts.sh failed; units not installed"
+  /opt/mm/scripts/tune_linux.sh --imds-only || die "IMDS fence (tune_linux.sh --imds-only) failed; units not installed"
+}
+
+install_units() {
+  local unit units_changed=0
   for unit in "${BUNDLE_DIR}"/systemd/*.service; do
     [[ -f "$unit" ]] || continue
     swap_in "$unit" "/etc/systemd/system/$(basename "$unit")" 0644 root root
@@ -133,13 +180,16 @@ restart_and_verify() {
   if ! systemctl is-active --quiet "$svc" || [[ "$pid_before" == "0" || "$pid_before" != "$pid_after" ]]; then
     # Diagnostic only; the die below is the failure.
     journalctl -u "$svc" -n 40 --no-pager >&2 || true
-    die "${svc} did not stay up after restart (MainPID ${pid_before} -> ${pid_after}). Roll back with: install -m 0755 -o root -g mm /opt/mm/bin/mm.prev /opt/mm/bin/mm && systemctl restart ${svc}"
+    die "${svc} did not stay up after restart (MainPID ${pid_before} -> ${pid_after}). Roll back with: install -m 0755 -o root -g root /opt/mm/bin/mm.prev /opt/mm/bin/mm && systemctl restart ${svc}"
   fi
   log "${svc} active (MainPID ${pid_after})"
 }
 
+refuse_unrestarted_account_moves
 install_binary
-install_scripts_and_units
+install_scripts
+apply_host_accounts
+install_units
 if [[ "$RETUNE" == "true" ]]; then
   retune
 fi

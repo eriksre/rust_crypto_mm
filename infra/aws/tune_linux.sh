@@ -1,29 +1,48 @@
 #!/usr/bin/env bash
 # Idempotent low-latency Linux host tuner for AWS Nitro EC2 (Ubuntu 24.04 LTS, x86_64 & arm64).
 # Safe to re-run at any time; use `--nic-only` from mm-nic-tune.service on boot.
+#
+# Every hardening setting here costs the hot path nothing: sysctls and unit masking are read only
+# when their event happens (a ptrace, a core dump, an ICMP redirect), and the IMDS fence is a
+# policy-routing rule that established TCP sockets never consult (see configure_imds_isolation).
 
 set -euo pipefail
 
-NIC_ONLY=false
+MODE="full"   # full | nic-only | imds-only
 HOUSEKEEPING_CORES="${MM_HOUSEKEEPING_CORES:-${MM_HOUSEKEEPING_CPUS:-0}}"
 TARGET_NIC="${MM_NIC:-}"
 GRUB_CHANGED=false
 
 usage() {
   cat <<'EOF'
-Usage: tune_linux.sh [--nic-only] [--housekeeping-cores <0|0-1>] [--nic <iface>]
+Usage: tune_linux.sh [--nic-only | --imds-only] [--housekeeping-cores <0|0-1>] [--nic <iface>]
 
 Options:
-  --nic-only                     Only apply runtime NIC IRQ pinning & ethtool tuning (used at boot).
+  --nic-only                     Only apply runtime NIC IRQ pinning & ethtool tuning and the IMDS
+                                 fence (used at boot by mm-nic-tune.service).
+  --imds-only                    Only (re)apply the IMDS fence for mm/mm-* accounts. Never touches
+                                 the NIC, so it is safe while trading (used by deploys and --patch).
   --housekeeping-cores <range>   Cores reserved for OS/IRQs/R2 shipper (default: 0).
   --nic <iface>                  Override primary ENA interface name (auto-detected from default route).
 EOF
 }
 
+set_mode() {
+  if [[ "$MODE" != "full" && "$MODE" != "$1" ]]; then
+    echo "[tune_linux] ERROR: --${MODE} and --$1 are mutually exclusive" >&2
+    exit 2
+  fi
+  MODE="$1"
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --nic-only)
-      NIC_ONLY=true
+      set_mode nic-only
+      shift
+      ;;
+    --imds-only)
+      set_mode imds-only
       shift
       ;;
     --housekeeping-cores)
@@ -123,21 +142,41 @@ EOF
     warn "/dev/ptp0 not detected; using AWS Time Sync NTP 169.254.169.123"
   fi
 
+  local changed=false
   if ! cmp -s "${conf}.tmp" "$conf" 2>/dev/null; then
     mv "${conf}.tmp" "$conf"
     chmod 0644 "$conf"
-    if systemctl list-unit-files chrony.service >/dev/null 2>&1; then
-      systemctl enable --now chrony.service
-      systemctl restart chrony.service
-    elif systemctl list-unit-files chronyd.service >/dev/null 2>&1; then
-      systemctl enable --now chronyd.service
-      systemctl restart chronyd.service
-    else
-      warn "chrony/chronyd systemd unit not found; install chrony package"
-    fi
+    changed=true
   else
     rm -f "${conf}.tmp"
+  fi
+
+  # Sync strictly from the PHC and the link-local AWS Time Sync Service (which security groups never
+  # filter). Ubuntu's stock sources poll public ntp.ubuntu.com pools over the internet; comment them
+  # out in place, so a chrony upgrade keeps the edited conffiles (dpkg --force-confold) instead of
+  # restoring a deleted one.
+  local src
+  for src in /etc/chrony/chrony.conf /etc/chrony/sources.d/*.sources; do
+    [[ -f "$src" ]] || continue
+    if grep -qE '^[[:space:]]*(pool|server|peer)[[:space:]]' "$src"; then
+      sed -i -E 's/^([[:space:]]*(pool|server|peer)[[:space:]])/# disabled by tune_linux.sh (AWS Time Sync only): \1/' "$src"
+      log "Disabled public NTP sources in ${src}"
+      changed=true
+    fi
+  done
+
+  if [[ "$changed" != "true" ]]; then
     log "chrony config unchanged"
+    return 0
+  fi
+  if systemctl list-unit-files chrony.service >/dev/null 2>&1; then
+    systemctl enable --now chrony.service
+    systemctl restart chrony.service
+  elif systemctl list-unit-files chronyd.service >/dev/null 2>&1; then
+    systemctl enable --now chronyd.service
+    systemctl restart chronyd.service
+  else
+    warn "chrony/chronyd systemd unit not found; install chrony package"
   fi
 }
 
@@ -180,15 +219,47 @@ net.ipv4.tcp_keepalive_probes = 3
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 
-# Scheduler, VM, and profiling hygiene (reduce background jitter; enable perf/eBPF profiling)
+# Scheduler and VM hygiene (reduce background jitter)
 vm.swappiness = 1
 vm.dirty_background_ratio = 3
 vm.dirty_ratio = 10
 vm.stat_interval = 10
 -kernel.numa_balancing = 0
 -kernel.sched_autogroup_enabled = 0
-kernel.perf_event_paranoid = -1
-kernel.kptr_restrict = 0
+
+# Security hardening. None of these is on a packet or scheduler path: each is read only when its
+# event happens (perf_event_open, a ptrace attach, a core dump, an ICMP redirect, a SYN flood).
+# Root keeps `perf`, `bpftrace` and kernel symbols (CAP_PERFMON / CAP_SYSLOG / CAP_SYS_PTRACE).
+kernel.perf_event_paranoid = 2
+kernel.kptr_restrict = 1
+kernel.dmesg_restrict = 1
+kernel.yama.ptrace_scope = 2
+-kernel.unprivileged_bpf_disabled = 2
+# One-way switch until reboot: no kexec into another kernel (and so no kdump).
+-kernel.kexec_load_disabled = 1
+fs.protected_symlinks = 1
+fs.protected_hardlinks = 1
+fs.protected_fifos = 2
+fs.protected_regular = 2
+fs.suid_dumpable = 0
+kernel.core_pattern = |/bin/false
+net.ipv4.tcp_syncookies = 1
+
+# Not a router: ignore ICMP redirects and source routes, never send redirects. `all`/`default`
+# cover interfaces created after boot-time sysctl; the globs also reach interfaces that already
+# existed then (the ENA NIC), which `all` does not override for these keys.
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.*.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.*.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.*.accept_source_route = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv6.conf.*.accept_redirects = 0
 EOF
 
   if ! cmp -s "${conf}.tmp" "$conf" 2>/dev/null; then
@@ -201,8 +272,10 @@ EOF
   # Ensure BBR kernel module is loaded before sysctl applies tcp_congestion_control=bbr
   modprobe tcp_bbr 2>/dev/null || true
 
-  # Apply with -e so kernel-removed optional knobs (like tcp_low_latency on Linux 6.8) do not abort
-  sysctl -e -p "$conf"
+  # Apply with systemd-sysctl, the same parser that applies this file at every boot: it expands the
+  # per-interface globs (procps `sysctl -p` does not) and skips `-` keys the kernel lacks (like
+  # tcp_low_latency on Linux 6.8).
+  /usr/lib/systemd/systemd-sysctl "$conf"
 }
 
 configure_grub_cpu_isolation() {
@@ -249,7 +322,8 @@ configure_grub_cpu_isolation() {
 
   log "Computed CPU topology (arch=${arch}, nproc=${nproc_count}): housekeeping=${HOUSEKEEPING_CORES}, isolated=${iso_range}"
 
-  mkdir -p /etc/mm
+  # /etc/mm and its *.env files are root-only (host_accounts.sh); keep this one consistent.
+  install -d -m 0700 -o root -g root /etc/mm
   cat > /etc/mm/cpu-layout.env <<EOF
 # Auto-generated by tune_linux.sh
 MM_ARCH=${arch}
@@ -257,7 +331,8 @@ MM_NPROC=${nproc_count}
 MM_HOUSEKEEPING_CORES=${HOUSEKEEPING_CORES}
 MM_ISOLATED_CPUS=${iso_range}
 EOF
-  chmod 0644 /etc/mm/cpu-layout.env
+  chown root:root /etc/mm/cpu-layout.env
+  chmod 0600 /etc/mm/cpu-layout.env
 
   mkdir -p /etc/default/grub.d
   local grub_file="/etc/default/grub.d/99-mm-low-latency.cfg"
@@ -283,7 +358,7 @@ EOF
 }
 
 configure_systemd_and_ulimits() {
-  log "Configuring LimitNOFILE=1048576 and LimitMEMLOCK=infinity for systemd and mm user"
+  log "Configuring LimitNOFILE=1048576 and LimitMEMLOCK=infinity for systemd and the mm-probe user"
   mkdir -p /etc/systemd/system.conf.d
   local sysd_conf="/etc/systemd/system.conf.d/99-mm-limits.conf"
   cat > "${sysd_conf}.tmp" <<'EOF'
@@ -300,15 +375,110 @@ EOF
     rm -f "${sysd_conf}.tmp"
   fi
 
+  # The services take their limits from their units; this covers PAM sessions, i.e. the
+  # `runuser -u mm-probe` that scripts/run_tokyo_probe.sh uses for wide ws-race fan-outs.
   mkdir -p /etc/security/limits.d
   cat > /etc/security/limits.d/99-mm.conf <<'EOF'
 # Managed by tune_linux.sh
-mm soft nofile 1048576
-mm hard nofile 1048576
-mm soft memlock unlimited
-mm hard memlock unlimited
+mm-probe soft nofile 1048576
+mm-probe hard nofile 1048576
+mm-probe soft memlock unlimited
+mm-probe hard memlock unlimited
 EOF
   chmod 0644 /etc/security/limits.d/99-mm.conf
+}
+
+disable_unused_remote_access_services() {
+  # The security group has no ingress and operators use SSM Session Manager, so sshd is only attack
+  # surface; apport writes crash reports (core contents) to /var/crash. Masking also stops a package
+  # upgrade from starting them again. ModemManager has no modem to manage on EC2.
+  log "Disabling and masking ssh and apport; disabling ModemManager"
+  local unit
+  for unit in ssh.socket ssh.service apport.socket apport.service; do
+    systemctl list-unit-files "$unit" >/dev/null 2>&1 || continue
+    systemctl disable --now "$unit" 2>/dev/null || warn "could not disable/stop ${unit}; masking it anyway"
+    systemctl mask "$unit" >/dev/null
+  done
+  if systemctl list-unit-files ModemManager.service >/dev/null 2>&1; then
+    systemctl disable --now ModemManager.service 2>/dev/null || warn "could not disable/stop ModemManager.service"
+  fi
+}
+
+# Fences every service account (mm and mm-*) off the instance metadata service, so a compromised
+# mm process cannot fetch the instance role's credentials. Root, and with it the SSM agent and
+# deploys, keeps access. One `prohibit` rule per account at preference IMDS_RULE_PREF; preferences
+# IMDS_RULE_RANGE belong to this function, and anything else found there is removed.
+#
+# Latency: the kernel consults policy rules only on a route lookup (connect(), unconnected sends).
+# An established TCP socket transmits on its cached route and receives through early demux, so
+# market-data and order sockets never evaluate them. Rules do not survive a reboot:
+# mm-nic-tune.service re-applies them at boot, before the mm services start.
+IMDS_ADDR="169.254.169.254"
+IMDS_RULE_PREF=1000
+IMDS_RULE_RANGE="1000-1099"
+
+configure_imds_isolation() {
+  local user uid line pref rest want have found spec added=0 removed=0
+  local desired=() current=()
+
+  while IFS=: read -r user _ uid _; do
+    [[ "$user" == "mm" || "$user" == mm-* ]] || continue
+    if [[ "$uid" == "0" ]]; then
+      # Fencing uid 0 would cut root and the SSM agent off IMDS (no instance-role credentials).
+      warn "account '${user}' has uid 0; NOT fencing it off IMDS. Fix the account."
+      continue
+    fi
+    desired+=("${IMDS_RULE_PREF}: from all to ${IMDS_ADDR} uidrange ${uid}-${uid} prohibit")
+  done < <(getent passwd)
+
+  while IFS= read -r line; do
+    pref="${line%%:*}"
+    [[ "$pref" =~ ^[0-9]+$ ]] || continue
+    (( pref >= ${IMDS_RULE_RANGE%-*} && pref <= ${IMDS_RULE_RANGE#*-} )) || continue
+    rest="${line#*:}"
+    rest="$(printf '%s' "$rest" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
+    current+=("${pref}: ${rest}")
+  done < <(ip -4 rule show)
+
+  # Add before removing, so an account never goes unfenced while its rule is replaced.
+  for want in ${desired[@]+"${desired[@]}"}; do
+    found=false
+    for have in ${current[@]+"${current[@]}"}; do
+      [[ "$have" == "$want" ]] && { found=true; break; }
+    done
+    [[ "$found" == "true" ]] && continue
+    uid="${want##*uidrange }"; uid="${uid%%-*}"
+    ip rule add pref "$IMDS_RULE_PREF" to "${IMDS_ADDR}/32" uidrange "${uid}-${uid}" prohibit
+    added=$((added + 1))
+  done
+  for have in ${current[@]+"${current[@]}"}; do
+    found=false
+    for want in ${desired[@]+"${desired[@]}"}; do
+      [[ "$have" == "$want" ]] && { found=true; break; }
+    done
+    [[ "$found" == "true" ]] && continue
+    pref="${have%%:*}"
+    read -r -a spec <<<"${have#*: }"
+    ip rule del pref "$pref" "${spec[@]}"
+    warn "removed stale policy rule '${have}' from the IMDS fence range ${IMDS_RULE_RANGE}"
+    removed=$((removed + 1))
+  done
+
+  # systemd-networkd deletes routing policy rules it did not create whenever it (re)starts, e.g.
+  # when a security update restarts it. Keep ours.
+  local networkd_conf=/etc/systemd/networkd.conf.d/99-mm-keep-imds-rules.conf
+  mkdir -p "$(dirname "$networkd_conf")"
+  printf '%s\n' "# Managed by tune_linux.sh: keep the IMDS fence rules (ip rule pref ${IMDS_RULE_RANGE})" \
+    "[Network]" "ManageForeignRoutingPolicyRules=no" > "${networkd_conf}.tmp"
+  if cmp -s "${networkd_conf}.tmp" "$networkd_conf" 2>/dev/null; then
+    rm -f "${networkd_conf}.tmp"
+  else
+    mv "${networkd_conf}.tmp" "$networkd_conf"
+    chmod 0644 "$networkd_conf"
+    log "Wrote ${networkd_conf} (systemd-networkd keeps foreign policy rules from its next start)"
+  fi
+
+  log "IMDS fence: ${#desired[@]} account(s) blocked from ${IMDS_ADDR} (added=${added}, removed=${removed})"
 }
 
 disable_background_jitter_services() {
@@ -410,17 +580,28 @@ configure_nic_irqs_and_coalescing() {
 }
 
 main() {
-  if [[ "$NIC_ONLY" == "true" ]]; then
-    configure_nic_irqs_and_coalescing
-    log "NIC-only tuning complete"
-    exit 0
-  fi
+  case "$MODE" in
+    nic-only)
+      # NIC first: a failure in the IMDS fence then fails this unit loudly without leaving the NIC
+      # untuned. Both finish before the mm services start (they are ordered After= this unit).
+      configure_nic_irqs_and_coalescing
+      configure_imds_isolation
+      log "NIC-only tuning complete"
+      exit 0
+      ;;
+    imds-only)
+      configure_imds_isolation
+      exit 0
+      ;;
+  esac
 
   configure_chrony
   configure_sysctl
   configure_grub_cpu_isolation
   configure_systemd_and_ulimits
   disable_background_jitter_services
+  disable_unused_remote_access_services
+  configure_imds_isolation
   configure_nic_irqs_and_coalescing
 
   if [[ "$GRUB_CHANGED" == "true" ]]; then

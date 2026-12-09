@@ -148,6 +148,47 @@ fn gate_typed_payload_schemas_and_credential_redaction() {
     assert!(is_gate_post_only_reject(Some("ORDER_POST_ONLY_FAILED")));
 }
 
+#[test]
+fn gate_ws_envelopes_never_debug_print_api_key_or_signature() {
+    use mm_execution::gate::{
+        GateWsApiEnvelope, GateWsApiPayload, GateWsSubscribeAuth, GateWsSubscribeEnvelope,
+    };
+
+    let api = GateWsApiEnvelope {
+        time: 1_700_000_000,
+        channel: "futures.order_batch_place",
+        event: "api",
+        payload: GateWsApiPayload {
+            req_id: "submit-7".to_string(),
+            timestamp: "1700000000".to_string(),
+            api_key: "LIVE_API_KEY_abc123",
+            signature: "LIVE_SIGNATURE_def456".to_string(),
+            req_param: None,
+        },
+    };
+    let shown = format!("{api:?} {api:#?}");
+    assert!(!shown.contains("LIVE_API_KEY_abc123"), "{shown}");
+    assert!(!shown.contains("LIVE_SIGNATURE_def456"), "{shown}");
+    // Non-secret fields stay visible so a logged envelope is still useful.
+    assert!(shown.contains("submit-7") && shown.contains("futures.order_batch_place"), "{shown}");
+
+    let sub = GateWsSubscribeEnvelope {
+        time: 1_700_000_000,
+        channel: "futures.usertrades",
+        event: "subscribe",
+        payload: ["999111".to_string(), "!all".to_string()],
+        auth: GateWsSubscribeAuth {
+            method: "api_key",
+            key: "LIVE_API_KEY_abc123",
+            sign: "LIVE_SIGN_ghi789".to_string(),
+        },
+    };
+    let shown = format!("{sub:?} {sub:#?}");
+    assert!(!shown.contains("LIVE_API_KEY_abc123"), "{shown}");
+    assert!(!shown.contains("LIVE_SIGN_ghi789"), "{shown}");
+    assert!(shown.contains("api_key") && shown.contains("999111"), "{shown}");
+}
+
 #[tokio::test]
 async fn gate_rest_reconciliation_signs_headers_and_retries_transient_503() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

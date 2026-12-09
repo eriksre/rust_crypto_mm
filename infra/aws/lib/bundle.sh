@@ -6,12 +6,12 @@
 #   install.sh                     remote/install_bundle.sh, always present
 #   bin/mm                         Linux release binary
 #   lib/signer-<arch>.so           Lighter native signer
-#   scripts/tune_linux.sh, scripts/ship_r2.sh
+#   scripts/tune_linux.sh, scripts/ship_r2.sh, scripts/host_accounts.sh
 #   systemd/mm-*.service
 # The host fetches it with remote/fetch_bundle.sh, checks its SHA-256 and runs install.sh.
 
 # Host scripts installed under /opt/mm/scripts (same set user_data.sh.tftpl writes at first boot).
-MM_HOST_SCRIPTS=(tune_linux.sh ship_r2.sh)
+MM_HOST_SCRIPTS=(tune_linux.sh ship_r2.sh host_accounts.sh)
 
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then

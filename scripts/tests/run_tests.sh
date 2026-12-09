@@ -266,6 +266,8 @@ check "probe: multi-chunk transfer reassembles the artifact byte-for-byte" \
   bash -c "[[ \$(shasum -a 256 < '$artifact') == \$(shasum -a 256 < '$PROBE_FIXTURE') ]] && [[ \$(cat '$FAKE_STATE_DIR/ssm_counter') -ge 3 ]]"
 check "probe: the generated remote script parses and pins the probe with taskset" \
   bash -c "bash -n '$FAKE_STATE_DIR/remote-script.sh' && grep -q 'taskset -c \"\$CPU\"' '$FAKE_STATE_DIR/remote-script.sh' && grep -q '^CPU=2$' '$FAKE_STATE_DIR/remote-script.sh'"
+check "probe: the remote script runs mm as the unprivileged mm-probe account, never the legacy mm" \
+  bash -c "grep -q 'runuser -u mm-probe -- timeout' '$FAKE_STATE_DIR/remote-script.sh' && ! grep -qE 'runuser -u mm |-o mm -g mm ' '$FAKE_STATE_DIR/remote-script.sh'"
 check "probe: extra mm probe args reach the remote script" \
   grep -q '^ARGS=( --venues binance-futures --samples 20 )$' "$FAKE_STATE_DIR/remote-script.sh"
 check "probe: remote script refuses to share a core with a live engine unless allowed" \

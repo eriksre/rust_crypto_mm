@@ -148,3 +148,93 @@ describe("MM_API_TOKEN configuration", () => {
     expect((await call("/api/knowledge", maxLen, maxLen)).status).toBe(200);
   });
 });
+
+describe("MM_INGEST_TOKEN (host producer token)", () => {
+  const OPERATOR = "operator-token-0123456789abcdef";
+  const INGEST = "ingest-token-0123456789abcdef";
+
+  async function call(
+    method: string,
+    path: string,
+    bearer: string,
+    secrets: { MM_API_TOKEN?: string; MM_INGEST_TOKEN?: string } = { MM_API_TOKEN: OPERATOR, MM_INGEST_TOKEN: INGEST },
+    body?: unknown
+  ): Promise<{ status: number; body: Json }> {
+    const res = await worker.fetch(
+      new Request(`https://control-plane.test${path}`, {
+        method,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+      { ...env, MM_API_TOKEN: undefined, MM_INGEST_TOKEN: undefined, ...secrets }
+    );
+    return { status: res.status, body: (await res.json()) as Json };
+  }
+
+  const nowMs = Date.now() - 2000;
+  const telemetryBody = { snapshots: [snapshot("ingest-host", "binance-futures", nowMs, 3)] };
+  const probesBody = {
+    run_id: "ingest-probe-run",
+    kind: "endpoints",
+    probed_at_ms: nowMs,
+    host: "mm-tokyo-1",
+    aws_region: "ap-northeast-1",
+    probes: [{ venue: "binance-futures", endpoint: "fstream.binance.com", ip: "13.112.0.10", tcp_p50_ms: 0.4 }],
+  };
+
+  it("lets the ingest token POST telemetry and probe rows", async () => {
+    const telemetry = await call("POST", "/api/telemetry", INGEST, undefined, telemetryBody);
+    expect(telemetry.status, JSON.stringify(telemetry.body)).toBe(200);
+    const probes = await call("POST", "/api/probes", INGEST, undefined, probesBody);
+    expect(probes.status, JSON.stringify(probes.body)).toBe(200);
+  });
+
+  it("refuses the ingest token on every read and every other write", async () => {
+    const refused: Array<[string, string, unknown?]> = [
+      ["GET", "/api/overview"],
+      ["GET", "/api/knowledge"],
+      ["GET", "/api/probes"],
+      ["GET", "/api/experiments"],
+      ["GET", "/api/experiments/rc-test-1"],
+      ["GET", "/api/telemetry"],
+      ["POST", "/api/knowledge/sync", { entries: [] }],
+      ["POST", "/api/experiments", { experiments: [] }],
+      ["POST", "/api/no-such-route", {}],
+    ];
+    for (const [method, path, body] of refused) {
+      const res = await call(method, path, INGEST, undefined, body);
+      expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBe(403);
+      expect(res.body.error).toBe("forbidden");
+    }
+  });
+
+  it("keeps the operator token working on ingest and operator routes", async () => {
+    expect((await call("POST", "/api/telemetry", OPERATOR, undefined, telemetryBody)).status).toBe(200);
+    expect((await call("GET", "/api/overview", OPERATOR)).status).toBe(200);
+    expect((await call("GET", "/api/probes", OPERATOR)).status).toBe(200);
+    // Without MM_INGEST_TOKEN configured, existing setups behave exactly as before.
+    const operatorOnly = { MM_API_TOKEN: OPERATOR };
+    expect((await call("GET", "/api/knowledge", OPERATOR, operatorOnly)).status).toBe(200);
+    expect((await call("POST", "/api/telemetry", INGEST, operatorOnly, telemetryBody)).status).toBe(401);
+  });
+
+  it("rejects an unknown bearer with 401 on ingest routes", async () => {
+    const res = await call("POST", "/api/telemetry", "wrong-token-0123456789abcdef", undefined, telemetryBody);
+    expect(res.status).toBe(401);
+  });
+
+  it("fails closed when MM_INGEST_TOKEN is set but unusable", async () => {
+    for (const ingest of ["too-short", "z".repeat(513), OPERATOR]) {
+      const secrets = { MM_API_TOKEN: OPERATOR, MM_INGEST_TOKEN: ingest };
+      for (const [method, path, bearer] of [
+        ["GET", "/api/overview", OPERATOR],
+        ["POST", "/api/telemetry", ingest],
+      ] as const) {
+        const res = await call(method, path, bearer, secrets, method === "POST" ? telemetryBody : undefined);
+        expect(res.status, `${ingest.slice(0, 12)} ${method} ${path}`).toBe(503);
+        expect(res.body.error).toBe("auth_not_configured");
+      }
+      expect((await call("GET", "/healthz", OPERATOR, secrets)).body).toEqual({ ok: true, auth_configured: false });
+    }
+  });
+});

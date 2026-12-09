@@ -2,6 +2,7 @@
 # Build `mm` for Linux, ship a SHA-256 verified bundle through Cloudflare R2 (or S3), and install it
 # over AWS SSM on one or many EC2 hosts across AZs and regions. Zero SSH, zero inbound ports.
 # Hosts are updated one at a time and the rollout stops at the first host that fails.
+# `--patch` uses the same targeting and rollout to install OS security updates instead.
 # Runs on macOS bash 3.2 (no associative arrays, guarded empty-array expansion).
 
 set -euo pipefail
@@ -27,6 +28,7 @@ SKIP_BUILD=false
 SYNC_SCRIPTS=false
 SCRIPTS_ONLY=false
 RETUNE=false
+PATCH=false
 RESTART_SERVICES=""
 TRANSPORT="r2"
 R2_BUCKET="${R2_BUCKET:-mm-ticks}"
@@ -39,6 +41,7 @@ S3_PREFIX="releases"
 S3_REGION=""
 DRY_RUN=false
 SSM_EXEC_TIMEOUT_SEC=600
+SSM_PATCH_TIMEOUT_SEC=1800
 
 RE_BUCKET='^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
 RE_PREFIX='^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$'  # no "." or ".." segments
@@ -68,14 +71,23 @@ Where to look:
 
 What to ship:
   (default)                   The mm binary (+ Lighter signer .so)
-  --sync-scripts              Also tune_linux.sh, ship_r2.sh and systemd/mm-*.service; systemd is
-                              reloaded when a unit changed
+  --sync-scripts              Also tune_linux.sh, ship_r2.sh, host_accounts.sh and
+                              systemd/mm-*.service. host_accounts.sh and the IMDS fence run before
+                              the units are installed; systemd is reloaded when a unit changed.
+                              A unit that moves a running service to a new account needs that
+                              service in --restart.
   --scripts-only              Only the scripts and units; nothing is built
   --retune                    Re-run /opt/mm/scripts/tune_linux.sh with the host's own core layout
                               after installing. Briefly resets ENA NIC queues; reports hosts that
                               need a reboot for new kernel boot arguments.
   --restart <svc,...|none>    Services to restart and health-check (default: mm-recorder, or none
                               with --scripts-only)
+
+Maintenance (instead of shipping anything):
+  --patch                     Install pending Ubuntu security updates (unattended-upgrade) on
+                              housekeeping core 0 at nice 19 / idle I/O, one host at a time. Run it
+                              in a quiet window. Never restarts services or reboots: prints the
+                              services needrestart lists and the hosts that need a reboot.
 
 Build:
   --arch <auto|x86_64|arm64>  auto (default) builds every architecture the targets need. An explicit
@@ -138,6 +150,8 @@ while [[ $# -gt 0 ]]; do
       SCRIPTS_ONLY=true; SYNC_SCRIPTS=true; shift ;;
     --retune)
       RETUNE=true; shift ;;
+    --patch)
+      PATCH=true; shift ;;
     --restart)
       need_value "$1" "${2:-}"; RESTART_SERVICES="$2"; shift 2 ;;
     --transport)
@@ -203,6 +217,14 @@ if [[ "$SCRIPTS_ONLY" == "true" && "$SKIP_BUILD" == "true" ]]; then
   usage_error "--skip-build has no meaning with --scripts-only (nothing is built)"
 fi
 
+if [[ "$PATCH" == "true" ]]; then
+  if [[ "$SYNC_SCRIPTS" == "true" || "$RETUNE" == "true" || "$SKIP_BUILD" == "true" || -n "$RESTART_SERVICES" || "$ARCH_REQUEST" != "auto" ]]; then
+    usage_error "--patch ships nothing and restarts nothing; it cannot be combined with --sync-scripts, --scripts-only, --retune, --skip-build, --arch or --restart"
+  fi
+  RESTART_SERVICES="none"
+  PATCH_BODY="$(cat "${MM_AWS_DIR}/remote/patch_host.sh")" || die "cannot read ${MM_AWS_DIR}/remote/patch_host.sh"
+fi
+
 if [[ -z "$RESTART_SERVICES" ]]; then
   if [[ "$SCRIPTS_ONLY" == "true" ]]; then RESTART_SERVICES="none"; else RESTART_SERVICES="mm-recorder"; fi
 fi
@@ -247,7 +269,8 @@ while IFS= read -r region; do
   REGIONS+=("$region")
 done <<<"$REGIONS_SORTED"
 
-require_cmds aws jq tar git
+require_cmds aws jq
+[[ "$PATCH" == "true" ]] || require_cmds tar git
 
 # ------------------------------------------------------------------------------
 # Resolve targets: (region, instance, architecture) for every host to update
@@ -334,13 +357,16 @@ done
 # ------------------------------------------------------------------------------
 # Plan
 # ------------------------------------------------------------------------------
-GIT_LABEL="$(git -C "$REPO_ROOT" rev-parse --short=10 HEAD)" || die "cannot read git HEAD in ${REPO_ROOT}"
-if [[ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no)" ]]; then
-  GIT_LABEL="${GIT_LABEL}-dirty"
+# --patch ships nothing from this checkout, so it neither needs nor labels a git revision.
+if [[ "$PATCH" != "true" ]]; then
+  GIT_LABEL="$(git -C "$REPO_ROOT" rev-parse --short=10 HEAD)" || die "cannot read git HEAD in ${REPO_ROOT}"
+  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no)" ]]; then
+    GIT_LABEL="${GIT_LABEL}-dirty"
+  fi
 fi
 
 NEEDED_ARCHES=()
-if [[ "$SCRIPTS_ONLY" != "true" ]]; then
+if [[ "$SCRIPTS_ONLY" != "true" && "$PATCH" != "true" ]]; then
   for arch in x86_64 arm64; do
     for ((i = 0; i < TARGET_COUNT; i++)); do
       if [[ "${T_ARCH[i]}" == "$arch" ]]; then
@@ -351,7 +377,9 @@ if [[ "$SCRIPTS_ONLY" != "true" ]]; then
   done
 fi
 
-if [[ "$SCRIPTS_ONLY" == "true" ]]; then
+if [[ "$PATCH" == "true" ]]; then
+  PAYLOAD="security-patch"
+elif [[ "$SCRIPTS_ONLY" == "true" ]]; then
   PAYLOAD="scripts+units"
 elif [[ "$SYNC_SCRIPTS" == "true" ]]; then
   PAYLOAD="binary(${NEEDED_ARCHES[*]})+scripts+units"
@@ -359,7 +387,11 @@ else
   PAYLOAD="binary(${NEEDED_ARCHES[*]})"
 fi
 
-log "Deploy plan: git=${GIT_LABEL} payload=${PAYLOAD} retune=${RETUNE} restart=${RESTART_SERVICES} transport=${TRANSPORT}"
+if [[ "$PATCH" == "true" ]]; then
+  log "Patch plan: payload=${PAYLOAD} (security updates only; no restarts, no reboot)"
+else
+  log "Deploy plan: git=${GIT_LABEL} payload=${PAYLOAD} retune=${RETUNE} restart=${RESTART_SERVICES} transport=${TRANSPORT}"
+fi
 printf '  %-3s %-15s %-30s %-20s %-7s %-20s %s\n' "#" "REGION" "AZ (AZ ID)" "INSTANCE" "ARCH" "HOST PROFILE" "NAME" >&2
 for ((i = 0; i < TARGET_COUNT; i++)); do
   printf '  %-3s %-15s %-30s %-20s %-7s %-20s %s\n' "$((i + 1))" "${T_REGION[i]}" "${T_AZ[i]} (${T_AZID[i]})" \
@@ -372,9 +404,11 @@ if [[ "$DRY_RUN" == "true" ]]; then
 fi
 
 # ------------------------------------------------------------------------------
-# Transport preflight, build, bundle, upload
+# Transport preflight, build, bundle, upload (none of it for --patch)
 # ------------------------------------------------------------------------------
-if [[ "$TRANSPORT" == "r2" ]]; then
+if [[ "$PATCH" == "true" ]]; then
+  log "Patch mode: nothing is built or uploaded"
+elif [[ "$TRANSPORT" == "r2" ]]; then
   [[ -n "$R2_ENDPOINT_URL" && -n "$R2_ACCESS_KEY_ID" && -n "$R2_SECRET_ACCESS_KEY" ]] \
     || die "R2_ENDPOINT_URL, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set for --transport r2"
 else
@@ -419,7 +453,9 @@ fi
 
 # One bundle per architecture (or a single arch-independent bundle for --scripts-only).
 B_ARCH=() B_KEY=() B_SHA=()
-if [[ "$SCRIPTS_ONLY" == "true" ]]; then
+if [[ "$PATCH" == "true" ]]; then
+  :
+elif [[ "$SCRIPTS_ONLY" == "true" ]]; then
   name="mm-scripts-${STAMP}-${GIT_LABEL}.tar.gz"
   path="$(make_bundle "$STAGE_DIR" "$name" "" "" true)"
   sha="$(sha256_file "$path")"
@@ -450,21 +486,27 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# Rolling install, one host at a time
+# Rolling install (or patch), one host at a time
 # ------------------------------------------------------------------------------
 DONE_IDS=()
 REBOOT_IDS=()
 FAILED_INDEX=-1
 
 for ((i = 0; i < TARGET_COUNT; i++)); do
-  # Bundle for this host: the arch-independent one, or the one built for its architecture.
-  for ((b = 0; b < ${#B_ARCH[@]}; b++)); do
-    [[ "${B_ARCH[b]}" == "any" || "${B_ARCH[b]}" == "${T_ARCH[i]}" ]] && break
-  done
-
-  body="$(render_fetch_script "$TRANSPORT" "$BUCKET" "${B_KEY[b]}" "${B_SHA[b]}" "$S3_REGION" "$RESTART_SERVICES" "$RETUNE")"
-  log "[$((i + 1))/${TARGET_COUNT}] Installing ${B_KEY[b]} on ${T_ID[i]} (${T_NAME[i]}, ${T_AZ[i]}/${T_AZID[i]})"
-  if output="$(ssm_run "${T_REGION[i]}" "${T_ID[i]}" "rust_crypto_mm deploy ${GIT_LABEL} ${B_ARCH[b]}" "$SSM_EXEC_TIMEOUT_SEC" "$body")"; then
+  if [[ "$PATCH" == "true" ]]; then
+    body="$PATCH_BODY" comment="rust_crypto_mm security patch" exec_timeout="$SSM_PATCH_TIMEOUT_SEC"
+    log "[$((i + 1))/${TARGET_COUNT}] Patching ${T_ID[i]} (${T_NAME[i]}, ${T_AZ[i]}/${T_AZID[i]})"
+  else
+    # Bundle for this host: the arch-independent one, or the one built for its architecture.
+    for ((b = 0; b < ${#B_ARCH[@]}; b++)); do
+      [[ "${B_ARCH[b]}" == "any" || "${B_ARCH[b]}" == "${T_ARCH[i]}" ]] && break
+    done
+    body="$(render_fetch_script "$TRANSPORT" "$BUCKET" "${B_KEY[b]}" "${B_SHA[b]}" "$S3_REGION" "$RESTART_SERVICES" "$RETUNE")"
+    comment="rust_crypto_mm deploy ${GIT_LABEL} ${B_ARCH[b]}" exec_timeout="$SSM_EXEC_TIMEOUT_SEC"
+    log "[$((i + 1))/${TARGET_COUNT}] Installing ${B_KEY[b]} on ${T_ID[i]} (${T_NAME[i]}, ${T_AZ[i]}/${T_AZID[i]})"
+  fi
+  if output="$(ssm_run "${T_REGION[i]}" "${T_ID[i]}" "$comment" "$exec_timeout" "$body")" \
+     && [[ "$PATCH" != "true" || "$output" == *"MM_PATCH_DONE"* ]]; then
     printf '%s\n' "$output"
     DONE_IDS+=("${T_ID[i]}")
     if [[ "$output" == *"MM_REBOOT_REQUIRED=1"* ]]; then
@@ -472,6 +514,8 @@ for ((i = 0; i < TARGET_COUNT; i++)); do
     fi
   else
     printf '%s\n' "$output"
+    [[ "$PATCH" != "true" || "$output" == *"MM_PATCH_DONE"* ]] \
+      || warn "${T_ID[i]} did not report MM_PATCH_DONE; treating the patch as failed"
     FAILED_INDEX=$i
     break
   fi
@@ -479,13 +523,22 @@ done
 
 log "Rollout: ${#DONE_IDS[@]}/${TARGET_COUNT} host(s) updated"
 if [[ ${#REBOOT_IDS[@]} -gt 0 ]]; then
-  warn "reboot required to activate new kernel boot arguments on: ${REBOOT_IDS[*]}"
+  if [[ "$PATCH" == "true" ]]; then
+    warn "reboot required to finish the security updates (kernel/libc) on: ${REBOOT_IDS[*]}"
+  else
+    warn "reboot required to activate new kernel boot arguments on: ${REBOOT_IDS[*]}"
+  fi
 fi
 if [[ "$FAILED_INDEX" -ge 0 ]]; then
   not_attempted=()
   for ((i = FAILED_INDEX + 1; i < TARGET_COUNT; i++)); do
     not_attempted+=("${T_ID[i]}")
   done
-  die "install failed on ${T_ID[FAILED_INDEX]} (${T_REGION[FAILED_INDEX]}); stopped the rollout. Not attempted: ${not_attempted[*]:-none}"
+  if [[ "$PATCH" == "true" ]]; then step="patch"; else step="install"; fi
+  die "${step} failed on ${T_ID[FAILED_INDEX]} (${T_REGION[FAILED_INDEX]}); stopped the rollout. Not attempted: ${not_attempted[*]:-none}"
 fi
-log "Deployment succeeded"
+if [[ "$PATCH" == "true" ]]; then
+  log "Patching succeeded (services were not restarted; see MM_NEEDRESTART lines above)"
+else
+  log "Deployment succeeded"
+fi

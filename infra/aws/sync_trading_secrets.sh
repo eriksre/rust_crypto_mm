@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Push trading credentials from the operator's macOS Keychain to a host's Secrets Manager secret,
 # then (over SSM) have the host fetch it with its own instance role and render
-# /etc/mm/trading.env (0640 root:mm), and check the keys from the host's IP.
+# /etc/mm/trading.env (0600 root:root), and check the keys from the host's IP.
 #
 # Secret values never travel in argv, SSM command text, Terraform state or logs:
 #   Keychain --(0600 temp file, file://)--> Secrets Manager --(instance role)--> /etc/mm/trading.env

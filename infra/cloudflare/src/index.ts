@@ -6,7 +6,10 @@
  * latency-sensitive EC2 trading host.
  *
  * Security invariants:
- * - Fail-closed authentication: all /api/* routes return 503 unless MM_API_TOKEN is 16..512 chars.
+ * - Fail-closed authentication: all /api/* routes return 503 unless MM_API_TOKEN is 16..512 chars
+ *   (and MM_INGEST_TOKEN, when set, is 16..512 chars and differs from MM_API_TOKEN).
+ * - Two bearer scopes: MM_API_TOKEN reaches every route; the optional MM_INGEST_TOKEN (for trading
+ *   hosts) reaches only INGEST_ROUTES and gets 403 everywhere else.
  * - Constant-time bearer token check via SHA-256 + crypto.subtle.timingSafeEqual.
  * - Strict body size, array length, string length, and numeric bounds validation at every boundary.
  * - Parameterized D1 queries only; HTML dashboard renders all untrusted strings via textContent.
@@ -17,8 +20,14 @@ import { packStatementGroups } from "./d1_batch";
 export interface Env {
   DB: D1Database;
   TICKS_BUCKET: R2Bucket;
+  /** Operator token: every /api route. Required; without it the API fails closed. */
   MM_API_TOKEN?: string;
+  /** Optional host-producer token: only INGEST_ROUTES. A host holding it cannot read anything. */
+  MM_INGEST_TOKEN?: string;
 }
+
+/** The only `METHOD /path` pairs MM_INGEST_TOKEN may call: what a trading host publishes. */
+const INGEST_ROUTES: ReadonlySet<string> = new Set(["POST /api/telemetry", "POST /api/probes"]);
 
 type KnowledgeStatus = "MEASURED" | "ASSUMPTION" | "HYPOTHESIS" | "REFUTED";
 type MarkoutSide = "BUY" | "SELL" | "BOTH";
@@ -195,24 +204,48 @@ async function sha256Bytes(value: string): Promise<Uint8Array> {
   return new Uint8Array(digest);
 }
 
-/** The trimmed MM_API_TOKEN secret, or null when it is missing or outside 16..512 characters. */
-function configuredToken(env: Env): string | null {
-  const token = env.MM_API_TOKEN?.trim() ?? "";
+/** A trimmed secret, or null when it is outside 16..512 characters (clients may send at most 512). */
+function usableSecret(value: string | undefined): string | null {
+  const token = value?.trim() ?? "";
   return token.length >= LIMITS.MIN_TOKEN_LEN && token.length <= LIMITS.MAX_TOKEN_LEN ? token : null;
 }
 
+type AuthConfig =
+  | { ok: true; operator: string; ingest: string | null }
+  | { ok: false; secret: "MM_API_TOKEN" | "MM_INGEST_TOKEN"; reason: string };
+
+/** Reads both bearer secrets. Anything set but unusable is a misconfiguration, never ignored. */
+function authConfig(env: Env): AuthConfig {
+  const bounds = `${LIMITS.MIN_TOKEN_LEN}..${LIMITS.MAX_TOKEN_LEN} chars`;
+  const operator = usableSecret(env.MM_API_TOKEN);
+  if (operator === null) {
+    return { ok: false, secret: "MM_API_TOKEN", reason: `MM_API_TOKEN is missing or not ${bounds}` };
+  }
+  if ((env.MM_INGEST_TOKEN?.trim() ?? "") === "") {
+    return { ok: true, operator, ingest: null };
+  }
+  const ingest = usableSecret(env.MM_INGEST_TOKEN);
+  if (ingest === null) {
+    return { ok: false, secret: "MM_INGEST_TOKEN", reason: `MM_INGEST_TOKEN is set but not ${bounds}` };
+  }
+  if (ingest === operator) {
+    // Equal tokens would give every trading host operator access, defeating the ingest scope.
+    return { ok: false, secret: "MM_INGEST_TOKEN", reason: "MM_INGEST_TOKEN must differ from MM_API_TOKEN" };
+  }
+  return { ok: true, operator, ingest };
+}
+
 /**
- * Constant-time bearer token authentication.
- * Fails closed with 503 if MM_API_TOKEN is missing or outside 16..512 characters.
+ * Constant-time bearer token authentication for `route` ("METHOD /path").
+ * 503 when the secrets are misconfigured, 401 for an unknown token, 403 when MM_INGEST_TOKEN is
+ * used outside INGEST_ROUTES.
  */
-async function authenticateRequest(request: Request, env: Env): Promise<Response | null> {
-  const expectedToken = configuredToken(env);
-  if (expectedToken === null) {
-    console.error(
-      `auth_not_configured: MM_API_TOKEN secret is missing or not ${LIMITS.MIN_TOKEN_LEN}..${LIMITS.MAX_TOKEN_LEN} chars`
-    );
+async function authenticateRequest(request: Request, env: Env, route: string): Promise<Response | null> {
+  const config = authConfig(env);
+  if (!config.ok) {
+    console.error(`auth_not_configured: ${config.reason}`);
     return jsonResponse(
-      { error: "auth_not_configured", message: "Worker secret MM_API_TOKEN is not configured" },
+      { error: "auth_not_configured", message: `Worker secret ${config.secret} is not configured correctly` },
       503
     );
   }
@@ -228,9 +261,10 @@ async function authenticateRequest(request: Request, env: Env): Promise<Response
     return jsonResponse({ error: "unauthorized", message: "Invalid Bearer token" }, 401);
   }
 
-  // Hashing both inputs produces fixed 32-byte buffers so timingSafeEqual never leaks token length.
-  const [expectedHash, suppliedHash] = await Promise.all([
-    sha256Bytes(expectedToken),
+  // Hashing every input produces fixed 32-byte buffers so timingSafeEqual never leaks token length.
+  const [operatorHash, ingestHash, suppliedHash] = await Promise.all([
+    sha256Bytes(config.operator),
+    config.ingest === null ? Promise.resolve(null) : sha256Bytes(config.ingest),
     sha256Bytes(suppliedToken),
   ]);
 
@@ -238,11 +272,19 @@ async function authenticateRequest(request: Request, env: Env): Promise<Response
     timingSafeEqual(a: ArrayBufferView | ArrayBuffer, b: ArrayBufferView | ArrayBuffer): boolean;
   };
 
-  if (!subtle.timingSafeEqual(expectedHash, suppliedHash)) {
-    return jsonResponse({ error: "unauthorized", message: "Invalid Bearer token" }, 401);
+  if (subtle.timingSafeEqual(operatorHash, suppliedHash)) {
+    return null;
   }
-
-  return null;
+  if (ingestHash !== null && subtle.timingSafeEqual(ingestHash, suppliedHash)) {
+    if (INGEST_ROUTES.has(route)) {
+      return null;
+    }
+    return jsonResponse(
+      { error: "forbidden", message: "This token may only POST /api/telemetry and /api/probes" },
+      403
+    );
+  }
+  return jsonResponse({ error: "unauthorized", message: "Invalid Bearer token" }, 401);
 }
 
 async function readBoundedJson(request: Request, maxBytes: number): Promise<unknown> {
@@ -2715,7 +2757,7 @@ export default {
     try {
       // Public lightweight liveness endpoint (leaks zero operational data)
       if (method === "GET" && pathname === "/healthz") {
-        return jsonResponse({ ok: true, auth_configured: configuredToken(env) !== null }, 200);
+        return jsonResponse({ ok: true, auth_configured: authConfig(env).ok }, 200);
       }
 
       // Operator dashboard shell (contains zero telemetry; API calls require valid Bearer token)
@@ -2725,7 +2767,7 @@ export default {
 
       // All /api/* endpoints fail closed unless authenticated with constant-time Bearer token
       if (pathname.startsWith("/api/")) {
-        const authFailure = await authenticateRequest(request, env);
+        const authFailure = await authenticateRequest(request, env, `${method} ${pathname}`);
         if (authFailure !== null) {
           return authFailure;
         }

@@ -10,10 +10,13 @@ Architecture and pricing tradeoffs are documented in [`docs/aws_linux_topology.m
 - **One host = one profile = one Terraform workspace.** `profiles/<name>.tfvars` is the whole definition of a host; `provision_host.sh` runs it in a workspace of the same name, so every host has isolated state. A `host_profile` precondition refuses to apply a profile in any other workspace (that would move or replace another host).
 - **Instance sizing:** `c7a.xlarge` (4 physical 3.7 GHz AMD Genoa cores, no SMT) is the default. Graviton (`c7g`/`c8g`, no SMT) where scale or region availability calls for it. Burstable (`t*`) and flex (`*-flex`) types are rejected by variable validation.
 - **Automatic architecture AMI lookup:** Canonical Ubuntu 24.04 LTS `gp3` AMI for `x86_64` or `arm64`, picked from the instance family.
-- **Zero-SSH:** the security group has no inbound rules and no key pair. Shells and deploys go through **AWS Systems Manager** with IMDSv2 enforced.
+- **Zero-SSH:** the security group has no inbound rules and no key pair, and `tune_linux.sh` disables and masks `ssh.socket`/`ssh.service`. Shells and deploys go through **AWS Systems Manager** with IMDSv2 enforced (hop limit 1, instance tags not exposed in IMDS).
+- **Narrow egress:** HTTPS/WSS (443) and any `extra_egress_tcp_ports` to anywhere, HTTP (80) for Ubuntu apt mirrors, ICMP for diagnostics, and DNS (53) only to the VPC resolver (`<VPC CIDR base>+2`). There is no NTP rule: chrony syncs only from `/dev/ptp0` and the link-local AWS Time Sync Service `169.254.169.123`, and its stock internet pools are commented out. (Security groups never filter the VPC resolver, Time Sync or IMDS; the DNS rules exist to close every other port-53 destination.)
+- **One account per service, zero hot-path cost:** see [Host accounts & sandboxing](#host-accounts--sandboxing). Every setting is applied once when a service starts or is read only when its event happens; the engine and recorder carry no seccomp or per-packet BPF filters.
 - **Dedicated encrypted tick volume, no TTL:** separate `gp3` volume at `/var/lib/mm` for `.mmtick.zst` segments before R2 shipping. Nothing is deleted on a timer, and `provision_host.sh --action destroy` refuses while unshipped segments remain.
 - **Core isolation & NIC tuning (`tune_linux.sh`):** chrony on AWS Time Sync + `/dev/ptp0`, persistent low-latency sysctls, `isolcpus`/`nohz_full`/`rcu_nocbs` computed from `nproc`, `irqbalance` off, ENA IRQs pinned to housekeeping core 0, ring resize then coalescing off on every boot (`mm-nic-tune.service`).
-- **Linux settings are code, applied the same way everywhere.** New hosts get `tune_linux.sh` and the systemd units through `user_data` at first boot. Running hosts get the same files through `deploy_binary.sh --sync-scripts --retune`. Terraform ignores later `user_data` changes on purpose: changing it would make the AWS provider stop/start a live host, and cloud-init would not re-run it anyway.
+- **Kernel hardening that never touches a packet or the scheduler:** `perf_event_paranoid=2`, `kptr_restrict=1`, `dmesg_restrict=1`, `yama.ptrace_scope=2`, `unprivileged_bpf_disabled=2`, `kexec_load_disabled=1` (no kdump), protected symlinks/hardlinks/FIFOs/regular files, no core dumps (`suid_dumpable=0`, `core_pattern=|/bin/false`, apport masked), no ICMP redirects or source routes, SYN cookies. Root keeps `perf`, `bpftrace`, `strace -p` and kernel symbols.
+- **Linux settings are code, applied the same way everywhere.** New hosts get `host_accounts.sh`, `tune_linux.sh` and the systemd units through `user_data` at first boot (embedded as plain text so the gzipped `user_data` fits EC2's 16 KB cap; `terraform plan` fails loudly if it ever does not). Running hosts get the same files through `deploy_binary.sh --sync-scripts --retune`. Terraform ignores later `user_data` changes on purpose: changing it would make the AWS provider stop/start a live host, and cloud-init would not re-run it anyway.
 
 ## Host Profiles (`profiles/`)
 
@@ -59,7 +62,7 @@ First boot runs cloud-init (packages, tuning, one automatic reboot for `isolcpus
 
 ```bash
 ./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile> --action apply
-# over SSM on the new host: fill in /etc/mm/r2-shipper.env (0640 root:mm)
+# over SSM on the new host: fill in /etc/mm/r2-shipper.env (0600 root:root; see "Entering secrets")
 ./deploy_binary.sh --host-profile tokyo-1c-c7a --profile <aws-profile> --sync-scripts
 ./provision_host.sh --host tokyo-1a-c7a --profile <aws-profile> --action destroy
 ```
@@ -112,14 +115,19 @@ export R2_SECRET_ACCESS_KEY="<r2-secret-key>"
 # Push a Linux tuning change (edit tune_linux.sh / systemd/*.service first) to the whole fleet
 ./infra/aws/deploy_binary.sh --all-tagged --profile <aws-profile> --scripts-only --retune
 
+# Install Ubuntu security updates (quiet window; see "Security Patching")
+./infra/aws/deploy_binary.sh --all-tagged --profile <aws-profile> --patch
+
 # Explicit instances, other tags, other services
 ./infra/aws/deploy_binary.sh --instance-ids i-aaa,i-bbb --profile <aws-profile> --restart mm-recorder,mm-engine
 ./infra/aws/deploy_binary.sh --tag-filter Environment=prod --profile <aws-profile>
 ```
 
 On each host the installer:
+- refuses, before changing anything, a bundle whose units move a **running** service to another account unless `--restart` names that service (its old process would lose access to its directories the moment they are re-owned);
 - runs the new `mm --version` **before** touching `/opt/mm/bin/mm` (wrong architecture or missing libraries leave the live binary in place);
-- swaps every file in with an atomic rename and keeps the previous binary at `/opt/mm/bin/mm.prev`;
+- swaps every file in with an atomic rename (`root:root`) and keeps the previous binary at `/opt/mm/bin/mm.prev`;
+- for bundles carrying host scripts, runs `host_accounts.sh` and `tune_linux.sh --imds-only` before installing units that name those accounts;
 - runs `systemctl daemon-reload` only when a unit changed;
 - with `--retune`, re-runs `tune_linux.sh` with the host's own `/etc/mm/cpu-layout.env` and reports hosts that need a reboot for new kernel boot arguments. Re-running it resizes ENA rings, which briefly resets NIC queues, so retune trading hosts in a quiet window;
 - restarts the `--restart` services and fails if one is not still running with the same PID 4 seconds later (the error prints the rollback command).
@@ -132,6 +140,52 @@ The Docker path needs only Docker. It builds on the Docker daemon's own architec
 
 **Transport:** R2 is the default. The laptop uploads with the `R2_*` variables above; hosts download with the credentials already in their `/etc/mm/r2-shipper.env`, so no secret travels in SSM parameters or CloudTrail. `--transport s3 --s3-bucket <bucket>` uses an S3 bucket instead; hosts read it with their instance role, so add the bucket ARN to `allowed_s3_bucket_arns` in the profile.
 
+## Host Accounts & Sandboxing
+
+`host_accounts.sh` creates one nologin system account per service and sets who may touch what. It is idempotent and only changes entries that differ. It runs at first boot and on every deploy that carries host scripts.
+
+| Account | Writes | Reads | Runs |
+|---|---|---|---|
+| `mm-recorder` (+ group `mm-rec`) | `/var/lib/mm/recordings/**` | — | `mm-recorder.service` (`UMask=0007`) |
+| `mm-shipper` (+ group `mm-rec`) | moves segments `finalized/` → `shipped/` | segments | `mm-r2-shipper.service` (`UMask=0007`) |
+| `mm-engine` | `/var/lib/mm/state`, `/var/lib/mm/logs` (`0700`) | — | `mm-engine.service` (`UMask=0077`) |
+| `mm-probe` | `/var/lib/mm/probes` (`0750`) | — | `scripts/run_tokyo_probe.sh` (`runuser -u mm-probe`) |
+| `mm` (pre-split hosts only) | nothing | nothing | nothing; left in place, still fenced off IMDS |
+
+- **Secrets are root-only:** `/etc/mm` is `0700 root:root` and every `/etc/mm/*.env` (including `trading.env`) is `0600 root:root`. systemd reads `EnvironmentFile=` as root before dropping to the service account, so no account can read another service's secrets, or its own from disk.
+- **Recordings** are `2770 root:mm-rec` (setgid): new segments stay in group `mm-rec`, and the units' `UMask=0007` keeps them group-readable so the shipper can read and move them. Nothing under `/var/lib/mm` is world-readable.
+- **Binaries and scripts** under `/opt/mm` are `root:root`, writable only by root.
+- **IMDS fence:** `tune_linux.sh` adds one `ip rule … to 169.254.169.254 uidrange <uid> prohibit` (pref 1000; prefs 1000–1099 are reserved for it) for every `mm`/`mm-*` account, so a compromised service cannot fetch the instance role's credentials; root (the SSM agent, deploys, `render_trading_env.sh`) keeps access. The kernel consults policy rules only on a route lookup. Established TCP sockets transmit on their cached route and receive through early demux, so market-data and order sockets never evaluate them. Rules are re-applied at every boot by `mm-nic-tune.service`, after each deploy that carries scripts, and after `--patch`; a networkd drop-in (`ManageForeignRoutingPolicyRules=no`) stops `systemd-networkd` from deleting them when it restarts.
+- **Unit sandboxing:** `mm-engine` and `mm-recorder` add only settings systemd applies once at start: `ProtectSystem=strict`, `ReadWritePaths=` limited to their own directories, `InaccessiblePaths=` for everyone else's, `ProtectProc=invisible`, `ProcSubset=pid`, `ProtectKernelTunables`, `ProtectControlGroups`, empty `CapabilityBoundingSet=`/`AmbientCapabilities=`, `RemoveIPC`, `LimitCORE=0`. They deliberately carry **no** `SystemCallFilter=`/`RestrictAddressFamilies=` (a seccomp program on every syscall), `IPAddressDeny=` (a BPF program on every packet) or `MemoryDenyWriteExecute=` (the Go runtime in the Lighter signer needs W+X mappings). `mm-r2-shipper` (core 0, polls every 15 s) also takes the seccomp-backed `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `ProtectClock`, `ProtectKernelModules`, `ProtectKernelLogs` and `PrivateDevices`. `tests/test_remote_install.sh` fails if a per-syscall or per-packet filter appears in the engine or recorder unit.
+
+### Migrating a running pre-split host
+
+Hosts bootstrapped before the per-service accounts run every service as `mm`. The first `--sync-scripts` deploy migrates them: it creates the accounts, re-owns `/etc/mm`, `/opt/mm` and `/var/lib/mm`, installs the IMDS fence and the new units. Because re-owning cuts the old `mm` processes off their directories, the installer refuses unless every **active** service whose account changes is in `--restart`. Do it in a quiet window:
+
+```bash
+./infra/aws/deploy_binary.sh --instance-id <id> --profile <aws-profile> --sync-scripts --retune \
+  --restart mm-recorder,mm-r2-shipper,mm-engine      # list exactly the services active on that host
+```
+
+`--retune` applies the new sysctls, chrony sources and ssh/apport masking. It also re-runs the ENA ring resize, which briefly resets the NIC queues. No reboot is needed (GRUB arguments are unchanged).
+
+## Security Patching (`deploy_binary.sh --patch`)
+
+Background apt timers stay disabled on trading hosts (`tune_linux.sh`), so security updates are installed on demand, in a quiet window you pick:
+
+```bash
+./infra/aws/deploy_binary.sh --host-profile tokyo-1a-c7a --profile <aws-profile> --patch
+./infra/aws/deploy_binary.sh --all-tagged --profile <aws-profile> --patch           # one host at a time
+```
+
+It uses the same targeting, SSM checks and one-host-at-a-time rollout as a deploy, and builds and uploads nothing. On each host, `remote/patch_host.sh`:
+- runs `apt-get update` and `unattended-upgrade` (Ubuntu's stock origins: the security pockets only; local conffiles kept; never reboots) pinned to housekeeping core 0 at `nice 19` and the idle I/O class, so the isolated trading cores are never used;
+- sets `NEEDRESTART_MODE=l`, so needrestart only **lists** services that use upgraded libraries (`MM_NEEDRESTART` lines) and nothing is restarted;
+- re-applies the IMDS fence, re-disables any apt timer an upgrade re-enabled, and removes stale `/var/crash` reports (each named first);
+- keeps the full apt output in `/var/log/mm-patch/<timestamp>.log` (SSM returns only the first 24,000 characters of stdout) and prints `MM_REBOOT_REQUIRED=1` when `/var/run/reboot-required` exists. `deploy_binary.sh` lists those hosts. A host that does not print `MM_PATCH_DONE` stops the rollout.
+
+Restart the listed services (or reboot) yourself, in the same window.
+
 ## Post-Boot Verification (over SSM)
 
 ```bash
@@ -141,22 +195,47 @@ TMPDIR=/tmp aws ssm start-session --profile <aws-profile> --region ap-northeast-
 
 ```bash
 chronyc tracking                                   # sub-microsecond PHC lock
+chronyc sources                                    # only PHC0 and 169.254.169.123, no ntp.ubuntu.com
 cat /sys/devices/system/cpu/isolated /sys/devices/system/cpu/nohz_full /etc/mm/cpu-layout.env
 NIC=$(ip -o -4 route show to default | awk '{print $5; exit}')
 grep "$NIC" /proc/interrupts; ethtool -c "$NIC"; ethtool -g "$NIC"
 sysctl net.core.busy_poll net.core.busy_read net.ipv4.tcp_slow_start_after_idle
+sysctl kernel.perf_event_paranoid kernel.yama.ptrace_scope "net.ipv4.conf.${NIC}.accept_redirects"
+ip rule show | grep 169.254.169.254                # one prohibit rule per mm/mm-* account
+runuser -u mm-engine -- timeout 3 bash -c 'exec 3<>/dev/tcp/169.254.169.254/80'   # Permission denied
+systemctl is-enabled ssh.socket ssh.service apport.service   # masked
+stat -c '%U:%G %a %n' /etc/mm /etc/mm/*.env /var/lib/mm/*    # root-only secrets, per-service dirs
 df -h /var/lib/mm
 ```
 
 ## R2 Credentials & Services on a New Host
 
-1. Over SSM, fill in `/etc/mm/r2-shipper.env` (bucket, endpoint, access key, secret; `0640 root:mm`).
-2. Deploy: `./infra/aws/deploy_binary.sh --host-profile <name> --profile <aws-profile>`.
+1. Over SSM, fill in `/etc/mm/r2-shipper.env` (bucket, endpoint, access key, secret; `0600 root:root`), as in [Entering secrets](#entering-secrets-over-ssm).
+2. Deploy: `./infra/aws/deploy_binary.sh --host-profile <name> --profile <aws-profile> --sync-scripts`.
 3. Enable recording and shipping:
    ```bash
    sudo systemctl enable --now mm-r2-shipper.service mm-recorder.service
    journalctl -u mm-recorder -u mm-r2-shipper -f
    ```
+
+### Entering secrets over SSM
+
+Type secrets only into an interactive `aws ssm start-session` shell, never into `aws ssm send-command` (its parameters are kept in SSM command history and CloudTrail). Keep them out of shell history and the terminal:
+
+```bash
+sudo -i
+set +o history; unset HISTFILE                       # nothing typed below reaches ~/.bash_history
+read -rsp 'R2 secret access key: ' R2_SECRET; echo   # -s: not echoed, so not in session logs either
+umask 077
+{ printf 'R2_BUCKET=mm-ticks\nR2_ENDPOINT_URL=https://<cf-account-id>.r2.cloudflarestorage.com\n'
+  printf 'R2_ACCESS_KEY_ID=%s\nR2_SECRET_ACCESS_KEY=%s\n' '<r2-access-key-id>' "$R2_SECRET"
+  printf 'R2_PREFIX=ticks\nMM_SHIP_POLL_SEC=15\n'; } > /etc/mm/r2-shipper.env.new
+chown root:root /etc/mm/r2-shipper.env.new && chmod 0600 /etc/mm/r2-shipper.env.new
+mv /etc/mm/r2-shipper.env.new /etc/mm/r2-shipper.env && unset R2_SECRET
+exit
+```
+
+Venue trading keys never need typing on the host: `infra/aws/sync_trading_secrets.sh` renders `/etc/mm/trading.env` (`0600 root:root`) from Secrets Manager with the instance role.
 
 ## Tests
 
@@ -167,9 +246,15 @@ infra/aws/tests/test_provision_host.sh     # fake terraform/aws; no AWS or Docke
 infra/aws/tests/test_remote_install.sh     # needs Docker
 ```
 
-`tests/test_provision_host.sh` drives `provision_host.sh` and `deploy_binary.sh` with fake `terraform` and `aws` binaries (the fake SSM runs the host check script against a local directory and keeps only the first 24,000 characters of stdout, as SSM does). It covers the auto-loaded tfvars guard, the pre-destroy segment check with more segments than SSM can print, an empty host proceeding to destroy, and a globbing region argument.
+`tests/test_provision_host.sh` drives `provision_host.sh` and `deploy_binary.sh` with fake `terraform` and `aws` binaries (the fake SSM runs the host check script against a local directory and keeps only the first 24,000 characters of stdout, as SSM does). It covers the auto-loaded tfvars guard, the pre-destroy segment check with more segments than SSM can print, an empty host proceeding to destroy, a globbing region argument, and `--patch` (refused with shipping options, sends the patch script with the 30-minute timeout, uploads nothing, reports reboot-required hosts, fails a host that never reports completion).
 
-`tests/test_remote_install.sh` builds real bundles, renders the exact SSM command `deploy_binary.sh` sends, and runs it as root in an Ubuntu 24.04 container laid out like a bootstrapped host (only the AWS CLI and systemd are faked). It covers install and rollback copy, unchanged re-deploys, the bash guard when run as `sh`, a binary that cannot execute, a SHA-256 mismatch, a crash-looping service, `--retune`, and a host without R2 credentials.
+`tests/test_remote_install.sh` builds real bundles, renders the exact SSM commands `deploy_binary.sh` sends (deploys and `--patch`), and runs them as root in an Ubuntu 24.04 container laid out like a pre-split host (legacy `mm` account, `/var/lib/mm` a real mount, `NET_ADMIN` for policy routing). Only the AWS CLI, systemctl/journalctl and the apt tools are faked. It covers:
+- the account-move refusal;
+- the migration: accounts, root-only secrets, and the recordings/state/probe permissions checked by acting as each account;
+- the real IMDS fence (each account refused, root not, stale rules removed, no duplicates);
+- install and rollback copy, unchanged re-deploys, the bash guard when run as `sh`, a binary that cannot execute, a SHA-256 mismatch, a crash-looping service, `--retune`, and a host without R2 credentials;
+- `--patch` (core 0 / nice 19 / idle I/O, list-only needrestart, reboot marker, failure without completion marker);
+- `systemd-analyze verify` with no warnings, and no per-syscall or per-packet filters on the engine or recorder.
 
 ## Teardown
 

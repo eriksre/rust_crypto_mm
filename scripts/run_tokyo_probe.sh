@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs `mm probe <endpoints|markets|ws-race>` on the Tokyo EC2 host over AWS SSM (zero SSH),
-# pinned to one core with taskset, and pulls the JSON artifact back to experiments/probes/.
+# pinned to one core with taskset as the unprivileged mm-probe account, and pulls the JSON artifact
+# back to experiments/probes/.
 #
 #   - The remote command contains no secrets: the host needs none to probe, and the optional
 #     POST to the Cloudflare control plane happens locally with MM_API_TOKEN from this shell's env.
@@ -202,13 +203,17 @@ for unit in mm-engine.service mm-recorder.service; do
   fi
 done
 
-install -d -o mm -g mm -m 0750 "$OUT_DIR"
+# The probe runs as mm-probe (infra/aws/host_accounts.sh): no access to the recordings, engine
+# state or /etc/mm secrets, and fenced off the instance metadata service like every mm account.
+id -u mm-probe >/dev/null 2>&1 \
+  || die "account mm-probe missing; run infra/aws/deploy_binary.sh --sync-scripts (host_accounts.sh) on this host first"
+install -d -o mm-probe -g mm-probe -m 0750 "$OUT_DIR"
 OUT="$OUT_DIR/$STAMP-$KIND.json"
 ERR_LOG="$OUT_DIR/$STAMP-$KIND.stderr.log"
 [[ ! -e "$OUT" ]] || die "artifact $OUT already exists"
 
 set +e
-taskset -c "$CPU" runuser -u mm -- timeout --kill-after=15 "$TIMEOUT_SEC" \
+taskset -c "$CPU" runuser -u mm-probe -- timeout --kill-after=15 "$TIMEOUT_SEC" \
   "$MM_BIN" probe "$KIND" ${ARGS[@]+"${ARGS[@]}"} --json > "$OUT.partial" 2> "$ERR_LOG" < /dev/null
 rc=$?
 set -e

@@ -26,6 +26,31 @@ locals {
     var.existing_subnet_id != null ? var.existing_subnet_id : data.aws_subnet.default_az[0].id
   )
 
+  # The Amazon-provided DNS resolver sits at the VPC's primary CIDR base + 2 (e.g. 10.42.0.2).
+  effective_vpc_cidr = var.create_vpc ? var.vpc_cidr : (
+    var.existing_vpc_id != null ? data.aws_vpc.existing[0].cidr_block : data.aws_vpc.default[0].cidr_block
+  )
+  vpc_dns_resolver_cidr = "${cidrhost(local.effective_vpc_cidr, 2)}/32"
+
+  # Host files user_data.sh.tftpl writes at first boot, embedded as plain text in quoted heredocs
+  # (`<<'MM_EMBEDDED_FILE_EOF'`, so the shell expands nothing). Plain text lets the one outer gzip
+  # compress them; base64 inside the template would not compress, and EC2 caps user data at 16384
+  # bytes before base64 (21848 base64 characters). chomp(): the heredoc adds the final newline back.
+  user_data_files = {
+    host_accounts    = chomp(file("${path.module}/host_accounts.sh"))
+    tune_linux       = chomp(file("${path.module}/tune_linux.sh"))
+    ship_r2          = chomp(file("${path.module}/ship_r2.sh"))
+    recorder_service = chomp(file("${path.module}/systemd/mm-recorder.service"))
+    shipper_service  = chomp(file("${path.module}/systemd/mm-r2-shipper.service"))
+    engine_service   = chomp(file("${path.module}/systemd/mm-engine.service"))
+    nic_tune_service = chomp(file("${path.module}/systemd/mm-nic-tune.service"))
+  }
+  user_data_base64 = base64gzip(templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_files, {
+    data_volume_id_clean = replace(aws_ebs_volume.mm_data.id, "-", "")
+    housekeeping_cores   = var.housekeeping_cores
+    auto_reboot          = var.enable_auto_reboot_after_tuning
+  })))
+
   readable_secret_arns = concat(var.allowed_secrets_arns, aws_secretsmanager_secret.trading[*].arn)
   has_optional_iam     = length(var.allowed_s3_bucket_arns) > 0 || length(local.readable_secret_arns) > 0
 }
@@ -114,6 +139,11 @@ data "aws_ami" "ubuntu_2404" {
 data "aws_vpc" "default" {
   count   = !var.create_vpc && var.existing_vpc_id == null ? 1 : 0
   default = true
+}
+
+data "aws_vpc" "existing" {
+  count = !var.create_vpc && var.existing_vpc_id != null ? 1 : 0
+  id    = var.existing_vpc_id
 }
 
 data "aws_subnet" "default_az" {
@@ -221,17 +251,21 @@ resource "aws_vpc_security_group_egress_rule" "extra_ws_tcp" {
 
 resource "aws_vpc_security_group_egress_rule" "apt_http" {
   security_group_id = aws_security_group.mm.id
-  description       = "Outbound HTTP for Ubuntu apt package repositories"
+  description       = "Outbound HTTP for Ubuntu apt mirrors (security patching via deploy_binary.sh --patch)"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
 }
 
+# DNS only to the VPC's own resolver, never to resolvers on the internet. (Security groups do not
+# filter traffic to the Amazon DNS server, AWS Time Sync 169.254.169.123 or IMDS at all; these two
+# rules state the intent and close every other port-53 destination. That is also why no NTP egress
+# rule exists: chrony syncs only from /dev/ptp0 and 169.254.169.123.)
 resource "aws_vpc_security_group_egress_rule" "dns_udp" {
   security_group_id = aws_security_group.mm.id
-  description       = "Outbound DNS over UDP"
-  cidr_ipv4         = "0.0.0.0/0"
+  description       = "Outbound DNS over UDP to the VPC resolver only"
+  cidr_ipv4         = local.vpc_dns_resolver_cidr
   ip_protocol       = "udp"
   from_port         = 53
   to_port           = 53
@@ -239,20 +273,11 @@ resource "aws_vpc_security_group_egress_rule" "dns_udp" {
 
 resource "aws_vpc_security_group_egress_rule" "dns_tcp" {
   security_group_id = aws_security_group.mm.id
-  description       = "Outbound DNS over TCP"
-  cidr_ipv4         = "0.0.0.0/0"
+  description       = "Outbound DNS over TCP to the VPC resolver only"
+  cidr_ipv4         = local.vpc_dns_resolver_cidr
   ip_protocol       = "tcp"
   from_port         = 53
   to_port           = 53
-}
-
-resource "aws_vpc_security_group_egress_rule" "ntp_udp" {
-  security_group_id = aws_security_group.mm.id
-  description       = "Outbound NTP fallback (primary time sync uses link-local 169.254.169.123 and /dev/ptp0)"
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "udp"
-  from_port         = 123
-  to_port           = 123
 }
 
 resource "aws_vpc_security_group_egress_rule" "icmp_diag" {
@@ -383,11 +408,14 @@ resource "aws_instance" "mm" {
   monitoring                  = var.enable_detailed_monitoring
   user_data_replace_on_change = false
 
+  # IMDSv2 only, one hop (no containers), and no instance tags in IMDS: nothing on the host reads
+  # them. tune_linux.sh additionally blocks every mm/mm-* account from 169.254.169.254, so only
+  # root (the SSM agent, deploys) can fetch instance-role credentials.
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
-    instance_metadata_tags      = "enabled"
+    instance_metadata_tags      = "disabled"
   }
 
   root_block_device {
@@ -398,17 +426,7 @@ resource "aws_instance" "mm" {
     delete_on_termination = true
   }
 
-  user_data_base64 = base64gzip(templatefile("${path.module}/user_data.sh.tftpl", {
-    data_volume_id_clean = replace(aws_ebs_volume.mm_data.id, "-", "")
-    housekeeping_cores   = var.housekeeping_cores
-    auto_reboot          = var.enable_auto_reboot_after_tuning
-    tune_linux_b64       = filebase64("${path.module}/tune_linux.sh")
-    ship_r2_b64          = filebase64("${path.module}/ship_r2.sh")
-    recorder_service_b64 = filebase64("${path.module}/systemd/mm-recorder.service")
-    shipper_service_b64  = filebase64("${path.module}/systemd/mm-r2-shipper.service")
-    engine_service_b64   = filebase64("${path.module}/systemd/mm-engine.service")
-    nic_tune_service_b64 = filebase64("${path.module}/systemd/mm-nic-tune.service")
-  }))
+  user_data_base64 = local.user_data_base64
 
   lifecycle {
     # user_data only runs on first boot (cloud-init per-instance), and changing it makes the AWS
@@ -425,6 +443,16 @@ resource "aws_instance" "mm" {
     precondition {
       condition     = contains(local.offered_azs, local.selected_az)
       error_message = "${var.instance_type} is not offered in ${local.selected_az} (${local.selected_az_id}). AZs offering it in ${var.aws_region}: ${join(", ", local.offered_azs)}."
+    }
+
+    precondition {
+      condition     = length(local.user_data_base64) <= 21848
+      error_message = "Rendered user_data is ${length(local.user_data_base64)} base64 characters; EC2 accepts at most 21848 (16384 bytes). Shrink the files embedded by user_data.sh.tftpl, or move the mm-* units and ship_r2.sh to the first deploy_binary.sh --sync-scripts."
+    }
+
+    precondition {
+      condition     = alltrue([for name, body in local.user_data_files : !strcontains(body, "MM_EMBEDDED_FILE_EOF")])
+      error_message = "A file embedded by user_data.sh.tftpl contains its heredoc delimiter MM_EMBEDDED_FILE_EOF, which would cut it short."
     }
   }
 

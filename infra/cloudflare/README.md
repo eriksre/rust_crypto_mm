@@ -6,6 +6,7 @@ Keeps all operator dashboards, historical telemetry storage (D1), tick archive l
 
 - **Worker (`src/index.ts`):**
   - **Fail-closed constant-time auth:** Every `/api/*` route checks `Authorization: Bearer <token>` against `env.MM_API_TOKEN` using SHA-256 + `crypto.subtle.timingSafeEqual`. If `MM_API_TOKEN` is unset or outside `16..512` characters (clients may send at most 512), all API routes fail closed with **`503 Service Unavailable`** and `/healthz` reports `auth_configured: false`.
+  - **Write-only host token (optional):** set a second secret `MM_INGEST_TOKEN` and put it (as `MM_API_TOKEN`) on trading hosts instead of the operator token. It is accepted only on `POST /api/telemetry` and `POST /api/probes`; every other route answers `403 forbidden`. `MM_API_TOKEN` keeps working everywhere. A set-but-unusable `MM_INGEST_TOKEN` (outside `16..512` characters, or equal to `MM_API_TOKEN`) fails the whole API closed with `503`, like a bad `MM_API_TOKEN`.
   - **Bounded boundary validation:** Enforces explicit payload byte limits (`256 KiB` telemetry, `512 KiB` knowledge sync and probes, `900 KiB` experiments), batch size caps, enum validation, epoch-millisecond timestamps, and finite numeric bounds before touching D1. Rows bound as one `json_each` parameter are refused with `413` above 1,000,000 bytes (D1 documents a 2 MB string limit).
   - **Parameterized D1 batches:** `POST /api/telemetry` writes append-only history (`telemetry_snapshots`, `markout_summaries`, `risk_state`) and updates O(1) materialized current-state tables (`latest_venue_telemetry`, `latest_host_risk`) so `GET /api/overview` never scans growing historical tables. Each history insert and its latest-state upsert commit in the same D1 batch (transaction); a request larger than one 100-statement batch is split between pairs, never inside one, and every statement is an idempotent upsert so a retried request converges. `ts_ms` must be epoch milliseconds: a microsecond value would otherwise sit in the future and freeze the forward-only latest tables.
   - **Probe & experiment history (`migrations/0002_experiments_and_probes.sql`, indexes in `0003_probes_kind_index.sql`):** `POST /api/probes` writes one probe run (up to 500 per-IP rows, each `(venue, endpoint, ip)` at most once) as a single two-statement D1 batch (`json_each` expansion): insert-once history in `endpoint_probes` plus a forward-only upsert of `latest_endpoint_probes`. `POST /api/experiments` inserts immutable `experiment_runs` rows; a re-posted `run_id` is reported as a duplicate and never overwrites the original verdict. History lists page newest-first with keyset cursors (`before_ts_ms` + `before_id`), and every filter/sort combination is index-backed.
@@ -64,7 +65,12 @@ Always specify `--profile <name>` and `CLOUDFLARE_ACCOUNT_ID=<id>` explicitly (e
    ```bash
    TOKEN="$(openssl rand -hex 32)"
    printf '%s' "$TOKEN" | wrangler secret put MM_API_TOKEN
-   # Save $TOKEN in your password manager and in /etc/mm/*.env on the EC2 host
+   # Save $TOKEN in your password manager; keep it on your laptop, not on trading hosts
+
+   # Optional write-only token for trading hosts (POST /api/telemetry and /api/probes only)
+   INGEST="$(openssl rand -hex 32)"
+   printf '%s' "$INGEST" | wrangler secret put MM_INGEST_TOKEN
+   # Put $INGEST in /etc/mm/engine.env on the EC2 host as MM_API_TOKEN=<value>
    ```
 
 5. **Typecheck, test and deploy:**

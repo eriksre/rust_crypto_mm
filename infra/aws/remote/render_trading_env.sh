@@ -1,12 +1,13 @@
 # shellcheck shell=bash
 # Runs on a trading host as root over SSM (see infra/aws/sync_trading_secrets.sh), after the caller
 # prepends validated `SECRET_ARN='...'` and `REGION='...'` assignments. Fetches the host's trading
-# secret with the instance role, renders /etc/mm/trading.env (0640 root:mm) atomically, prints only
+# secret with the instance role, renders /etc/mm/trading.env (0600 root:root) atomically, prints only
 # entry names, then checks the Bybit and Hyperliquid keys from this host's IP.
 : "${SECRET_ARN:?SECRET_ARN must be set by the caller}"
 : "${REGION:?REGION must be set by the caller}"
 umask 077
-install -d -m 0750 -o root -g mm /etc/mm
+# Root only, like every /etc/mm/*.env (host_accounts.sh): systemd reads EnvironmentFile= as root.
+install -d -m 0700 -o root -g root /etc/mm
 tmp="$(mktemp /etc/mm/.trading.env.XXXXXX)"
 trap 'rm -f "$tmp"' EXIT
 aws --cli-connect-timeout 10 --cli-read-timeout 30 secretsmanager get-secret-value \
@@ -16,11 +17,11 @@ aws --cli-connect-timeout 10 --cli-read-timeout 30 secretsmanager get-secret-val
       | if (.key | test("^[A-Z][A-Z0-9_]*$")) and (.value | type == "string") and ((.value | test("[\\n\\r]")) | not)
         then "\(.key)=\(.value)" else error("rejected entry \(.key)") end' > "$tmp"
 [[ -s "$tmp" ]] || { echo "rendered trading.env is empty" >&2; exit 1; }
-chown root:mm "$tmp"
-chmod 0640 "$tmp"
+chown root:root "$tmp"
+chmod 0600 "$tmp"
 mv -f "$tmp" /etc/mm/trading.env
 trap - EXIT
-echo "rendered /etc/mm/trading.env (0640 root:mm): $(cut -d= -f1 /etc/mm/trading.env | paste -sd, -)"
+echo "rendered /etc/mm/trading.env (0600 root:root): $(cut -d= -f1 /etc/mm/trading.env | paste -sd, -)"
 
 python3 -I - <<'PY'
 import hashlib, hmac, json, sys, time, urllib.request
