@@ -9,7 +9,14 @@ use crate::venues::{parse_or_hash_id, parse_raw_fixed_e8};
 
 const KRAKEN_FUTURES_WS: &str = "wss://futures.kraken.com/ws/v1";
 
-/// Kraken Futures WS v1 adapter (`book` + `trade` + `ticker` / `ticker_lite`).
+/// Kraken Futures WS v1 adapter, subscribed to sized BBO (`ticker`) + `trade`.
+///
+/// The full-depth `book` feed is deliberately NOT subscribed: from Tokyo it was 34-38% of all
+/// recorded ticks (`~6.2 GB/day`) for a 316 ms London venue whose BBO the `ticker` feed already
+/// carries (Squad 5 Tokyo segment `#35`; `knowledge/` `M-013`). `book` / `book_snapshot` frames
+/// still parse (offline captures, or a future explicit depth subscription), and their per-product
+/// `seq` is contiguous (`snapshot seq + 1, + 2, ...`; measured 279,428 / 279,428 contiguous deltas
+/// across 6 products in a Tokyo recording), so the racer can flag real gaps.
 pub struct KrakenFuturesAdapter;
 
 #[derive(Deserialize)]
@@ -157,11 +164,14 @@ impl VenueAdapter for KrakenFuturesAdapter {
             .collect();
         let prod_list = products.join(",");
         vec![
-            format!(r#"{{"event":"subscribe","feed":"book","product_ids":[{prod_list}]}}"#),
             format!(r#"{{"event":"subscribe","feed":"trade","product_ids":[{prod_list}]}}"#),
             format!(r#"{{"event":"subscribe","feed":"ticker","product_ids":[{prod_list}]}}"#),
             r#"{"event":"subscribe","feed":"heartbeat"}"#.to_string(),
         ]
+    }
+
+    fn book_seq_contiguous(&self) -> bool {
+        true
     }
 
     fn parse_frame(
@@ -305,10 +315,10 @@ impl VenueAdapter for KrakenFuturesAdapter {
                 }
                 ParseOutcome::Events(emitted)
             }
-            "ticker" | "ticker_lite" => {
+            "ticker" => {
                 let tick: KrakenTicker<'_> = match serde_json::from_slice(bytes) {
                     Ok(v) => v,
-                    Err(err) => return ParseOutcome::Error(format!("kraken {feed}: {err}")),
+                    Err(err) => return ParseOutcome::Error(format!("kraken ticker: {err}")),
                 };
                 let Some(symbol) = resolve_kraken_product(registry, tick.product_id) else {
                     return ParseOutcome::Error(format!(
@@ -316,32 +326,40 @@ impl VenueAdapter for KrakenFuturesAdapter {
                         tick.product_id
                     ));
                 };
-                let (Some(bid_raw), Some(ask_raw)) = (tick.bid, tick.ask) else {
-                    return ParseOutcome::Control;
-                };
-                let (Some(bid_px), Some(ask_px)) =
-                    (parse_raw_fixed_e8(bid_raw), parse_raw_fixed_e8(ask_raw))
+                let (Some(bid_raw), Some(bid_size_raw), Some(ask_raw), Some(ask_size_raw)) =
+                    (tick.bid, tick.bid_size, tick.ask, tick.ask_size)
                 else {
                     return ParseOutcome::Error(format!(
-                        "invalid kraken {feed} bid={} ask={}",
-                        bid_raw.get(),
-                        ask_raw.get()
+                        "kraken ticker {} missing bid/bid_size/ask/ask_size (bid={} bid_size={} ask={} ask_size={})",
+                        tick.product_id,
+                        tick.bid.is_some(),
+                        tick.bid_size.is_some(),
+                        tick.ask.is_some(),
+                        tick.ask_size.is_some()
                     ));
                 };
-                let bid_qty = tick
-                    .bid_size
-                    .and_then(parse_raw_fixed_e8)
-                    .unwrap_or(0);
-                let ask_qty = tick
-                    .ask_size
-                    .and_then(parse_raw_fixed_e8)
-                    .unwrap_or(0);
+                let (Some(bid_px), Some(bid_qty), Some(ask_px), Some(ask_qty)) = (
+                    parse_raw_fixed_e8(bid_raw),
+                    parse_raw_fixed_e8(bid_size_raw),
+                    parse_raw_fixed_e8(ask_raw),
+                    parse_raw_fixed_e8(ask_size_raw),
+                ) else {
+                    return ParseOutcome::Error(format!(
+                        "invalid kraken ticker numbers bid={} bid_size={} ask={} ask_size={}",
+                        bid_raw.get(),
+                        bid_size_raw.get(),
+                        ask_raw.get(),
+                        ask_size_raw.get()
+                    ));
+                };
+                let Some(time_ms) = tick.time else {
+                    return ParseOutcome::Error(format!(
+                        "kraken ticker {} missing time",
+                        tick.product_id
+                    ));
+                };
                 let mut e_timings = timings;
-                // `ticker_lite` omits timestamps (`time: None`) -> leave exchange_ts_ns = 0.
-                e_timings.exchange_ts_ns = tick
-                    .time
-                    .map(|ms| ms.saturating_mul(1_000_000))
-                    .unwrap_or(0);
+                e_timings.exchange_ts_ns = time_ms.saturating_mul(1_000_000);
                 out.push(NormalizedEvent {
                     venue: VenueId::KrakenFutures,
                     symbol,
@@ -356,6 +374,10 @@ impl VenueAdapter for KrakenFuturesAdapter {
                 });
                 ParseOutcome::Events(1)
             }
+            "ticker_lite" => ParseOutcome::Error(
+                "kraken ticker_lite carries no bid/ask sizes; only the sized `ticker` feed is supported"
+                    .to_string(),
+            ),
             other => ParseOutcome::Error(format!("unexpected kraken feed '{other}'")),
         }
     }

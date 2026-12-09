@@ -92,12 +92,20 @@ pub enum DedupOutcome {
         /// Set when `seq > prev_high_water + 1` on a sequence-numbered stream.
         seq_gap: Option<(u64, u64)>,
     },
-    /// Already seen (or older than the seen window); drop.
+    /// Already delivered by `winner_conn_id` within the seen window; drop.
     Duplicate {
         winner_conn_id: u8,
         /// Exact monotonic nanoseconds saved by the winning connection (`dup_mono - winner_mono`).
         latency_saved_ns: u64,
     },
+    /// Sequenced update older than the stream's high-water mark that is not in the seen window
+    /// (or older state on a stream that never accepts out-of-order updates); drop.
+    ///
+    /// The delivering connection trails `leader_conn_id`, which delivered the newer update that
+    /// set the high-water mark: a socket stuck this far behind lost the race by more than the
+    /// seen window. `leader_conn_id` equal to the delivering connection means that socket merely
+    /// reordered its own updates.
+    Stale { leader_conn_id: u8 },
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -197,20 +205,20 @@ impl StreamDedupState {
         // `seq < high_water_seq` and not in ring:
         // - If within the 64-entry micro-reordering window and stream allows out-of-order
         //   (e.g. Trade), accept and record so duplicates from slower connections are dropped.
-        // - Otherwise it's stale state (older BBO/Book update or outside window): drop as duplicate.
+        // - Otherwise it's stale state (older BBO/Book update or outside window): drop, and blame
+        //   the delivering connection for trailing whoever set the high-water mark.
         let distance = self.high_water_seq - seq;
         if allow_out_of_order_accept && distance < SEEN_RING_CAP as u64 {
             self.push_seq(seq, recv_mono_ns, conn_id);
             return DedupOutcome::Accept { seq_gap: None };
         }
 
-        // The frame's own winner has left the ring. Credit the connection holding the high-water
+        // The frame's own winner has left the ring. Blame the connection holding the high-water
         // mark, which is ahead of this one, so shard churn still sees a connection that lags by
-        // more than the window as losing. `latency_saved_ns: 0` keeps the unknown saving out of the
-        // latency histogram.
-        DedupOutcome::Duplicate {
-            winner_conn_id: self.high_water_conn_id,
-            latency_saved_ns: 0,
+        // more than the window as losing; with no exact winner arrival, the unknown saving stays
+        // out of the latency histogram.
+        DedupOutcome::Stale {
+            leader_conn_id: self.high_water_conn_id,
         }
     }
 
@@ -503,6 +511,9 @@ impl PacketDeduplicator {
                     stats.conn_wins[cid] += 1;
                 }
             }
+            // Stale updates are dropped like duplicates, but there is no exact winner arrival to
+            // measure against, so they stay out of the race-savings histogram.
+            DedupOutcome::Stale { .. } => stats.duplicates_dropped += 1,
             DedupOutcome::Duplicate {
                 winner_conn_id,
                 latency_saved_ns,

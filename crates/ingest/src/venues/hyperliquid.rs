@@ -10,7 +10,11 @@ use serde_json::value::RawValue;
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::venues::{canonical_base, resolve_usd_or_base_symbol};
 
-const HYPERLIQUID_WS: &str = "wss://api.hyperliquid.xyz/ws";
+/// `api-ui.hyperliquid.xyz` won 70.1% vs 29.9% of contested ticks against `api.hyperliquid.xyz` in a
+/// live Tokyo `apne1-az4` race (Squad 2, `tokyo_ws_race_hyperliquid.json`). `api2.hyperliquid.xyz`
+/// is deliberately not raced: Wave 2A's Tokyo WS pings on it spiked to 143.4 ms p95 / 209.2 ms max
+/// while `api-ui` held 2.55 ms p50 / 7.32 ms max (`research/cex/wave2_adversarial_verify.md` §2C).
+const HYPERLIQUID_WS: &str = "wss://api-ui.hyperliquid.xyz/ws";
 
 /// Hyperliquid DEX Perpetuals adapter (`bbo` + `trades`, optional `l2Book`).
 ///
@@ -85,6 +89,12 @@ impl VenueAdapter for HyperliquidAdapter {
 
     fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
         vec![HYPERLIQUID_WS.to_string()]
+    }
+
+    /// `api.hyperliquid.xyz` serves the same `/ws` streams; the Tokyo race above deduplicated
+    /// its ticks against `api-ui`'s, so odd racing sockets dial it.
+    fn alt_ws_hosts(&self) -> &'static [&'static str] {
+        &["api.hyperliquid.xyz"]
     }
 
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {

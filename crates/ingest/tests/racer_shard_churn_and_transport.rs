@@ -1,7 +1,8 @@
 //! End-to-end `MultiConnRacer` behaviour against local mock venues: adaptive load-balancer shard
-//! churn, alternate-host racing, and `permessage-deflate`-gated endpoints (dYdX from Tokyo).
+//! churn, alternate-host racing, pinned edge addresses, and `permessage-deflate`-gated endpoints
+//! (dYdX from Tokyo).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -476,10 +477,7 @@ fn a_duplicate_older_than_the_seen_window_is_lost_to_the_leader_without_a_saving
         if t > 100 {
             assert_eq!(
                 dedup.check_and_record(&seq_bbo(t - 100, 1, t * MS)),
-                DedupOutcome::Duplicate {
-                    winner_conn_id: 0,
-                    latency_saved_ns: 0,
-                },
+                DedupOutcome::Stale { leader_conn_id: 0 },
                 "the lagging connection must lose to the high-water connection"
             );
         }
@@ -655,6 +653,98 @@ async fn dropping_the_racer_handle_without_shutdown_closes_every_socket_and_ends
         sockets.values().all(|s| s.closed_by_client),
         "every socket must be closed by the racer: {sockets:?}"
     );
+}
+
+/// `ws://<host>:<port>/feed` for a host that DNS can never resolve.
+fn unresolvable_url(host: &str, port: u16) -> String {
+    format!("ws://{host}:{port}/feed")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pinned_hosts_are_dialed_at_their_pinned_address_and_keep_their_hostname() {
+    let (addr, log) = spawn_racing_venue(|_| Shard::Fast).await;
+    let adapter = SeqBboAdapter::new(
+        unresolvable_url("feed.invalid", addr.port()),
+        &["alt.invalid"],
+    );
+    let mut cfg = racing_cfg(None);
+    cfg.pinned_ws_addrs = HashMap::from([
+        ("feed.invalid".to_string(), vec![addr]),
+        ("alt.invalid".to_string(), vec![addr]),
+    ]);
+
+    let run = run_racer(adapter, cfg, &log, Duration::from_millis(400)).await;
+
+    let hosts: BTreeSet<String> = run
+        .sockets_before_shutdown
+        .values()
+        .map(|s| s.host.clone())
+        .collect();
+    let expected: BTreeSet<String> = [
+        format!("feed.invalid:{}", addr.port()),
+        format!("alt.invalid:{}", addr.port()),
+    ]
+    .into();
+    assert_eq!(
+        hosts, expected,
+        "each racing socket presents its own hostname to the pinned address"
+    );
+    assert!(
+        run.stats.duplicates_dropped > 0,
+        "both pinned sockets must carry the raced feed"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dead_pinned_address_falls_back_to_the_next_one_without_a_reconnect_backoff() {
+    let (addr, log) = spawn_racing_venue(|_| Shard::Fast).await;
+    let dead = {
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        closed.local_addr().unwrap()
+    };
+    let adapter = SeqBboAdapter::new(unresolvable_url("feed.invalid", addr.port()), &[]);
+    let mut cfg = racing_cfg(None);
+    // Racing sockets start on different pinned addresses, so one of them starts on the dead one.
+    cfg.pinned_ws_addrs = HashMap::from([("feed.invalid".to_string(), vec![dead, addr])]);
+    // A failed connect attempt would park its socket far beyond this test's run.
+    cfg.initial_reconnect_backoff = Duration::from_secs(10);
+    cfg.max_reconnect_backoff = Duration::from_secs(10);
+
+    let run = run_racer(adapter, cfg, &log, Duration::from_millis(400)).await;
+
+    assert_eq!(
+        run.sockets_before_shutdown.len(),
+        2,
+        "both racing sockets must reach the live pinned address in their first attempt"
+    );
+}
+
+#[test]
+fn pinned_addresses_that_could_never_be_dialed_are_rejected() {
+    let adapter = || -> Arc<dyn VenueAdapter> {
+        SeqBboAdapter::new(unresolvable_url("feed.invalid", 443), &["alt.invalid"])
+    };
+    let new_racer = |pinned: HashMap<String, Vec<SocketAddr>>| {
+        let mut cfg = racing_cfg(None);
+        cfg.pinned_ws_addrs = pinned;
+        MultiConnRacer::new(
+            cfg,
+            MonotonicClock::new(),
+            Arc::new(SymbolRegistry::with_defaults()),
+            vec!["BTC-USDT".to_string()],
+            vec![adapter()],
+        )
+        .map(|_| ())
+    };
+    let addr = SocketAddr::from(([127, 0, 0, 1], 443));
+
+    assert!(new_racer(HashMap::from([("alt.invalid".to_string(), vec![addr])])).is_ok());
+    let typo = new_racer(HashMap::from([("fed.invalid".to_string(), vec![addr])]))
+        .expect_err("a host no venue dials must be rejected, not silently ignored");
+    assert!(typo.contains("fed.invalid"), "{typo}");
+    let empty = new_racer(HashMap::from([("feed.invalid".to_string(), vec![])]))
+        .expect_err("an empty pinned list must be rejected");
+    assert!(empty.contains("feed.invalid"), "{empty}");
 }
 
 // ---------------------------------------------------------------------------------------------

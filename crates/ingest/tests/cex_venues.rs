@@ -451,20 +451,32 @@ fn htx_linear_handles_gzip_ping_pong_and_captured_frames() {
 }
 
 #[test]
+fn kraken_futures_subscribes_bbo_and_trades_only_never_the_full_book_firehose() {
+    let subs = KrakenFuturesAdapter.subscribe_messages(&[
+        "BTC-USDT".to_string(),
+        "ETH-USDT".to_string(),
+        "SOL-USDT".to_string(),
+    ]);
+    let feeds: Vec<String> = subs
+        .iter()
+        .map(|msg| {
+            let v: serde_json::Value = serde_json::from_str(msg).expect("subscribe frame is JSON");
+            assert_eq!(v["event"], "subscribe");
+            v["feed"].as_str().expect("feed").to_string()
+        })
+        .collect();
+    assert_eq!(feeds, vec!["trade", "ticker", "heartbeat"]);
+    for msg in subs.iter().filter(|m| !m.contains("heartbeat")) {
+        assert!(msg.contains("PF_XBTUSD") && msg.contains("PF_ETHUSD") && msg.contains("PF_SOLUSD"));
+    }
+}
+
+#[test]
 fn kraken_futures_maps_pf_xbtusd_and_parses_book_trade_and_ticker() {
     let reg = SymbolRegistry::with_defaults();
     let adapter = KrakenFuturesAdapter;
     let timings = EventTimings::from_wire(1_000, 2_000, 0);
     let mut out = Vec::new();
-
-    let subs = adapter.subscribe_messages(&[
-        "BTC-USDT".to_string(),
-        "ETH-USDT".to_string(),
-        "SOL-USDT".to_string(),
-    ]);
-    assert!(subs[0].contains("PF_XBTUSD"));
-    assert!(subs[0].contains("PF_ETHUSD"));
-    assert!(subs[0].contains("PF_SOLUSD"));
 
     assert_eq!(
         adapter.parse_frame(br#"{"event":"info","version":1}"#, &reg, timings, &mut out),
@@ -510,15 +522,70 @@ fn kraken_futures_maps_pf_xbtusd_and_parses_book_trade_and_ticker() {
         }
     ));
 
-    // Captured ticker_lite (no timestamp or seq)
+    // Sized `ticker` (the subscribed BBO feed)
     out.clear();
-    let raw_ticker_lite = br#"{"premium":0.0,"product_id":"PF_XBTUSD","feed":"ticker_lite","bid":46584.0,"ask":46589.0,"change":-2.06,"volume":9183.7573}"#;
+    let raw_ticker = br#"{"time":1796744680901,"feed":"ticker","product_id":"PF_XBTUSD","bid":46584.0,"ask":46589.5,"bid_size":1.25,"ask_size":0.0342,"volume":9183.7573,"funding_rate":3.891007752e-9,"markPrice":46586.5}"#;
     assert_eq!(
-        adapter.parse_frame(raw_ticker_lite, &reg, timings, &mut out),
+        adapter.parse_frame(raw_ticker, &reg, timings, &mut out),
         ParseOutcome::Events(1)
     );
-    assert_eq!(out[0].seq, 0);
-    assert_eq!(out[0].timings.exchange_ts_ns, 0);
+    assert_eq!(out[0].symbol, reg.get("BTC-USDT").unwrap());
+    assert_eq!(out[0].timings.exchange_ts_ns, 1_796_744_680_901_000_000);
+    assert_eq!(
+        out[0].payload,
+        MarketEvent::Bbo {
+            bid_px: parse_fixed_e8(b"46584.0").unwrap(),
+            bid_qty: parse_fixed_e8(b"1.25").unwrap(),
+            ask_px: parse_fixed_e8(b"46589.5").unwrap(),
+            ask_qty: parse_fixed_e8(b"0.0342").unwrap(),
+        }
+    );
+}
+
+#[test]
+fn kraken_futures_ticker_with_missing_or_invalid_values_fails_loudly_instead_of_zero_filling() {
+    let reg = SymbolRegistry::with_defaults();
+    let adapter = KrakenFuturesAdapter;
+    let timings = EventTimings::from_wire(1_000, 2_000, 0);
+
+    let rejected: [(&[u8], &str); 5] = [
+        (
+            br#"{"time":1796744680901,"feed":"ticker","product_id":"PF_XBTUSD","bid":46584.0,"ask":46589.5,"ask_size":0.5}"#,
+            "bid_size",
+        ),
+        (
+            br#"{"time":1796744680901,"feed":"ticker","product_id":"PF_XBTUSD","bid":46584.0,"ask":46589.5,"bid_size":"abc","ask_size":0.5}"#,
+            "abc",
+        ),
+        (
+            br#"{"time":1796744680901,"feed":"ticker","product_id":"PF_XBTUSD","ask":46589.5,"bid_size":1.0,"ask_size":0.5}"#,
+            "bid",
+        ),
+        (
+            br#"{"feed":"ticker","product_id":"PF_XBTUSD","bid":46584.0,"ask":46589.5,"bid_size":1.0,"ask_size":0.5}"#,
+            "time",
+        ),
+        // `ticker_lite` has no sizes at all, so it can never produce an honest sized BBO.
+        (
+            br#"{"premium":0.0,"product_id":"PF_XBTUSD","feed":"ticker_lite","bid":46584.0,"ask":46589.0,"change":-2.06,"volume":9183.7573}"#,
+            "ticker_lite",
+        ),
+    ];
+    for (raw, reason_mentions) in rejected {
+        let mut out = Vec::new();
+        match adapter.parse_frame(raw, &reg, timings, &mut out) {
+            ParseOutcome::Error(reason) => assert!(
+                reason.contains(reason_mentions),
+                "error for {} should mention {reason_mentions}: {reason}",
+                String::from_utf8_lossy(raw)
+            ),
+            other => panic!(
+                "expected ParseOutcome::Error for {}, got {other:?} with {out:?}",
+                String::from_utf8_lossy(raw)
+            ),
+        }
+        assert!(out.is_empty(), "no event may be emitted from a rejected ticker");
+    }
 }
 
 #[test]

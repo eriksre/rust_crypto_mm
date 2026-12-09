@@ -7,7 +7,9 @@
 //!
 //! Scoring is pairwise: every duplicate a connection delivers after another connection already won
 //! that frame counts one loss for it and one win for the winner. With two connections a
-//! connection's win rate is exactly `M-011`'s share of contested frames won.
+//! connection's win rate is exactly `M-011`'s share of contested frames won. A sequenced update
+//! that arrives after another connection already superseded it (trailing beyond the dedup seen
+//! window, `DedupOutcome::Stale`) also counts as a loss, so the slowest shards stay visible.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
