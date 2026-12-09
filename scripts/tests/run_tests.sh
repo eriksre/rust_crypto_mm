@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Behavioral tests for scripts/*.sh. External boundaries (aws, mm) are test doubles on PATH;
-# jq, zstd, openssl, gzip and the scripts themselves are real.
+# Behavioral tests for scripts/*.sh. External boundaries (aws, mm) are test doubles on PATH; the
+# control-plane Worker is a local HTTP double (fake_control_plane.py, needs python3) reached by the
+# real curl (wrapped only to log its argv). jq, zstd, openssl, gzip and the scripts are real.
 #
 #   scripts/tests/run_tests.sh
 #
@@ -11,12 +12,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HERE/.." && pwd)"
 T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mm-script-tests.XXXXXX")" && pwd)"
-trap 'rm -rf "$T"' EXIT
+CP_PID=""
+trap '[[ -z "$CP_PID" ]] || { kill "$CP_PID"; wait "$CP_PID"; } 2>/dev/null; rm -rf "$T"' EXIT
 
 export PATH="$HERE/fakes:$PATH"
-export FAKE_AWS_LOG="$T/aws.log" FAKE_STATE_DIR="$T/state" FAKE_MM_LOG="$T/mm.log"
+export FAKE_AWS_LOG="$T/aws.log" FAKE_STATE_DIR="$T/state" FAKE_MM_LOG="$T/mm.log" FAKE_CURL_LOG="$T/curl.log"
 mkdir -p "$FAKE_STATE_DIR"
-unset MM_CONTROL_PLANE_URL MM_API_TOKEN
+unset MM_CONTROL_PLANE_URL MM_TELEMETRY_URL MM_API_TOKEN
 
 passed=0
 failed=0
@@ -111,6 +113,19 @@ sync --require-sha256 && rc=0 || rc=$?
 check "sync: --require-sha256 refuses segments without a SHA-256 reference" \
   bash -c "[[ $rc -eq 1 && ! -e '$DEST/ticks/no_sha.mmtick.zst' ]]"
 
+# head-object failing for one segment (download path and adopt path) must not abort the rest.
+export R2_BUCKET=mm-ticks-head
+B4="$FAKE_R2_DIR/mm-ticks-head"
+DEST="$T/recordings-head/r2"
+for name in seg_a seg_b seg_d seg_e; do make_segment "$B4/ticks/$name.mmtick.zst"; done
+touch "$B4/ticks/seg_a.mmtick.zst.head-fail" "$B4/ticks/seg_d.mmtick.zst.head-fail"
+mkdir -p "$DEST/ticks" && cp "$B4/ticks/seg_d.mmtick.zst" "$DEST/ticks/seg_d.mmtick.zst"
+sync && rc=0 || rc=$?
+check "sync: a failing head-object is counted and the remaining segments still sync" \
+  bash -c "[[ $rc -eq 1 && -f '$DEST/ticks/seg_b.mmtick.zst' && -f '$DEST/ticks/seg_e.mmtick.zst' && ! -e '$DEST/ticks/seg_a.mmtick.zst' ]] \
+    && grep -q 'head-object failed for ticks/seg_a.mmtick.zst' '$T/sync.out' \
+    && grep -q 'head-object failed for ticks/seg_d.mmtick.zst' '$T/sync.out' && grep -q 'downloaded=2 .* failed=2 ' '$T/sync.out'"
+
 # ================================================================================================
 # run_research_cycle.sh
 # ================================================================================================
@@ -164,7 +179,25 @@ cycle --steps inspect,signal-mine,inspect && rc=0 || rc=$?
 check "cycle: duplicate steps are rejected" bash -c "[[ $rc -eq 1 ]] && grep -q 'listed twice' '$T/cycle.err'"
 cycle --post && rc=0 || rc=$?
 check "cycle: --post without control-plane env fails before running" \
-  bash -c "[[ $rc -eq 1 && \$(wc -l < '$LEDGER' | tr -d ' ') -eq $ledger_before ]] && grep -q 'MM_CONTROL_PLANE_URL and MM_API_TOKEN' '$T/cycle.err'"
+  bash -c "[[ $rc -eq 1 && \$(wc -l < '$LEDGER' | tr -d ' ') -eq $ledger_before ]] && grep -q 'MM_CONTROL_PLANE_URL (or MM_TELEMETRY_URL)' '$T/cycle.err'"
+MM_CONTROL_PLANE_URL=https://cp.example.test MM_API_TOKEN='short token' cycle --post && rc=0 || rc=$?
+check "cycle: --post with a malformed token fails before running" \
+  bash -c "[[ $rc -eq 1 && \$(wc -l < '$LEDGER' | tr -d ' ') -eq $ledger_before ]] && grep -q 'MM_API_TOKEN must be printable ASCII' '$T/cycle.err'"
+
+# A frozen <run>/dataset view (symlinks) is a valid input, so two strategies can share one segment set.
+FAKE_MM_VERDICT=reject cycle --steps inspect && rc=0 || rc=$?
+FROZEN="$(dirname "$(last_summary)")/dataset"
+"$SCRIPTS/run_research_cycle.sh" --mm-bin "$HERE/fakes/mm" --input "$FROZEN" --steps inspect \
+  > "$T/cycle.out" 2> "$T/cycle.err" && rc=0 || rc=$?
+S="$(last_summary)"
+check "cycle: re-runs on an earlier run's frozen dataset view" \
+  bash -c "[[ $rc -eq 0 && \$(ls \"\$(dirname '$S')/dataset\" | wc -l | tr -d ' ') -eq 2 ]] && [[ \$(jq -r .verdict '$S') == UNGATED ]]"
+DANGLING="$T/dangling-input"
+mkdir -p "$DANGLING" && ln -s "$T/does-not-exist.mmtick.zst" "$DANGLING/gone.mmtick.zst"
+"$SCRIPTS/run_research_cycle.sh" --mm-bin "$HERE/fakes/mm" --input "$DANGLING" --steps inspect \
+  > "$T/cycle.out" 2> "$T/cycle.err" && rc=0 || rc=$?
+check "cycle: a dangling segment symlink fails the cycle loudly" \
+  bash -c "[[ $rc -eq 1 ]] && grep -q 'dangling symlink' '$T/cycle.err'"
 
 # ================================================================================================
 # run_tokyo_probe.sh + probe_to_api.jq
@@ -249,6 +282,93 @@ check "probe map: ws-race win rate becomes a percentage with lead p50" \
   test "$(jq -c '.rows[0] | [.venue, .ip, .ws_win_pct, .ws_lead_p50_us]' <<< "$race_mapped")" = '["binance-futures","13.112.155.21",71.39999999999999,182.5]'
 check "probe map: a race contender with no wins carries its connection error" \
   test "$(jq -c '[.rows[1].error, .skipped[0].reason]' <<< "$race_mapped")" = '["reset","tls handshake failed"]'
+
+# The real mm-probe envelope keeps the report under .report; header-derived values are untrusted.
+long_pop="cache-$(printf 'n%.0s' $(seq 1 90))"
+env_fixture='{"tool":"mm-probe","command":"endpoints","report":{"search":null,"endpoints":[
+  {"venue":"BybitLinear","url":"wss://stream.bybit.com/v5/public/linear","per_ip":[
+    {"addr":"1.2.3.4:443","tcp_connect":{"p50_ns":400000},"fingerprint":{"edge":{"provider":"cloud_front","pop":"NRT57-P3, IAD89-C1"}}},
+    {"addr":"1.2.3.5:443","tcp_connect":{"p50_ns":400000},"fingerprint":{"edge":{"provider":"cloud_front","pop":"(proxy) NRT"}}},
+    {"addr":"1.2.3.6:443","tcp_connect":{"p50_ns":400000},"fingerprint":{"edge":{"provider":"fastly","pop":"'"$long_pop"'"}}},
+    {"addr":"1.2.3.6:8443","tcp_connect":{"p50_ns":500000},"fingerprint":null}]}]}}'
+env_mapped="$(jq --arg kind endpoints -f "$SCRIPTS/lib/probe_to_api.jq" <<< "$env_fixture")"
+check "probe map: reads the report inside the mm-probe envelope" \
+  test "$(jq -c '[.rows[] | .ip]' <<< "$env_mapped")" = '["1.2.3.4","1.2.3.5","1.2.3.6"]'
+check "probe map: edge POPs are cut to a token the control plane accepts (or the provider)" \
+  test "$(jq -c --arg re '^[A-Za-z0-9][A-Za-z0-9._:@/+=-]*$' \
+    '[.rows[0].edge_pop, .rows[1].edge_pop, (.rows[2].edge_pop | test($re) and length == 64)]' <<< "$env_mapped")" = '["NRT57-P3","cloud_front",true]'
+check "probe map: a repeated (venue, endpoint, ip) is reported as skipped, first row kept" \
+  bash -c "jq -e '.rows[2].tcp_p50_ms == 0.4 and (.skipped | length) == 1 and (.skipped[0].reason | startswith(\"duplicate (venue, endpoint, ip)\"))' <<< '$env_mapped' >/dev/null"
+jq --arg kind ws_race -f "$SCRIPTS/lib/probe_to_api.jq" <<< "$env_fixture" > /dev/null 2> "$T/map.err" && rc=0 || rc=$?
+check "probe map: an artifact of the other kind fails loudly instead of mapping nothing" \
+  bash -c "[[ $rc -ne 0 ]] && grep -q 'no race report' '$T/map.err'"
+
+long_err="$(printf 'e%.0s' $(seq 1 700))"
+multi_conn='{"report":{"venue":"BinanceFutures","contested_keys":10,"contenders":[
+  {"label":"fstream.binance.com@13.1.1.1#0","endpoint":{"kind":"adapter","url_idx":0,"host":null},"addr":"13.1.1.1:443","conn":{"last_error":null},"race":{"win_rate":0.6,"lead":{"p50_us":5}}},
+  {"label":"fstream.binance.com@13.1.1.1#1","endpoint":{"kind":"adapter","url_idx":0,"host":null},"addr":"13.1.1.1:443","conn":{"last_error":"'"$long_err"'"},"race":{"win_rate":null}},
+  {"label":"fstream-mm.binance.com@13.2.2.2#0","endpoint":{"kind":"adapter","url_idx":0,"host":"fstream-mm.binance.com"},"addr":"13.2.2.2:443","conn":{},"race":{"win_rate":0.3,"lead":null}},
+  {"label":"fstream-mm.binance.com@13.2.2.2#1","endpoint":{"kind":"adapter","url_idx":0,"host":"fstream-mm.binance.com"},"addr":"13.2.2.2:443","conn":{},"race":{"win_rate":0.1,"lead":null}}]}}'
+multi_mapped="$(jq --arg kind ws_race -f "$SCRIPTS/lib/probe_to_api.jq" <<< "$multi_conn")"
+check "probe map: --conns-per-endpoint > 1 contenders keep distinct keys (their labels)" \
+  test "$(jq -c '[.rows[] | .endpoint]' <<< "$multi_mapped")" = '["fstream.binance.com@13.1.1.1#0","fstream.binance.com@13.1.1.1#1","fstream-mm.binance.com@13.2.2.2#0","fstream-mm.binance.com@13.2.2.2#1"]'
+check "probe map: a long race connection error is cut to fit the control plane" \
+  test "$(jq '.rows[1].error | length' <<< "$multi_mapped")" -eq 500
+
+remote_args() { bash -c "$(grep '^ARGS=' "$FAKE_STATE_DIR/remote-script.sh")"'; printf "%s\n" "${ARGS[@]}"'; }
+url_arg='wss://fstream.binance.com/stream?streams=btcusdt@bookTicker&timeUnit=MICROSECOND'
+probe "${PROBE_ARGS[@]}" --out-dir "$T/probes-args" -- --urls "$url_arg" --resolve 'ws.example.com=[2600:9000::1]:443' && rc=0 || rc=$?
+check "probe: URL query strings and [IPv6] arguments reach the remote script unchanged" \
+  test "$rc:$(remote_args)" = "0:$(printf '%s\n' --urls "$url_arg" --resolve 'ws.example.com=[2600:9000::1]:443')"
+
+# ================================================================================================
+# --post against a local control-plane double (real curl, real HTTP)
+# ================================================================================================
+if command -v python3 >/dev/null 2>&1; then
+  : > "$T/cp.log"
+  python3 -I "$HERE/fake_control_plane.py" "$T/cp.log" "$T/cp.port" &
+  CP_PID=$!
+  for _ in $(seq 1 100); do [[ -s "$T/cp.port" ]] && break; sleep 0.1; done
+  [[ -s "$T/cp.port" ]] || { echo "fake control plane did not start" >&2; exit 1; }
+  CP_URL="http://127.0.0.1:$(cat "$T/cp.port")"
+  # Printable ASCII with the characters curl's config syntax treats specially.
+  SPECIAL_TOKEN='Tok"en\with$pecial!chars-0123456789'
+
+  # 300 dead IPs whose failure text is control-character junk (6 bytes per char once JSON-encoded),
+  # then 300 healthy IPs: 250 of the former exceed the byte cap, 250 of the latter do not.
+  BIG_FIXTURE="$T/probe-big.json"
+  jq -n '{tool: "mm-probe", command: "endpoints", report: {search: null, endpoints: [
+    {venue: "BinanceFutures", url: "wss://fstream.binance.com/ws",
+     per_ip: [range(0; 300) | {addr: "10.1.\(. / 256 | floor).\(. % 256):443", tcp_connect: null,
+                               failures: [{stage: "http", kind: "status", detail: ("\u001f" * 490)}]}]},
+    {venue: "BybitLinear", url: "wss://stream.bybit.com/v5/public/linear",
+     per_ip: [range(0; 300) | {addr: "10.2.\(. / 256 | floor).\(. % 256):443", tcp_connect: {p50_ns: 400000}}]}]}}' \
+    > "$BIG_FIXTURE"
+  rm -f "$FAKE_STATE_DIR"/ssm_counter
+  FAKE_PROBE_ARTIFACT="$BIG_FIXTURE" MM_TELEMETRY_URL="$CP_URL" MM_API_TOKEN="$SPECIAL_TOKEN" \
+    probe "${PROBE_ARGS[@]}" --post --out-dir "$T/probes-post" && rc=0 || rc=$?
+  jq -s '[.[] | select(.path == "/api/probes")]' "$T/cp.log" > "$T/probe-posts.json"
+  check "probe --post: the run is published (exit 0)" test "$rc" -eq 0
+  check "probe --post: every request stays within 250 rows and 500000 bytes" \
+    test "$(jq '[.[] | select((.keys | length) > 250 or .bytes > 500000)] | length' "$T/probe-posts.json")" -eq 0
+  check "probe --post: large rows shrink a request below 250 rows (byte cap), small rows fill it" \
+    test "$(jq -c '[.[] | .keys | length]' "$T/probe-posts.json")" = '[125,125,250,100]'
+  check "probe --post: all 600 rows land exactly once under one run_id" \
+    test "$(jq -c '[([.[].keys[]] | length), ([.[].keys[] | tojson] | unique | length), ([.[].run_id] | unique | length)]' "$T/probe-posts.json")" = '[600,600,1]'
+  check "probe --post: MM_TELEMETRY_URL works as the control-plane URL" grep -q 'using MM_TELEMETRY_URL' "$T/probe.err"
+  check "probe --post: a token with quotes and backslashes arrives intact" \
+    test "$(jq -r --arg want "Bearer $SPECIAL_TOKEN" '[.[] | .authorization == $want] | all' "$T/probe-posts.json")" = true
+  check "probe --post: the token never appears in curl argv" bash -c "! grep -qF 'pecial!chars' '$FAKE_CURL_LOG'"
+
+  MM_CONTROL_PLANE_URL="$CP_URL/" MM_API_TOKEN="  $SPECIAL_TOKEN  " FAKE_MM_VERDICT=reject cycle --post && rc=0 || rc=$?
+  S="$(last_summary)"
+  check "cycle --post: research_cycle, signal_mine and replay_stress rows share the ledger run_id" \
+    test "$rc:$(jq -c --arg id "$(jq -r .run_id "$S")" '[.[] | select(.path == "/api/experiments") | .run_ids[] | select(startswith($id)) | ltrimstr($id)]' <<< "$(jq -s . "$T/cp.log")")" = '0:["",".signal_mine",".replay_stress"]'
+  check "cycle --post: a surrounding-whitespace token is trimmed like the Worker trims it" \
+    test "$(jq -s -r --arg want "Bearer $SPECIAL_TOKEN" '[.[] | select(.path == "/api/experiments") | .authorization == $want] | all' "$T/cp.log")" = true
+else
+  printf 'SKIP   --post checks against the local control-plane double (python3 not found)\n'
+fi
 
 # ================================================================================================
 # Optional: publish end-to-end against a running control plane (wrangler dev)

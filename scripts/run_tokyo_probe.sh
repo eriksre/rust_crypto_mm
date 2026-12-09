@@ -26,7 +26,8 @@ Options:
   --timeout-sec N       Wall-clock limit for the probe on the host (default: 900)
   --host-tag NAME       Probing host name recorded with results (default: the host's hostname -s)
   --post                POST the results to the control plane (endpoints and ws-race only);
-                        needs MM_CONTROL_PLANE_URL and MM_API_TOKEN in this shell's environment
+                        needs MM_CONTROL_PLANE_URL (or MM_TELEMETRY_URL) and MM_API_TOKEN in this
+                        shell's environment
   --out-dir DIR         Local artifact directory (default: \$MM_EXPERIMENTS_DIR/probes or
                         <repo>/experiments/probes)
   -h, --help            Show this help
@@ -35,7 +36,7 @@ Examples:
   scripts/run_tokyo_probe.sh endpoints --instance-id i-0abc... --profile personal --region ap-northeast-1 \\
     --post -- --venues binance-futures,bybit-linear --samples 20
   scripts/run_tokyo_probe.sh ws-race --instance-id i-0abc... --profile personal --region ap-northeast-1 \\
-    -- --venue binance-futures --symbol BTC-USDT --seconds 60
+    --post -- --venue binance-futures --symbols BTC-USDT --fanout-ips --seconds 60
 EOF
 }
 
@@ -83,10 +84,12 @@ done
 if [[ -n "$HOST_TAG" ]] && ! mm_is_token "$HOST_TAG"; then
   mm_die "--host-tag contains unsupported characters"
 fi
-# Extra args are embedded in the remote shell script: allow only a conservative character set.
-safe_arg_re='^[A-Za-z0-9._:,=/@+-]+$'
+# Extra args are %q-quoted into the remote shell script; as defense in depth they are still limited
+# to URL/host/IP characters (query strings, percent-encoding and [IPv6] included). Shell
+# metacharacters (; | $ ` \ quotes, spaces, control characters) are refused.
+safe_arg_re='^[]A-Za-z0-9._:,=/@+?&%~[-]+$'
 for arg in ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}; do
-  [[ "$arg" =~ $safe_arg_re ]] || mm_die "extra mm probe argument '$arg' has characters outside [A-Za-z0-9._:,=/@+-]"
+  [[ "$arg" =~ $safe_arg_re ]] || mm_die "extra mm probe argument '$arg' has characters outside [A-Za-z0-9._:,=/@+?&%~[]-]"
   case "$arg" in
     --json|--out|--out=*) mm_die "do not pass $arg: this script captures the JSON artifact itself" ;;
   esac
@@ -100,8 +103,7 @@ case "$PROBE_KIND" in
 esac
 if (( POST == 1 )); then
   [[ -n "$API_KIND" ]] || mm_die "--post supports endpoints and ws-race; markets results have no /api/probes mapping"
-  [[ -n "${MM_CONTROL_PLANE_URL:-}" && -n "${MM_API_TOKEN:-}" ]] \
-    || mm_die "--post needs MM_CONTROL_PLANE_URL and MM_API_TOKEN in the environment (checked before touching the host)"
+  mm_require_control_plane_env  # checked before touching the host
 fi
 
 mm_require_cmd aws jq gzip openssl
@@ -280,24 +282,38 @@ mm_log "saved $ARTIFACT (sha256 $RAW_SHA)"
 # --- 4. Optionally publish to the control plane ------------------------------------------------
 if (( POST == 1 )); then
   jq --arg kind "$API_KIND" -f "$MM_SCRIPTS_DIR/lib/probe_to_api.jq" "$ARTIFACT" > "$WORK/mapped.json"
-  jq -r '.skipped[] | "not posted (no IP): \(.endpoint): \(.reason)"' "$WORK/mapped.json" | while IFS= read -r line; do
+  jq -r '.skipped[] | "not posted: \(.endpoint): \(.reason)"' "$WORK/mapped.json" | while IFS= read -r line; do
     mm_warn "$line"
   done
   row_count="$(jq '.rows | length' "$WORK/mapped.json")"
   (( row_count > 0 )) || mm_die "no probe rows mapped from $ARTIFACT; check scripts/lib/probe_to_api.jq against the mm probe output"
+  # Each request stays within the Worker's limits (500 rows, 512 KiB body): at most MAX_POST_ROWS
+  # rows, halved until the body fits MAX_POST_BYTES (long failure texts can make rows large).
+  MAX_POST_ROWS=250
+  MAX_POST_BYTES=500000
   inserted_total=0
+  posts=0
   offset=0
   while (( offset < row_count )); do
-    jq --arg run_id "$RUN_ID" --arg kind "$API_KIND" --arg host "$REMOTE_HOST" \
-      --arg region "$AWS_REGION_NAME" --argjson probed_at_ms "$PROBED_AT_MS" --argjson offset "$offset" \
-      '{run_id: $run_id, kind: $kind, host: $host, aws_region: $region, probed_at_ms: $probed_at_ms,
-        probes: .rows[$offset:($offset + 500)]}' "$WORK/mapped.json" > "$WORK/post.json"
+    take=$MAX_POST_ROWS
+    while :; do
+      jq --arg run_id "$RUN_ID" --arg kind "$API_KIND" --arg host "$REMOTE_HOST" \
+        --arg region "$AWS_REGION_NAME" --argjson probed_at_ms "$PROBED_AT_MS" \
+        --argjson offset "$offset" --argjson take "$take" \
+        '{run_id: $run_id, kind: $kind, host: $host, aws_region: $region, probed_at_ms: $probed_at_ms,
+          probes: .rows[$offset:($offset + $take)]}' "$WORK/mapped.json" > "$WORK/post.json"
+      body_bytes="$(mm_file_size "$WORK/post.json")"
+      (( body_bytes <= MAX_POST_BYTES )) && break
+      (( take > 1 )) || mm_die "probe row $offset alone is $body_bytes bytes (> $MAX_POST_BYTES); check scripts/lib/probe_to_api.jq truncation"
+      take=$(( take / 2 ))
+    done
     mm_cf_post_json /api/probes "$WORK/post.json" "$WORK/post.response.json" \
       || mm_die "posting probe rows failed (artifact kept at $ARTIFACT; rerunning the POST is idempotent)"
     inserted_total=$(( inserted_total + $(jq '.inserted' "$WORK/post.response.json") ))
-    offset=$(( offset + 500 ))
+    posts=$(( posts + 1 ))
+    offset=$(( offset + take ))
   done
-  mm_log "posted $row_count row(s) to /api/probes as $RUN_ID ($inserted_total new)"
+  mm_log "posted $row_count row(s) to /api/probes as $RUN_ID in $posts request(s) ($inserted_total new)"
 fi
 
 printf '%s\n' "$ARTIFACT"

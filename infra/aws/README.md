@@ -47,17 +47,19 @@ env -u BROWSER aws login --profile <aws-profile>        # or: aws sso login --pr
 
 Safety rails:
 - `apply` saves the plan, asks you to type the host name, and applies exactly that plan. Plans that delete or replace the instance or its data volume are refused without `--allow-replace`.
-- `destroy` first lists `/var/lib/mm/recordings/finalized` over SSM and refuses while unshipped segments remain (or if the host cannot be checked); `--allow-data-loss` overrides.
+- `destroy` first counts `/var/lib/mm/recordings/finalized` over SSM (printing the first 50 names) and refuses while unshipped segments remain (or if the host cannot be checked); `--allow-data-loss` overrides.
+- `plan`, `apply` and `destroy` refuse to run while `terraform.tfvars`, `terraform.tfvars.json` or any `*.auto.tfvars[.json]` sits in `infra/aws/`: Terraform would auto-load it into every host profile.
 - Each workspace records its AWS account; using a profile for a different account is refused instead of planning a duplicate host.
 - `--yes` skips the typed confirmation for automation.
 - The workspace is passed through `TF_WORKSPACE` for that run only, so your own selected workspace (for example `default`) never changes.
 
 First boot runs cloud-init (packages, tuning, one automatic reboot for `isolcpus`/`nohz_full`), about 2–3 minutes.
 
-**Moving a host to another AZ or region** is a new host, never an in-place edit: apply the target profile, deploy to it, verify it, then destroy the old one.
+**Moving a host to another AZ or region** is a new host, never an in-place edit: apply the target profile, deploy to it, verify it, then destroy the old one. The default R2 transport downloads the bundle with the new host's own `/etc/mm/r2-shipper.env`, so fill that in over SSM first ([R2 Credentials & Services on a New Host](#r2-credentials--services-on-a-new-host), step 1), or deploy with `--transport s3`.
 
 ```bash
 ./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile> --action apply
+# over SSM on the new host: fill in /etc/mm/r2-shipper.env (0640 root:mm)
 ./deploy_binary.sh --host-profile tokyo-1c-c7a --profile <aws-profile> --sync-scripts
 ./provision_host.sh --host tokyo-1a-c7a --profile <aws-profile> --action destroy
 ```
@@ -66,12 +68,15 @@ First boot runs cloud-init (packages, tuning, one automatic reboot for `isolcpus
 
 The original Tokyo host lives in the `default` workspace with a hand-written `terraform.tfvars`. `tokyo-1a-c7a` uses the same `name_prefix` (`mm-tokyo`) and tags, so moving its state only adds the `HostProfile` tag. Do not apply `tokyo-1a-c7a` before migrating, or you get a second host in `apne1-az4`.
 
+Terraform auto-loads `terraform.tfvars` into every workspace, so once the state is copied, move it out of `infra/aws/` (`provision_host.sh` refuses to plan while it is there). Keep the copy: if the plan below shows more than tag changes, the profile is missing a value that `terraform.tfvars` set, and that value belongs in `profiles/tokyo-1a-c7a.tfvars`.
+
 ```bash
 cd infra/aws
 terraform workspace select default
 terraform state pull > ~/Documents/mm-tokyo-default-$(date +%Y%m%d).tfstate          # backup
 terraform workspace new -state="$HOME/Documents/mm-tokyo-default-$(date +%Y%m%d).tfstate" tokyo-1a-c7a
 terraform workspace select default
+mv terraform.tfvars ~/Documents/mm-tokyo-default-$(date +%Y%m%d).tfvars              # no longer auto-loaded
 ./provision_host.sh --host tokyo-1a-c7a --profile <aws-profile>   # expect only tag updates (+ HostProfile)
 ```
 
@@ -158,8 +163,11 @@ df -h /var/lib/mm
 ```bash
 bash -n infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh
 terraform -chdir=infra/aws validate
+infra/aws/tests/test_provision_host.sh     # fake terraform/aws; no AWS or Docker needed
 infra/aws/tests/test_remote_install.sh     # needs Docker
 ```
+
+`tests/test_provision_host.sh` drives `provision_host.sh` and `deploy_binary.sh` with fake `terraform` and `aws` binaries (the fake SSM runs the host check script against a local directory and keeps only the first 24,000 characters of stdout, as SSM does). It covers the auto-loaded tfvars guard, the pre-destroy segment check with more segments than SSM can print, an empty host proceeding to destroy, and a globbing region argument.
 
 `tests/test_remote_install.sh` builds real bundles, renders the exact SSM command `deploy_binary.sh` sends, and runs it as root in an Ubuntu 24.04 container laid out like a bootstrapped host (only the AWS CLI and systemd are faked). It covers install and rollback copy, unchanged re-deploys, the bash guard when run as `sh`, a binary that cannot execute, a SHA-256 mismatch, a crash-looping service, `--retune`, and a host without R2 credentials.
 

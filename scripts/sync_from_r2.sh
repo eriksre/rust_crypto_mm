@@ -206,6 +206,16 @@ verify_segment() {
   printf '%s %s\n' "$sha" "$checks"
 }
 
+# head_object <key> <out-json>: one segment's metadata. A failure (after the CLI's own retries) is
+# reported and returns 1 so the caller counts it and moves on to the remaining segments.
+head_object() {
+  if ! r2_aws s3api head-object --bucket "$R2_BUCKET" --key "$1" --checksum-mode ENABLED \
+       --output json > "$2" 2> "$WORK/head.err"; then
+    mm_warn "head-object failed for $1; retry next run: $(tr '\n' ' ' < "$WORK/head.err" | cut -c1-300)"
+    return 1
+  fi
+}
+
 download_segment() {
   # download_segment <key> <size> <etag> <state-label>
   local key="$1" size="$2" etag="$3" state="$4"
@@ -213,8 +223,10 @@ download_segment() {
   local head_size verdict_out reason
 
   mkdir -p "$(dirname "$final")"
-  r2_aws s3api head-object --bucket "$R2_BUCKET" --key "$key" --checksum-mode ENABLED \
-    --output json > "$head_json"
+  if ! head_object "$key" "$head_json"; then
+    failed=$(( failed + 1 ))
+    return 0
+  fi
   head_size="$(jq -r '.ContentLength' "$head_json")"
   if [[ "$head_size" != "$size" ]]; then
     mm_warn "$key changed between listing ($size B) and head ($head_size B); retry next run"
@@ -260,8 +272,10 @@ adopt_existing() {
     conflicts=$(( conflicts + 1 ))
     return 0
   fi
-  r2_aws s3api head-object --bucket "$R2_BUCKET" --key "$key" --checksum-mode ENABLED \
-    --output json > "$head_json"
+  if ! head_object "$key" "$head_json"; then
+    failed=$(( failed + 1 ))
+    return 0
+  fi
   if ! verdict_out="$(verify_segment "$final" "$key" "$size" "$etag" "$head_json" 2>"$WORK/verify.err")"; then
     mm_warn "CONFLICT $key: existing local file fails verification ($(cat "$WORK/verify.err")); keeping it untouched"
     conflicts=$(( conflicts + 1 ))

@@ -29,7 +29,7 @@ active on the chosen core, the script refuses to run rather than steal cycles fr
 | Variable | Used by | Purpose |
 |---|---|---|
 | `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL` (or `R2_ACCOUNT_ID`) | `sync_from_r2.sh` | Read-only R2 S3 API access (scoped to the `aws` child process) |
-| `MM_CONTROL_PLANE_URL`, `MM_API_TOKEN` | `--post` on probe and research scripts | Worker URL and bearer token (fed to curl via stdin, never argv) |
+| `MM_CONTROL_PLANE_URL` (or `MM_TELEMETRY_URL`, the same Worker base URL the `mm` CLI reads), `MM_API_TOKEN` | `--post` on probe and research scripts | Worker URL and bearer token: 16..512 printable ASCII characters, no spaces (fed to curl via stdin, never argv). Checked before any work starts |
 | AWS CLI profile + region (`--profile`, `--region`) | `run_tokyo_probe.sh` | SSM `send-command`; the remote command carries no secrets |
 | `MM_RECORDINGS_DIR`, `MM_EXPERIMENTS_DIR` (optional) | all scripts | Override `recordings/` and `experiments/` under the main checkout |
 
@@ -48,7 +48,7 @@ observe ──► zoom ──► hypothesize ──► signal-mine ──► str
 |---|---|---|---|
 | **Observe** | `scripts/sync_from_r2.sh` | `recordings/r2/<key>` + `.r2-sync-manifest.jsonl` | Exit 1 = conflict, unsafe key or failed verification: fix before researching |
 | | `scripts/run_tokyo_probe.sh endpoints … --post` | `experiments/probes/<stamp>-endpoints.json` + dashboard **Endpoints & Latency** | Pick per-venue IPs/hosts; feed `mm probe ws-race` |
-| | `scripts/run_tokyo_probe.sh ws-race … --post -- --venue … --seconds 60` | Win % and lead p50 per IP | Which IP delivers frames first |
+| | `scripts/run_tokyo_probe.sh ws-race … --post -- --venue … --symbols BTC-USDT --fanout-ips --seconds 60` | Win % and lead p50 per IP | Which IP delivers frames first |
 | **Zoom** | `scripts/run_research_cycle.sh …` (runs `mm zoom --anomalies`) then `mm zoom --input <run>/dataset --around-ns <ts>` | `zoom.json` anomalies: latency spikes, stalls, crossed books, leader arrival order | Turn a surprising moment into a written hypothesis |
 | **Hypothesize** | Add `H-XXX` to `knowledge/hypotheses.md` **before** testing | Mechanism, horizon, expected gross/net edge, numeric kill threshold | Pre-registration: the kill threshold cannot move after results arrive |
 | **Signal-mine** | research cycle step `signal-mine` | OOS IC, NW t-stat, stacking lift, fee-adjusted edge (`.verdict`) | Exploratory only (`UNGATED`): never a promotion signal by itself |
@@ -139,5 +139,5 @@ and the knowledge base are the committed record; cite run IDs and run directorie
 | `--require-sha256` failures | Object has no SHA-256 reference (current shippers do not set one) | Use the default verification (size + zstd frame checksum + md5 for single-part) |
 | Probe `refusing … CPUAffinity` | Chosen core belongs to an active engine/recorder | See §1 *Probing core* |
 | Probe `SHA-256 mismatch` | SSM chunk transfer corrupted | Rerun; the host copy stays in `/var/lib/mm/probes/` |
-| Probe `no probe rows mapped` | `mm probe` JSON shape changed | Update `scripts/lib/probe_to_api.jq` (single owner of that mapping) |
+| Probe `no endpoints list` / `no race report` (jq error) or `no probe rows mapped` | `mm probe` JSON shape changed, or every contender failed to connect | Check the `not posted:` warnings; update `scripts/lib/probe_to_api.jq` (single owner of that mapping) if the shape changed |
 | `--post` failed | Control plane unreachable or rejected the payload | Payload kept in the run/probe dir; re-POST is idempotent per `run_id` |

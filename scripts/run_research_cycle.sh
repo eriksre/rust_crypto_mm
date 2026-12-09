@@ -26,7 +26,8 @@ Usage: scripts/run_research_cycle.sh --input DIR --venue VENUE --symbol SYMBOL [
 Options:
   --input DIR           Recording tree; every *.mmtick.zst below it is used (default:
                         \$MM_RECORDINGS_DIR/r2 or <repo>/recordings/r2). Point it at one host's
-                        subtree: segments from different hosts overlap in time.
+                        subtree: segments from different hosts overlap in time. An earlier run's
+                        frozen view (experiments/runs/<run>/dataset) works too.
   --venue VENUE         Target venue for signal-mine and replay (e.g. gate-futures)
   --symbol SYMBOL       Canonical symbol (e.g. BTC-USDT)
   --strategy NAME       Replay strategy (default: lead-lag-maker)
@@ -34,8 +35,8 @@ Options:
   --steps CSV           Subset of: $ALL_STEPS (default: all)
   --jobs N              Steps run concurrently (default: 3)
   --sync                Run scripts/sync_from_r2.sh first (aborts the cycle if the sync fails)
-  --post                POST the summary to the control plane (needs MM_CONTROL_PLANE_URL and
-                        MM_API_TOKEN in the environment)
+  --post                POST the summary to the control plane (needs MM_CONTROL_PLANE_URL, or
+                        MM_TELEMETRY_URL, and MM_API_TOKEN in the environment)
   --notes TEXT          Free-text hypothesis / context stored with the ledger entry
   --mm-bin PATH         mm binary (default: \$MM_BIN, <repo>/target/release/mm, then mm on PATH)
   -h, --help            Show this help
@@ -104,8 +105,7 @@ if [[ -n "$RISK_CONFIG" ]]; then
   [[ -f "$RISK_CONFIG" ]] || mm_die "--risk-config $RISK_CONFIG does not exist"
 fi
 if (( DO_POST == 1 )); then
-  [[ -n "${MM_CONTROL_PLANE_URL:-}" && -n "${MM_API_TOKEN:-}" ]] \
-    || mm_die "--post needs MM_CONTROL_PLANE_URL and MM_API_TOKEN in the environment (checked before running anything)"
+  mm_require_control_plane_env  # checked before running anything
 fi
 mm_require_cmd jq git find
 
@@ -155,13 +155,15 @@ mkdir "$DATASET_DIR"
 STARTED_MS="$(mm_now_ms)"
 
 # SegmentDirReader reads only direct children, so the run gets a flat view of symlinks. The view
-# also pins the segment list: segments synced mid-run are not half-included.
-find "$INPUT" -name '.quarantine' -prune -o -type f -name '*.mmtick.zst' -print \
+# also pins the segment list: segments synced mid-run are not half-included. Symlinks are segments
+# too, so an earlier run's frozen view can be the input; a link must resolve to a regular file.
+find "$INPUT" -name '.quarantine' -prune -o \( -type f -o -type l \) -name '*.mmtick.zst' -print \
   | LC_ALL=C sort > "$RUN_DIR/dataset_files.txt"
 segment_count="$(wc -l < "$RUN_DIR/dataset_files.txt" | tr -d ' ')"
 (( segment_count > 0 )) || mm_die "no *.mmtick.zst segments under $INPUT"
 : > "$RUN_DIR/dataset_index.txt"
 while IFS= read -r file; do
+  [[ -f "$file" ]] || mm_die "dataset segment $file is a dangling symlink or not a regular file"
   rel="${file#"$INPUT"/}"
   link="$DATASET_DIR/${rel//\//__}"
   [[ ! -e "$link" ]] || mm_die "segment name collision in dataset view: $rel"

@@ -130,6 +130,18 @@ AZ_ID="$(tfvars_string "$PROFILE_FILE" availability_zone_id)"
 # data volume, so every profile must pin the physical AZ.
 [[ -n "$AZ_ID" ]] || die "${VAR_FILE} must set availability_zone_id (the physical AZ to colocate in)"
 
+# Terraform auto-loads these files from infra/aws before any -var-file. A leftover pre-profile
+# terraform.tfvars would silently give every host profile its VPC, volume, EIP and IAM settings
+# for each variable the profile does not set, so refuse to plan while one exists.
+if [[ "$ACTION" == "plan" || "$ACTION" == "apply" || "$ACTION" == "destroy" ]]; then
+  autoloaded=""
+  for f in "${SCRIPT_DIR}"/terraform.tfvars "${SCRIPT_DIR}"/terraform.tfvars.json \
+           "${SCRIPT_DIR}"/*.auto.tfvars "${SCRIPT_DIR}"/*.auto.tfvars.json; do
+    [[ -e "$f" ]] && autoloaded="${autoloaded} $(basename "$f")"
+  done
+  [[ -z "$autoloaded" ]] || die "Terraform would auto-load${autoloaded} from ${SCRIPT_DIR} into host profile '${HOST}'. Host settings belong in ${VAR_FILE} only: finish 'Migrating the pre-profile Tokyo host' in infra/aws/README.md, then move the file(s) out of infra/aws/ (for example to ~/Documents/) and rerun"
+fi
+
 if [[ "$ACTION" != "output" ]]; then
   [[ -n "$AWS_PROFILE_NAME" ]] || usage_error "--profile is required for --action ${ACTION}"
   [[ "$AWS_PROFILE_NAME" =~ $MM_RE_AWS_PROFILE ]] || usage_error "invalid --profile '${AWS_PROFILE_NAME}'"
@@ -251,20 +263,32 @@ case "$ACTION" in
       instance_id="$(tf output -json | jq -r '.instance_id.value // empty')" || die "cannot read outputs for ${HOST}"
       [[ -n "$instance_id" ]] || die "no instance_id in ${HOST} state; cannot check for unshipped recordings (--allow-data-loss to override)"
       log "Checking ${instance_id} for unshipped .mmtick segments before destroying its data volume"
+      # SSM keeps only the first 24,000 characters of stdout, so the host prints the exact count and
+      # at most MAX_LISTED names. A failed count exits before MM_CHECK_DONE, which fails closed below.
       # shellcheck disable=SC2016 # expands on the host
-      check_body='d=/var/lib/mm/recordings/finalized
+      check_body='set -o pipefail
+d=/var/lib/mm/recordings/finalized
 if [[ -d "$d" ]]; then
-  find "$d" -maxdepth 1 -type f -name "*.mmtick.zst*" -printf "SEGMENT %f %s bytes\n"
+  count="$(find "$d" -maxdepth 1 -type f -name "*.mmtick.zst*" | wc -l | tr -d " ")" || exit 1
+  echo "SEGMENT_COUNT=${count}"
+  find "$d" -maxdepth 1 -type f -name "*.mmtick.zst*" | LC_ALL=C sort | head -n 50 | while IFS= read -r f; do
+    echo "SEGMENT ${f##*/} $(wc -c < "$f" | tr -d " ") bytes"
+  done || true
+else
+  echo "SEGMENT_COUNT=0"
 fi
 echo MM_CHECK_DONE'
       if ! check_out="$(ssm_run "$REGION" "$instance_id" "rust_crypto_mm pre-destroy recording check" 60 "$check_body")" \
         || [[ "$check_out" != *MM_CHECK_DONE* ]]; then
         die "could not verify ${instance_id} has no unshipped recordings (stopped or SSM offline?). Start it, or pass --allow-data-loss"
       fi
-      segments="$(grep '^SEGMENT ' <<<"$check_out" || true)" # grep exits 1 when there are none
-      if [[ -n "$segments" ]]; then
-        printf '%s\n' "$segments" >&2
-        die "$(wc -l <<<"$segments" | tr -d ' ') unshipped segment(s) in /var/lib/mm/recordings/finalized. Stop mm-recorder, let mm-r2-shipper drain them (or snapshot the data volume), then retry; --allow-data-loss overrides"
+      segment_count="$(sed -n 's/^SEGMENT_COUNT=\([0-9][0-9]*\)$/\1/p' <<<"$check_out" | tail -n 1)"
+      [[ -n "$segment_count" ]] \
+        || die "the recording check on ${instance_id} printed no SEGMENT_COUNT; cannot verify (--allow-data-loss overrides)"
+      if (( segment_count > 0 )); then
+        grep '^SEGMENT ' <<<"$check_out" >&2 || true
+        (( segment_count <= 50 )) || warn "listed the first 50 of ${segment_count} segments"
+        die "${segment_count} unshipped segment(s) in /var/lib/mm/recordings/finalized. Stop mm-recorder, let mm-r2-shipper drain them (or snapshot the data volume), then retry; --allow-data-loss overrides"
       fi
       log "No unshipped segments on ${instance_id}"
     fi

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Test double for the aws CLI, covering only the calls scripts/*.sh make.
 #   S3 (R2): objects live under $FAKE_R2_DIR/<bucket>/<key>; optional sidecars:
-#            <key>.etag (override ETag), <key>.meta.json (x-amz-meta-* map).
+#            <key>.etag (override ETag), <key>.meta.json (x-amz-meta-* map),
+#            <key>.head-fail (head-object fails as after exhausted retries).
 #            $FAKE_R2_DIR/<bucket>.extra.json adds raw listing entries (e.g. unsafe keys).
 #   SSM:     send-command stores the command; get-command-invocation "executes" it against
 #            $FAKE_PROBE_ARTIFACT (main probe script) or the stored gzip (dd chunk commands).
@@ -43,7 +44,7 @@ case "$service $op" in
     bucket="$(opt --bucket "$@")"; prefix="$(opt --prefix "$@")"
     root="$FAKE_R2_DIR/$bucket"
     entries="$(
-      cd "$root" && find . -type f ! -name '*.etag' ! -name '*.meta.json' | sed 's|^\./||' | LC_ALL=C sort |
+      cd "$root" && find . -type f ! -name '*.etag' ! -name '*.meta.json' ! -name '*.head-fail' | sed 's|^\./||' | LC_ALL=C sort |
       while IFS= read -r key; do
         [[ "$key" == "$prefix"* ]] || continue
         jq -nc --arg k "$key" --argjson s "$(wc -c < "$key" | tr -d ' ')" --arg e "\"$(etag_of "$key")\"" \
@@ -59,6 +60,7 @@ case "$service $op" in
     bucket="$(opt --bucket "$@")"; key="$(opt --key "$@")"
     f="$FAKE_R2_DIR/$bucket/$key"
     [[ -f "$f" ]] || { echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254; }
+    [[ ! -f "$f.head-fail" ]] || { echo "An error occurred (InternalError) when calling the HeadObject operation (reached max retries: 4): We encountered an internal error" >&2; exit 254; }
     meta='{}'; [[ -f "$f.meta.json" ]] && meta="$(cat "$f.meta.json")"
     jq -n --argjson s "$(wc -c < "$f" | tr -d ' ')" --arg e "\"$(etag_of "$f")\"" --argjson m "$meta" \
       '{ContentLength: $s, ETag: $e, Metadata: $m}'

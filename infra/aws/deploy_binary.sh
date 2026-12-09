@@ -241,10 +241,11 @@ fi
 # Unique, sorted (also validates each entry).
 REGIONS_SORTED="$(printf '%s\n' "${REGIONS[@]}" | sort -u)"
 REGIONS=()
-for region in $REGIONS_SORTED; do
+# One region per line, read verbatim: an unquoted expansion would glob a typo like '*' into file names.
+while IFS= read -r region; do
   [[ "$region" =~ $MM_RE_REGION ]] || usage_error "invalid region '${region}'"
   REGIONS+=("$region")
-done
+done <<<"$REGIONS_SORTED"
 
 require_cmds aws jq tar git
 

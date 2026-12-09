@@ -160,6 +160,67 @@ describe("probe ingestion and listing", () => {
     expect(latest.body.rows).toHaveLength(0);
   });
 
+  it("rejects a run that repeats a (venue, endpoint, ip) key instead of storing two versions of it", async () => {
+    const venue = "dup-key-test";
+    const row = { venue, endpoint: "dup.example.com", ip: "10.0.0.9", tcp_p50_ms: 1.0 };
+    const res = await api("/api/probes", {
+      method: "POST",
+      body: probeRun({ run_id: "dup-run", probes: [row, { ...row, tcp_p50_ms: 2.0 }] }),
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    expect(res.body.message).toContain("probes[1]");
+    expect((await api(`/api/probes?view=latest&venue=${venue}`)).body.rows).toHaveLength(0);
+    expect((await api(`/api/probes?venue=${venue}`)).body.rows).toHaveLength(0);
+  });
+
+  it("lists measured IPs fastest-first and failed IPs last, so a capped list keeps the healthy ones", async () => {
+    // Sorts before every other test venue, so the overview shows it first too.
+    const venue = "a-null-order";
+    const failed = [1, 2, 3].map((i) => ({
+      venue,
+      endpoint: "nulls.example.com",
+      ip: `10.9.0.${i}`,
+      error: "connect timeout after 2000ms",
+    }));
+    const healthy = [
+      { venue, endpoint: "nulls.example.com", ip: "10.8.0.2", tcp_p50_ms: 2.5 },
+      { venue, endpoint: "nulls.example.com", ip: "10.8.0.1", tcp_p50_ms: 0.7 },
+    ];
+    const posted = await api("/api/probes", {
+      method: "POST",
+      body: probeRun({ run_id: "null-order-run", probes: [...failed, ...healthy] }),
+    });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+
+    const top = await api(`/api/probes?view=latest&venue=${venue}&limit=3`);
+    expect(top.body.truncated).toBe(true);
+    expect(top.body.rows.map((r: Json) => r.tcp_p50_ms)).toEqual([0.7, 2.5, null]);
+
+    const overview = await api("/api/overview");
+    const shown = overview.body.probes.latest.filter((r: Json) => r.venue === venue);
+    expect(shown.map((r: Json) => r.tcp_p50_ms)).toEqual([0.7, 2.5, null, null, null]);
+  });
+
+  it("reports every region with its row count, even when the rows themselves are capped or filtered", async () => {
+    await api("/api/probes", {
+      method: "POST",
+      body: probeRun({
+        run_id: "region-count-run",
+        host: "mm-seoul-1",
+        aws_region: "zz-region-9",
+        probes: [
+          { venue: "zz-venue", endpoint: "zz.example.com", ip: "10.7.0.1", tcp_p50_ms: 30 },
+          { venue: "zz-venue", endpoint: "zz.example.com", ip: "10.7.0.2", error: "dns timeout" },
+        ],
+      }),
+    });
+    // limit=1 in another region: the capped list cannot contain zz-region-9, the region list must.
+    const res = await api("/api/probes?view=latest&aws_region=ap-northeast-1&limit=1");
+    expect(res.body.rows.every((r: Json) => r.aws_region === "ap-northeast-1")).toBe(true);
+    expect(res.body.regions).toContainEqual({ aws_region: "zz-region-9", rows: 2 });
+    expect(res.body.regions.map((r: Json) => r.aws_region)).toContain("ap-northeast-1");
+  });
+
   it("rejects cursors on the latest view and half-specified cursors", async () => {
     expect((await api("/api/probes?view=latest&before_ts_ms=1&before_id=1")).status).toBe(400);
     expect((await api("/api/probes?before_ts_ms=1")).status).toBe(400);
@@ -210,6 +271,31 @@ describe("experiment ledger", () => {
     });
     expect(dupInBatch.status).toBe(400);
     expect((await api("/api/experiments/vr-1")).status).toBe(404);
+  });
+
+  it("stores a batch of near-limit summaries intact, however much they escape", async () => {
+    // Quotes and backslashes double in size each time they are JSON-encoded: 15 summaries of ~57 KiB
+    // stay under the body cap but would exceed D1's 1 MB bound-value limit if encoded twice.
+    const filler = '"quoted" \\path\\ '.repeat(2900);
+    const runs = Array.from({ length: 15 }, (_, i) =>
+      experiment({ run_id: `big-${i}`, verdict: "UNGATED", verdict_reasons: [], summary: { i, notes: filler } })
+    );
+    const posted = await api("/api/experiments", { method: "POST", body: { runs } });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+    expect(posted.body).toMatchObject({ received: 15, inserted: 15, duplicates: 0 });
+
+    const detail = await api("/api/experiments/big-14");
+    expect(detail.body.run.summary).toEqual({ i: 14, notes: filler });
+  });
+
+  it("rejects a batch body above the experiments cap with 413 and stores nothing", async () => {
+    const notes = "n".repeat(60 * 1024);
+    const runs = Array.from({ length: 16 }, (_, i) =>
+      experiment({ run_id: `too-big-${i}`, verdict: "UNGATED", verdict_reasons: [], summary: { notes } })
+    );
+    const res = await api("/api/experiments", { method: "POST", body: { runs } });
+    expect(res.status, JSON.stringify(res.body)).toBe(413);
+    expect((await api("/api/experiments/too-big-0")).status).toBe(404);
   });
 
   it("filters by verdict and symbol and pages newest-first", async () => {
@@ -266,5 +352,8 @@ describe("overview and dashboard", () => {
     expect(html).toContain('id="tab-endpoints"');
     expect(html).toContain('id="tab-experiments"');
     expect(html).not.toContain("innerHTML");
+    // origin_p50_ms is the keep-alive HTTP time to first byte (TCP RTT included), not an origin leg.
+    expect(html).toContain("Warm TTFB p50 (ms)");
+    expect(html).not.toContain("Origin p50");
   });
 });

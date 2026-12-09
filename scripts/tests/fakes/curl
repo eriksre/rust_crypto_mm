@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Pass-through to the real curl that appends its argv to $FAKE_CURL_LOG, so tests can prove a
+# secret never reaches a command line. Everything else is the real curl.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+{ printf 'ARGV:'; printf ' %s' "$@"; printf '\n'; } >> "${FAKE_CURL_LOG:?FAKE_CURL_LOG must be set}"
+real="$(PATH="${PATH//$here:/}" command -v curl)"
+[[ -n "$real" && "$real" != "$here/curl" ]] || { echo "fake curl: no real curl on PATH" >&2; exit 2; }
+exec "$real" "$@"

@@ -66,37 +66,64 @@ mm_is_token() {
   [[ "$1" =~ $re ]]
 }
 
-# mm_cf_post_json <api-path> <json-body-file> <response-file>
+# mm_require_control_plane_env
 #
-# POSTs to the Cloudflare control plane (MM_CONTROL_PLANE_URL) with MM_API_TOKEN from the
-# environment. The token is handed to curl through a stdin config, so it never appears in argv,
-# `ps`, logs or error messages. Only transient failures (network, 429, 5xx) are retried, with
-# capped exponential backoff plus jitter; the control-plane POST routes are idempotent per run_id,
-# so a retry after an ambiguous failure cannot duplicate rows. 4xx responses fail immediately.
-mm_cf_post_json() {
-  local api_path="$1" body_file="$2" response_file="$3"
-  local base="${MM_CONTROL_PLANE_URL:-}"
-  local token_re='^[A-Za-z0-9._~+/=-]+$'
-  [[ -n "$base" ]] || mm_die "MM_CONTROL_PLANE_URL must be set (e.g. https://mm-control-plane.<subdomain>.workers.dev)"
-  [[ -n "${MM_API_TOKEN:-}" ]] || mm_die "MM_API_TOKEN must be set in the environment to post to the control plane"
-  (( ${#MM_API_TOKEN} >= 16 )) || mm_die "MM_API_TOKEN is shorter than 16 characters"
-  [[ "$MM_API_TOKEN" =~ $token_re ]] || mm_die "MM_API_TOKEN contains characters outside [A-Za-z0-9._~+/=-]"
+# Validates the control-plane settings and sets MM_CP_BASE and MM_CP_TOKEN. Scripts call it before
+# doing any work, so a bad setting fails in seconds rather than after a long probe or cycle.
+#   URL:   MM_CONTROL_PLANE_URL, else MM_TELEMETRY_URL (the same Worker base URL the mm CLI reads).
+#   Token: MM_API_TOKEN, with the Worker's and mm's rules: surrounding whitespace trimmed, then
+#          16..512 printable ASCII characters (no spaces or control characters).
+mm_require_control_plane_env() {
+  local base token rest
+  if [[ -n "${MM_CONTROL_PLANE_URL:-}" ]]; then
+    base="$MM_CONTROL_PLANE_URL"
+  elif [[ -n "${MM_TELEMETRY_URL:-}" ]]; then
+    base="$MM_TELEMETRY_URL"
+    mm_log "MM_CONTROL_PLANE_URL is unset; using MM_TELEMETRY_URL ($base)"
+  else
+    mm_die "set MM_CONTROL_PLANE_URL (or MM_TELEMETRY_URL) to the control-plane Worker URL, e.g. https://mm-control-plane.<subdomain>.workers.dev"
+  fi
   case "$base" in
     https://*|http://127.0.0.1:*|http://localhost:*) ;;
-    *) mm_die "MM_CONTROL_PLANE_URL must use https:// (plain http only for 127.0.0.1/localhost dev)" ;;
+    *) mm_die "the control-plane URL must use https:// (plain http only for 127.0.0.1/localhost dev)" ;;
   esac
-  base="${base%/}"
 
-  local attempt=1 max_attempts=5 status delay jitter_ms
+  token="${MM_API_TOKEN:-}"
+  token="${token#"${token%%[![:space:]]*}"}"
+  token="${token%"${token##*[![:space:]]}"}"
+  [[ -n "$token" ]] || mm_die "MM_API_TOKEN must be set in the environment to post to the control plane"
+  # The token reaches tr on stdin (printf is a builtin), never through argv.
+  rest="$(printf '%s' "$token" | LC_ALL=C tr -d '!-~')"
+  [[ -z "$rest" ]] || mm_die "MM_API_TOKEN must be printable ASCII without spaces or control characters"
+  (( ${#token} >= 16 && ${#token} <= 512 )) || mm_die "MM_API_TOKEN must be 16..512 characters (got ${#token})"
+
+  MM_CP_BASE="${base%/}"
+  MM_CP_TOKEN="$token"
+}
+
+# mm_cf_post_json <api-path> <json-body-file> <response-file>
+#
+# POSTs to the Cloudflare control plane (see mm_require_control_plane_env). The token is handed to
+# curl through a stdin config, so it never appears in argv, `ps`, logs or error messages. Only
+# transient failures (network, 429, 5xx) are retried, with capped exponential backoff plus jitter;
+# the control-plane POST routes are idempotent per run_id, so a retry after an ambiguous failure
+# cannot duplicate rows. 4xx responses fail immediately.
+mm_cf_post_json() {
+  local api_path="$1" body_file="$2" response_file="$3"
+  local header attempt=1 max_attempts=5 status delay jitter_ms
+  [[ -n "${MM_CP_BASE:-}" && -n "${MM_CP_TOKEN:-}" ]] || mm_require_control_plane_env
+  # In a curl config file a double-quoted value treats backslash as an escape, so escape \ and ".
+  header="$(printf 'Authorization: Bearer %s' "$MM_CP_TOKEN" | sed 's/[\\"]/\\&/g')"
+
   while :; do
     status="$(
-      printf 'header = "Authorization: Bearer %s"\n' "$MM_API_TOKEN" |
+      printf 'header = "%s"\n' "$header" |
         curl --silent --show-error --config - \
           --connect-timeout 10 --max-time 60 \
           -X POST -H 'Content-Type: application/json' \
           --data-binary "@$body_file" \
           -o "$response_file" -w '%{http_code}' \
-          "$base$api_path"
+          "$MM_CP_BASE$api_path"
     )" || status="000"
     case "$status" in
       2??) return 0 ;;
