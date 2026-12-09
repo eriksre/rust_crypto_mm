@@ -4,6 +4,7 @@
 //! 1. Their isolated module file `src/<strategy>.rs`
 //! 2. One alphabetical `pub mod <strategy>;` + `StrategyId` variant + `build_strategy` match arm here.
 
+pub mod dln_evm_filler;
 pub mod erc4626_yield_arb;
 pub mod hip3_cross_dex;
 pub mod isolated_liquidator;
@@ -19,6 +20,7 @@ use thiserror::Error;
 /// Canonical identifiers for registered DeFi strategies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyId {
+    DlnEvmFiller,
     Erc4626YieldArb,
     Hip3CrossDex,
     IsolatedLiquidator,
@@ -27,6 +29,7 @@ pub enum StrategyId {
 
 impl StrategyId {
     pub const ALL: &'static [Self] = &[
+        Self::DlnEvmFiller,
         Self::Erc4626YieldArb,
         Self::Hip3CrossDex,
         Self::IsolatedLiquidator,
@@ -36,6 +39,7 @@ impl StrategyId {
     #[inline]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::DlnEvmFiller => "dln_evm_filler",
             Self::Erc4626YieldArb => "erc4626_yield_arb",
             Self::Hip3CrossDex => "hip3_cross_dex",
             Self::IsolatedLiquidator => "isolated_liquidator",
@@ -45,6 +49,12 @@ impl StrategyId {
 
     pub fn meta(self) -> StrategyMeta {
         match self {
+            Self::DlnEvmFiller => StrategyMeta {
+                id: "dln_evm_filler",
+                name: "deBridge DLN EVM Intent Filler",
+                summary: "6-chain pure-EVM DLN cross-chain & cross-asset filler with CEX perp delta hedge and batched sendBatchEvmUnlock.",
+                chains: &mm_defi_evm::protocols::dln::DLN_PHASE1_CHAINS,
+            },
             Self::Erc4626YieldArb => StrategyMeta {
                 id: "erc4626_yield_arb",
                 name: "Ethereum ERC-4626 Silo Cooldown & Clean Pendle-Morpho Yield Arb",
@@ -84,6 +94,7 @@ impl FromStr for StrategyId {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "dln_evm_filler" | "dln-evm-filler" | "dln" => Ok(Self::DlnEvmFiller),
             "erc4626_yield_arb" | "erc4626-yield-arb" => Ok(Self::Erc4626YieldArb),
             "hip3_cross_dex" | "hip3-cross-dex" | "hip3" => Ok(Self::Hip3CrossDex),
             "isolated_liquidator" | "isolated-liquidator" | "liquidator" => {
@@ -132,6 +143,23 @@ pub fn build_strategy(
 ) -> Result<Box<dyn DefiStrategy>, StrategyBuildError> {
     let id = StrategyId::from_str(name)?;
     match id {
+        StrategyId::DlnEvmFiller => {
+            let cfg = match config_path {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(path).map_err(|source| {
+                        StrategyBuildError::ConfigIo {
+                            path: path.display().to_string(),
+                            source,
+                        }
+                    })?;
+                    serde_yaml::from_str(&raw)?
+                }
+                None => dln_evm_filler::DlnEvmFillerConfig::default(),
+            };
+            let strat = dln_evm_filler::DlnEvmFiller::new(cfg)
+                .map_err(|e| StrategyBuildError::InvalidConfig(e.to_string()))?;
+            Ok(Box::new(strat))
+        }
         StrategyId::Erc4626YieldArb => {
             let cfg = match config_path {
                 Some(path) => {
@@ -210,19 +238,27 @@ mod tests {
     use mm_defi_replay::{ReplayStressConfig, run_replay_with_delays};
 
     #[test]
-    fn registry_lists_and_builds_noop_smoke_and_rejects_unknown() {
+    fn registry_lists_and_builds_all_strategies_and_rejects_unknown() {
         let all = list_strategies();
-        assert!(!all.is_empty());
-        assert!(all.iter().any(|m| m.id == "noop_smoke"));
-
-        let mut strat = build_strategy("noop_smoke", None).unwrap();
-        assert_eq!(strat.id(), "noop_smoke");
+        assert_eq!(all.len(), 5);
+        for expected in [
+            "dln_evm_filler",
+            "erc4626_yield_arb",
+            "hip3_cross_dex",
+            "isolated_liquidator",
+            "noop_smoke",
+        ] {
+            assert!(all.iter().any(|m| m.id == expected), "missing {expected}");
+            let strat = build_strategy(expected, None).unwrap();
+            assert_eq!(strat.id(), expected);
+        }
 
         assert!(matches!(
             build_strategy("nonexistent_strategy", None),
             Err(StrategyBuildError::UnknownStrategy(_))
         ));
 
+        let mut strat = build_strategy("noop_smoke", None).unwrap();
         let events = vec![DefiEvent {
             chain: ChainId::HyperEvm,
             block_number: 1,
