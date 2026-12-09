@@ -92,9 +92,11 @@ mm_require_control_plane_env() {
   token="${token#"${token%%[![:space:]]*}"}"
   token="${token%"${token##*[![:space:]]}"}"
   [[ -n "$token" ]] || mm_die "MM_API_TOKEN must be set in the environment to post to the control plane"
-  # The token reaches tr on stdin (printf is a builtin), never through argv.
-  rest="$(printf '%s' "$token" | LC_ALL=C tr -d '!-~')"
-  [[ -z "$rest" ]] || mm_die "MM_API_TOKEN must be printable ASCII without spaces or control characters"
+  # The token reaches tr on stdin (printf is a builtin), never through argv. The `x` sentinel
+  # stops $(...) from stripping trailing newlines, so an embedded newline (which would end curl's
+  # `--config -` header line) is caught even when it is all that remains.
+  rest="$(printf '%s' "$token" | LC_ALL=C tr -d '!-~'; printf x)"
+  [[ "$rest" == "x" ]] || mm_die "MM_API_TOKEN must be printable ASCII without spaces or control characters"
   (( ${#token} >= 16 && ${#token} <= 512 )) || mm_die "MM_API_TOKEN must be 16..512 characters (got ${#token})"
 
   MM_CP_BASE="${base%/}"

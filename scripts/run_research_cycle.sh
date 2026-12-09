@@ -270,8 +270,9 @@ jq -n \
          compressed_bytes: $i.compressed_bytes, compression_ratio: $i.compression_ratio} end),
       signal_mine: (if $s == null then null else ($s.verdict // {}) |
         {primary_horizon_ms, best_single_signal, best_single_oos_ic, stacked_kind, stacked_oos_ic,
-         stacked_oos_tstat, stacked_gross_edge_bps, stacked_maker_edge_bps, stacked_taker_edge_bps,
-         stacking_lift_ic, stacking_helps, maker_viable, taker_viable, summary} end),
+         stacked_oos_tstat, stacked_gross_edge_bps, stacked_gross_pnl_nw_tstat, test_mean_spread_bps,
+         stacked_maker_upper_bound_bps, stacked_taker_edge_bps, stacked_taker_net_nw_tstat,
+         stacking_lift_ic, stacking_helps, taker_viable, summary} end),
       replay_stress: (if $r == null then null else {
         promotion_verdict: ($r.verdict |
           if . == "Pass" then "PASS"
@@ -297,8 +298,9 @@ jq -n \
                      else ["PromotionVerdict::Reject reported no reasons"] end)
                   else [] end)}
      else {verdict: "UNGATED", reasons: []} end) as $v
-  | ([ (if $m.signal_mine != null and $m.signal_mine.stacked_oos_ic == null then "signal-mine report lacks .verdict.stacked_oos_ic" else empty end),
-       (if $m.signal_mine != null and $m.signal_mine.stacked_taker_edge_bps == null then "signal-mine report lacks .verdict.stacked_taker_edge_bps" else empty end),
+  # Every selected signal-mine field is checked, so a renamed MiningVerdict field warns instead
+  # of silently becoming null.
+  | ([ ($m.signal_mine // {} | to_entries[] | select(.value == null) | "signal-mine report lacks .verdict.\(.key)"),
        (if $m.replay_stress != null and $m.replay_stress.stressed_mean_trade_bps == null then "replay report lacks .stress_gate.stressed.mean_trade_return_bps" else empty end),
        (if $m.inspect != null and $m.inspect.total_events == null then "inspect report lacks .total_events" else empty end)
      ]) as $warnings

@@ -105,12 +105,16 @@ def base_endpoint($c):
 
 def race_rows:
   race_report as $race
-  # With --conns-per-endpoint > 1, several contenders share one endpoint and IP; only their labels
-  # (`<host>[@ip]#<k>`) tell them apart, so those contenders are keyed by label.
+  # With --conns-per-endpoint > 1, several contenders share one endpoint and IP; only the `#<k>`
+  # of their labels (`<host>[@ip]#<k>`) tells them apart. Adapter contenders are keyed by label.
+  # A `--urls` label omits the URL path, so two URLs on one host would share labels; those keep
+  # the full URL and add `#<k>`.
   | ([$race.contenders[] | select(.addr != null) | [base_endpoint(.), ip_of(.addr)] | tojson]
      | group_by(.) | map(select(length > 1) | .[0]) | INDEX(.)) as $shared
   | def contender_endpoint($c):
-      if $shared[[base_endpoint($c), ip_of($c.addr)] | tojson] then $c.label else base_endpoint($c) end;
+      if $shared[[base_endpoint($c), ip_of($c.addr)] | tojson] | not then base_endpoint($c)
+      elif $c.endpoint.kind == "url" then "\(base_endpoint($c))#\($c.label | split("#") | last)"
+      else $c.label end;
     {
       rows: [
         $race.contenders[]

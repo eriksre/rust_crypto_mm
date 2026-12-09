@@ -595,7 +595,7 @@ pub async fn ws_app_ping(
     let mut conn: Option<(WsSink, WsRead)> = None;
     let mut rtts = Vec::new();
     let mut consecutive_failures = 0u32;
-    for i in 0..samples {
+    for i in 0..samples.max(1) {
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
             break;
         }

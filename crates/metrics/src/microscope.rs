@@ -634,15 +634,27 @@ impl BookTracker {
                 qty,
                 is_last_in_batch,
             } => {
+                let book = self.books.entry((symbol, ev.venue)).or_default();
                 if *price <= 0 {
-                    // Corrupt input: `L2Book` would ignore it, which must not read as a fresh,
-                    // unchanged quote.
+                    // Corrupt input: `L2Book` would ignore it, so the book has lost an update and
+                    // stays unseeded until the next snapshot (its stale levels must not resurface).
+                    let was_seeded = book.seeded;
+                    book.l2.clear();
+                    book.seeded = false;
+                    let quote = if book.bbo_stream {
+                        // The BBO stream, not this book, sets the quote; it is still live.
+                        QuoteUpdate::Unchanged
+                    } else if was_seeded {
+                        // Must not read as a fresh, unchanged quote.
+                        QuoteUpdate::Set(None)
+                    } else {
+                        QuoteUpdate::UnseededDelta
+                    };
                     return BookUpdate {
                         stream_top: None,
-                        quote: QuoteUpdate::Set(None),
+                        quote,
                     };
                 }
-                let book = self.books.entry((symbol, ev.venue)).or_default();
                 if !book.seeded {
                     return BookUpdate {
                         stream_top: None,

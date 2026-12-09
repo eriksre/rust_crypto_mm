@@ -143,9 +143,11 @@ pub fn redact_url_arg(arg: &str) -> String {
     let Some(sep) = arg.find("://") else {
         return arg.to_string();
     };
+    // The scheme starts after the last non-scheme char, which may be multi-byte UTF-8.
     let start = arg[..sep]
-        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-        .map_or(0, |i| i + 1);
+        .char_indices()
+        .rfind(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .map_or(0, |(i, c)| i + c.len_utf8());
     let (prefix, raw) = arg.split_at(start);
     let Ok(mut url) = Url::parse(raw) else {
         return format!("{prefix}<unparseable URL redacted>");
@@ -220,6 +222,18 @@ mod tests {
         assert_eq!(
             redact_url_arg("wss://[::1:/x"),
             "<unparseable URL redacted>"
+        );
+    }
+
+    #[test]
+    fn a_multi_byte_char_before_the_scheme_is_kept_and_the_url_still_redacted() {
+        assert_eq!(
+            redact_url_arg("éhttps://example.com"),
+            "éhttps://example.com/"
+        );
+        assert_eq!(
+            redact_url_arg("--базовый=wss://u:p@h.example/ws?key=s3cret"),
+            "--базовый=wss://***@h.example/ws?key=***"
         );
     }
 
