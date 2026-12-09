@@ -1,0 +1,1443 @@
+{
+  "utc": "2026-12-09T14:56:07.949471+00:00",
+  "docs": {
+    "hl_fees": {
+      "status": 200,
+      "final_url": "https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees",
+      "raw_len": 798285,
+      "text_len": 10540,
+      "excerpt": "Fees | Hyperliquid Docs\nFor the complete documentation index, see\nllms.txt\n. Markdown versions of documentation pages are available by appending\n.md\nto page URLs.\nSkip to content\nHyperliquid Docs\n\u2318\nCtrl\nk\nHyperliquid Docs\nBuilder Tools\nSupport\nHyperliquid Docs\nAbout Hyperliquid\nOnboarding\nHyperCore\nHyperEVM\nHyperliquid Improvement Proposals (HIPs)\nTrading\nFees\nSub-accounts\nBuilder codes\nPerpetual assets\nContract specifications\nMargining\nAccount abstraction modes\nPortfolio margin\nMargin tiers\nRobust price indices\nLiquidations\nAuto-deleveraging\nFunding\nOrder book\nOrder types\nTake profit and stop loss orders (TP/SL)\nEntry price and pnl\nSelf-trade prevention\nHyperps\nDelisting\nMarket making\nPortfolio graphs\nMiscellaneous UI\nValidators\nReferrals\nPoints\nHistorical data\nBug bounty program\nAudits\nBrand kit\nFor developers\nAPI\nHyperEVM\nNodes\nPowered by GitBook\nOn this page\nCopy\nOn this page\nHyperliquid Docs\nTrading\nFees\nFees are based on your rolling 14 day volume and are assessed at the end of each day in UTC. Sub-account volume counts toward the master account and all sub-accounts share the same fee tier. Vault volume is treated separately from the master account. Referral rewards apply for a user&#x27;s first $1B in volume and referral discounts apply for a user&#x27;s first $25M in volume.\nMaker rebates are paid out continuously on each trade directly to the trading wallet.\nThere are separate fee schedules for perps vs spot. Perps and spot volume will be counted together to determine your fee tier, and spot volume will count double toward your fee tier. i.e.,\n(14d weighted volume) = (14d perps volume) + 2 * (14d spot volume)\n.\nFor each user, there is one fee tier across all assets, including perps, HIP-3 perps, and spot. When growth mode is activated for an HIP-3 perp, protocol fees, rebates, volume contributions, and L1 user rate limit contributions are reduced by 90%. HIP-3 deployers can configure an additional fee share between 0-300% (0-100% for growth mode). If the share is above 100%, the protocol fee is also increased to be equal to the deployer fee.\nSpot pairs between two spot quote assets have 80% lower taker fees, maker rebates, and user volume contribution.\nAligned quote assets\nbenefit from 20% lower taker fees, 50% better maker rebates, and 20% more volume contribution toward fee tiers.\nPerps fee tiers\nBase rate\nDiamond\nPlatinum\nGold\nSilver\nBronze\nWood\nTier\n14d weighted volume ($)\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\n0\n0.045%\n0.015%\n0.0270%\n0.0090%\n0.0315%\n0.0105%\n0.0360%\n0.0120%\n0.0383%\n0.0128%\n0.0405%\n0.0135%\n0.0428%\n0.0143%\n1\n>5M\n0.040%\n0.012%\n0.0240%\n0.0072%\n0.0280%\n0.0084%\n0.0320%\n0.0096%\n0.0340%\n0.0102%\n0.0360%\n0.0108%\n0.0380%\n0.0114%\n2\n>25M\n0.035%\n0.008%\n0.0210%\n0.0048%\n0.0245%\n0.0056%\n0.0280%\n0.0064%\n0.0298%\n0.0068%\n0.0315%\n0.0072%\n0.0333%\n0.0076%\n3\n>100M\n0.030%\n0.004%\n0.0180%\n0.0024%\n0.0210%\n0.0028%\n0.0240%\n0.0032%\n0.0255%\n0.0034%\n0.0270%\n0.0036%\n0.0285%\n0.0038%\n4\n>500M\n0.028%\n0.000%\n0.0168%\n0.0000%\n0.0196%\n0.0000%\n0.0224%\n0.0000%\n0.0238%\n0.0000%\n0.0252%\n0.0000%\n0.0266%\n0.0000%\n5\n>2B\n0.026%\n0.000%\n0.0156%\n0.0000%\n0.0182%\n0.0000%\n0.0208%\n0.0000%\n0.0221%\n0.0000%\n0.0234%\n0.0000%\n0.0247%\n0.0000%\n6\n>7B\n0.024%\n0.000%\n0.0144%\n0.0000%\n0.0168%\n0.0000%\n0.0192%\n0.0000%\n0.0204%\n0.0000%\n0.0216%\n0.0000%\n0.0228%\n0.0000%\nSpot fee tiers\nSpot\nBase rate\nDiamond\nPlatinum\nGold\nSilver\nBronze\nWood\nTier\n14d weighted volume ($)\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\nTaker\nMaker\n0\n0.070%\n0.040%\n0.0420%\n0.0240%\n0.0490%\n0.0280%\n0.0560%\n0.0320%\n0.0595%\n0.0340%\n0.0630%\n0.0360%\n0.0665%\n0.0380%\n1\n>5M\n0.060%\n0.030%\n0.0360%\n0.0180%\n0.0420%\n0.0210%\n0.0480%\n0.0240%\n0.0510%\n0.0255%\n0.0540%\n0.0270%\n0.0570%\n0.0285%\n2\n>25M\n0.050%\n0.020%\n0.0300%\n0.0120%\n0.0350%\n0.0140%\n0.0400%\n0.0160%\n0.0425%\n0.0170%\n0.0450%\n0.0180%\n0.0475%\n0.0190%\n3\n>100M\n0.040%\n0.010%\n0.0240%\n0.0060%\n0.0280%\n0.0070%\n0.0320%\n0.0080%\n0.0340%\n0.0085%\n0.0360%\n0.0090%\n0.0380%\n0.0095%\n4\n>500M\n0.035%\n0.000%\n0.0210%\n0.0000%\n0.0245%\n0.0000%\n0.0280%\n0.0000%\n0.0298%\n0.0000%\n0.0315%\n0.0000%\n0.0333%\n0.0000%\n5\n>2B\n0.030%\n0.000%\n0.0180%\n0.0000%\n0.0210%\n0.0000%\n0.0240%\n0.0000%\n0.0255%\n0.0000%\n0.0270%\n0.0000%\n0.0285%\n0.0000%\n6\n>7B\n0.025%\n0.000%\n0.0150%\n0.0000%\n0.0175%\n0.0000%\n0.0200%\n0.0000%\n0.0213%\n0.0000%\n0.0225%\n0.0000%\n0.0238%\n0.0000%\nStaking tiers\nTier\nHYPE staked\nTrading fee discount\nWood\n>10\n5%\nBronze\n>100\n10%\nSilver\n>1,000\n15%\nGold\n>10,000\n20%\nPlatinum\n>100,000\n30%\nDiamond\n>500,000\n40%\nMaker rebates\nTier\n14d weighted maker volume\nMaker fee\n1\n>0.5%\n-0.001%\n2\n>1.5%\n-0.002%\n3\n>3.0%\n-0.003%\nOn most other protocols, the team or insiders are the main beneficiaries of fees. On Hyperliquid, fees are entirely directed to the community (HLP, the assistance fund, and deployers). Spot and HIP-3 perp deployers may choose to keep up to 50% of trading fees generated by their deployed assets. The assistance fund uses the system address\n0xfefefefefefefefefefefefefefefefefefefefe\n. It converts trading fees to HYPE in a fully automated manner as part of the L1 execution. HYPE in the assistance fund is burned, removing the tokens permanently from the circulating and total supply.\nGrowth mode for HIP-3 perps\nWhen a deployer activates growth mode, there is a \u226590% reduction on the all-in fees. Rebates and volume contributions will also be \u226590% lower. Growth mode applies on top of other multipliers, such as staking discounts. The following two conditions apply for growth mode:\nThe deployer fee scale must be set between 0 and 10. As a reminder, deployer fee scale is the amount the deployer keeps as a percentage of the user\u2019s fees before applying aligned stablecoin collateral discount, if applicable. For more information, see:\nHIP-3 deployer actions\n. Setting growth mode has a 30 day cooldown per asset.\nThe markets must be entirely disjoint from existing validator-operated perps to prevent parasitic volume. For example, the below are not eligible for growth mode. This list of examples is illustrative and not comprehensive. Similar to delistings, the ultimate decider for disabling ineligible growth mode perps is onchain validator vote.\nCrypto perps against any collateral\nPerps on crypto indexes, ETFs, or other baskets of crypto assets\nPerps on mathematical combinations including crypto assets, such as a linear combination of BTC and another asset\u2019s price\nPerps on vehicles or wrappers that hold primarily crypto assets\nPerps tracking gold price, because PAXG-USDC already tracks gold price\nIn summary, the baseline all-in taker rate under growth mode will be between 0.0045%-0.009% (5-10x lower than the 0.045% baseline fee for validator-operated perps).\nStaking linking\nA &quot;staking user&quot; and a &quot;trading user&quot; can be linked so that the staking user&#x27;s HYPE staked can be attributed to the trading user&#x27;s fees. A few important points to note:\nThe staking user and the trading user must be controlled by the same user. For security purposes, the staking user will be able to unilaterally transfer all funds from the trading user to the staking user&#x27;s account in a single irreversible transaction. A trading user should therefore never link to a staking user that is controlled by another user.\nA staking user may send EIP-712 signed action with primary type\nHyperliquidTransaction:StakingLinkDisableTradingUser\nand payload\n{tradingUser: String, nonce: Number}\nthat renders the trading user unusable and funds locked. In 1 year after locking, the funds from the trading user are automatically transferred to the staking user. This action is irreversible and not recommended under normal operation.\nLinking is permanent. Unlinking is not supported.\nThe staking user will not receive any staking-related fee discount after being linked.\nLinking requires the trading user to send an action first, and then the staking user to finalize the link. See &quot;Link Staking&quot; at app.hyperliquid.xyz/portfolio for details.\nNo action is required if you plan to trade and stake from the same address.\nOutcome tokens\nOutcome trading only charges fees when closing or settling, not when opening outcome positions. Only fee-paying volume is counted for outcome trading. There are 6 cases for outcome trades which are special cases of this logic:\n1. Minting, no one pays fee: no volume is counted\n2a. Normal Trade where one side pays fee: both users get\nfee_paying_px * sz\n2b. Normal Trade where no one pays fee: no volume is counted\n3a. Burning, both sides pay fee: both users get\n(maker_px + taker_px) * sz = 1 * sz\n3b. Burning, only taker pays fee: both users get\ntaker_px * sz\n4. Settlement: each user gets\nsettle_fraction * sz\nOutcome trading does not support rebates. Users who would receive rebates for spot and perp trading pay zero fees on maker orders.\nFee formula for developers\nPrevious\nTrading\nNext\nSub-accounts\nLast updated\n3 months ago\nPerps fee tiers\nSpot fee tiers\nStaking tiers\nMaker rebates\nGrowth mode for HIP-3 perps\nStaking linking\nOutcome tokens\nFee form"
+    },
+    "grvt_fees_1": {
+      "status": 200,
+      "final_url": "https://help.grvt.io/en/articles/9614699-how-does-grvt-s-fee-model-work",
+      "raw_len": 118967,
+      "text_len": 4238,
+      "excerpt": "How does Grvt\u2019s Fee Model work? | Grvt Help Center\nCopyright (c) 2023, Intercom, Inc. (\n[email&#160;protected]\n) with Reserved Font Name &quot;Inter&quot;.\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nCopyright (c) 2023, Intercom, Inc. (\n[email&#160;protected]\n) with Reserved Font Name &quot;Inter&quot;.\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nSkip to main content\nGrvt\nGrvt\nSearch for articles...\nAll Collections\nFee Model\nHow does Grvt\u2019s Fee Model work?\nHow does Grvt\u2019s Fee Model work?\nUpdated this week\nTable of contents\nGrvt currently uses a 9-tier model to classify users based on trading volume in USD.\nTo be eligible for a specific tier, an account must meet the following conditions:\n30-day Trading Volume (in USD) > A given threshold\nNote:\nTiers are updated daily at 8 am UTC. 30\n-\nday futures trading volume determines tier upgrades or downgrades.\nFee Tiers\nGrvt\nSpot Maker\nSpot Taker\nPerps Maker\nPerps Taker\n30D Trading Volume (USD)\nLevel 1\n0.0600%\n0.0850%\n-0.0001%\n0.0450%\n$0\nLevel 2\n0.0525%\n0.0750%\n-0.0004%\n0.0420%\n$1,000,000\nLevel 3\n0.0450%\n0.0650%\n-0.0008%\n0.0390%\n$5,000,000\nLevel 4\n0.0400%\n0.0620%\n-0.0010%\n0.0370%\n$10,000,000\nLevel 5\n0.0250%\n0.0470%\n-0.0015%\n0.0340%\n$50,000,000\nLevel 6\n0.0175%\n0.0375%\n-0.0020%\n0.0320%\n$100,000,000\nLevel 7\n0.0050%\n0.0350%\n-0.0023%\n0.0290%\n$250,000,000\nLevel 8\n0.0000%\n0.0300%\n-0.0025%\n0.0260%\n$500,000,000\nLevel 9\n0.0000%\n0.0250%\n-0.0030%\n0.0240%\n$1,000,000,000\nWhat Fees Apply To GRVT&#x27;s Multi-Asset Margin Mode?\nYou pay normal trading and funding fees as usual. On top of that,\nrepaying borrowed USDT by converting another asset into USDT carries a repayment fee\non the amount converted. (Depositing USDT directly to clear your debt has no conversion fee.)\nThe fee depends on\nhow\nthe repayment was triggered \u2014 the more the system has to step in on your behalf, the higher the fee. It&#x27;s calculated as:\nFee = the greater of 0.1% (a fixed floor) or the asset&#x27;s haircut \u00f7 a factor\nwhere the asset&#x27;s\nhaircut\nis 1 \u2212 CVR, and the\nfactor\nis\n8 for manual\n,\n4 for automated\n, and\n2 for liquidation\nrepayments. A bigger factor means a smaller fee, which is why repaying manually is always cheapest. The\n0.1% floor\nmeans the fee never drops below 0.1%, no matter how small the haircut.\nFor\nUSDC\n(CVR = 99.5%), that works out to:\nRepayment type\nWhen it happens\nFee on the converted amount\nManual\nYou repay via Repay or Convert\n0.1% (the floor)\nAutomated\nYou hit your borrow limit, or an undeployed loan reaches 95% LTV\n0.125%\nLiquidation\nYour MMR reaches 100%\n0.25%\nBorrow Limit and borrow rate\nGrvt VIP tier\nBorrow Limit\nBorrow Rate\n1\n500k USDT\n8.5000%\n2\n500k USDT\n8.5000%\n3\n500k USDT\n8.5000%\n4\n1M USDT\n7.5000%\n5\n1M USDT\n7.5000%\n6\n1M USDT\n7.5000%\n7\n1.5M USDT\n6.5000%\n8\n1.5M USDT\n6.5000%\n9\n1.5M USDT\n6.5000%\ngHYLD Collateral Cap\nThe gHYLD cap is the maximum gHYLD a single trading account can hold as collateral. It is set by your VIP tier. gHYLD held in your funding account does not count towards the cap.\nGrvt VIP tier\ngHYLD Collateral Limit\n1\n125,000\n2\n125,000\n3\n125,000\n4\n200,000\n5\n200,000\n6\n200,000\n7\n325,000\n8\n325,000\n9\n325,000\nLearn more\nabout multi-asset margin trading.\nTypes of Fees\nDefinition\nCalculation\nTrading fees\nCharges based on the tier and side (taker or maker) of the trade.\nPosition Size * Trade Price * Fee Percentage (Taker or Maker)\nWithdrawal fees\nCharged to cover the gas cost of on-chain withdrawals. These fees are flat rates and not percentage-based.\nWe are working to make this cheaper with alternatives soon.\nEthereum: 2 USDT\n\u200b\nArbitrum One: 1.01 USDT\n\u200b\nBNB Smart Chain:  1.01 USDT\n\u200b\nSolana: 1.5 USDT\n\u200b\nTron: 1.4 USDT\nNote:\nThere is not a separate minimum withdrawal amount set but effectively it is equal to the withdrawal fee as all withdrawal amounts should cover the withdrawal fee in order to be processed.\nRelated Articles\nWhat&#x27;s the Grvt Ambassador Program?\nGrvt MM Program\nSpot Trading on Grvt\nHow Rewards Are Calculated on Grvt\nHow to Check Your Margin Parameters\nDid this answer your question?\nDisappointed Reaction\n\ud83d\ude1e\nNeutral Reaction\n\ud83d\ude10\nSmiley Reaction\n\ud83d\ude03\nTable of contents\nFinance that just flows\nCompany\nHome\nSupport\nCommunity\nResources\nBlog\nGithub\nAPI Docs"
+    },
+    "grvt_restricted": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\" data-next-head=\"\"/><title data-next-head=\"\">Grvt Help Center</title><meta property=\"og:title\" content=\"Grvt Help Center\" data-next-head=\"\"/><meta name=\"twitter:title\" content=\"Grvt Help Center\" data-next-head=\"\"/><meta property=\"og:description\" content=\"Grvt Help Center\" data-next-head=\"\"/><meta name=\"twitter:description\" content=\"Grvt Help Center\" data-next-head=\"\"/><meta name=\"description\" content=\"Grvt Help Center\" data-next-head=\"\"/><meta prop"
+    },
+    "grvt_docs_fees": {
+      "ok": false,
+      "status": null,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    "lighter_fees": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html data-dpl-id=\"p-60861028b35a4e50f26ce8a9a7f1c6\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-4cb3051c51fa06ac.js?dpl=p-60861028b35a4e50f26ce8a9a7f1c6\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-60861028b35a4e50f26ce"
+    },
+    "lighter_account_types": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html data-dpl-id=\"p-60861028b35a4e50f26ce8a9a7f1c6\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-4cb3051c51fa06ac.js?dpl=p-60861028b35a4e50f26ce8a9a7f1c6\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-60861028b35a4e50f26ce"
+    },
+    "lighter_volume_quota": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html data-dpl-id=\"p-60861028b35a4e50f26ce8a9a7f1c6\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-4cb3051c51fa06ac.js?dpl=p-60861028b35a4e50f26ce8a9a7f1c6\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-60861028b35a4e50f26ce"
+    },
+    "lighter_rate_limits": {
+      "status": 200,
+      "final_url": "https://docs.lighter.xyz/api",
+      "raw_len": 568869,
+      "text_len": 2801,
+      "excerpt": "API Reference | Lighter Docs\nFor the complete documentation index, see\nllms.txt\n. Markdown versions of documentation pages are available by appending\n.md\nto page URLs.\nSkip to content\n\u2318\nCtrl\nk\nGitBook Assistant\nOpen app\nMore\nLearn\nDevelopers\nAPI Reference\nLighter EVM\nPrograms\nGitBook Assistant\nGitBook Assistant\nGitBook Assistant\nI&#x27;m here to help you with the docs.\nWhat is this page about?\nWhat should I read next?\nCan you give an example?\n\u2318\nCtrl\ni\nAI\nBased on your context\nSend\nAPI Reference\nSystem\nAccount\nOrders\nBinary Options\nTransactions\nAPI Keys\nCandlesticks\nFunding\nBridge\nInfo\nReferral\nFee Credits\nRFQ\nPoints\nAnnouncements\nNotifications\nExplorer API\nModels\nDownload OpenAPI spec\nGuilds\nWebSocket\nPowered by GitBook\nOn this page\nCopy\nOn this page\nAPI Reference\nAPI Reference\nLighter and Lighter on Robinhood Chain expose the\nsame REST API, WebSocket API and transaction format\n. Pick the base URL and chain ID that match the exchange you are integrating; the server selector in each endpoint&#x27;s\nTest it\npanel lists the servers that endpoint is available on.\nExchange\nREST base URL\nWebSocket\nChain ID\nLighter mainnet\nhttps://mainnet.zklighter.elliot.ai\nwss://mainnet.zklighter.elliot.ai/stream\n304\nLighter testnet\nhttps://api.testnet.lighter.xyz\nwss://api.testnet.lighter.xyz/stream\n300\nLighter on Robinhood Chain mainnet\nhttps://api.rh.lighter.xyz\nwss://api.rh.lighter.xyz/stream\n466324\nLighter on Robinhood Chain testnet\nhttps://api.rh-testnet.lighter.xyz\nwss://api.rh-testnet.lighter.xyz/stream\n300\nEndpoints marked\nLighter on Robinhood Chain only\n(points, referral points) exist only on the RH servers. Endpoints marked\nLighter only\n(binary options) exist only on the Lighter servers.\nLighter RH is a\nseparate exchange\n: accounts, balances, API keys, nonces and account indexes don&#x27;t carry over, and mainnet signatures use distinct chain IDs. The two testnets both use chain ID\n300\n; keep the base URL and chain ID together instead of relying on chain ID alone to distinguish testnets. See\nLighter on Robinhood Chain\n.\nSections\nREST API\n\u2013 almost every endpoint is under\n/api/v1/\n, grouped by resource. Status (\n/\n) and info (\n/info\n) are root endpoints.\nWebSocket\n\u2013 streaming market and account data, and sending transactions over WebSocket.\nExplorer API\n\u2013 blocks, batches, search, statistics, logs by hash, account logs/assets/positions and market logs. The base URLs are\nhttps://explorer.elliot.ai/api\n(Lighter mainnet),\nhttps://explorerapi.testnet.lighter.xyz/api\n(Lighter testnet),\nhttps://explorerapi.rh.lighter.xyz/api\n(Robinhood Chain mainnet) and\nhttps://explorerapi.rh-testnet.lighter.xyz/api\n(Robinhood Chain testnet).\nNew to the API? Start with\nGet Started\nand\nSigning Transactions\n.\nNext\nSystem\nLast updated\n19 days ago\nWas this helpful?\nLighter\nWas this helpful?"
+    },
+    "extended_fees": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html data-dpl-id=\"p-60861028b35a4e50f26ce8a9a7f1c6\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-4cb3051c51fa06ac.js?dpl=p-60861028b35a4e50f26ce8a9a7f1c6\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-60861028b35a4e50f26ce"
+    },
+    "extended_restricted": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html data-dpl-id=\"p-60861028b35a4e50f26ce8a9a7f1c6\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-4cb3051c51fa06ac.js?dpl=p-60861028b35a4e50f26ce8a9a7f1c6\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-60861028b35a4e50f26ce"
+    },
+    "extended_tos": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html>\n<html lang=\"en\">\n  <meta charset=\"utf-8\" />\n  <meta\n    name=\"viewport\"\n    content=\"width=device-width, initial-scale=1.0, minimum-scale=1.0, viewport-fit=cover\"\n  />\n  <title>Page Not Found | Framer</title>\n  <style>\n    /* Mirrors FramerStudio's empty state styles, see static/static.go. */\n    @font-face {\n      font-display: swap;\n      font-family: \"Inter Variable UI\";\n      font-style: normal;\n      font-weight: 100 900;\n      src: url(\"https://app.framerstatic.com/InterVar"
+    },
+    "coinjar_fees": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html>\n<html dir=\"ltr\" lang=\"en-US\">\n<head>\n  <meta charset=\"utf-8\" />\n  <!-- v28322 -->\n\n\n  <title>The page you were looking for doesn't exist &ndash; CoinJar Support US</title>\n\n  \n\n  <meta name=\"robots\" content=\"noindex, nofollow, noarchive, nosnippet\">\n\n  <link rel=\"stylesheet\" href=\"//static.zdassets.com/hc/assets/application-3904866c8eaf942dcbb80414afe7895a.css\" media=\"all\" id=\"stylesheet\" />\n  <link rel=\"stylesheet\" type=\"text/css\" href=\"/hc/theming_assets/555655/57495/style.css?"
+    },
+    "ir_fees": {
+      "status": 200,
+      "final_url": "https://www.independentreserve.com/au/fees",
+      "raw_len": 297197,
+      "text_len": 22114,
+      "excerpt": "Fees | Independent Reserve\nSkip to main content\nGo to the home page\nPersonal\nPersonal\nAccount types\nPersonal\nSMSF\nTrust\nSolutions for\nBorrowers\nFamily offices\nHigh-net-worth individuals\nWays to trade\nAPI\nBank transfer\nCredit card\nDebit card\nDollar-cost averaging\nLeveraged trading\nOTC (Over-the-counter)\nPayPal\nSWIFT\nFeatures\n24/7 support\nFees\nLoans\nMobile app\nMulti-user\nSecurity\nTax calculator\nWallet\nBusiness\nBusiness\nAccount types\nCompany\nInstitutional\nSMSF\nTrust\nSolutions for\nAdvisers\nAsset managers\nFamily offices\nMerchants & retailers\nWeb3 builders\nWays to trade\nAPI\nBank transfer\nCredit card\nDebit card\nDollar-cost averaging\nLeveraged trading\nOTC (Over-the-counter)\nPayPal\nSWIFT\nFeatures\n24/7 support\nFees\nLoans\nMobile app\nMulti-user\nSecurity\nTax calculator\nWallet\nOTC\nOTC\nMarkets\nMarkets\nCurrency\nPrice\nActions\nBitcoin\nBTC\nAUD 76,597.01\nBuy\nSell\nEthereum\nETH\nAUD 2,323.54\nBuy\nSell\nSolana\nSOL\nAUD 95.5000\nBuy\nSell\nXRP\nXRP\nAUD 1.25357\nBuy\nSell\nUSD Coin\nUSDC\nAUD 1.50760\nBuy\nSell\nTether USD\nUSDT\nAUD 1.50700\nBuy\nSell\nView all\nHelp\nHelp\nGetting started\nStart here\nPersonal accounts\nCompany accounts\nSMSF accounts\nTrust accounts\nResources\nBlog\nFees\nKnowledge base\nMarket updates\nSecurity\nContact\nContact support\nForgot password\nMedia\nTrouble logging in\nVerify official channels\nAbout\nAbout\nAbout\nAbout us\nReviews\nCommunity initiatives\nFees\nNews and announcements\nOfficial channels\nSecurity\nToggle main menu\nLog in\nCreate account\nReceive more crypto for less\nEnjoy free deposits and low trading fees.\nCreate your account\nSimply lower fees\nDeposit fees\nfrom\n$\n0\nAll AUD deposits using bank transfer are free.\nFull deposit fees\nClose this dialog\nDeposit fees\nAustralia\nAustralia\nNew\u00a0Zealand\nSingapore\nGlobal\nDeposit options vary by region. Some of the deposit options below may not be available.\nFiat/Crypto\nFees\nCryptocurrency deposits\nFree\nAUD deposits\nBank transfers:\nFree.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nPayPal:\nFree.\nNZD deposits\nSWIFT:\nNZD 20 processing fee.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nUSD SWIFT deposits\nUSD 15 processing fee.\nAssisted transfer fee\nAUD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nCryptocurrency deposits\nFree\nAUD deposits\nBank transfers:\nFree.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nPayPal:\nFree.\nNZD deposits\nSWIFT:\nNZD 20 processing fee.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nUSD SWIFT deposits\nUSD 15 processing fee.\nAssisted transfer fee\nAUD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nFiat/Crypto\nFees\nCryptocurrency deposits\nFree\nAUD deposits\nBank transfers:\nFree.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nPayPal:\nFree.\nNZD deposits\nSWIFT:\nNZD 20 processing fee.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nSGD PayNow deposits\nFree\nSGD FAST deposits\nFree for deposits of SGD 1,000 and above. Deposits under SGD 1,000 incur SGD 2.50 processing fee. To accounts starting with 001179: 0.45%\nSGD TT deposits\nSGD 15 processing fee (free for OTC clients)\nUSD SWIFT deposits in Singapore\nUSD 15\nUSD deposits from DBS bank accounts\nUSD 2.50\nUSD SWIFT deposits\nUSD 15 processing fee.\nAssisted transfer fee\nUSD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nCryptocurrency deposits\nFree\nAUD deposits\nBank transfers:\nFree.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nPayPal:\nFree.\nNZD deposits\nSWIFT:\nNZD 20 processing fee.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nSGD PayNow deposits\nFree\nSGD FAST deposits\nFree for deposits of SGD 1,000 and above. Deposits under SGD 1,000 incur SGD 2.50 processing fee. To accounts starting with 001179: 0.45%\nSGD TT deposits\nSGD 15 processing fee (free for OTC clients)\nUSD SWIFT deposits in Singapore\nUSD 15\nUSD deposits from DBS bank accounts\nUSD 2.50\nUSD SWIFT deposits\nUSD 15 processing fee.\nAssisted transfer fee\nUSD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nFiat/Crypto\nFees\nCryptocurrency deposits\nFree\nNZD deposits\nSWIFT:\nNZD 20 processing fee.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nAUD deposits\nBank transfers:\nFree.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nPayPal:\nFree.\nYou must use an\nAustralian\nbank, card or PayPal account.\nUSD SWIFT deposits\nUSD 15 processing fee.\nAssisted transfer fee\nNZD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nCryptocurrency deposits\nFree\nNZD deposits\nSWIFT:\nNZD 20 processing fee.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nAUD deposits\nBank transfers:\nFree.\nDebit & credit cards:\nFree. Only Australian cards accepted.\nPayPal:\nFree.\nYou must use an\nAustralian\nbank, card or PayPal account.\nUSD SWIFT deposits\nUSD 15 processing fee.\nAssisted transfer fee\nNZD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nFiat/Crypto\nFees\nCryptocurrency deposits\nFree\nSGD PayNow deposits\nFree\nSGD FAST deposits\nFree for deposits of SGD 1,000 and above. Deposits under SGD 1,000 incur SGD 2.50 processing fee. To accounts starting with 001179: 0.45%\nSGD TT deposits\nSGD 15 processing fee (free for OTC clients)\nUSD SWIFT deposits\nUSD 15\nUSD deposits from DBS bank accounts\nUSD 2.50\nAssisted transfer fee\nSGD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\nCryptocurrency deposits\nFree\nSGD PayNow deposits\nFree\nSGD FAST deposits\nFree for deposits of SGD 1,000 and above. Deposits under SGD 1,000 incur SGD 2.50 processing fee. To accounts starting with 001179: 0.45%\nSGD TT deposits\nSGD 15 processing fee (free for OTC clients)\nUSD SWIFT deposits\nUSD 15\nUSD deposits from DBS bank accounts\nUSD 2.50\nAssisted transfer fee\nSGD 20 when manual processing for your deposit is required\nThis fee is charged in whichever fiat currency you make the deposit in.\n\u6cd5\u5e01\uff0f\u6570\u5b57\u8d27\u5e01\n\u8d39\u7528\n\u52a0\u5bc6\u8d27\u5e01\u5b58\u6b3e\n\u65e0\u8d39\u7528\n\u4f7f\u7528 PayNow \u5145\u503c SGD\n\u65e0\u8d39\u7528\n\u4f7f\u7528 FAST \u5145\u503c SGD\nSGD 1,000 \u4ee5\u4e0a\u91d1\u989d\uff0c\u514d\u8d39\u5145\u503c\u3002SGD 1,000 \u4ee5\u4e0b\u91d1\u989d\uff0c\u9700\nSGD 2.50 \u624b\u7eed\u8d39\u3002\u4ee5 001179 \u5f00\u5934\u7684\u94f6\u884c\u8d26\u6237\uff1a0.45%\n\u4f7f\u7528 TT \u5145\u503c SGD\nSGD 15 \u624b\u7eed\u8d39\uff08\u573a\u5916\u4ea4\u6613\uff08OTC\uff09\u5ba2\u6237\u514d\u6536\u8d39\u7528\uff09\n\u4f7f\u7528 SWIFT \u5145\u503c USD\nUSD 15\n\u4f7f\u7528\u661f\u5c55\u94f6\u884c\uff08DBS\uff09\n\u8d26\u6237\u5145\u503c USD\nUSD 2.50\n\u4eba\u5de5\u5904\u7406\u8d39\n\u82e5\u60a8\u7684\u5145\u503c\u9700\u8981\u4eba\u5de5\u5904\u7406\u65f6\uff0c\u8d39\u7528\u4e3a USD 20\u3002\n\u8be5\u8d39\u7528\u4ee5\u60a8\u5b58\u6b3e\u65f6\u4f7f\u7528\u7684\u6cd5\u5b9a\u8d27\u5e01\u6536\u53d6\u3002\n\u52a0\u5bc6\u8d27\u5e01\u5b58\u6b3e\n\u65e0\u8d39\u7528\n\u4f7f\u7528 PayNow \u5145\u503c SGD\n\u65e0\u8d39\u7528\n\u4f7f\u7528 FAST \u5145\u503c SGD\nSGD 1,000 \u4ee5\u4e0a\u91d1\u989d\uff0c\u514d\u8d39\u5145\u503c\u3002SGD 1,000 \u4ee5\u4e0b\u91d1\u989d\uff0c\u9700\nSGD 2.50 \u624b\u7eed\u8d39\u3002\u4ee5 001179 \u5f00\u5934\u7684\u94f6\u884c\u8d26\u6237\uff1a0.45%\n\u4f7f\u7528 TT \u5145\u503c SGD\nSGD 15 \u624b\u7eed\u8d39\uff08\u573a\u5916\u4ea4\u6613\uff08OTC\uff09\u5ba2\u6237\u514d\u6536\u8d39\u7528\uff09\n\u4f7f\u7528 SWIFT \u5145\u503c USD\nUSD 15\n\u4f7f\u7528\u661f\u5c55\u94f6\u884c\uff08DBS\uff09\n\u8d26\u6237\u5145\u503c USD\nUSD 2.50\n\u4eba\u5de5\u5904\u7406\u8d39\n\u82e5\u60a8\u7684\u5145\u503c\u9700\u8981\u4eba\u5de5\u5904\u7406\u65f6\uff0c\u8d39\u7528\u4e3a USD 20\u3002\n\u8be5\u8d39\u7528\u4ee5\u60a8\u5b58\u6b3e\u65f6\u4f7f\u7528\u7684\u6cd5\u5b9a\u8d27\u5e01\u6536\u53d6\u3002\nClose this dialog\nTrading fees\nstarting at\n0.5\n%\ndown to 0.02%*\nReduce your fees as you trade.\nA low fee is applied when you buy or sell any cryptocurrency. For example, if you bought $100 of Bitcoin, you\u2019d pay a standard fee of $0.50. The trading fee starts at 0.5% and can go as low as 0.02% (i.e. $0.02 per $100 traded) based on your 30-day trading volume. Instant Buy and Instant Sell prices can include a spread in place of a trading fee.\nTrade volume discounts\n*Instant Buy and Instant Sell can include a spread in place of a trading fee, so fees can differ from these rates. The spread can be different from similar transactions.\nClose this dialog\nTrade volume discounts\nYour brokerage fee can be discounted based on your past 30 day trading volume. The trading volume is\nre-calculated every 4 hours. Order fees are calculated at the time the order is placed. Existing, open\norders will not have their fees adjusted when the trade volume is re-calculated.\nAUD volume\nFees\n0\n0.50%\n50,000\n0.48%\n100,000\n0.46%\n200,000\n0.44%\n300,000\n0.42%\n400,000\n0.40%\n500,000\n0.38%\n600,000\n0.36%\n800,000\n0.34%\n1,000,000\n0.32%\n1,200,000\n0.30%\n1,400,000\n0.28%\n1,600,000\n0.26%\n1,800,000\n0.24%\nAUD volume\nFees\n2,000,000\n0.22%\n2,500,000\n0.20%\n3,000,000\n0.18%\n3,500,000\n0.16%\n4,000,000\n0.14%\n4,500,000\n0.12%\n5,000,000\n0.10%\n10,000,000\n0.08%\n15,000,000\n0.07%\n30,000,000\n0.06%\n50,000,000\n0.05%\n100,000,000\n0.04%\n150,000,000\n0.03%\n200,000,000\n0.02%\nAUD volume\nFees\n0\n0.50%\n50,000\n0.48%\n100,000\n0.46%\n200,000\n0.44%\n300,000\n0.42%\n400,000\n0.40%\n500,000\n0.38%\n600,000\n0.36%\n800,000\n0.34%\n1,000,000\n0.32%\n1,200,000\n0.30%\n1,400,000\n0.28%\n1,600,000\n0.26%\n1,800,000\n0.24%\n2,000,000\n0.22%\n2,500,000\n0.20%\n3,000,000\n0.18%\n3,500,000\n0.16%\n4,000,000\n0.14%\n4,500,000\n0.12%\n5,000,000\n0.10%\n10,000,000\n0.08%\n15,000,000\n0.07%\n30,000,000\n0.06%\n50,000,000\n0.05%\n100,000,000\n0.04%\n150,000,000\n0.03%\n200,000,000\n0.02%\nClose this dialog\nWithdrawal fees\nfrom\n$\n0\nFree EFT bank withdrawals.\nFees apply to instant and crypto withdrawals.\nFull withdrawal fees\nClose this dialog\nWithdrawal fees\nAustralia\nAustralia\nNew\u00a0Zealand\nSingapore\nGlobal\nCurrency (fiat)\nFees\nUSD SWIFT withdrawals\nUSD 25\nAUD EFT withdrawals\nFree\nAUD PayID/NPP instant withdrawals\nAUD 1.50\nNZD with"
+    },
+    "bulk_docs": {
+      "status": 200,
+      "final_url": "https://docs.bulk.trade/",
+      "raw_len": 135152,
+      "text_len": 26136,
+      "excerpt": "Introduction - Bulk labs Docs\nDocumentation Index\nFetch the complete documentation index at:\n/llms.txt\nUse this file to discover all available pages before exploring further.\nSkip to main content\nBulk labs Docs\nhome page\nSearch...\n\u2318\nK\nGetting Started\nIntroduction\nDesign Philosophy\nBULK Net\nArchitecture Overview\nBULKBFT Consensus\nFair Ordering\nTaker Speed Bump\nOrder Book\nMatching and Execution\nReal-Time Risk Engine\nDeterministic Clock\nAccount Margin Transfers\nSecurity Practices\nAudits\nTrading\nMargin\nPortfolio Margining\nSub-Accounts\nIsolated Margin\nDeposits and Withdrawals\nOrder Types\nPrice Indices\nFunding\nConditional Orders (TP/SL)\nLiquidations\nAuto-Deleveraging\nFees\nBuilder Codes\nHigh Frequency Market Making\nSelf-Trade Prevention\nContract Specifications\nLiquidity Programs\nOpen Liquidity Program\nCorporate Actions\nSNDK\nRewards\nAURA\nThe Challenger Series\nThe Playoffs\nBULKmas Rewards\nReferral & Affiliate Programs\nReferral Rewards\nAffiliate Program\nBULK Improvement Proposals (BIPs)\nBIP-1: Deployer-Owned Perpetual Contracts\nValidators\nGetting Started\nRewards\nMiscellaneous\nPaper Trading Competition Archive\nPortfolio Margin Calculator\nSupport\nApp\nDocumentation\nAPI Reference\nBulk labs Docs\nhome page\nSearch...\n\u2318\nK\nSupport\nApp\nApp\nSearch...\nNavigation\nGetting Started\nIntroduction\nDocumentation\nAPI Reference\nGetting Started\nIntroduction\nCopy page\nCopy page\nCopy page\nCopy page\nThe evolution of decentralized finance (DeFi) has reached a critical inflection point. While the core primitives of lending, swapping, and asset custody have matured, the performance frontier of on-chain trading remains significantly behind its centralized counterparts.\nThis performance deficit, particularly in the realm of high-frequency orderbook trading, represents the single largest barrier to onboarding the full scale of internet capital markets into the decentralized ecosystem.\nBULK Exchange is engineered from first principles to solve this challenge, delivering a novel execution architecture capable of 5-20ms matching and propagation latency within regional validator sets, without compromising the foundational tenets of decentralization, censorship resistance, and permissionless access.\nDesign Philosophy\nThe architectural principles and design goals behind BULK Exchange.\nNext\n\u2318\nI\nx\ngithub\nPowered by\nThis documentation is built and hosted on Mintlify, a developer documentation platform\n{\"docsConfig\":{\"theme\":\"maple\",\"$schema\":\"https://mintlify.com/docs.json\",\"name\":\"Bulk labs Docs\",\"colors\":{\"primary\":\"#FFB457\",\"light\":\"#f9f8ed\",\"dark\":\"#1b1a14\"},\"logo\":{\"light\":\"https://mintcdn.com/bulklabs/9fBmpzP5LCYGXyLN/logo/BULK-Logomark-Dark.svg?fit=max\\u0026auto=format\\u0026n=9fBmpzP5LCYGXyLN\\u0026q=85\\u0026s=289889840060f1a48b92ccee653c7a45\",\"dark\":\"https://mintcdn.com/bulklabs/9fBmpzP5LCYGXyLN/logo/BULK-Logomark-Light.svg?fit=max\\u0026auto=format\\u0026n=9fBmpzP5LCYGXyLN\\u0026q=85\\u0026s=4c22a936c6e1e5547295512febdd5783\"},\"favicon\":\"https://mintcdn.com/bulklabs/9fBmpzP5LCYGXyLN/favicon.png?fit=max\\u0026auto=format\\u0026n=9fBmpzP5LCYGXyLN\\u0026q=85\\u0026s=5ff35f6bc5f94d5e29e80f8fa48bab3e\",\"api\":{\"openapi\":\"api-reference/openapi.yaml\",\"params\":{\"expanded\":\"closed\"},\"optional\":\"collapsed\",\"examples\":{\"defaults\":\"required\",\"prefill\":true},\"url\":\"full\"},\"navbar\":{\"links\":[{\"href\":\"https://t.me/junbug01\",\"label\":\"Support\"}],\"primary\":{\"type\":\"button\",\"label\":\"App\",\"href\":\"https://app.bulk.trade\"}},\"footer\":{\"socials\":{\"x\":\"https://x.com/bulktrade\",\"github\":\"https://github.com/bulk-trade\"}},\"contextual\":{\"options\":[\"copy\",\"view\",\"assistant\",\"chatgpt\",\"claude\",\"perplexity\",\"grok\",\"mcp\",\"cursor\",\"vscode\"],\"display\":\"header\"},\"styling\":{\"latex\":true},\"navigation\":{\"pages\":[]}},\"deployment\":{\"deploymentMetadataValue\":{\"subdomain\":\"bulklabs\",\"hasAudioNarration\":false,\"actualSubdomain\":\"bulklabs\",\"customDomains\":[\"docs.bulk.trade\"],\"gitSource\":{\"type\":\"github\",\"owner\":\"bulk-trade\",\"repo\":\"docs-new\",\"deployBranch\":\"main\",\"contentDirectory\":\"\",\"isPrivate\":true,\"mountPath\":\"\",\"label\":\"\",\"_id\":\"6b10b7b89ffae5051c401597\"},\"entitlements\":{},\"buildId\":\"6b17adcd5609372ef0bdace2\",\"clientVersion\":\"0.0.4491\",\"searchFilterCounts\":[{\"language\":\"default\",\"tag\":\"API Reference\",\"count\":89},{\"language\":\"default\",\"tag\":\"Documentation\",\"count\":42},{\"language\":\"default\",\"tag\":\"Trading (HTTP - Signed)\",\"count\":17},{\"language\":\"default\",\"tag\":\"Trading\",\"count\":16},{\"language\":\"default\",\"tag\":\"Trading (WebSocket)\",\"count\":13},{\"language\":\"default\",\"tag\":\"Multisig\",\"count\":11},{\"language\":\"default\",\"tag\":\"BULK Net\",\"count\":11},{\"language\":\"default\",\"tag\":\"Account (HTTP - Unsigned)\",\"count\":10},{\"language\":\"default\",\"tag\":\"Market Data (WebSocket)\",\"count\":10},{\"language\":\"default\",\"tag\":\"Getting Started\",\"count\":9}]},\"assistantConfig\":{},\"basePath\":\"\",\"hasChatPermissions\":false,\"hasWebMcpPermissions\":false,\"toggles\":[{\"name\":\"kill-isr\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"agent-mintlify-slack\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"agent-integrations-settings\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"rbac-expansion\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"automations-pr-grouping\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"custom-prefix\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"analytics-v7\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"user-flows-analytics\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"no-publish-flow\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"snapshot-serving-live\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"stripTemperatureMiddleware\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"support-platform-pylon-zendesk\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"snapshot-serving\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"instant-rollback\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"granular-notifications-server\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"granular-notifications\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"automations-fable\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"fixed-ai-action-pricing\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"automation-resolve-merge-conflict\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"scoped-publishing\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"mintql\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"page-level-analytics\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"editor-version-history-v2\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"billing-page-v2\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"full-page-search\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"workspace-projects\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"fork-pr-previews\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"revalidation-jwt\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"hobby-abuse-scan\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"dashboard-inbox\",\"enabled\":true,\"variant\":{\"name\":\"disabled\",\"enabled\":false,\"feature_enabled\":true},\"impressionData\":false},{\"name\":\"turbopuffer-dual-write\",\"ena"
+    },
+    "ondo_home": {
+      "status": 200,
+      "final_url": "https://ondoperps.xyz/",
+      "raw_len": 309598,
+      "text_len": 9386,
+      "excerpt": "Ondo Perps\nLeverage\nIs a Mindset.\nSubscribe for the Latest Updates, Insights, and News.\nSign Up\nOndo Perps\nBlog\nEnglish\nLaunch App\nTrade\nUS500\nUS500\nPerps\nwith\nSLVon\nSLVon\nCollateral\nTrade equity perps 24/7 with up to 20x leverage, unmatched liquidity,\nand tokenized stocks as collateral.\nNot Available in US\nTrade Now\nDeploy Collateral\nBuying Power\nCollateral Ratio\n24/7\nXAG\nINTC\nCRCL\nNVDA\nXAU\nTSLA\nGOOGL\nCOIN\nAMZN\nWTI\nHOOD\nPLTR\nMETA\nMSTR\nORCL\nMSFT\nSPCX\nUS500\nUS100\nXAG\nINTC\nCRCL\nNVDA\nXAU\nTSLA\nGOOGL\nCOIN\nAMZN\nWTI\nHOOD\nPLTR\nMETA\nMSTR\nORCL\nMSFT\nSPCX\nUS500\nUS100\nHedging\n+TSLAon\n-TSLA\nFeatures\nFirst of Its Kind\nThe first equity perps platform with the capital efficiency, liquidity, and risk management sophisticated traders need.\nTokenized Stock Collateral\nUse Ondo tokenized stocks and ETFs as collateral \u2014 no need to liquidate holdings or park separate stables.\nLearn More\nTokenized Stock Collateral\nUse Ondo tokenized stocks and ETFs as collateral \u2014 no need to liquidate holdings or park separate stables.\nOndo Stocks\nis the largest tokenized stocks and ETFs platform globally, boasting more TVL than all others combined. Each token is fully backed and leverages liquidity from traditional exchanges like Nasdaq and NYSE.\nImproved Portfolio Margin\nUse multiple tokenized equities in a single capital pool, with margin requirements that reflect your actual net risk \u2014 not gross exposure.\nLearn More\nImproved Portfolio Margin\nUse multiple tokenized equities in a single capital pool, with margin requirements that reflect your actual net risk \u2014 not gross exposure.\nBy assessing risk at the portfolio level rather than position by position, the platform increases capital efficiency and allows traders to maintain spot exposure while deploying that same capital into perps.\nDeep Liquidity\nInstitutional market makers and organic flow from asset holders deliver tight spreads and minimal slippage \u2014 even at size.\nLearn More\nDeep Liquidity\nInstitutional market makers and organic flow from asset holders deliver tight spreads and minimal slippage \u2014 even at size.\nBoosting capital efficiency increases returns for liquidity providers, driving them to the platform, and in turn, improving depth of interest and execution quality for traders.\nAdvanced Order Types\n& Risk Controls\nReduce-only orders, post-only orders, and priority cancels \u2014 maintain precise control over entries, exits, and risk at every market condition.\nSeamless Hedging\nHold spot and manage perpetual positions on one platform, hedging tokenized holdings with a few clicks.\nGlobal Access\nGo long or short on real-world assets from anywhere in the world.*\nPowered by\nOndo&#x27;s\nInstitutional-Grade\nInfrastructure\n$0T+\n\u200b\n$\n\u200b\n1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n\u200b\n\u200b\nT+\nTrade perps on the world&#x27;s largest markets worth $59T+ combined.\n24/7\nTrade anytime.\nNo closing bell. No expiry.\nNon-Custodial Architecture\nYour assets, your control. Ondo Perps is built on non-custodial infrastructure, ensuring traders maintain ownership of their collateral at all times.\nInstitutional-Grade Security\nMulti-layer authentication, encrypted data transmission, and regular third-party security audits.\nUp to\n20x\nLeverage on\nStocks\nS\ntocks\n1.0x\nBuilt to be Best-In-Class\nSuperior execution, liquidity, and capital efficiency for synthetic leverage on real-world assets.\nOndo Perps\nDeep liquidity and minimal slippage\nTokenized stocks and ETFs; stablecoins as collateral\nHedging within a single platform\nTrade Now\nOther Platforms\nShallow liquidity and high slippage\nOnly stablecoins as collateral\nHedging across multiple platforms\nEligibility Generally.\nAccess to and use of the Ondo Perps platform (the &quot;Platform&quot;) is strictly prohibited for: (i) persons that are subject to any sanctions program or list maintained by the United Nations Security Council (&quot;UN&quot;), the Republic of Panama (&quot;Panama&quot;), the United States (&quot;US&quot;), the European Union (&quot;EU&quot;) the United Kingdom (&quot;UK&quot;) or Canada; (ii) persons who are located in, incorporated in, organized in, or operating from a jurisdiction subject to the international sanctions regimes maintained by the UN, Panama, US, EU, UK, or Canada, as applicable; (iii) persons or entities that are located in, incorporated in, organized in, or operating from Panama, the US (or any of its states, possessions, territories or federal districts), Canada, or any other jurisdiction that prohibits or restricts access to perpetual futures contracts of the type offered through the Platform; and (iv) persons that are acting on behalf of or for the benefit of any of the foregoing.\nNo U.S. Access.\nWithout limiting the foregoing, access to and use of the Platform is not available in the United States, any of its states, possessions, territories or federal districts, or to U.S. persons (as defined under (i) Regulation S promulgated under the U.S. Securities Act of 1933, as amended, (ii) the U.S. Commodity Exchange Act, as amended, and the rules and regulations promulgated thereunder, and (iii) the U.S. Internal Revenue Code of 1986, as amended, and the rules regulations promulgated thereunder) pursuant to the Platform&#x27;s Terms of Use.\nThe Ondo Perps perpetual futures contracts made available on the Platform (the &quot;Assets&quot;) have not been registered under the US Securities Act of 1933, as amended (the &quot;Act&quot;) or the securities or financial instrument laws of any other jurisdiction. The Assets may not be offered or sold in the United States or to US persons.\nNo Registration.\nNeither the Platform nor any perpetual futures contracts traded on the Platform are registered with the Superintendence of the Securities Markets of Panama, the United States Securities and Exchange Commission, the United States Commodity Futures Trading Commission, or with any other regulator or governmental authority within or outside of the United States.\nRisk of Total Loss of Investment.\nNothing herein constitutes any offer to sell, or any solicitation of an offer to buy, any assets. Nothing herein constitutes investment, legal, tax or financial advice. Trading in perpetual futures and financial derivatives involves risks. A holder of perpetual futures may incur losses, including total loss of their purchase price. Past performance may not be (and for perpetual futures will not be) an indication of future results. Investors are responsible for conducting their own research, investigation, verification, checks or consultation for professional or investment advice.\nNo Investment Advice.\nOndo Perps does not provide investment advice. The materials on the Platform nor any correspondence with you should be interpreted as investment advice.\nImportant Information Regarding the Platform.\nOndo Global Panama Inc., a Panama corporation makes available the Platform, which eligible users may access and utilize to enter into peer-to-peer perpetual futures contact transactions. Neither Ondo Global Panama Inc. nor any direct or indirect parent or subsidiary operates as an exchange, stock exchange, broker, dealer, financial advisor, market maker, or financial intermediary of any kind. No such entity acts as a counterparty to any transaction entered into by persons using the Platform. No such entity custodies any Platform user funds or digital assets, and no such entity has any oversight, involvement, or control over the individual contracts entered into between Platform users.\nPeer-to-Peer Transactions.\nAll perpetual futures contracts entered into through the Platform are executed directly between users on a peer-to-peer basis. The terms of each contract are governed solely by the applicable smart contracts and the parameters set by the parties to that contract.\nForward-Looking Statements.\nThe communications herein may contain forward-looking statements, including, but not limited to, statements regarding future financial performance, business strategies, or expectations for the growth or development of the Platform or any of its respective affiliates (each, an &quot;Applicable Entity&quot;). These statements are based on management&#x27;s current expectations, estimates, projections, and beliefs, and are subject to a number of risks, uncertainties, and assumptions that could cause actual results to differ materially from those anticipated. Forward-looking statements can be identified by the use of terminology such as &quot;may,&quot; &quot;will,&quot; &quot;should,&quot; &quot;expect,&quot; &quot;intend,&quot; &quot;plan,&quot; &quot;anticipate,&quot; &quot;believe,&quot; &quot;estimate,&quot; &quot;predict,&quot; &quot;potential,&quot; &quot;continue,&quot; or the negative of these terms or other similar expressions. Factors that could cause actual results to differ materially from those contemplated by the forward-looking statements include, but are not limited to, the following: economic, competitive, legal, governmental, and technological factors affecting the operations, markets, products,"
+    },
+    "evedex_terms": {
+      "ok": false,
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!doctype html>\n<html lang=\"en\" class=\"dark\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <meta name=\"robots\" content=\"noindex, nofollow\" />\n    <title>404 \u2014 Page not found | EVEDEX</title>\n    <style>\n      html,\n      body {\n        margin: 0;\n        height: 100%;\n        background: #0a0a0b;\n        color: #e2e8f0;\n        font-family: 'IBM Plex Sans', system-ui, sans-serif;\n      }\n      .wrap {\n        min-height: 100"
+    }
+  },
+  "hyperliquid_live_fees_and_hip3": {
+    "userFees_fresh_eoa": {
+      "dailyUserVlm": [
+        {
+          "date": "2026-11-25",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "8062119335.2899999619"
+        },
+        {
+          "date": "2026-11-26",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "4184535024.4200000763"
+        },
+        {
+          "date": "2026-11-27",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "6982138697.029999733"
+        },
+        {
+          "date": "2026-11-28",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "2580827861.6100001335"
+        },
+        {
+          "date": "2026-11-29",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "6011575327.029999733"
+        },
+        {
+          "date": "2026-11-30",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "7501262239.9200000763"
+        },
+        {
+          "date": "2026-12-01",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "7837652908.3299999237"
+        },
+        {
+          "date": "2026-12-02",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "4763505749.8299999237"
+        },
+        {
+          "date": "2026-12-03",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "26748011670.5999984741"
+        },
+        {
+          "date": "2026-12-04",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "20471106480.7400016785"
+        },
+        {
+          "date": "2026-12-05",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "15562807850.2299995422"
+        },
+        {
+          "date": "2026-12-06",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "6888807562.5399999619"
+        },
+        {
+          "date": "2026-12-07",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "8717021488.8999996185"
+        },
+        {
+          "date": "2026-12-08",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "5073598526.6400003433"
+        },
+        {
+          "date": "2026-12-09",
+          "userCross": "0.0",
+          "userAdd": "0.0",
+          "exchange": "4005512519.5300002098"
+        }
+      ],
+      "feeSchedule": {
+        "cross": "0.00045",
+        "add": "0.00015",
+        "spotCross": "0.0007",
+        "spotAdd": "0.0004",
+        "tiers": {
+          "vip": [
+            {
+              "ntlCutoff": "5000000.0",
+              "cross": "0.0004",
+              "add": "0.00012",
+              "spotCross": "0.0006",
+              "spotAdd": "0.0003"
+            },
+            {
+              "ntlCutoff": "25000000.0",
+              "cross": "0.00035",
+              "add": "0.00008",
+              "spotCross": "0.0005",
+              "spotAdd": "0.0002"
+            },
+            {
+              "ntlCutoff": "100000000.0",
+              "cross": "0.0003",
+              "add": "0.00004",
+              "spotCross": "0.0004",
+              "spotAdd": "0.0001"
+            },
+            {
+              "ntlCutoff": "500000000.0",
+              "cross": "0.00028",
+              "add": "0.0",
+              "spotCross": "0.00035",
+              "spotAdd": "0.0"
+            },
+            {
+              "ntlCutoff": "2000000000.0",
+              "cross": "0.00026",
+              "add": "0.0",
+              "spotCross": "0.0003",
+              "spotAdd": "0.0"
+            },
+            {
+              "ntlCutoff": "7000000000.0",
+              "cross": "0.00024",
+              "add": "0.0",
+              "spotCross": "0.00025",
+              "spotAdd": "0.0"
+            }
+          ],
+          "mm": [
+            {
+              "makerFractionCutoff": "0.005",
+              "add": "-0.00001"
+            },
+            {
+              "makerFractionCutoff": "0.015",
+              "add": "-0.00002"
+            },
+            {
+              "makerFractionCutoff": "0.03",
+              "add": "-0.00003"
+            }
+          ]
+        },
+        "referralDiscount": "0.04",
+        "stakingDiscountTiers": [
+          {
+            "bpsOfMaxSupply": "0.0",
+            "discount": "0.0"
+          },
+          {
+            "bpsOfMaxSupply": "0.0001",
+            "discount": "0.05"
+          },
+          {
+            "bpsOfMaxSupply": "0.001",
+            "discount": "0.1"
+          },
+          {
+            "bpsOfMaxSupply": "0.01",
+            "discount": "0.15"
+          },
+          {
+            "bpsOfMaxSupply": "0.1",
+            "discount": "0.2"
+          },
+          {
+            "bpsOfMaxSupply": "1.0",
+            "discount": "0.3"
+          },
+          {
+            "bpsOfMaxSupply": "5.0",
+            "discount": "0.4"
+          }
+        ]
+      },
+      "userCrossRate": "0.00045",
+      "userAddRate": "0.00015",
+      "userSpotCrossRate": "0.0007",
+      "userSpotAddRate": "0.0004",
+      "activeReferralDiscount": "0.0",
+      "trial": null,
+      "feeTrialEscrow": "0.0",
+      "nextTrialAvailableTimestamp": null,
+      "stakingLink": null,
+      "activeStakingDiscount": {
+        "bpsOfMaxSupply": "0.0",
+        "discount": "0.0"
+      }
+    },
+    "userFees_dead_eoa": {
+      "userCrossRate": "0.00045",
+      "userAddRate": "0.00015",
+      "userSpotCrossRate": "0.0007",
+      "userSpotAddRate": "0.0004",
+      "activeReferralDiscount": "0.0",
+      "feeSchedule": {
+        "cross": "0.00045",
+        "add": "0.00015",
+        "spotCross": "0.0007",
+        "spotAdd": "0.0004",
+        "tiers": {
+          "vip": [
+            {
+              "ntlCutoff": "5000000.0",
+              "cross": "0.0004",
+              "add": "0.00012",
+              "spotCross": "0.0006",
+              "spotAdd": "0.0003"
+            },
+            {
+              "ntlCutoff": "25000000.0",
+              "cross": "0.00035",
+              "add": "0.00008",
+              "spotCross": "0.0005",
+              "spotAdd": "0.0002"
+            },
+            {
+              "ntlCutoff": "100000000.0",
+              "cross": "0.0003",
+              "add": "0.00004",
+              "spotCross": "0.0004",
+              "spotAdd": "0.0001"
+            },
+            {
+              "ntlCutoff": "500000000.0",
+              "cross": "0.00028",
+              "add": "0.0",
+              "spotCross": "0.00035",
+              "spotAdd": "0.0"
+            },
+            {
+              "ntlCutoff": "2000000000.0",
+              "cross": "0.00026",
+              "add": "0.0",
+              "spotCross": "0.0003",
+              "spotAdd": "0.0"
+            },
+            {
+              "ntlCutoff": "7000000000.0",
+              "cross": "0.00024",
+              "add": "0.0",
+              "spotCross": "0.00025",
+              "spotAdd": "0.0"
+            }
+          ],
+          "mm": [
+            {
+              "makerFractionCutoff": "0.005",
+              "add": "-0.00001"
+            },
+            {
+              "makerFractionCutoff": "0.015",
+              "add": "-0.00002"
+            },
+            {
+              "makerFractionCutoff": "0.03",
+              "add": "-0.00003"
+            }
+          ]
+        },
+        "referralDiscount": "0.04",
+        "stakingDiscountTiers": [
+          {
+            "bpsOfMaxSupply": "0.0",
+            "discount": "0.0"
+          },
+          {
+            "bpsOfMaxSupply": "0.0001",
+            "discount": "0.05"
+          },
+          {
+            "bpsOfMaxSupply": "0.001",
+            "discount": "0.1"
+          },
+          {
+            "bpsOfMaxSupply": "0.01",
+            "discount": "0.15"
+          },
+          {
+            "bpsOfMaxSupply": "0.1",
+            "discount": "0.2"
+          },
+          {
+            "bpsOfMaxSupply": "1.0",
+            "discount": "0.3"
+          },
+          {
+            "bpsOfMaxSupply": "5.0",
+            "discount": "0.4"
+          }
+        ]
+      }
+    },
+    "tier0_base_maker_bps": 1.5,
+    "tier0_base_taker_bps": 4.5,
+    "all_perpDexs_summary": {
+      "xyz": {
+        "name": "xyz",
+        "fullName": "XYZ",
+        "deployer": "0x88806a71d74ad0a510b350545c9ae490912f0888",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "flx": {
+        "name": "flx",
+        "fullName": "Felix Exchange",
+        "deployer": "0x2fab552502a6d45920d5741a2f3ebf4c35536352",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "vntl": {
+        "name": "vntl",
+        "fullName": "Ventuals",
+        "deployer": "0x8888888192a4a0593c13532ba48449fc24c3beda",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "hyna": {
+        "name": "hyna",
+        "fullName": "HyENA",
+        "deployer": "0x53e655101ea361537124ef814ad4e654b54d0637",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "km": {
+        "name": "km",
+        "fullName": "Markets by Kinetiq",
+        "deployer": "0x71f0019cc7fa79e4f42587fb7b9a817d8d2429ec",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "abcd": {
+        "name": "abcd",
+        "fullName": "ABCDEx",
+        "deployer": "0x372c7f69d0ecc14f73f89bd8a7dfb41bdf29857c",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "cash": {
+        "name": "cash",
+        "fullName": "dreamcash",
+        "deployer": "0xffa8198c62adb1e811629bd54c9b646d726deef7",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "para": {
+        "name": "para",
+        "fullName": "Paragon",
+        "deployer": "0x8888888c43cbb7e1c4132542e46831bffd866ed3",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "mkts": {
+        "name": "mkts",
+        "fullName": "Markets By Kinetiq",
+        "deployer": "0x71f0019cc7fa79e4f42587fb7b9a817d8d2429ec",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      },
+      "io": {
+        "name": "io",
+        "fullName": "EntropyIO",
+        "deployer": "0x320c8988e3d1b5198f335802d7bfd2728a8fcac6",
+        "deployerFeeScale": null,
+        "lastDeployerFeeScaleChangeTime": null,
+        "keys": [
+          "name",
+          "fullName",
+          "deployer",
+          "oracleUpdater",
+          "feeRecipient",
+          "assetToStreamingOiCap",
+          "subDeployers",
+          "assetToFundingMultiplier",
+          "assetToFundingInterestRate",
+          "assetToFundingClamp"
+        ]
+      }
+    },
+    "target_dex_summary": {
+      "xyz": {
+        "total_assets": 154,
+        "collateralToken": 0,
+        "deployerFeeScale": null,
+        "growthMode_enabled_count": 142,
+        "growthMode_disabled_count": 12,
+        "marginModes": {
+          "default/cross": 22,
+          "noCross": 125,
+          "strictIsolated": 7
+        },
+        "sample_universe_item": {
+          "szDecimals": 4,
+          "name": "xyz:XYZ100",
+          "maxLeverage": 30,
+          "marginTableId": 30,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2025-11-23T17:37:10.033211662",
+          "deployerFeeScale": "1.0"
+        }
+      },
+      "io": {
+        "total_assets": 28,
+        "collateralToken": 0,
+        "deployerFeeScale": null,
+        "growthMode_enabled_count": 22,
+        "growthMode_disabled_count": 6,
+        "marginModes": {
+          "default/cross": 7,
+          "noCross": 18,
+          "strictIsolated": 3
+        },
+        "sample_universe_item": {
+          "szDecimals": 3,
+          "name": "io:OAI",
+          "maxLeverage": 6,
+          "marginTableId": 6,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-09-02T13:30:38.854252862",
+          "deployerFeeScale": "1.0"
+        }
+      },
+      "para": {
+        "total_assets": 41,
+        "collateralToken": 0,
+        "deployerFeeScale": null,
+        "growthMode_enabled_count": 27,
+        "growthMode_disabled_count": 14,
+        "marginModes": {
+          "default/cross": 4,
+          "strictIsolated": 4,
+          "noCross": 33
+        },
+        "sample_universe_item": {
+          "szDecimals": 3,
+          "name": "para:TOTAL2",
+          "maxLeverage": 20,
+          "marginTableId": 20,
+          "lastFeeScaleChangeTime": "2026-04-01T00:26:44.097068325",
+          "deployerFeeScale": "1.0"
+        }
+      }
+    },
+    "target_overlap_fee_table": {
+      "xyz:NVDA": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "xyz:NVDA",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2025-11-23T17:37:10.033211662",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 10,
+        "dayNtlVlm": "355744960.9663901329",
+        "openInterest": "2802207.8539999998",
+        "markPx": "132.14",
+        "oraclePx": "132.08",
+        "funding": "0.00000625",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:AAPL": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "xyz:AAPL",
+          "maxLeverage": 20,
+          "marginTableId": 20,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2025-11-23T17:37:10.033211662",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 20,
+        "dayNtlVlm": "13704895.8956699967",
+        "openInterest": "326401.086",
+        "markPx": "352.12",
+        "oraclePx": "352.31",
+        "funding": "-0.0000095126",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:MU": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "xyz:MU",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2025-11-23T17:37:10.033211662",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 10,
+        "dayNtlVlm": "108384856.211330086",
+        "openInterest": "223822.4740000001",
+        "markPx": "717.27",
+        "oraclePx": "717.33",
+        "funding": "0.00000625",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:NBIS": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "xyz:NBIS",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-06-05T18:52:56.692372884",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "23441026.0408399887",
+        "openInterest": "637198.6800000003",
+        "markPx": "96.75",
+        "oraclePx": "96.755",
+        "funding": "0.00000625",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:NET": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "xyz:NET",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-08-17T15:18:14.151578971",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "94402766.1528000087",
+        "openInterest": "47981.64",
+        "markPx": "362.48",
+        "oraclePx": "362.48",
+        "funding": "-0.0000270235",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:SHEIN": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 1,
+          "name": "xyz:SHEIN",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-08-26T23:21:36.689565431",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "227328.18099",
+        "openInterest": "100938.0",
+        "markPx": "4.093",
+        "oraclePx": "4.0952",
+        "funding": "-0.0000602129",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:ANT": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "xyz:ANT",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-10-26T13:55:12.038690737",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 10,
+        "dayNtlVlm": "277253253.4875000715",
+        "openInterest": "3158213.120000001",
+        "markPx": "117.72",
+        "oraclePx": "117.8",
+        "funding": "-0.0000200259",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:SMCI": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 1,
+          "name": "xyz:SMCI",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-12-02T16:02:56.628092974",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "290311.0259999999",
+        "openInterest": "1990.8",
+        "markPx": "23.621",
+        "oraclePx": "23.621",
+        "funding": "0.0000498034",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "xyz:RBLX": {
+        "dex": "xyz",
+        "raw_universe_entry": {
+          "szDecimals": 1,
+          "name": "xyz:RBLX",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-12-02T16:02:56.628092974",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "210165.2123",
+        "openInterest": "1757.2",
+        "markPx": "69.32",
+        "oraclePx": "69.32",
+        "funding": "-0.0000267569",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "io:ANTH": {
+        "dex": "io",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "io:ANTH",
+          "maxLeverage": 15,
+          "marginTableId": 15,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-08-19T14:12:26.461176669",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 15,
+        "dayNtlVlm": "8043661.4936999967",
+        "openInterest": "19102.456",
+        "markPx": "2074.9",
+        "oraclePx": "2075.1",
+        "funding": "0.00000625",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "io:IONQ": {
+        "dex": "io",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "io:IONQ",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-09-10T14:01:26.289102087",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "561746.2970300002",
+        "openInterest": "13674.94",
+        "markPx": "32.273",
+        "oraclePx": "32.273",
+        "funding": "0.0000080707",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "io:NBIS": {
+        "dex": "io",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "io:NBIS",
+          "maxLeverage": 15,
+          "marginTableId": 15,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-08-28T13:48:16.121937096",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 15,
+        "dayNtlVlm": "1908451.9750099995",
+        "openInterest": "36548.44",
+        "markPx": "96.687",
+        "oraclePx": "96.687",
+        "funding": "0.0000015412",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "io:NVDA": {
+        "dex": "io",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "io:NVDA",
+          "maxLeverage": 25,
+          "marginTableId": 25,
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-10-27T14:54:43.587693751",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "default/cross",
+        "onlyIsolated": null,
+        "maxLeverage": 25,
+        "dayNtlVlm": "18901161.4431200065",
+        "openInterest": "77569.492",
+        "markPx": "132.08",
+        "oraclePx": "132.06",
+        "funding": "0.0000394716",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "io:AAPL": {
+        "dex": "io",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "io:AAPL",
+          "maxLeverage": 25,
+          "marginTableId": 25,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-11-02T17:46:36.348525968",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 25,
+        "dayNtlVlm": "795576.9486",
+        "openInterest": "1279.044",
+        "markPx": "352.13",
+        "oraclePx": "352.3",
+        "funding": "0.00000625",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "io:MU": {
+        "dex": "io",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "io:MU",
+          "maxLeverage": 15,
+          "marginTableId": 15,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-11-20T15:20:36.602710481",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 15,
+        "dayNtlVlm": "467476.67395",
+        "openInterest": "882.632",
+        "markPx": "717.32",
+        "oraclePx": "717.32",
+        "funding": "0.0000478845",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "para:NET": {
+        "dex": "para",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "para:NET",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-07-19T22:05:57.185967631",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "901221.2645999999",
+        "openInterest": "683.08",
+        "markPx": "362.39",
+        "oraclePx": "362.55",
+        "funding": "-0.000032717",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "para:UNITREE": {
+        "dex": "para",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "para:UNITREE",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-08-04T06:03:31.913878651",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "1038811.1881000001",
+        "openInterest": "9014.12",
+        "markPx": "108.4245",
+        "oraclePx": "108.1429",
+        "funding": "0.0001281221",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "para:SMCI": {
+        "dex": "para",
+        "raw_universe_entry": {
+          "szDecimals": 2,
+          "name": "para:SMCI",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "noCross",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-08-14T12:13:59.690846747",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "noCross",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "184805.28004",
+        "openInterest": "10427.78",
+        "markPx": "23.6151",
+        "oraclePx": "23.6151",
+        "funding": "0.0000796574",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      },
+      "para:ANTH": {
+        "dex": "para",
+        "raw_universe_entry": {
+          "szDecimals": 3,
+          "name": "para:ANTH",
+          "maxLeverage": 10,
+          "marginTableId": 10,
+          "onlyIsolated": true,
+          "marginMode": "strictIsolated",
+          "growthMode": "enabled",
+          "lastFeeScaleChangeTime": "2026-10-27T11:22:58.535152031",
+          "deployerFeeScale": "1.0"
+        },
+        "deployerFeeScale": 1.0,
+        "growthMode_raw": "enabled",
+        "growthMode_bool": true,
+        "marginMode": "strictIsolated",
+        "onlyIsolated": true,
+        "maxLeverage": 10,
+        "dayNtlVlm": "123548.08803",
+        "openInterest": "2523.956",
+        "markPx": "117.67",
+        "oraclePx": "117.78",
+        "funding": "-0.0000434998",
+        "tier0_fees": {
+          "scale_if_hip3": 2.0,
+          "growth_mode_scale": 0.1,
+          "eff_maker_bps": 0.3,
+          "eff_taker_bps": 0.9
+        }
+      }
+    }
+  },
+  "lighter_live_meta": {
+    "total_markets": 255,
+    "sample_keys": [
+      "symbol",
+      "market_id",
+      "market_type",
+      "base_asset_id",
+      "quote_asset_id",
+      "status",
+      "taker_fee",
+      "is_taker_fee_enabled",
+      "maker_fee",
+      "is_maker_fee_enabled",
+      "liquidation_fee",
+      "min_base_amount",
+      "min_quote_amount",
+      "order_quote_limit",
+      "supported_size_decimals",
+      "supported_price_decimals",
+      "supported_quote_decimals",
+      "created_at",
+      "multiplier",
+      "start_timestamp",
+      "end_timestamp",
+      "outcome",
+      "operator_account_index",
+      "fee_collector_account_index",
+      "settlement_cap",
+      "settlement_type",
+      "settlement_price",
+      "default_price",
+      "is_frozen",
+      "market_deployer",
+      "size_decimals",
+      "price_decimals",
+      "quote_multiplier",
+      "default_initial_margin_fraction",
+      "min_initial_margin_fraction",
+      "maintenance_margin_fraction",
+      "closeout_margin_fraction",
+      "mark_price",
+      "index_price",
+      "last_trade_price",
+      "daily_trades_count",
+      "daily_base_token_volume",
+      "daily_quote_token_volume",
+      "daily_price_low",
+      "daily_price_high",
+      "daily_price_change",
+      "open_interest",
+      "open_interest_limit",
+      "open_interest_usd",
+      "daily_chart",
+      "market_config",
+      "strategy_index",
+      "market_flags",
+      "funding_premium_multiplier",
+      "funding_clamp_small",
+      "funding_clamp_big",
+      "base_interest_rate"
+    ],
+    "targets": {
+      "DOGE": {
+        "symbol": "DOGE",
+        "market_id": 3,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "65",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 967287.435616,
+        "daily_trades_count": 2955,
+        "open_interest": 9294725,
+        "last_trade_price": 0.050704,
+        "size_decimals": 0,
+        "price_decimals": 6
+      },
+      "SOXS": {
+        "symbol": "SOXS",
+        "market_id": 14073,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "0.100",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 1211448.92321,
+        "daily_trades_count": 3752,
+        "open_interest": 4118.205,
+        "last_trade_price": 49.56,
+        "size_decimals": 3,
+        "price_decimals": 3
+      },
+      "AZTEC": {
+        "symbol": "AZTEC",
+        "market_id": 144,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "400",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 41277.351339,
+        "daily_trades_count": 144,
+        "open_interest": 3158315,
+        "last_trade_price": 0.008754,
+        "size_decimals": 0,
+        "price_decimals": 6
+      },
+      "NET": {
+        "symbol": "NET",
+        "market_id": 14793,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "0.0300",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 4470961.02743,
+        "daily_trades_count": 9890,
+        "open_interest": 2446.9815,
+        "last_trade_price": 362.18,
+        "size_decimals": 4,
+        "price_decimals": 2
+      },
+      "SOL": {
+        "symbol": "SOL",
+        "market_id": 2,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "0.055",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 36430286.574565,
+        "daily_trades_count": 77212,
+        "open_interest": 95635.173,
+        "last_trade_price": 62.984,
+        "size_decimals": 3,
+        "price_decimals": 3
+      },
+      "ETH": {
+        "symbol": "ETH",
+        "market_id": 0,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "0.0020",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 265493265.08092,
+        "daily_trades_count": 208530,
+        "open_interest": 34599.7258,
+        "last_trade_price": 1519.38,
+        "size_decimals": 4,
+        "price_decimals": 2
+      },
+      "BTC": {
+        "symbol": "BTC",
+        "market_id": 1,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "0.00007",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 1048669794.426405,
+        "daily_trades_count": 858800,
+        "open_interest": 2034.8434,
+        "last_trade_price": 50550.6,
+        "size_decimals": 5,
+        "price_decimals": 1
+      },
+      "ZEC": {
+        "symbol": "ZEC",
+        "market_id": 90,
+        "status": "active",
+        "taker_fee": "0.0000",
+        "maker_fee": "0.0000",
+        "liquidation_fee": "1.0000",
+        "min_base_amount": "0.004",
+        "min_quote_amount": "10.000000",
+        "daily_quote_token_volume": 30510881.193194,
+        "daily_trades_count": 55237,
+        "open_interest": 10800.496,
+        "last_trade_price": 794.696,
+        "size_decimals": 3,
+        "price_decimals": 3
+      }
+    }
+  }
+}

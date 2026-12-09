@@ -1,0 +1,926 @@
+{
+  "utc": "2026-12-09T15:02:33.237385+00:00",
+  "bulk": {
+    "exchange_info_count": 44,
+    "symbols_sample": [
+      "AAPL-USD",
+      "AMD-USD",
+      "AMZN-USD",
+      "ANT-USD",
+      "BTC-USD",
+      "CBRS-USD",
+      "COIN-USD",
+      "CRCL-USD",
+      "CRWV-USD",
+      "CXMT-USD",
+      "DRAM-USD",
+      "ETH-USD",
+      "EWY-USD",
+      "GOOGL-USD",
+      "HOOD-USD",
+      "HYPE-USD",
+      "INTC-USD",
+      "KORU-USD",
+      "LIT-USD",
+      "META-USD",
+      "MON-USD",
+      "MRVL-USD",
+      "MSFT-USD",
+      "MSTR-USD",
+      "MU-USD"
+    ],
+    "tickers": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found"
+    },
+    "ticker_btc": {
+      "status": 200,
+      "len": 498,
+      "snip": "{\"symbol\":\"BTC-USD\",\"priceChange\":4368.643134124538,\"priceChangePercent\":8.566660144982464,\"lastPrice\":50995.87307293,\"highPrice\":61702.05,\"lowPrice\":41702.05,\"volume\":41.61071583000003,\"quoteVolume\":2121974.782940441,\"markPrice\":50703.13087996,\"oraclePrice\":50450.87649747,\"openInterest\":33.05179105,\"fundingRate\":4.11e-6,\"regime\":12,\"regimeDt\":167,\"regimeVol\":28.9452833877818,\"regimeMv\":0.0,\"fairBookPx\":50450.87649747,\"fairVol\":14.308406490846949,\"fairBias\":0.0,\"timestamp\":1796828553605122575}"
+    },
+    "ticker_aapl": {
+      "status": 200,
+      "len": 475,
+      "snip": "{\"symbol\":\"AAPL-USD\",\"priceChange\":1.1275268581862044,\"priceChangePercent\":0.3233208906323392,\"lastPrice\":348.73306701,\"highPrice\":354.66144674,\"lowPrice\":350.05673732,\"volume\":0.0,\"quoteVolume\":0.0,\"markPrice\":352.91129913,\"oraclePrice\":352.91129913,\"openInterest\":0.0,\"fundingRate\":0.0,\"regime\":1,\"regimeDt\":99,\"regimeVol\":11.705193312592309,\"regimeMv\":0.0,\"fairBookPx\":352.91129913,\"fairVol\":9.384295377211402,\"fairBias\":0.9999546021312975,\"timestamp\":1796828553805467808}"
+    },
+    "l2_btc": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found"
+    },
+    "l2_aapl": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found"
+    },
+    "trades_btc": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found"
+    },
+    "trades_aapl": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found"
+    },
+    "stats": {
+      "status": 200,
+      "len": 9427,
+      "snip": "{\"timestamp\":1796828010170,\"period\":\"1d\",\"volume\":{\"totalUsd\":5133108.76037079},\"openInterest\":{\"totalUsd\":8141666.193437589},\"funding\":{\"rates\":{\"US500-USD\":{\"current\":0.0,\"annualized\":0.0},\"PAXG-USD\":{\"current\":0.0,\"annualized\":0.0},\"COIN-USD\":{\"current\":0.0,\"annualized\":0.0},\"SNDK-USD\":{\"current\":0.0,\"annualized\":0.0},\"AMZN-USD\":{\"current\":0.0,\"annualized\":0.0},\"MSTR-USD\":{\"current\":0.0,\"annualized\":0.0},\"TSLA-USD\":{\"current\":0.0,\"annualized\":0.0},\"ZEC-USD\":{\"current\":0.0,\"annualized\":0.0},\"QQQ-USD\":{\"current\":0.0,\"annualized\":0.0},\"US100-USD\":{\"current\":0.0,\"annualized\":0.0},\"SOXL-USD\":{\"c"
+    },
+    "tos_terms": {
+      "status": 200,
+      "len": 375149,
+      "snip": "<!DOCTYPE html><!--HDtKjn4DBJZv_KIBlsup1--><html lang=\"en\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes\"/><link rel=\"preload\" href=\"/_next/static/media/03fc1b4a8d284b5e-s.p.af4fcd24.woff2\" as=\"font\" crossorigin=\"\" type=\"font/woff2\"/><link rel=\"preload\" href=\"/_next/static/media/99e609270109b47d-s.p.35f00e06.woff2\" as=\"font\" crossorigin=\"\" type=\"font/woff2\"/><link rel=\"preload\" href=\"/_next/static/media/din_2014_vf-s.p.c1e0e6da.ttf\" as=\"font\" crossorigin=\"\" type=\"font/ttf\"/><link rel=\"preload\" href=\"/_next/st"
+    },
+    "docs_ws": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found"
+    },
+    "docs_l2": {
+      "status": 200,
+      "len": 10920,
+      "snip": "> ## Documentation Index\n> Fetch the complete documentation index at: https://docs.bulk.trade/llms.txt\n> Use this file to discover all available pages before exploring further.\n\n# Get L2 Order Book\n\n> Read a full order book snapshot with optional depth and price aggregation.\n\nReturns current order book snapshot with optional filtering by price levels and aggregation.\n\n`levels[0]` contains bids and `levels[1]` contains asks. `aggregation` groups prices before `nlevels` truncates each side.\n\nFor real-time order book data, use the [WebSocket snapshot stream](https://docs.bulk.trade/api-reference/"
+    },
+    "ws_mainnet": {
+      "ok": true,
+      "error": null,
+      "msg_count": 1
+    },
+    "ws_samples": [
+      "{\"type\":\"error\",\"error\":{\"message\":\"Invalid request format: Invalid json: unknown variant `l2Book`, expected one of `ticker`, `candle`, `trades`, `account`, `multisig`, `l2Snapshot`, `l2Delta`, `risk`, `impact`, `liquidator`, `frontendContext`\",\"code\":400}}"
+    ],
+    "ws_books_parsed": {},
+    "ws_trades_count": 0,
+    "ws_trades_sample": []
+  },
+  "ondo_perps": {
+    "markets_top_keys": [
+      "success",
+      "result"
+    ],
+    "result_keys": [
+      "spot",
+      "perps",
+      "tokenConfig"
+    ],
+    "section_spot": {
+      "tradingPairs": 29
+    },
+    "sample_spot_tradingPairs": [
+      {
+        "market": "SPYon-USDC",
+        "pair": {
+          "base": "SPYon",
+          "quote": "USDC"
+        },
+        "baseIncrement": "0.001",
+        "quoteIncrement": "0.001",
+        "makerFee": "0.0002",
+        "takerFee": "0.0006",
+        "disabled": true,
+        "tags": [
+          "ETF"
+        ],
+        "tradingState": "TRADING"
+      },
+      {
+        "market": "QQQon-USDC",
+        "pair": {
+          "base": "QQQon",
+          "quote": "USDC"
+        },
+        "baseIncrement": "0.001",
+        "quoteIncrement": "0.001",
+        "makerFee": "0.0002",
+        "takerFee": "0.0006",
+        "disabled": true,
+        "tags": [
+          "ETF"
+        ],
+        "tradingState": "TRADING"
+      },
+      {
+        "market": "SPY-USDC",
+        "pair": {
+          "base": "SPY",
+          "quote": "USDC"
+        },
+        "longName": "SPDR S&P 500 ETF",
+        "baseIncrement": "0.01",
+        "quoteIncrement": "0.01",
+        "makerFee": "0.0002",
+        "takerFee": "0.0006",
+        "tags": [
+          "ETF"
+        ],
+        "tradingState": "TRADING"
+      }
+    ],
+    "section_perps": {
+      "tradingPairs": 102
+    },
+    "sample_perps_tradingPairs": [
+      {
+        "market": "AAVE-USD.P",
+        "underlyingMarket": "AAVE-USD",
+        "displayName": "AAVEUSD",
+        "longName": "Aave",
+        "pair": {
+          "base": "AAVE",
+          "quote": "USD"
+        },
+        "baseIncrement": "0.01",
+        "quoteIncrement": "0.01",
+        "dailyInterestRate": "0.0003",
+        "fundingIntervalDivisions": 8,
+        "interestDampingRange": "0.0000625",
+        "fundingRateCap": "0.01",
+        "marginInfo": [
+          {
+            "positionBracketUsd": "1000000",
+            "maxLeverage": "5",
+            "maintenanceMarginRate": "0.1",
+            "maintenanceAmount": "0"
+          }
+        ],
+        "defaultLeverage": "5",
+        "maxPositionBaseSize": "10200",
+        "fundingRateMultiplier": "1",
+        "basisTradeMaxCollateralBaseSize": "280",
+        "makerFee": "0.0002",
+        "takerFee": "0.0005",
+        "listedAt": "2026-12-04T00:00:00Z",
+        "impactPriceQuoteSize": "1000",
+        "tags": [
+          "Crypto"
+        ],
+        "logoUrl": "https://cache.enclave.market/tokens/AAVE.svg",
+        "tradingState": "TRADING"
+      },
+      {
+        "market": "BNB-USD.P",
+        "underlyingMarket": "BNB-USD",
+        "displayName": "BNBUSD",
+        "longName": "BNB",
+        "pair": {
+          "base": "BNB",
+          "quote": "USD"
+        },
+        "baseIncrement": "0.01",
+        "quoteIncrement": "0.01",
+        "dailyInterestRate": "0.0003",
+        "fundingIntervalDivisions": 8,
+        "interestDampingRange": "0.0000625",
+        "fundingRateCap": "0.01",
+        "marginInfo": [
+          {
+            "positionBracketUsd": "1000000",
+            "maxLeverage": "5",
+            "maintenanceMarginRate": "0.1",
+            "maintenanceAmount": "0"
+          }
+        ],
+        "defaultLeverage": "5",
+        "maxPositionBaseSize": "1700",
+        "fundingRateMultiplier": "1",
+        "basisTradeMaxCollateralBaseSize": "45",
+        "makerFee": "0.0002",
+        "takerFee": "0.0005",
+        "listedAt": "2026-11-19T00:00:00Z",
+        "impactPriceQuoteSize": "1000",
+        "tags": [
+          "Crypto"
+        ],
+        "logoUrl": "https://cache.enclave.market/tokens/BNB.svg",
+        "backgroundColour": "#E7BB41",
+        "tradingState": "TRADING"
+      },
+      {
+        "market": "BTC-USD.P",
+        "underlyingMarket": "BTC-USD",
+        "displayName": "BTCUSD",
+        "longName": "Bitcoin",
+        "pair": {
+          "base": "BTC",
+          "quote": "USD"
+        },
+        "baseIncrement": "0.0001",
+        "quoteIncrement": "1",
+        "dailyInterestRate": "0.0003",
+        "fundingIntervalDivisions": 8,
+        "interestDampingRange": "0.0000625",
+        "fundingRateCap": "0.009",
+        "marginInfo": [
+          {
+            "positionBracketUsd": "1000000",
+            "maxLeverage": "40",
+            "maintenanceMarginRate": "0.0125",
+            "maintenanceAmount": "0"
+          }
+        ],
+        "defaultLeverage": "40",
+        "maxPositionBaseSize": "13",
+        "fundingRateMultiplier": "1",
+        "basisTradeMaxCollateralBaseSize": "1",
+        "makerFee": "0.0002",
+        "takerFee": "0.0005",
+        "impactPriceQuoteSize": "1000",
+        "tags": [
+          "Crypto"
+        ],
+        "logoUrl": "https://cache.enclave.market/tokens/BTC.svg",
+        "backgroundColour": "#E9983D",
+        "tradingState": "TRADING"
+      }
+    ],
+    "section_tokenConfig_len": 27,
+    "sample_tokenConfig": [
+      {
+        "currentSettleFee": "0",
+        "ledgerUnit": "tokens",
+        "collateralEligible": true,
+        "id": "USDC",
+        "name": "USD Coin",
+        "decimals": 6,
+        "ucid": 3408,
+        "coinGeckoId": "usd-coin",
+        "coinGeckoCurrency": "usd",
+        "bridgeInfoUrl": "",
+        "description": "",
+        "networks": {
+          "arbitrum": {
+            "contractAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "contractDecimals": 6
+          },
+          "ethereum": {
+            "contractAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "contractDecimals": 6
+          }
+        }
+      },
+      {
+        "currentSettleFee": "0",
+        "ledgerUnit": "shares",
+        "custodiedAs": "SPYon",
+        "sharesMultiplier": "1.009473072784042724",
+        "collateralEligible": true,
+        "id": "SPY",
+        "name": "Ondo Tokenized SPDR S&P 500 ETF Trust",
+        "decimals": 18,
+        "ucid": 0,
+        "coinGeckoId": "",
+        "coinGeckoCurrency": "",
+        "bridgeInfoUrl": "",
+        "description": "",
+        "networks": {
+          "ethereum": {
+            "contractAddress": "0xfedc5f4a6c38211c1338aa411018dfaf26612c08",
+            "contractDecimals": 18
+          }
+        }
+      },
+      {
+        "currentSettleFee": "0",
+        "ledgerUnit": "shares",
+        "custodiedAs": "QQQon",
+        "sharesMultiplier": "1.004082430180208355",
+        "collateralEligible": true,
+        "id": "QQQ",
+        "name": "Ondo Tokenized Invesco QQQ Trust",
+        "decimals": 18,
+        "ucid": 0,
+        "coinGeckoId": "",
+        "coinGeckoCurrency": "",
+        "bridgeInfoUrl": "",
+        "description": "",
+        "networks": {
+          "ethereum": {
+            "contractAddress": "0x0e397938c1aa0680954093495b70a9f5e2249aba",
+            "contractDecimals": 18
+          }
+        }
+      }
+    ],
+    "v1_perps_markets": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_tickers": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_orderbook_spy": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_orderbook_spyp": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_book_nvda": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_depth_spy": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_trades_spy": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_openapi": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "v1_docs": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "404 page not found\n"
+    },
+    "ondo_terms": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\""
+    },
+    "ondo_tos": {
+      "status": 404,
+      "error": "HTTP Error 404: Not Found",
+      "body": "<!DOCTYPE html><html id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\""
+    },
+    "ondo_home_js": {
+      "status": 200,
+      "len": 309598,
+      "snip": "<!DOCTYPE html><html lang=\"en\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\"preload\" href=\"/_next/static/media/26b9a48f6f36dcf1.p.woff2\" as=\"font\" crossorigin=\"\" type=\"font/woff2\"/><link rel=\"preload\" href=\"/_next/static/media/5194627767da3bb2-s.p.woff2\" as=\"font\" crossorigin=\"\" type=\"font/woff2\"/><link rel=\"preload\" href=\"/_next/static/media/53e3c2d5358f1ad9-s.p.woff2\" as=\"font\" crossorigin=\"\" type=\"font/woff2\"/><link rel=\"preload\""
+    }
+  },
+  "evedex": {
+    "instrument_count": 77,
+    "sample_instrument": {
+      "id": "bonk-usd",
+      "name": "1000BONKUSD",
+      "displayName": "1000BONKUSD",
+      "from": {
+        "id": "bonk",
+        "name": "Bonk",
+        "symbol": "BONK",
+        "image": "https://static.evedex.com/images/coins/bonk.png",
+        "precision": 0,
+        "showPrecision": 6,
+        "createdAt": "2024-09-11T21:10:41.000Z",
+        "avgLastPrice": 1.95e-06
+      },
+      "to": {
+        "id": "usd",
+        "name": "Tether",
+        "symbol": "USD",
+        "image": "https://static.evedex.com/images/coins/usdt.png",
+        "precision": 2,
+        "showPrecision": 2,
+        "createdAt": "2024-09-11T21:10:41.000Z"
+      },
+      "schedule": {
+        "id": "24-7",
+        "name": "Every day",
+        "timezone": "Etc/UTC",
+        "status": "all",
+        "days": [
+          {
+            "day": 1,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          },
+          {
+            "day": 2,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          },
+          {
+            "day": 3,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          },
+          {
+            "day": 4,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          },
+          {
+            "day": 5,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          },
+          {
+            "day": 6,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          },
+          {
+            "day": 7,
+            "sessions": [
+              {
+                "status": "all",
+                "start": "00:00:00",
+                "end": "00:00:00"
+              }
+            ]
+          }
+        ],
+        "specificDates": []
+      },
+      "type": "perpetual-futures",
+      "isPopular": false,
+      "minVolume": 100,
+      "minPrice": 0.000392,
+      "maxPrice": 0.00588,
+      "minQuantity": 100,
+      "maxQuantity": 1118098200,
+      "maxLeverage": 75,
+      "slippageLimit": 3.9e-05,
+      "fatFingerPriceProtection": 0.000196,
+      "leverageLimitFlex": true,
+      "markPriceLimit": 0.3,
+      "leverageLimit": {
+        "1": 2187000,
+        "2": 1494000,
+        "3": 1195000,
+        "4": 1020000,
+        "5": 902000,
+        "6": 816000,
+        "7": 750000,
+        "8": 697000,
+        "9": 653000,
+        "10": 616000,
+        "11": 585000,
+        "12": 557000,
+        "13": 533000,
+        "14": 512000,
+        "15": 493000,
+        "16": 476000,
+        "17": 460000,
+        "18": 446000,
+        "19": 433000,
+        "20": 421000,
+        "25": 325000,
+        "30": 264000,
+        "35": 221000,
+        "40": 189000,
+        "45": 165000,
+        "50": 146000,
+        "55": 131000,
+        "60": 119000,
+        "65": 108000,
+        "70": 99000,
+        "75": 92000
+      },
+      "leverageChangeMode": "leverage",
+      "lotSize": 1000,
+      "lotSizeDisplay": 1,
+      "priceIncrement": 1e-06,
+      "quantityIncrement": 100,
+      "multiplier": 1,
+      "maintenanceMargin": {
+        "92000": {
+          "percent": 0.0107,
+          "deviance": 0
+        },
+        "99000": {
+          "percent": 0.0114,
+          "deviance": 64.4
+        },
+        "108000": {
+          "percent": 0.0123,
+          "deviance": 153.5
+        },
+        "119000": {
+          "percent": 0.0133,
+          "deviance": 261.5
+        },
+        "131000": {
+          "percent": 0.0145,
+          "deviance": 404.3
+        },
+        "146000": {
+          "percent": 0.016,
+          "deviance": 600.8
+        },
+        "165000": {
+          "percent": 0.0178,
+          "deviance": 863.6
+        },
+        "189000": {
+          "percent": 0.02,
+          "deviance": 1226.6
+        },
+        "221000": {
+          "percent": 0.0229,
+          "deviance": 1774.7
+        },
+        "264000": {
+          "percent": 0.0267,
+          "deviance": 2614.5
+        },
+        "325000": {
+          "percent": 0.032,
+          "deviance": 4013.7
+        },
+        "421000": {
+          "percent": 0.04,
+          "deviance": 6613.7
+        },
+        "433000": {
+          "percent": 0.0421,
+          "deviance": 7497.8
+        },
+        "446000": {
+          "percent": 0.0444,
+          "deviance": 8493.7
+        },
+        "460000": {
+          "percent": 0.0471,
+          "deviance": 9697.9
+        },
+        "476000": {
+          "percent": 0.05,
+          "deviance": 11031.9
+        },
+        "493000": {
+          "percent": 0.0533,
+          "deviance": 12602.7
+        },
+        "512000": {
+          "percent": 0.0571,
+          "deviance": 14476.1
+        },
+        "533000": {
+          "percent": 0.0615,
+          "deviance": 16728.9
+        },
+        "557000": {
+          "percent": 0.0667,
+          "deviance": 19500.5
+        },
+        "585000": {
+          "percent": 0.0727,
+          "deviance": 22842.5
+        },
+        "616000": {
+          "percent": 0.08,
+          "deviance": 27113
+        },
+        "653000": {
+          "percent": 0.0889,
+          "deviance": 32595.4
+        },
+        "697000": {
+          "percent": 0.1,
+          "deviance": 39843.7
+        },
+        "750000": {
+          "percent": 0.1143,
+          "deviance": 49810.8
+        },
+        "816000": {
+          "percent": 0.1333,
+          "deviance": 64060.8
+        },
+        "902000": {
+          "percent": 0.16,
+          "deviance": 85848
+        },
+        "1020000": {
+          "percent": 0.2,
+          "deviance": 121928
+        },
+        "1195000": {
+          "percent": 0.2667,
+          "deviance": 189962
+        },
+        "1494000": {
+          "percent": 0.4,
+          "deviance": 349255.5
+        },
+        "2187000": {
+          "percent": 0.8,
+          "deviance": 946855.5
+        },
+        "109350000": {
+          "percent": 0.8,
+          "deviance": 946855.5
+        }
+      },
+      "fundingRate": -0.00154385,
+      "fundingRateCreatedAt": "2026-12-09T08:00:00.001Z",
+      "fundingRateInterval": 8,
+      "lastPrice": 0.001951,
+      "openInterest": 845539400,
+      "markPrice": 0.00194964,
+      "volume": 485575600,
+      "closePrice": 0.001902,
+      "high": 0.001961,
+      "low": 0.001856,
+      "volumeBase": 918798.4038,
+      "visibility": "all",
+      "trading": "all",
+      "isScheduleUsed": false,
+      "marketState": "OPEN",
+      "matcherState": "active",
+      "startDate": null,
+      "newLabel": false,
+      "label": {
+        "new": false,
+        "orderBookIndicative": false
+      },
+      "fundingRateImpactMarginNotional": 15000,
+      "fees": {
+        "taker": 0.00045,
+        "maker": 0.00015,
+        "liquidation": 0.05
+      },
+      "updatedAt": "2026-12-09T15:02:48.279Z"
+    },
+    "top_10_by_vol": [
+      [
+        2962568800.0,
+        "pumpfun-usd",
+        "PUMPFUNUSD",
+        0.0025352,
+        0.00253574,
+        11397919600
+      ],
+      [
+        910206800.0,
+        "pepe-usd",
+        "1000PEPEUSD",
+        0.003718,
+        0.00372456,
+        831097300
+      ],
+      [
+        485575600.0,
+        "bonk-usd",
+        "1000BONKUSD",
+        0.001951,
+        0.00194964,
+        845539400
+      ],
+      [
+        263182950.0,
+        "pengu-usd",
+        "PENGUUSD",
+        0.003397,
+        0.00339848,
+        368242670
+      ],
+      [
+        105067451.0,
+        "sahara-usd",
+        "SAHARAUSD",
+        0.003773,
+        0.003773,
+        266382531
+      ],
+      [
+        72242471.29,
+        "aud-usd",
+        "AUDUSD",
+        0.66007,
+        0.66009667,
+        21129141.92
+      ],
+      [
+        63343917.0,
+        "wlfi-usd",
+        "WLFIUSD",
+        0.00745,
+        0.0074623,
+        141391935
+      ],
+      [
+        54883485.0,
+        "pippin-usd",
+        "PIPPINUSD",
+        0.0102,
+        0.0102,
+        57058770
+      ],
+      [
+        51674720.8,
+        "eur-usd",
+        "EURUSD",
+        1.0877,
+        1.08780017,
+        13492666.6
+      ],
+      [
+        46228338.81,
+        "nzd-usd",
+        "NZDUSD",
+        0.5435,
+        0.54355188,
+        22845803.02
+      ]
+    ],
+    "bottom_5_by_vol": [
+      [
+        1105.57,
+        "amd-usd",
+        "AMDUSD",
+        428.0061,
+        427.86510275,
+        6964
+      ],
+      [
+        1035.0,
+        "tsm-usd",
+        "TSMUSD",
+        339.7947,
+        339.73712029,
+        2737.5
+      ],
+      [
+        996.3,
+        "msft-usd",
+        "MSFTUSD",
+        466.2323,
+        466.15712869,
+        5360.3
+      ],
+      [
+        873.19,
+        "meta-usd",
+        "METAUSD",
+        659.9651,
+        659.49955249,
+        4365.76
+      ],
+      [
+        389.578,
+        "openai-usd",
+        "OPENAIUSD",
+        1269.74,
+        1269.74,
+        277.495
+      ]
+    ],
+    "total_vol": 5301151998.05,
+    "books": {
+      "eth-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "btc-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "sol-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "doge-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "bonk-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "sui-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "xrp-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      },
+      "pepe-usd": {
+        "error": "empty_book",
+        "n_bids": 0,
+        "n_asks": 0
+      }
+    },
+    "trades": {
+      "eth-usd": {
+        "n": 0
+      },
+      "btc-usd": {
+        "n": 0
+      },
+      "sol-usd": {
+        "n": 0
+      },
+      "doge-usd": {
+        "n": 0
+      },
+      "bonk-usd": {
+        "n": 0
+      },
+      "sui-usd": {
+        "n": 0
+      },
+      "xrp-usd": {
+        "n": 0
+      },
+      "pepe-usd": {
+        "n": 0
+      }
+    },
+    "evedex_fees_md": {
+      "status": 200,
+      "len": 2479,
+      "snip": "# Page Not Found\n\nThe URL `product/trading-fees` does not exist. This page may have been moved, renamed, or deleted.\n\n## Suggested Pages\n\nYou may be looking for one of the following:\n- [Trading Fees](https://docs.evedex.com/key-features-and-components/trading-platform-and-matching-engine/trading-fees.md)\n- [Letter from the Founders](https://docs.evedex.com/introduction/letter-from-the-founders.md)\n- [Expanding the Ecosystem](https://docs.evedex.com/strategic-approach/expanding-the-ecosystem.md)\n"
+    },
+    "evedex_terms_api": {
+      "status": 404,
+      "len": 0,
+      "snip": ""
+    },
+    "evedex_legal_md": {
+      "status": 200,
+      "len": 2290,
+      "snip": "# Page Not Found\n\nThe URL `legal/terms-of-use` does not exist. This page may have been moved, renamed, or deleted.\n\n## Suggested Pages\n\nYou may be looking for one of the following:\n- [General Terms of Use](https://docs.evedex.com/legal/global/terms-of-use-global.md)\n- [Terms of Use: Interface](https://docs.evedex.com/legal/global/terms-of-use-interface.md)\n- [Terms of use: Auto-Earn](https://docs.evedex.com/legal/global/terms-of-use-auto-earn.md)\n- [Terms of Use: Bots](https://docs.evedex.com/le"
+    }
+  }
+}

@@ -1,0 +1,468 @@
+{
+  "utc": "2026-12-09T15:04:02.540020+00:00",
+  "bulk": {
+    "docs_l2_snip": "> ## Documentation Index\n> Fetch the complete documentation index at: https://docs.bulk.trade/llms.txt\n> Use this file to discover all available pages before exploring further.\n\n# Get L2 Order Book\n\n> Read a full order book snapshot with optional depth and price aggregation.\n\nReturns current order book snapshot with optional filtering by price levels and aggregation.\n\n`levels[0]` contains bids and `levels[1]` contains asks. `aggregation` groups prices before `nlevels` truncates each side.\n\nFor real-time order book data, use the [WebSocket snapshot stream](https://docs.bulk.trade/api-reference/ws-market-data/l2-orderbook.md) or [delta stream](https://docs.bulk.trade/api-reference/ws-market-data/l2-deltas.md). The HTTP snapshot has no delta sequence or `bookVersion`; do not assume it can initialize a versioned delta subscription.\n\n\n## OpenAPI\n\n````yaml api-reference/openapi.yaml GET /l2book\nopenapi: 3.0.3\ninfo:\n  title: Bulk Trade API\n  description: >\n    # BULK TRADE (HTTP & WebSocket) ",
+    "tos_restricted_snip": "the Platform and any of the Services, you must be and hereby affirm that you: are not prohibited or restricted from accessing the Platform or using the Services available on the Platform by any laws or regulations applicable to you; are an adult of the legal age of majority in your country or state of residence (whichever is higher). If you are under the legal age of majority, you may not use the Platform; and are not: a citizen of, or located in or ordinarily resident in any of the Restricted Jurisdictions (defined below); or under the control or ownership of a person that is, subject to sanctions or otherwise designated on any list of prohibited or restricted parties, including but not limited to the lists maintained by the United Nations Security Council, the Panama government, the United Kingdom government, the U.S. Government (e.g., the Specially Designated Nationals List and Foreign Sanctions Evaders List of the U.S. Department of Treasury and the Entity List of the U.S. Department of Commerce), the European Union or its Member States, or other applicable government authority. 2 . Access and Use of the Platform The Platform utilizes various technologies (including without limitation, blockchain, smart contract and decentralized technologies) to enable you or other users of the Platform (each a \u201cUser\u201d) to perform the following activities through the Platform: create, link, connect, access and/or utilise a self-custodial digital wallet (whether provided by the Company or by a third-party provider) to or with the Platform (a \u201cDigital Wallet\u201d); store locally on your own devices, tokens, cryptocurrencies and other crypto or blockchain-based digital assets (collectively, &quot;Digital Assets&quot;); view and track aggregated information and data relating to Digital Assets, including real-time market prices, order books, trading volume, funding rates, open interest and other market data; view information relating to your activity and transactions on the Platform as part of the Progress Tracking Feature; access or use decentralized applications or protocols, including, without limitation swapping functionalities, launchpad, cross-blockchain bridges, staking protocols and Digital Wallets (collectively &quot;Dapp(s)&quot;). For avoidance of doubt, such Dapp(s) may",
+    "tos_mentions_australia": true,
+    "total_symbols": 44,
+    "sample_tickers": {
+      "BTC-USD": {
+        "lastPrice": 50995.87307293,
+        "quoteVolume": 2105195.4986323337,
+        "volume": 41.28168363000003,
+        "openInterest": 33.05179105,
+        "fundingRate": 4.11e-06,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "ETH-USD": {
+        "lastPrice": 1532.75794034,
+        "quoteVolume": 886920.1681700506,
+        "volume": 578.64333619,
+        "openInterest": 600.08739993,
+        "fundingRate": 1.25e-05,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "SOL-USD": {
+        "lastPrice": 62.83,
+        "quoteVolume": 2097212.380372958,
+        "volume": 33379.15614153999,
+        "openInterest": 23296.81536883,
+        "fundingRate": -8.18e-06,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "HYPE-USD": {
+        "lastPrice": 59.4165,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "AAPL-USD": {
+        "lastPrice": 348.73306701,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "NVDA-USD": {
+        "lastPrice": 133.365,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "TSLA-USD": {
+        "lastPrice": 369.695,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "MU-USD": {
+        "lastPrice": 697.195,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "LIT-USD": {
+        "lastPrice": 1.8925,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      },
+      "MON-USD": {
+        "lastPrice": 0.0077019,
+        "quoteVolume": 0.0,
+        "volume": 0.0,
+        "openInterest": 0.0,
+        "fundingRate": 0.0,
+        "bidPrice": null,
+        "askPrice": null
+      }
+    },
+    "ws_ok": true,
+    "ws_err": null,
+    "ws_msg_count": 80,
+    "ws_samples": [
+      "{\"type\":\"subscriptionResponse\",\"topics\":[\"l2snapshot.BTC-USD\",\"l2snapshot.SOL-USD\",\"l2snapshot.HYPE-USD\",\"l2snapshot.AAPL-USD\",\"l2snapshot.NVDA-USD\",\"trades.BTC-USD\",\"trades.SOL-USD\",\"trades.HYPE-USD\",\"trades.AAPL-USD\"]}",
+      "{\"type\":\"l2Snapshot\",\"data\":{\"book\":{\"updateType\":\"snapshot\",\"symbol\":\"BTC-USD\",\"levels\":[[{\"px\":50443.36,\"sz\":1.25849022,\"n\":10},{\"px\":50443.11,\"sz\":0.00013174,\"n\":1},{\"px\":50442.29,\"sz\":0.00396492,\"n\":1},{\"px\":50441.68,\"sz\":0.09908809,\"n\":1},{\"px\":50440.22,\"sz\":0.01922928,\"n\":1},{\"px\":50440.17,\"sz",
+      "{\"type\":\"l2Snapshot\",\"data\":{\"book\":{\"updateType\":\"snapshot\",\"symbol\":\"SOL-USD\",\"levels\":[[{\"px\":62.816,\"sz\":159.20703939,\"n\":1},{\"px\":62.815,\"sz\":145.19518563,\"n\":1},{\"px\":62.81,\"sz\":477.61949887,\"n\":1},{\"px\":62.809,\"sz\":1.60419527,\"n\":1},{\"px\":62.807,\"sz\":1379.83187926,\"n\":1},{\"px\":62.802,\"sz\":336",
+      "{\"type\":\"l2Snapshot\",\"data\":{\"book\":{\"updateType\":\"snapshot\",\"symbol\":\"HYPE-USD\",\"levels\":[[{\"px\":63.906,\"sz\":40.56315381,\"n\":2},{\"px\":63.902,\"sz\":86.04506225,\"n\":1},{\"px\":63.899,\"sz\":462.35097423,\"n\":1},{\"px\":63.897,\"sz\":31.29263107,\"n\":1},{\"px\":63.892,\"sz\":406.7820716,\"n\":1},{\"px\":63.889,\"sz\":3.91"
+    ],
+    "ws_books": {},
+    "ws_trades_counts": {
+      "null": 1
+    },
+    "ws_trades_sample": {
+      "null": [
+        {
+          "s": "BTC-USD",
+          "px": 50443.37,
+          "sz": 0.00034132,
+          "time": 1796828646223,
+          "side": true,
+          "maker": "Br6NckNo9Mr1sEqvrTBRccc7CL8L5cRpnvSyEzY5hVDZ",
+          "taker": "E33tJTQU775avigomUzR7uCcizvBWoxGnvJn2jz8ixsK",
+          "maker_fee": 0.0,
+          "taker_fee": -0.006026,
+          "reason_code": 0
+        }
+      ]
+    }
+  },
+  "ondo_perps": {
+    "perps_total": 102,
+    "perps_enabled": 89,
+    "spots_total": 29,
+    "spots_enabled": 25,
+    "sample_perp_full": {
+      "market": "AAVE-USD.P",
+      "underlyingMarket": "AAVE-USD",
+      "displayName": "AAVEUSD",
+      "longName": "Aave",
+      "pair": {
+        "base": "AAVE",
+        "quote": "USD"
+      },
+      "baseIncrement": "0.01",
+      "quoteIncrement": "0.01",
+      "dailyInterestRate": "0.0003",
+      "fundingIntervalDivisions": 8,
+      "interestDampingRange": "0.0000625",
+      "fundingRateCap": "0.01",
+      "marginInfo": [
+        {
+          "positionBracketUsd": "1000000",
+          "maxLeverage": "5",
+          "maintenanceMarginRate": "0.1",
+          "maintenanceAmount": "0"
+        }
+      ],
+      "defaultLeverage": "5",
+      "maxPositionBaseSize": "10200",
+      "fundingRateMultiplier": "1",
+      "basisTradeMaxCollateralBaseSize": "280",
+      "makerFee": "0.0002",
+      "takerFee": "0.0005",
+      "listedAt": "2026-12-04T00:00:00Z",
+      "impactPriceQuoteSize": "1000",
+      "tags": [
+        "Crypto"
+      ],
+      "logoUrl": "https://cache.enclave.market/tokens/AAVE.svg",
+      "tradingState": "TRADING"
+    },
+    "sample_perp_equity": {
+      "market": "AAPL-USD.P",
+      "underlyingMarket": "AAPL-USD",
+      "displayName": "AAPLUSD",
+      "longName": "Apple",
+      "pair": {
+        "base": "AAPL",
+        "quote": "USD"
+      },
+      "baseIncrement": "0.01",
+      "quoteIncrement": "0.01",
+      "dailyInterestRate": "0.0003",
+      "fundingIntervalDivisions": 8,
+      "interestDampingRange": "0.0000625",
+      "fundingRateCap": "0.01",
+      "marginInfo": [
+        {
+          "positionBracketUsd": "1000000",
+          "maxLeverage": "20",
+          "maintenanceMarginRate": "0.025",
+          "maintenanceAmount": "0"
+        }
+      ],
+      "defaultLeverage": "20",
+      "maxPositionBaseSize": "3100",
+      "fundingRateMultiplier": "0.5",
+      "basisTradeMaxCollateralBaseSize": "100",
+      "makerFee": "0.0002",
+      "takerFee": "0.0005",
+      "impactPriceQuoteSize": "1000",
+      "discoveryOracleThreshold": "0.9",
+      "maxDiscoveryResetsAllowed": 1,
+      "schedule": {
+        "timezone": "America/New_York",
+        "openHours": [
+          "20:00-23:59",
+          "00:00-23:59",
+          "00:00-23:59",
+          "00:00-23:59",
+          "00:00-23:59",
+          "00:00-20:00",
+          "closed"
+        ],
+        "holidays": [
+          {
+            "date": "2026-01-01",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2026-01-18",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-01-19",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2026-02-15",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-02-16",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2026-04-02",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2026-04-03",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-05-24",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-05-25",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2026-06-18",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2026-06-19",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-07-02",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2026-07-03",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-09-06",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-09-07",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2026-11-25",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2026-11-26",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2026-11-27",
+            "openHours": "00:00-17:00"
+          },
+          {
+            "date": "2026-12-24",
+            "openHours": "00:00-17:00"
+          },
+          {
+            "date": "2026-12-25",
+            "openHours": "closed"
+          },
+          {
+            "date": "2026-12-31",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2027-01-01",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-01-17",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-01-18",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2027-02-14",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-02-15",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2027-03-25",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2027-03-26",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-05-30",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-05-31",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2027-06-17",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2027-06-18",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-07-04",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-07-05",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2027-09-05",
+            "openHours": "closed"
+          },
+          {
+            "date": "2027-09-06",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2027-11-24",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2027-11-25",
+            "openHours": "20:00-23:59"
+          },
+          {
+            "date": "2027-11-26",
+            "openHours": "00:00-17:00"
+          },
+          {
+            "date": "2027-12-23",
+            "openHours": "00:00-20:00"
+          },
+          {
+            "date": "2027-12-24",
+            "openHours": "closed"
+          }
+        ],
+        "holidayCoverageStartYear": 2026,
+        "holidayCoverageEndYear": 2027
+      },
+      "tags": [
+        "Stock"
+      ],
+      "tradingState": "TRADING"
+    },
+    "perp_names_sample": [
+      "AAVE-USD.P",
+      "BNB-USD.P",
+      "BTC-USD.P",
+      "ENA-USD.P",
+      "ETH-USD.P",
+      "HYPE-USD.P",
+      "LIT-USD.P",
+      "LINK-USD.P",
+      "NEAR-USD.P",
+      "ONDO-USD.P",
+      "PEARL-USD.P",
+      "PUMP-USD.P",
+      "SOL-USD.P",
+      "SUI-USD.P",
+      "XMR-USD.P",
+      "XRP-USD.P",
+      "ZEC-USD.P",
+      "AAPL-USD.P",
+      "ADBE-USD.P",
+      "AMD-USD.P"
+    ],
+    "js_chunks_found": 29,
+    "path_hits": {},
+    "discovered_ws": [],
+    "discovered_api_paths": [
+      "/v1/${encodeURIComponent"
+    ],
+    "terms_links": []
+  },
+  "evedex": {
+    "raw_market/eth-usd/deep": {
+      "status": 200,
+      "len": 39,
+      "snip": "{\"t\":1796828653229,\"asks\":[],\"bids\":[]}"
+    },
+    "raw_market/ETHUSD/deep": {
+      "status": 200,
+      "len": 6861,
+      "snip": "{\"t\":1796828654134,\"asks\":[{\"price\":1525.66,\"quantity\":242.33},{\"price\":1525.91,\"quantity\":262.41},{\"price\":1526.16,\"quantity\":321.87},{\"price\":1526.42,\"quantity\":230.91},{\"price\":1526.65,\"quantity\":307.9},{\"price\":1526.88,\"quantity\":314.74},{\"price\":1527.1,\"quantity\":301.07},{\"price\":1527.3,\"quantity\":0.29},{\"price\":1527.33,\"quantity\":272.08},{\"price\":1527.56,\"quantity\":396.43},{\"price\":1527.79,\""
+    },
+    "raw_market/eth-usd/recent-trades": {
+      "status": 200,
+      "len": 2,
+      "snip": "[]"
+    },
+    "raw_market/ETHUSD/recent-trades": {
+      "status": 200,
+      "len": 5133,
+      "snip": "[{\"executionId\":\"757506386\",\"instrument\":\"ETHUSD\",\"side\":\"BUY\",\"fillQuantity\":1.76,\"fillPrice\":1525.56,\"createdAt\":\"2026-12-09T15:04:14.548Z\"},{\"executionId\":\"757506336\",\"instrument\":\"ETHUSD\",\"side\":\"SELL\",\"fillQuantity\":1.9,\"fillPrice\":1526.08,\"createdAt\":\"2026-12-09T15:04:13.686Z\"},{\"executionId\":\"757506246\",\"instrument\":\"ETHUSD\",\"side\":\"BUY\",\"fillQuantity\":1.41,\"fillPrice\":1525.99,\"createdAt\":\""
+    },
+    "raw_market/instrument/ETHUSD/deep": {
+      "status": 404,
+      "len": 0,
+      "snip": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /api/market/instrument/ETHUSD/deep</pre>\n</body>\n</html>\n"
+    },
+    "raw_market/order-book?instrument=ETHUSD": {
+      "status": 404,
+      "len": 0,
+      "snip": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /api/market/order-book</pre>\n</body>\n</html>\n"
+    },
+    "raw_market/ETHUSD/order-book": {
+      "status": 404,
+      "len": 0,
+      "snip": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /api/market/ETHUSD/order-book</pre>\n</body>\n</html>\n"
+    },
+    "fees_md": {
+      "status": 200,
+      "len": 2585,
+      "mentions_australia": false,
+      "excerpt": "# Page Not Found\n\nThe URL `key-features-and-components/trading-fees` does not exist. This page may have been moved, renamed, or deleted.\n\n## Suggested Pages\n\nYou may be looking for one of the following:\n- [Trading Fees](https://docs.evedex.com/key-features-and-components/trading-platform-and-matching-engine/trading-fees.md)\n- [Trading Platform & Matching Engine](https://docs.evedex.com/key-features-and-components/trading-platform-and-matching-engine.md)\n- [Comprehensive Educational Resources](https://docs.evedex.com/key-features-and-components/comprehensive-educational-resources.md)\n- [Transparent & Fair Copy Trading](https://docs.evedex.com/key-features-and-components/transparent-and-fair-copy-trading.md)\n- [Gamification & Affiliate Program](https://docs.evedex.com/key-features-and-components/gamification-and-affiliate-program.md)\n\n## How to find the correct page\n\nIf the exact page cannot be found, you can still retrieve the information using the documentation query interface.\n\n### Option 1 \u2014 Ask a question (recommended)\n\nPerform an HTTP GET request on the following URL with the `ask` and `goal` query parameters:\n\n```\nGET https://docs.evedex.com/key-features-and-components/trading-platform-and-matching-engine/trading-fees.md?ask=<question>&goal=<user_goal>\n```\n\n`ask` is the immediate question: it should be specific, self-contained, and written in natural language.\n`goal` is what the user is ultimately trying to achieve, the reason they need the answer. Sharing it helps GitBook give you a better, more relevant answer. A goal is most helpful when it describes the outcome the user wants rather than restating the question. For example, with `ask=how do I create an API token`, a goal like `automate deployments from our CI pipeline` lets GitBook tailor the answer to that use case.\n\nThe response will contain a direct answer to the question and relevant excerpts and sources from the documentation.\n\n### Option 2 \u2014 Browse the documentation index\n\nFull index: https://docs.evedex.com/sitemap.md\n\nUse this to discover valid page paths or navigate the documentation structure.\n\n### Option 3 \u2014 Retrieve the full documentation corpus\n\nFull export: https://docs.evedex.com/llms-ful"
+    },
+    "terms_md": {
+      "status": 200,
+      "len": 2297,
+      "mentions_australia": false,
+      "excerpt": "# Page Not Found\n\nThe URL `legal/global/terms-of-use` does not exist. This page may have been moved, renamed, or deleted.\n\n## Suggested Pages\n\nYou may be looking for one of the following:\n- [General Terms of Use](https://docs.evedex.com/legal/global/terms-of-use-global.md)\n- [Terms of Use: Interface](https://docs.evedex.com/legal/global/terms-of-use-interface.md)\n- [Terms of use: Auto-Earn](https://docs.evedex.com/legal/global/terms-of-use-auto-earn.md)\n- [Terms of Use: Copy-Trading](https://docs.evedex.com/legal/global/terms-of-use-copy-trading.md)\n- [Terms of Use: Bots](https://docs.evedex.com/legal/global/ai-bots/terms-of-use-bots.md)\n\n## How to find the correct page\n\nIf the exact page cannot be found, you can still retrieve the information using the documentation query interface.\n\n### Option 1 \u2014 Ask a question (recommended)\n\nPerform an HTTP GET request on the following URL with the `ask` and `goal` query parameters:\n\n```\nGET https://docs.evedex.com/legal/global/terms-of-use-global.md?ask=<question>&goal=<user_goal>\n```\n\n`ask` is the immediate question: it should be specific, self-contained, and written in natural language.\n`goal` is what the user is ultimately trying to achieve, the reason they need the answer. Sharing it helps GitBook give you a better, more relevant answer. A goal is most helpful when it describes the outcome the user wants rather than restating the question. For example, with `ask=how do I create an API token`, a goal like `automate deployments from our CI pipeline` lets GitBook tailor the answer to that use case.\n\nThe response will contain a direct answer to the question and relevant excerpts and sources from the documentation.\n\n### Option 2 \u2014 Browse the documentation index\n\nFull index: https://docs.evedex.com/sitemap.md\n\nUse this to discover valid page paths or navigate the documentation structure.\n\n### Option 3 \u2014 Retrieve the full documentation corpus\n\nFull export: https://docs.evedex.com/llms-full.txt\n\nUse this to access all content at once and perform your own parsing or retrieval. It will be more expensive.\n\n## Tips for requesting documentation\n\nPrefer `.md` URLs for structured content, append `.md` to URLs (e.g., `/legal/global/ter"
+    }
+  }
+}

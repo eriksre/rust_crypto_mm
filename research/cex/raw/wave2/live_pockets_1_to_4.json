@@ -1,0 +1,1845 @@
+{
+  "utc": "2026-12-09T15:02:23.231761+00:00",
+  "vantage": "Sydney_AU_read_only",
+  "grvt_60s": {
+    "duration_s": 61.65,
+    "summary": {
+      "BERA_USDT_Perp": {
+        "spec": {
+          "tick_size": "0.0001",
+          "min_size": "0.1",
+          "base_decimals": 6,
+          "funding_interval_hours": 4
+        },
+        "ticker": {
+          "buy_vol_24h_q": "1618210.3364",
+          "sell_vol_24h_q": "1624125.57144",
+          "mark_price": "0.064454626",
+          "funding_rate": "0.005",
+          "open_interest": "526122.2"
+        },
+        "rep_24h_vol_usd": 3242335.91,
+        "snaps_ok": 7,
+        "spread_bps_med": 15.516,
+        "spread_bps_min_max": [
+          15.492,
+          31.056
+        ],
+        "t5_min_usd_med": 29533.91,
+        "walk_500_rt_med": 23.448,
+        "walk_2000_rt_med": 29.371,
+        "bbo_10s_refresh_pct": 83.3,
+        "prints_in_60s": 0,
+        "usd_in_60s": 0,
+        "last_trade_age_s": 610.37,
+        "recent_tape_n": 100,
+        "recent_tape_span_s": 22469.5,
+        "zero_ms_dt_pct": 0.0,
+        "obs_to_rep_ratio": 1.13
+      },
+      "ATOM_USDT_Perp": {
+        "spec": {
+          "tick_size": "0.001",
+          "min_size": "0.01",
+          "base_decimals": 6,
+          "funding_interval_hours": 8
+        },
+        "ticker": {
+          "buy_vol_24h_q": "1044292.14267",
+          "sell_vol_24h_q": "1041553.96911",
+          "mark_price": "1.026",
+          "funding_rate": "-0.0531",
+          "open_interest": "448121.76"
+        },
+        "rep_24h_vol_usd": 2085846.11,
+        "snaps_ok": 7,
+        "spread_bps_med": 19.493,
+        "spread_bps_min_max": [
+          19.493,
+          29.226
+        ],
+        "t5_min_usd_med": 62280.9,
+        "walk_500_rt_med": 26.139,
+        "walk_2000_rt_med": 28.493,
+        "bbo_10s_refresh_pct": 33.3,
+        "prints_in_60s": 1,
+        "usd_in_60s": 10346.53,
+        "last_trade_age_s": 22.73,
+        "recent_tape_n": 101,
+        "recent_tape_span_s": 16748.4,
+        "zero_ms_dt_pct": 0.0,
+        "obs_to_rep_ratio": 1.476
+      },
+      "ASTS_USDT_Perp": {
+        "spec": {
+          "tick_size": "0.01",
+          "min_size": "0.01",
+          "base_decimals": 9,
+          "funding_interval_hours": 8
+        },
+        "ticker": {
+          "buy_vol_24h_q": "53356.8615",
+          "sell_vol_24h_q": "53677.8125",
+          "mark_price": "27.304726952",
+          "funding_rate": "0.0604",
+          "open_interest": "12.03"
+        },
+        "rep_24h_vol_usd": 107034.67,
+        "snaps_ok": 7,
+        "spread_bps_med": 10.979,
+        "spread_bps_min_max": [
+          10.951,
+          22.002
+        ],
+        "t5_min_usd_med": 3171.82,
+        "walk_500_rt_med": 23.306,
+        "walk_2000_rt_med": 56.498,
+        "bbo_10s_refresh_pct": 100.0,
+        "prints_in_60s": 0,
+        "usd_in_60s": 0,
+        "last_trade_age_s": 72.02,
+        "recent_tape_n": 100,
+        "recent_tape_span_s": 17906.5,
+        "zero_ms_dt_pct": 0.0,
+        "obs_to_rep_ratio": 1.702
+      },
+      "BX_USDT_Perp": {
+        "spec": {
+          "tick_size": "0.01",
+          "min_size": "0.01",
+          "base_decimals": 9,
+          "funding_interval_hours": 8
+        },
+        "ticker": {
+          "buy_vol_24h_q": "57924.2435",
+          "sell_vol_24h_q": "56861.1332",
+          "mark_price": "122.50006378",
+          "funding_rate": "0.0",
+          "open_interest": "2.82"
+        },
+        "rep_24h_vol_usd": 114785.38,
+        "snaps_ok": 7,
+        "spread_bps_med": 19.585,
+        "spread_bps_min_max": [
+          10.613,
+          21.212
+        ],
+        "t5_min_usd_med": 3447.9,
+        "walk_500_rt_med": 21.791,
+        "walk_2000_rt_med": 25.541,
+        "bbo_10s_refresh_pct": 83.3,
+        "prints_in_60s": 0,
+        "usd_in_60s": 0,
+        "last_trade_age_s": 99.98,
+        "recent_tape_n": 100,
+        "recent_tape_span_s": 10877.8,
+        "zero_ms_dt_pct": 2.0,
+        "obs_to_rep_ratio": 1.232
+      }
+    }
+  },
+  "hip3_60s": {
+    "NVDA": {
+      "a": "xyz:NVDA",
+      "b": "io:NVDA",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": null,
+        "oraclePx": 132.06,
+        "markPx": 132.07,
+        "dayNtlVlm": 358327436.0237703,
+        "funding_1h_bps": 0.1079
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": null,
+        "oraclePx": 131.95,
+        "markPx": 132.09,
+        "dayNtlVlm": 18973083.26139999,
+        "funding_1h_bps": 0.3208
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 0.99974,
+      "a_spread_med": 0.758,
+      "b_spread_med": 1.514,
+      "a_t5_med": 634042.725,
+      "b_t5_med": 211932.325,
+      "mid_diff_med_bps": -3.598,
+      "taker_cross_med_bps": 2.651,
+      "taker_cross_max_bps": 5.294,
+      "pos_cross_gt_1p8bps_snaps": 3,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 2.272,
+          "b_spread": 3.028,
+          "a_t5": 678160.77,
+          "b_t5": 276812.48,
+          "price_ratio": 0.99974,
+          "scale_ok": true,
+          "mid_diff_bps": -2.65,
+          "best_taker_cross_bps": 0.0
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 0.758,
+          "b_spread": 1.515,
+          "a_t5": 589924.68,
+          "b_t5": 124904.52,
+          "price_ratio": 0.99943,
+          "scale_ok": true,
+          "mid_diff_bps": -5.685,
+          "best_taker_cross_bps": 4.548
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 0.758,
+          "b_spread": 0.757,
+          "a_t5": 760506.54,
+          "b_t5": 221208.51,
+          "price_ratio": 0.99955,
+          "scale_ok": true,
+          "mid_diff_bps": -4.547,
+          "best_taker_cross_bps": 3.789
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 0.756,
+          "b_spread": 1.512,
+          "a_t5": 347589.66,
+          "b_t5": 120882.25,
+          "price_ratio": 0.99936,
+          "scale_ok": true,
+          "mid_diff_bps": -6.428,
+          "best_taker_cross_bps": 5.294
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 0.756,
+          "b_spread": 4.533,
+          "a_t5": 170230.63,
+          "b_t5": 226043.1,
+          "price_ratio": 0.99989,
+          "scale_ok": true,
+          "mid_diff_bps": -1.133,
+          "best_taker_cross_bps": -1.511
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 1.512,
+          "b_spread": 0.756,
+          "a_t5": 849196.72,
+          "b_t5": 202656.14,
+          "price_ratio": 0.99974,
+          "scale_ok": true,
+          "mid_diff_bps": -2.646,
+          "best_taker_cross_bps": 1.512
+        }
+      ]
+    },
+    "NBIS": {
+      "a": "xyz:NBIS",
+      "b": "io:NBIS",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 96.345,
+        "markPx": 96.368,
+        "dayNtlVlm": 23606061.910380032,
+        "funding_1h_bps": 0.0625
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": null,
+        "oraclePx": 96.352,
+        "markPx": 96.306,
+        "dayNtlVlm": 1930208.8865899998,
+        "funding_1h_bps": 0.0332
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 1.00044,
+      "a_spread_med": 1.968,
+      "b_spread_med": 5.175,
+      "a_t5_med": 9961.22,
+      "b_t5_med": 3401.665,
+      "mid_diff_med_bps": 3.628,
+      "taker_cross_med_bps": 1.089,
+      "taker_cross_max_bps": 3.827,
+      "pos_cross_gt_1p8bps_snaps": 3,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 1.245,
+          "b_spread": 3.84,
+          "a_t5": 9918.98,
+          "b_t5": 22933.8,
+          "price_ratio": 1.00044,
+          "scale_ok": true,
+          "mid_diff_bps": 4.409,
+          "best_taker_cross_bps": 1.867
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 4.246,
+          "b_spread": 8.909,
+          "a_t5": 6977.41,
+          "b_t5": 3815.45,
+          "price_ratio": 1.00028,
+          "scale_ok": true,
+          "mid_diff_bps": 2.848,
+          "best_taker_cross_bps": -3.728
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 0.517,
+          "b_spread": 2.07,
+          "a_t5": 13672.25,
+          "b_t5": 2377.26,
+          "price_ratio": 1.00045,
+          "scale_ok": true,
+          "mid_diff_bps": 4.501,
+          "best_taker_cross_bps": 3.207
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 0.827,
+          "b_spread": 6.51,
+          "a_t5": 10003.46,
+          "b_t5": 91.9,
+          "price_ratio": 0.9996,
+          "scale_ok": true,
+          "mid_diff_bps": -3.98,
+          "best_taker_cross_bps": 0.31
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 4.853,
+          "b_spread": 7.228,
+          "a_t5": 7199.52,
+          "b_t5": 3657.02,
+          "price_ratio": 1.00002,
+          "scale_ok": true,
+          "mid_diff_bps": 0.155,
+          "best_taker_cross_bps": -5.886
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 2.69,
+          "b_spread": 1.76,
+          "a_t5": 13383.46,
+          "b_t5": 3146.31,
+          "price_ratio": 1.00061,
+          "scale_ok": true,
+          "mid_diff_bps": 6.051,
+          "best_taker_cross_bps": 3.827
+        }
+      ]
+    },
+    "MU": {
+      "a": "xyz:MU",
+      "b": "io:MU",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": null,
+        "oraclePx": 721.27,
+        "markPx": 721.21,
+        "dayNtlVlm": 114693614.82212989,
+        "funding_1h_bps": 0.0622
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 720.93,
+        "markPx": 720.93,
+        "dayNtlVlm": 466294.80483,
+        "funding_1h_bps": 0.3349
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 0.99918,
+      "a_spread_med": 0.623,
+      "b_spread_med": 8.508,
+      "a_t5_med": 13610.48,
+      "b_t5_med": 5951.575,
+      "mid_diff_med_bps": -8.729,
+      "taker_cross_med_bps": 4.295,
+      "taker_cross_max_bps": 5.814,
+      "pos_cross_gt_1p8bps_snaps": 5,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 0.554,
+          "b_spread": 7.754,
+          "a_t5": 27390.85,
+          "b_t5": 4349.04,
+          "price_ratio": 0.99918,
+          "scale_ok": true,
+          "mid_diff_bps": -8.176,
+          "best_taker_cross_bps": 4.019
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 1.108,
+          "b_spread": 8.304,
+          "a_t5": 6248.56,
+          "b_t5": 4844.15,
+          "price_ratio": 0.99907,
+          "scale_ok": true,
+          "mid_diff_bps": -9.281,
+          "best_taker_cross_bps": 4.571
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 0.692,
+          "b_spread": 12.443,
+          "a_t5": 12572.9,
+          "b_t5": 7059.0,
+          "price_ratio": 0.99886,
+          "scale_ok": true,
+          "mid_diff_bps": -11.419,
+          "best_taker_cross_bps": 4.844
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 0.138,
+          "b_spread": 8.711,
+          "a_t5": 16558.04,
+          "b_t5": 7598.3,
+          "price_ratio": 0.99925,
+          "scale_ok": true,
+          "mid_diff_bps": -7.472,
+          "best_taker_cross_bps": 3.044
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 1.107,
+          "b_spread": 25.296,
+          "a_t5": 14648.06,
+          "b_t5": 11625.14,
+          "price_ratio": 0.99938,
+          "scale_ok": true,
+          "mid_diff_bps": -6.155,
+          "best_taker_cross_bps": -7.054
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 0.554,
+          "b_spread": 8.02,
+          "a_t5": 9094.07,
+          "b_t5": 4761.48,
+          "price_ratio": 0.99899,
+          "scale_ok": true,
+          "mid_diff_bps": -10.105,
+          "best_taker_cross_bps": 5.814
+        }
+      ]
+    },
+    "AAPL": {
+      "a": "xyz:AAPL",
+      "b": "io:AAPL",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": null,
+        "oraclePx": 352.95,
+        "markPx": 352.75,
+        "dayNtlVlm": 13898319.32680999,
+        "funding_1h_bps": -0.1777
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 352.96,
+        "markPx": 352.82,
+        "dayNtlVlm": 803435.3668000003,
+        "funding_1h_bps": -0.0044
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 0.99959,
+      "a_spread_med": 0.567,
+      "b_spread_med": 1.7,
+      "a_t5_med": 63565.06,
+      "b_t5_med": 60557.795,
+      "mid_diff_med_bps": -3.402,
+      "taker_cross_med_bps": 2.268,
+      "taker_cross_max_bps": 2.835,
+      "pos_cross_gt_1p8bps_snaps": 4,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 0.85,
+          "b_spread": 1.7,
+          "a_t5": 55975.97,
+          "b_t5": 60238.31,
+          "price_ratio": 0.99959,
+          "scale_ok": true,
+          "mid_diff_bps": -4.111,
+          "best_taker_cross_bps": 2.835
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 0.567,
+          "b_spread": 1.417,
+          "a_t5": 119771.43,
+          "b_t5": 61613.05,
+          "price_ratio": 0.99962,
+          "scale_ok": true,
+          "mid_diff_bps": -3.827,
+          "best_taker_cross_bps": 2.835
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 0.283,
+          "b_spread": 1.984,
+          "a_t5": 46081.58,
+          "b_t5": 60526.83,
+          "price_ratio": 0.99966,
+          "scale_ok": true,
+          "mid_diff_bps": -3.402,
+          "best_taker_cross_bps": 2.268
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 0.567,
+          "b_spread": 1.701,
+          "a_t5": 71154.15,
+          "b_t5": 44582.93,
+          "price_ratio": 0.99972,
+          "scale_ok": true,
+          "mid_diff_bps": -2.835,
+          "best_taker_cross_bps": 1.701
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 1.134,
+          "b_spread": 2.268,
+          "a_t5": 83583.77,
+          "b_t5": 60588.76,
+          "price_ratio": 0.99966,
+          "scale_ok": true,
+          "mid_diff_bps": -3.403,
+          "best_taker_cross_bps": 1.701
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 0.567,
+          "b_spread": 1.417,
+          "a_t5": 29928.54,
+          "b_t5": 76029.76,
+          "price_ratio": 0.99967,
+          "scale_ok": true,
+          "mid_diff_bps": -3.26,
+          "best_taker_cross_bps": 2.268
+        }
+      ]
+    },
+    "NET": {
+      "a": "xyz:NET",
+      "b": "para:NET",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 363.23,
+        "markPx": 363.23,
+        "dayNtlVlm": 94547320.96210001,
+        "funding_1h_bps": 0.0625
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 363.22,
+        "markPx": 362.95,
+        "dayNtlVlm": 899513.0653999998,
+        "funding_1h_bps": -0.1564
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 1.00168,
+      "a_spread_med": 4.926,
+      "b_spread_med": 31.237,
+      "a_t5_med": 8377.14,
+      "b_t5_med": 21846.125,
+      "mid_diff_med_bps": 14.253,
+      "taker_cross_med_bps": -6.843,
+      "taker_cross_max_bps": -1.368,
+      "pos_cross_gt_1p8bps_snaps": 0,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 3.573,
+          "b_spread": 53.132,
+          "a_t5": 9873.63,
+          "b_t5": 28886.59,
+          "price_ratio": 1.00168,
+          "scale_ok": true,
+          "mid_diff_bps": 16.765,
+          "best_taker_cross_bps": -11.543
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 8.51,
+          "b_spread": 36.841,
+          "a_t5": 1714.56,
+          "b_t5": 29571.26,
+          "price_ratio": 1.00147,
+          "scale_ok": true,
+          "mid_diff_bps": 14.687,
+          "best_taker_cross_bps": -7.961
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 4.105,
+          "b_spread": 29.05,
+          "a_t5": 4101.86,
+          "b_t5": 14888.04,
+          "price_ratio": 1.00152,
+          "scale_ok": true,
+          "mid_diff_bps": 15.187,
+          "best_taker_cross_bps": -1.368
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 4.654,
+          "b_spread": 28.775,
+          "a_t5": 13647.92,
+          "b_t5": 14888.04,
+          "price_ratio": 1.00096,
+          "scale_ok": true,
+          "mid_diff_bps": 9.583,
+          "best_taker_cross_bps": -7.119
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 5.746,
+          "b_spread": 26.306,
+          "a_t5": 6880.65,
+          "b_t5": 14888.04,
+          "price_ratio": 1.00138,
+          "scale_ok": true,
+          "mid_diff_bps": 13.819,
+          "best_taker_cross_bps": -2.189
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 5.199,
+          "b_spread": 33.425,
+          "a_t5": 20758.24,
+          "b_t5": 28804.21,
+          "price_ratio": 1.00127,
+          "scale_ok": true,
+          "mid_diff_bps": 12.724,
+          "best_taker_cross_bps": -6.567
+        }
+      ]
+    },
+    "SMCI": {
+      "a": "xyz:SMCI",
+      "b": "para:SMCI",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 23.39,
+        "markPx": 23.416,
+        "dayNtlVlm": 290411.9125999999,
+        "funding_1h_bps": 0.5956
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "noCross",
+        "oraclePx": 23.38,
+        "markPx": 23.4149,
+        "dayNtlVlm": 179810.40558,
+        "funding_1h_bps": 0.9313
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 1.00062,
+      "a_spread_med": 41.015,
+      "b_spread_med": 54.492,
+      "a_t5_med": 10816.125,
+      "b_t5_med": 27405.815,
+      "mid_diff_med_bps": 2.135,
+      "taker_cross_med_bps": -48.053,
+      "taker_cross_max_bps": -35.435,
+      "pos_cross_gt_1p8bps_snaps": 0,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 41.852,
+          "b_spread": 52.561,
+          "a_t5": 8151.95,
+          "b_t5": 30364.86,
+          "price_ratio": 1.00062,
+          "scale_ok": true,
+          "mid_diff_bps": 6.192,
+          "best_taker_cross_bps": -40.998
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 35.862,
+          "b_spread": 50.417,
+          "a_t5": 13048.7,
+          "b_t5": 27410.24,
+          "price_ratio": 1.00077,
+          "scale_ok": true,
+          "mid_diff_bps": 7.685,
+          "best_taker_cross_bps": -35.435
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 55.092,
+          "b_spread": 48.701,
+          "a_t5": 16457.13,
+          "b_t5": 28413.03,
+          "price_ratio": 1.00032,
+          "scale_ok": true,
+          "mid_diff_bps": 3.203,
+          "best_taker_cross_bps": -48.686
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 39.699,
+          "b_spread": 58.486,
+          "a_t5": 8101.79,
+          "b_t5": 27401.39,
+          "price_ratio": 1.00009,
+          "scale_ok": true,
+          "mid_diff_bps": 0.854,
+          "best_taker_cross_bps": -48.236
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 64.916,
+          "b_spread": 64.495,
+          "a_t5": 8583.55,
+          "b_t5": 19095.54,
+          "price_ratio": 1.00011,
+          "scale_ok": true,
+          "mid_diff_bps": 1.068,
+          "best_taker_cross_bps": -63.634
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 40.178,
+          "b_spread": 56.422,
+          "a_t5": 114639.78,
+          "b_t5": 25061.95,
+          "price_ratio": 1.00004,
+          "scale_ok": true,
+          "mid_diff_bps": 0.427,
+          "best_taker_cross_bps": -47.871
+        }
+      ]
+    },
+    "ANT_ANTH": {
+      "a": "xyz:ANT",
+      "b": "para:ANTH",
+      "meta_a": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": null,
+        "oraclePx": 117.93,
+        "markPx": 117.93,
+        "dayNtlVlm": 284332884.9774994,
+        "funding_1h_bps": -0.1268
+      },
+      "meta_b": {
+        "growthMode": "enabled",
+        "deployerFeeScale": "1.0",
+        "marginMode": "strictIsolated",
+        "oraclePx": 117.92,
+        "markPx": 117.92,
+        "dayNtlVlm": 118785.72997,
+        "funding_1h_bps": -0.9253
+      },
+      "snaps_ok": 6,
+      "scale_ok": true,
+      "price_ratio": 1.00102,
+      "a_spread_med": 0.848,
+      "b_spread_med": 32.265,
+      "a_t5_med": 148128.275,
+      "b_t5_med": 7704.275,
+      "mid_diff_med_bps": 9.331,
+      "taker_cross_med_bps": -6.362,
+      "taker_cross_max_bps": -4.243,
+      "pos_cross_gt_1p8bps_snaps": 0,
+      "snaps": [
+        {
+          "snap_i": 0,
+          "a_spread": 0.848,
+          "b_spread": 33.111,
+          "a_t5": 139793.73,
+          "b_t5": 9232.55,
+          "price_ratio": 1.00102,
+          "scale_ok": true,
+          "mid_diff_bps": 10.178,
+          "best_taker_cross_bps": -6.785
+        },
+        {
+          "snap_i": 1,
+          "a_spread": 0.848,
+          "b_spread": 31.419,
+          "a_t5": 242358.24,
+          "b_t5": 6777.85,
+          "price_ratio": 1.00085,
+          "scale_ok": true,
+          "mid_diff_bps": 8.484,
+          "best_taker_cross_bps": -7.636
+        },
+        {
+          "snap_i": 2,
+          "a_spread": 0.848,
+          "b_spread": 36.529,
+          "a_t5": 156462.82,
+          "b_t5": 6779.33,
+          "price_ratio": 1.00127,
+          "scale_ok": true,
+          "mid_diff_bps": 12.726,
+          "best_taker_cross_bps": -5.939
+        },
+        {
+          "snap_i": 3,
+          "a_spread": 0.849,
+          "b_spread": 21.229,
+          "a_t5": 97032.77,
+          "b_t5": 6696.44,
+          "price_ratio": 1.00068,
+          "scale_ok": true,
+          "mid_diff_bps": 6.789,
+          "best_taker_cross_bps": -4.243
+        },
+        {
+          "snap_i": 4,
+          "a_spread": 0.846,
+          "b_spread": 41.506,
+          "a_t5": 92951.49,
+          "b_t5": 11169.66,
+          "price_ratio": 1.00152,
+          "scale_ok": true,
+          "mid_diff_bps": 15.224,
+          "best_taker_cross_bps": -5.92
+        },
+        {
+          "snap_i": 5,
+          "a_spread": 0.846,
+          "b_spread": 25.387,
+          "a_t5": 246419.09,
+          "b_t5": 8629.22,
+          "price_ratio": 1.00047,
+          "scale_ok": true,
+          "mid_diff_bps": 4.652,
+          "best_taker_cross_bps": -8.458
+        }
+      ]
+    }
+  },
+  "lighter_30s": {
+    "duration_s": 33.41,
+    "summary": {
+      "NET": {
+        "market_id": 14793,
+        "daily_vol_usd": 4469858.44,
+        "daily_trades": 9875,
+        "spread_bps_med": 15.485,
+        "t5_min_usd_med": 34194.43,
+        "walk_500_rt_med": 16.026,
+        "walk_2000_rt_med": 17.325,
+        "total_makers_med": 12.5,
+        "bbo_makers_med": 2.0,
+        "prints_in_30s": 11,
+        "prints_per_min_30s": 19.76,
+        "usd_in_30s": 7326.82,
+        "last_trade_age_s": 15.67,
+        "recent_100_span_s": 1995.4
+      },
+      "SOXS": {
+        "market_id": 14073,
+        "daily_vol_usd": 1108513.92,
+        "daily_trades": 3308,
+        "spread_bps_med": 18.109,
+        "t5_min_usd_med": 32961.79,
+        "walk_500_rt_med": 25.512,
+        "walk_2000_rt_med": 29.171,
+        "total_makers_med": 8.5,
+        "bbo_makers_med": 1.5,
+        "prints_in_30s": 4,
+        "prints_per_min_30s": 7.18,
+        "usd_in_30s": 339.1,
+        "last_trade_age_s": 7.22,
+        "recent_100_span_s": 1389.6
+      },
+      "DOGE": {
+        "market_id": 3,
+        "daily_vol_usd": 953522.17,
+        "daily_trades": 2854,
+        "spread_bps_med": 3.652,
+        "t5_min_usd_med": 4141.455,
+        "walk_500_rt_med": 3.653,
+        "walk_2000_rt_med": 3.865,
+        "total_makers_med": 35.0,
+        "bbo_makers_med": 2.5,
+        "prints_in_30s": 3,
+        "prints_per_min_30s": 5.39,
+        "usd_in_30s": 121.68,
+        "last_trade_age_s": 14.59,
+        "recent_100_span_s": 781.2
+      },
+      "ZEC": {
+        "market_id": 90,
+        "daily_vol_usd": 28098337.46,
+        "daily_trades": 51891,
+        "spread_bps_med": 1.603,
+        "t5_min_usd_med": 17120.0,
+        "walk_500_rt_med": 1.602,
+        "walk_2000_rt_med": 2.019,
+        "total_makers_med": 40.5,
+        "bbo_makers_med": 2.0,
+        "prints_in_30s": 30,
+        "prints_per_min_30s": 53.88,
+        "usd_in_30s": 9334.89,
+        "last_trade_age_s": 3.06,
+        "recent_100_span_s": 143.4
+      },
+      "SOL": {
+        "market_id": 2,
+        "daily_vol_usd": 33707974.51,
+        "daily_trades": 72074,
+        "spread_bps_med": 1.116,
+        "t5_min_usd_med": 23963.965,
+        "walk_500_rt_med": 1.132,
+        "walk_2000_rt_med": 1.276,
+        "total_makers_med": 44.5,
+        "bbo_makers_med": 2.0,
+        "prints_in_30s": 23,
+        "prints_per_min_30s": 41.31,
+        "usd_in_30s": 5743.75,
+        "last_trade_age_s": 1.79,
+        "recent_100_span_s": 88.1
+      },
+      "AZTEC": {
+        "market_id": 144,
+        "daily_vol_usd": 39763.78,
+        "daily_trades": 136,
+        "spread_bps_med": 15.954,
+        "t5_min_usd_med": 14239.36,
+        "walk_500_rt_med": 18.735,
+        "walk_2000_rt_med": 23.169,
+        "total_makers_med": 9.0,
+        "bbo_makers_med": 2.0,
+        "prints_in_30s": 0,
+        "prints_per_min_30s": 0.0,
+        "usd_in_30s": 0,
+        "last_trade_age_s": 885.45,
+        "recent_100_span_s": 64533.4
+      }
+    }
+  },
+  "extended_30s": {
+    "duration_s": 33.74,
+    "xten_cex_hedges": {
+      "binance_spot": {
+        "status": 400,
+        "ok": false,
+        "snip": "HTTP Error 400: Bad Request"
+      },
+      "binance_fut": {
+        "status": 400,
+        "ok": false,
+        "snip": "HTTP Error 400: Bad Request"
+      },
+      "bybit": {
+        "status": 200,
+        "ok": true,
+        "snip": "{'retCode': 10001, 'retMsg': 'params error: symbol invalid', 'result': {}, 'retExtInfo': {}, 'time': 1796828544975}"
+      },
+      "gate_spot": {
+        "status": 200,
+        "ok": true,
+        "snip": "[{'currency_pair': 'XTEN_USDT', 'last': '0.14402', 'lowest_ask': '0.14421', 'lowest_size': '2712', 'highest_bid': '0.144"
+      },
+      "gate_fut": {
+        "status": 400,
+        "ok": false,
+        "snip": "HTTP Error 400: Bad Request"
+      }
+    },
+    "summary": {
+      "XTENSPOT-USD": {
+        "spec": {
+          "type": "SPOT",
+          "category": "Crypto",
+          "status": "ACTIVE",
+          "dailyVolume": "2237094.617620",
+          "openInterest": "0",
+          "fundingRate": "0",
+          "tradingConfig": {
+            "minOrderSize": "10",
+            "minOrderSizeChange": "1",
+            "minPriceChange": "0.00001",
+            "maxMarketOrderValue": "250000",
+            "maxLimitOrderValue": "1250000",
+            "maxPositionValue": "2500000",
+            "maxLeverage": "1",
+            "hourlyFundingRateCap": "0.25",
+            "openInterestLimit": "0",
+            "maxNumOrders": "200",
+            "limitPriceCap": "0.15",
+            "limitPriceFloor": "0.15",
+            "riskFactorConfig": [
+              {
+                "upperBound": "2500000",
+                "riskFactor": "1",
+                "isAvailableForUsers": true
+              }
+            ],
+            "uPnlWithdrawable": false,
+            "postWithdrawalMarginFactor": "0"
+          }
+        },
+        "snaps_ok": 4,
+        "spread_bps_med": 31.911,
+        "t5_min_usd_med": 214.5,
+        "walk_500_rt_med": 81.521,
+        "walk_2000_rt_med": 110.542,
+        "bbo_10s_refresh_pct": 33.3,
+        "prints_in_30s": 1,
+        "usd_in_30s": 71.96,
+        "last_trade_age_s": 14.0,
+        "recent_tape_n": 51,
+        "recent_tape_span_s": 1614.8,
+        "obs_to_rep_ratio": 0.128
+      },
+      "XTEN-USD": {
+        "spec": {
+          "type": "PERPETUAL",
+          "category": "Crypto",
+          "status": "ACTIVE",
+          "dailyVolume": "629670.387820",
+          "openInterest": "616068.320825",
+          "fundingRate": "0.000013",
+          "tradingConfig": {
+            "minOrderSize": "100",
+            "minOrderSizeChange": "1",
+            "minPriceChange": "0.00001",
+            "maxMarketOrderValue": "250000",
+            "maxLimitOrderValue": "1250000",
+            "maxPositionValue": "2500000",
+            "maxLeverage": "5.00",
+            "hourlyFundingRateCap": "1",
+            "openInterestLimit": "0",
+            "maxNumOrders": "200",
+            "limitPriceCap": "0.15",
+            "limitPriceFloor": "0.15",
+            "riskFactorConfig": [
+              {
+                "upperBound": "500000",
+                "riskFactor": "0.2",
+                "isAvailableForUsers": true
+              },
+              {
+                "upperBound": "1500000",
+                "riskFactor": "0.333",
+                "isAvailableForUsers": true
+              },
+              {
+                "upperBound": "2500000",
+                "riskFactor": "0.667",
+                "isAvailableForUsers": true
+              },
+              {
+                "upperBound": "3500000",
+                "riskFactor": "1",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "1000000000",
+                "riskFactor": "1",
+                "isAvailableForUsers": false
+              }
+            ],
+            "uPnlWithdrawable": false,
+            "postWithdrawalMarginFactor": "0"
+          }
+        },
+        "snaps_ok": 4,
+        "spread_bps_med": 20.745,
+        "t5_min_usd_med": 3005.86,
+        "walk_500_rt_med": 67.675,
+        "walk_2000_rt_med": 96.978,
+        "bbo_10s_refresh_pct": 0.0,
+        "prints_in_30s": 0,
+        "usd_in_30s": 0,
+        "last_trade_age_s": 97.35,
+        "recent_tape_n": 50,
+        "recent_tape_span_s": 648.0,
+        "obs_to_rep_ratio": 1.199
+      },
+      "STRK-USD": {
+        "spec": {
+          "type": "PERPETUAL",
+          "category": "Crypto",
+          "status": "ACTIVE",
+          "dailyVolume": "645379.298600",
+          "openInterest": "138283.711477",
+          "fundingRate": "-0.000048",
+          "tradingConfig": {
+            "minOrderSize": "100",
+            "minOrderSizeChange": "10",
+            "minPriceChange": "0.00001",
+            "maxMarketOrderValue": "150000",
+            "maxLimitOrderValue": "750000",
+            "maxPositionValue": "1000000",
+            "maxLeverage": "10.00",
+            "hourlyFundingRateCap": "1",
+            "openInterestLimit": "2000000",
+            "maxNumOrders": "200",
+            "limitPriceCap": "0.15",
+            "limitPriceFloor": "0.15",
+            "riskFactorConfig": [
+              {
+                "upperBound": "500000",
+                "riskFactor": "0.1",
+                "isAvailableForUsers": true
+              },
+              {
+                "upperBound": "1000000",
+                "riskFactor": "0.2",
+                "isAvailableForUsers": true
+              },
+              {
+                "upperBound": "1500000",
+                "riskFactor": "0.3",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "2000000",
+                "riskFactor": "0.4",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "2500000",
+                "riskFactor": "0.5",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "3000000",
+                "riskFactor": "0.6",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "3500000",
+                "riskFactor": "0.7",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "4000000",
+                "riskFactor": "0.8",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "4500000",
+                "riskFactor": "0.9",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "5000000",
+                "riskFactor": "1",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "1000000000",
+                "riskFactor": "1",
+                "isAvailableForUsers": false
+              }
+            ],
+            "uPnlWithdrawable": false,
+            "postWithdrawalMarginFactor": "0"
+          }
+        },
+        "snaps_ok": 4,
+        "spread_bps_med": 4.608,
+        "t5_min_usd_med": 8446.31,
+        "walk_500_rt_med": 4.608,
+        "walk_2000_rt_med": 5.322,
+        "bbo_10s_refresh_pct": 33.3,
+        "prints_in_30s": 0,
+        "usd_in_30s": 0,
+        "last_trade_age_s": 467.85,
+        "recent_tape_n": 50,
+        "recent_tape_span_s": 45169.8,
+        "obs_to_rep_ratio": 0.126
+      },
+      "FTNT-USD": {
+        "spec": {
+          "type": "PERPETUAL",
+          "category": "RWA",
+          "status": "ACTIVE",
+          "dailyVolume": "7924.960800",
+          "openInterest": "0.000000",
+          "fundingRate": "0.000005",
+          "tradingConfig": {
+            "minOrderSize": "0.1",
+            "minOrderSizeChange": "0.01",
+            "minPriceChange": "0.01",
+            "maxMarketOrderValue": "50000",
+            "maxLimitOrderValue": "200000",
+            "maxPositionValue": "250000",
+            "maxLeverage": "5.00",
+            "hourlyFundingRateCap": "1",
+            "openInterestLimit": "500000",
+            "maxNumOrders": "200",
+            "limitPriceCap": "0.15",
+            "limitPriceFloor": "0.15",
+            "riskFactorConfig": [
+              {
+                "upperBound": "250000",
+                "riskFactor": "0.2",
+                "isAvailableForUsers": true
+              },
+              {
+                "upperBound": "500000",
+                "riskFactor": "0.4",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "750000",
+                "riskFactor": "0.6",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "1000000",
+                "riskFactor": "0.8",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "1250000",
+                "riskFactor": "1",
+                "isAvailableForUsers": false
+              },
+              {
+                "upperBound": "1000000000",
+                "riskFactor": "1",
+                "isAvailableForUsers": false
+              }
+            ],
+            "uPnlWithdrawable": false,
+            "postWithdrawalMarginFactor": "0"
+          }
+        },
+        "snaps_ok": 4,
+        "spread_bps_med": 15.167,
+        "t5_min_usd_med": 49995.815,
+        "walk_500_rt_med": 15.167,
+        "walk_2000_rt_med": 15.167,
+        "bbo_10s_refresh_pct": 33.3,
+        "prints_in_30s": 0,
+        "usd_in_30s": 0,
+        "last_trade_age_s": 21355.59,
+        "recent_tape_n": 50,
+        "recent_tape_span_s": 66920.2,
+        "obs_to_rep_ratio": 23.504
+      }
+    }
+  },
+  "au_clobs_90s": {
+    "xrp_aud_10snap_summary": {
+      "n_snaps": 10,
+      "coinjar_spread_med_bps": 114.558,
+      "ir_spread_med_bps": 15.098,
+      "btcm_spread_med_bps": 11.953,
+      "max_cross_med_bps": 23.09,
+      "max_cross_min_max_bps": [
+        15.12,
+        27.92
+      ],
+      "pos_cross_snaps": 10,
+      "gt_10bps_cross_snaps": 10
+    },
+    "xrp_aud_snaps": [
+      {
+        "snap_i": 0,
+        "t_s": 0.2,
+        "coinjar": {
+          "bid": 1.258,
+          "ask": 1.273,
+          "mid": 1.2655,
+          "spread_bps": 118.53,
+          "t5_min_aud": 37483.91
+        },
+        "ir": {
+          "bid": 1.25358,
+          "ask": 1.25598,
+          "mid": 1.25478,
+          "spread_bps": 19.127,
+          "t5_min_aud": 32179.79
+        },
+        "btcm": {
+          "bid": 1.2542,
+          "ask": 1.2557,
+          "mid": 1.25495,
+          "spread_bps": 11.953,
+          "t5_min_aud": 25856.01
+        },
+        "binance_xrpusdt_mid": 0.82865,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -153.46,
+          "buy_coinjar_sell_btcm": -148.56,
+          "buy_ir_sell_coinjar": 16.1,
+          "buy_ir_sell_btcm": -14.19,
+          "buy_btcm_sell_coinjar": 18.33,
+          "buy_btcm_sell_ir": -16.89
+        },
+        "max_cross_bps": 18.33
+      },
+      {
+        "snap_i": 1,
+        "t_s": 10.2,
+        "coinjar": {
+          "bid": 1.259,
+          "ask": 1.273,
+          "mid": 1.266,
+          "spread_bps": 110.585,
+          "t5_min_aud": 55718.36
+        },
+        "ir": {
+          "bid": 1.25491,
+          "ask": 1.25698,
+          "mid": 1.255945,
+          "spread_bps": 16.482,
+          "t5_min_aud": 32231.49
+        },
+        "btcm": {
+          "bid": 1.255,
+          "ask": 1.2561,
+          "mid": 1.25555,
+          "spread_bps": 8.761,
+          "t5_min_aud": 37977.96
+        },
+        "binance_xrpusdt_mid": 0.82925,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -142.89,
+          "buy_coinjar_sell_btcm": -142.18,
+          "buy_ir_sell_coinjar": 16.08,
+          "buy_ir_sell_btcm": -15.77,
+          "buy_btcm_sell_coinjar": 23.1,
+          "buy_btcm_sell_ir": -9.48
+        },
+        "max_cross_bps": 23.1
+      },
+      {
+        "snap_i": 2,
+        "t_s": 20.2,
+        "coinjar": {
+          "bid": 1.26,
+          "ask": 1.273,
+          "mid": 1.2665,
+          "spread_bps": 102.645,
+          "t5_min_aud": 37593.87
+        },
+        "ir": {
+          "bid": 1.25571,
+          "ask": 1.25787,
+          "mid": 1.25679,
+          "spread_bps": 17.187,
+          "t5_min_aud": 37315.52
+        },
+        "btcm": {
+          "bid": 1.2554,
+          "ask": 1.2571,
+          "mid": 1.25625,
+          "spread_bps": 13.532,
+          "t5_min_aud": 66126.27
+        },
+        "binance_xrpusdt_mid": 0.82965,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -136.52,
+          "buy_coinjar_sell_btcm": -138.97,
+          "buy_ir_sell_coinjar": 16.95,
+          "buy_ir_sell_btcm": -19.65,
+          "buy_btcm_sell_coinjar": 23.08,
+          "buy_btcm_sell_ir": -11.06
+        },
+        "max_cross_bps": 23.08
+      },
+      {
+        "snap_i": 3,
+        "t_s": 30.2,
+        "coinjar": {
+          "bid": 1.259,
+          "ask": 1.273,
+          "mid": 1.266,
+          "spread_bps": 110.585,
+          "t5_min_aud": 55722.1
+        },
+        "ir": {
+          "bid": 1.25567,
+          "ask": 1.2575,
+          "mid": 1.256585,
+          "spread_bps": 14.563,
+          "t5_min_aud": 31379.08
+        },
+        "btcm": {
+          "bid": 1.2558,
+          "ask": 1.2571,
+          "mid": 1.25645,
+          "spread_bps": 10.347,
+          "t5_min_aud": 48937.54
+        },
+        "binance_xrpusdt_mid": 0.82935,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -136.89,
+          "buy_coinjar_sell_btcm": -135.86,
+          "buy_ir_sell_coinjar": 11.94,
+          "buy_ir_sell_btcm": -13.53,
+          "buy_btcm_sell_coinjar": 15.12,
+          "buy_btcm_sell_ir": -11.38
+        },
+        "max_cross_bps": 15.12
+      },
+      {
+        "snap_i": 4,
+        "t_s": 40.2,
+        "coinjar": {
+          "bid": 1.261,
+          "ask": 1.273,
+          "mid": 1.267,
+          "spread_bps": 94.712,
+          "t5_min_aud": 37835.7
+        },
+        "ir": {
+          "bid": 1.25631,
+          "ask": 1.25786,
+          "mid": 1.257085,
+          "spread_bps": 12.33,
+          "t5_min_aud": 28640.07
+        },
+        "btcm": {
+          "bid": 1.2563,
+          "ask": 1.2576,
+          "mid": 1.25695,
+          "spread_bps": 10.342,
+          "t5_min_aud": 39210.57
+        },
+        "binance_xrpusdt_mid": 0.83015,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -131.73,
+          "buy_coinjar_sell_btcm": -131.81,
+          "buy_ir_sell_coinjar": 24.98,
+          "buy_ir_sell_btcm": -12.41,
+          "buy_btcm_sell_coinjar": 27.05,
+          "buy_btcm_sell_ir": -10.26
+        },
+        "max_cross_bps": 27.05
+      },
+      {
+        "snap_i": 5,
+        "t_s": 50.2,
+        "coinjar": {
+          "bid": 1.258,
+          "ask": 1.273,
+          "mid": 1.2655,
+          "spread_bps": 118.53,
+          "t5_min_aud": 56308.79
+        },
+        "ir": {
+          "bid": 1.25461,
+          "ask": 1.25603,
+          "mid": 1.25532,
+          "spread_bps": 11.312,
+          "t5_min_aud": 34752.5
+        },
+        "btcm": {
+          "bid": 1.2543,
+          "ask": 1.2559,
+          "mid": 1.2551,
+          "spread_bps": 12.748,
+          "t5_min_aud": 38766.18
+        },
+        "binance_xrpusdt_mid": 0.82855,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -145.32,
+          "buy_coinjar_sell_btcm": -147.77,
+          "buy_ir_sell_coinjar": 15.69,
+          "buy_ir_sell_btcm": -13.78,
+          "buy_btcm_sell_coinjar": 16.73,
+          "buy_btcm_sell_ir": -10.28
+        },
+        "max_cross_bps": 16.73
+      },
+      {
+        "snap_i": 6,
+        "t_s": 60.2,
+        "coinjar": {
+          "bid": 1.259,
+          "ask": 1.273,
+          "mid": 1.266,
+          "spread_bps": 110.585,
+          "t5_min_aud": 38390.92
+        },
+        "ir": {
+          "bid": 1.2541,
+          "ask": 1.25609,
+          "mid": 1.255095,
+          "spread_bps": 15.855,
+          "t5_min_aud": 32467.44
+        },
+        "btcm": {
+          "bid": 1.2543,
+          "ask": 1.2558,
+          "mid": 1.25505,
+          "spread_bps": 11.952,
+          "t5_min_aud": 51638.09
+        },
+        "binance_xrpusdt_mid": 0.82855,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -149.29,
+          "buy_coinjar_sell_btcm": -147.71,
+          "buy_ir_sell_coinjar": 23.19,
+          "buy_ir_sell_btcm": -14.26,
+          "buy_btcm_sell_coinjar": 25.5,
+          "buy_btcm_sell_ir": -13.55
+        },
+        "max_cross_bps": 25.5
+      },
+      {
+        "snap_i": 7,
+        "t_s": 70.3,
+        "coinjar": {
+          "bid": 1.257,
+          "ask": 1.273,
+          "mid": 1.265,
+          "spread_bps": 126.482,
+          "t5_min_aud": 37316.53
+        },
+        "ir": {
+          "bid": 1.25313,
+          "ask": 1.25492,
+          "mid": 1.254025,
+          "spread_bps": 14.274,
+          "t5_min_aud": 32432.91
+        },
+        "btcm": {
+          "bid": 1.2528,
+          "ask": 1.2545,
+          "mid": 1.25365,
+          "spread_bps": 13.56,
+          "t5_min_aud": 48647.24
+        },
+        "binance_xrpusdt_mid": 0.82775,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -157.08,
+          "buy_coinjar_sell_btcm": -159.68,
+          "buy_ir_sell_coinjar": 16.59,
+          "buy_ir_sell_btcm": -16.91,
+          "buy_btcm_sell_coinjar": 19.94,
+          "buy_btcm_sell_ir": -10.93
+        },
+        "max_cross_bps": 19.94
+      },
+      {
+        "snap_i": 8,
+        "t_s": 80.2,
+        "coinjar": {
+          "bid": 1.258,
+          "ask": 1.273,
+          "mid": 1.2655,
+          "spread_bps": 118.53,
+          "t5_min_aud": 37621.68
+        },
+        "ir": {
+          "bid": 1.25289,
+          "ask": 1.25485,
+          "mid": 1.25387,
+          "spread_bps": 15.632,
+          "t5_min_aud": 32646.17
+        },
+        "btcm": {
+          "bid": 1.2531,
+          "ask": 1.2545,
+          "mid": 1.2538,
+          "spread_bps": 11.166,
+          "t5_min_aud": 36762.19
+        },
+        "binance_xrpusdt_mid": 0.82815,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -158.91,
+          "buy_coinjar_sell_btcm": -157.25,
+          "buy_ir_sell_coinjar": 25.12,
+          "buy_ir_sell_btcm": -13.96,
+          "buy_btcm_sell_coinjar": 27.92,
+          "buy_btcm_sell_ir": -12.84
+        },
+        "max_cross_bps": 27.92
+      },
+      {
+        "snap_i": 9,
+        "t_s": 90.2,
+        "coinjar": {
+          "bid": 1.258,
+          "ask": 1.273,
+          "mid": 1.2655,
+          "spread_bps": 118.53,
+          "t5_min_aud": 38010.06
+        },
+        "ir": {
+          "bid": 1.25324,
+          "ask": 1.25483,
+          "mid": 1.254035,
+          "spread_bps": 12.679,
+          "t5_min_aud": 32450.8
+        },
+        "btcm": {
+          "bid": 1.2533,
+          "ask": 1.2549,
+          "mid": 1.2541,
+          "spread_bps": 12.758,
+          "t5_min_aud": 48856.05
+        },
+        "binance_xrpusdt_mid": 0.82815,
+        "taker_crosses_bps": {
+          "buy_coinjar_sell_ir": -156.14,
+          "buy_coinjar_sell_btcm": -155.67,
+          "buy_ir_sell_coinjar": 25.28,
+          "buy_ir_sell_btcm": -12.2,
+          "buy_btcm_sell_coinjar": 24.72,
+          "buy_btcm_sell_ir": -13.24
+        },
+        "max_cross_bps": 25.28
+      }
+    ],
+    "coinjar_other_pairs": {
+      "USDTAUD": [
+        {
+          "snap_i": 0,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 146990.09
+        },
+        {
+          "snap_i": 3,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 146001.37
+        },
+        {
+          "snap_i": 6,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 147727.91
+        },
+        {
+          "snap_i": 9,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 146816.36
+        }
+      ],
+      "USDCAUD": [
+        {
+          "snap_i": 0,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 114825.77
+        },
+        {
+          "snap_i": 3,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 115967.22
+        },
+        {
+          "snap_i": 6,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 114679.56
+        },
+        {
+          "snap_i": 9,
+          "bid": 1.516,
+          "ask": 1.518,
+          "spread_bps": 13.184,
+          "t5_min": 113152.77
+        }
+      ],
+      "BTCUSDC": [
+        {
+          "snap_i": 0,
+          "bid": 50440.0,
+          "ask": 50630.0,
+          "spread_bps": 37.598,
+          "t5_min": 2074.66
+        },
+        {
+          "snap_i": 3,
+          "bid": 50420.0,
+          "ask": 50620.0,
+          "spread_bps": 39.588,
+          "t5_min": 3288.42
+        },
+        {
+          "snap_i": 6,
+          "bid": 50490.0,
+          "ask": 50600.0,
+          "spread_bps": 21.763,
+          "t5_min": 1518.8
+        },
+        {
+          "snap_i": 9,
+          "bid": 50460.0,
+          "ask": 50560.0,
+          "spread_bps": 19.798,
+          "t5_min": 3439.77
+        }
+      ],
+      "BTCAUD": [
+        {
+          "snap_i": 0,
+          "bid": 76570.0,
+          "ask": 76770.0,
+          "spread_bps": 26.086,
+          "t5_min": 3237.91
+        },
+        {
+          "snap_i": 3,
+          "bid": 76540.0,
+          "ask": 76750.0,
+          "spread_bps": 27.399,
+          "t5_min": 10915.93
+        },
+        {
+          "snap_i": 6,
+          "bid": 76640.0,
+          "ask": 76730.0,
+          "spread_bps": 11.736,
+          "t5_min": 9686.01
+        },
+        {
+          "snap_i": 9,
+          "bid": 76600.0,
+          "ask": 76700.0,
+          "spread_bps": 13.046,
+          "t5_min": 8366.4
+        }
+      ]
+    },
+    "coinjar_recent_trades": {
+      "XRPAUD": {
+        "count": 50,
+        "latest": {
+          "tid": 38129495,
+          "price": "1.27500000",
+          "size": "50.000000",
+          "value": "63.75",
+          "taker_side": "buy",
+          "timestamp": "2026-12-09T14:52:20.536248Z"
+        },
+        "oldest": {
+          "tid": 38127458,
+          "price": "1.22800000",
+          "size": "20.000000",
+          "value": "24.56",
+          "taker_side": "buy",
+          "timestamp": "2026-12-09T10:04:32.564457Z"
+        }
+      },
+      "USDTAUD": {
+        "count": 50,
+        "latest": {
+          "tid": 38129948,
+          "price": "1.51800000",
+          "size": "50.590000",
+          "value": "76.80",
+          "taker_side": "buy",
+          "timestamp": "2026-12-09T15:02:27.633145Z"
+        },
+        "oldest": {
+          "tid": 38129228,
+          "price": "1.51800000",
+          "size": "14.743084",
+          "value": "22.38",
+          "taker_side": "buy",
+          "timestamp": "2026-12-09T13:48:02.873276Z"
+        }
+      },
+      "USDCAUD": {
+        "count": 50,
+        "latest": {
+          "tid": 38129941,
+          "price": "1.51600000",
+          "size": "20.000000",
+          "value": "30.32",
+          "taker_side": "sell",
+          "timestamp": "2026-12-09T15:01:09.904078Z"
+        },
+        "oldest": {
+          "tid": 38129759,
+          "price": "1.51600000",
+          "size": "80.000000",
+          "value": "121.28",
+          "taker_side": "sell",
+          "timestamp": "2026-12-09T14:56:55.211250Z"
+        }
+      },
+      "BTCUSDC": {
+        "count": 50,
+        "latest": {
+          "tid": 38129926,
+          "price": "50550.00000000",
+          "size": "0.00300000",
+          "value": "151.650000",
+          "taker_side": "sell",
+          "timestamp": "2026-12-09T15:01:02.960225Z"
+        },
+        "oldest": {
+          "tid": 38128373,
+          "price": "49900.00000000",
+          "size": "0.01200000",
+          "value": "598.800000",
+          "taker_side": "buy",
+          "timestamp": "2026-12-09T13:44:25.355864Z"
+        }
+      },
+      "BTCAUD": {
+        "count": 50,
+        "latest": {
+          "tid": 38129950,
+          "price": "76630.00000000",
+          "size": "0.00100000",
+          "value": "76.63",
+          "taker_side": "sell",
+          "timestamp": "2026-12-09T15:03:16.802702Z"
+        },
+        "oldest": {
+          "tid": 38129349,
+          "price": "75760.00000000",
+          "size": "0.00100000",
+          "value": "75.76",
+          "taker_side": "buy",
+          "timestamp": "2026-12-09T14:06:37.342708Z"
+        }
+      }
+    }
+  },
+  "total_elapsed_s": 92.07
+}

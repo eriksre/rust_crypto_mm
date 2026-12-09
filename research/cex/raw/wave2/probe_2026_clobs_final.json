@@ -1,0 +1,416 @@
+{
+  "utc": "2026-12-09T15:05:51.611397+00:00",
+  "bulk": {
+    "australia_contexts": [
+      "countries), or to a person on the Specially Designated Nationals List, Denied Persons List, Unverified List, Entity List, or HM Treasury&#x27;s financial or other sanctions regime. A \u201cProhibited Jurisdiction\u201d refers to any of the following: Albania; Australia; Austria; Belgium; Cambodia; Certain regions of Ukraine including Crimea, Sevastopol and the areas of Donetsk, Kherson, Luhansk and Zaporizhzhia oblasts not controlled by the Ukrainian government; Cuba; Cyprus; Denmark; Estonia; France; Germany; Haiti; Hungary; Iran Iraq Libya; Lebanon; Japan; South Korea; Mali; Malta; Morocco; Myanmar; Netherland"
+    ],
+    "stats_total_vol_usd": 5089328.047175342,
+    "stats_total_oi_usd": 8096363.907945419,
+    "stats_keys": [
+      "timestamp",
+      "period",
+      "volume",
+      "openInterest",
+      "funding",
+      "markets"
+    ],
+    "stats_vol_keys": [
+      "totalUsd"
+    ],
+    "nonzero_vol_markets": [
+      {
+        "symbol": "SOL-USD",
+        "quoteVolume": 2097212.38,
+        "openInterest": 23296.81536883,
+        "lastPrice": 62.83
+      },
+      {
+        "symbol": "BTC-USD",
+        "quoteVolume": 1750714.51,
+        "openInterest": 32.453336390000004,
+        "lastPrice": 41702.05
+      },
+      {
+        "symbol": "ETH-USD",
+        "quoteVolume": 886920.17,
+        "openInterest": 600.08739993,
+        "lastPrice": 1532.75794034
+      }
+    ],
+    "ws_live": {
+      "books": {
+        "BTC-USD": {
+          "best_bid": 50596.68,
+          "best_ask": 50596.69,
+          "spread_bps": 0.002,
+          "t5_min_usd": 51553.62,
+          "walk_500_rt_bps": 0.002,
+          "walk_2000_rt_bps": 0.002,
+          "n_bids": 746,
+          "n_asks": 88
+        },
+        "ETH-USD": {
+          "best_bid": 1527.505,
+          "best_ask": 1527.506,
+          "spread_bps": 0.007,
+          "t5_min_usd": 132383.98,
+          "walk_500_rt_bps": 0.006,
+          "walk_2000_rt_bps": 0.006,
+          "n_bids": 50,
+          "n_asks": 55
+        },
+        "SOL-USD": {
+          "best_bid": 62.914,
+          "best_ask": 62.915,
+          "spread_bps": 0.159,
+          "t5_min_usd": 247106.07,
+          "walk_500_rt_bps": 0.158,
+          "walk_2000_rt_bps": 0.158,
+          "n_bids": 41,
+          "n_asks": 45
+        },
+        "HYPE-USD": {
+          "best_bid": 64.129,
+          "best_ask": 64.135,
+          "spread_bps": 0.936,
+          "t5_min_usd": 56473.48,
+          "walk_500_rt_bps": 0.974,
+          "walk_2000_rt_bps": 1.764,
+          "n_bids": 47,
+          "n_asks": 66
+        },
+        "AAPL-USD": {
+          "best_bid": 352.492,
+          "best_ask": 352.551,
+          "spread_bps": 1.674,
+          "t5_min_usd": 50272.4,
+          "walk_500_rt_bps": 1.674,
+          "walk_2000_rt_bps": 1.681,
+          "n_bids": 21,
+          "n_asks": 20
+        },
+        "NVDA-USD": {
+          "best_bid": 132.153,
+          "best_ask": 132.163,
+          "spread_bps": 0.757,
+          "t5_min_usd": 33922.56,
+          "walk_500_rt_bps": 0.984,
+          "walk_2000_rt_bps": 1.658,
+          "n_bids": 23,
+          "n_asks": 27
+        }
+      },
+      "trade_counts_8s": {
+        "BTC-USD": 5
+      },
+      "trade_samples": {
+        "BTC-USD": {
+          "s": "BTC-USD",
+          "px": 50575.77,
+          "sz": 0.00197723,
+          "time": 1796828759911,
+          "side": false,
+          "maker": "9h91cduws6UNJrfavhWsUMd9gnDkaHEGmxL7Js1qY97a",
+          "taker": "Dhx5233ZX8QXr37iRakowgrEnWFN1hDfcibUqyqxRWwu",
+          "maker_fee": 0.002,
+          "taker_fee": -0.03,
+          "reason_code": 0
+        }
+      }
+    }
+  },
+  "evedex": {
+    "markets_audit": {
+      "ETHUSD": {
+        "book": {
+          "best_bid": 1528.47,
+          "best_ask": 1528.5,
+          "spread_bps": 0.196,
+          "t5_min_usd": 2362082.7,
+          "walk_500_rt_bps": 0.196,
+          "walk_2000_rt_bps": 0.196,
+          "n_bids": 100,
+          "n_asks": 100
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -0.36,
+          "span_s": 34.4,
+          "prints_per_min": 62.79,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 269996052.26,
+          "obs_24h_usd": 287038319.35,
+          "obs_to_rep": 1.063
+        },
+        "lastPrice": 1528.51,
+        "oi": 308259.33
+      },
+      "BTCUSD": {
+        "book": {
+          "best_bid": 50651.2,
+          "best_ask": 50654.1,
+          "spread_bps": 0.573,
+          "t5_min_usd": 1767374.45,
+          "walk_500_rt_bps": 0.572,
+          "walk_2000_rt_bps": 0.572,
+          "n_bids": 100,
+          "n_asks": 100
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -2.82,
+          "span_s": 32.3,
+          "prints_per_min": 66.78,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 626202221.95,
+          "obs_24h_usd": 536934993.23,
+          "obs_to_rep": 0.857
+        },
+        "lastPrice": 50611.5,
+        "oi": 17677.584
+      },
+      "SOLUSD": {
+        "book": {
+          "best_bid": 62.99,
+          "best_ask": 63.0,
+          "spread_bps": 1.587,
+          "t5_min_usd": 626276.2,
+          "walk_500_rt_bps": 1.588,
+          "walk_2000_rt_bps": 1.588,
+          "n_bids": 58,
+          "n_asks": 39
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -4.39,
+          "span_s": 35.6,
+          "prints_per_min": 60.74,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 61509162.35,
+          "obs_24h_usd": 46944208.89,
+          "obs_to_rep": 0.763
+        },
+        "lastPrice": 62.96,
+        "oi": 1576304.2
+      },
+      "DOGEUSD": {
+        "book": {
+          "best_bid": 0.05082,
+          "best_ask": 0.05084,
+          "spread_bps": 3.935,
+          "t5_min_usd": 324248.29,
+          "walk_500_rt_bps": 3.934,
+          "walk_2000_rt_bps": 3.934,
+          "n_bids": 28,
+          "n_asks": 32
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -5.9,
+          "span_s": 70.5,
+          "prints_per_min": 30.63,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 2323679.86,
+          "obs_24h_usd": 2319380.28,
+          "obs_to_rep": 0.998
+        },
+        "lastPrice": 0.05082,
+        "oi": 60812918
+      },
+      "SUIUSD": {
+        "book": {
+          "best_bid": 0.6109,
+          "best_ask": 0.6111,
+          "spread_bps": 3.273,
+          "t5_min_usd": 757442.83,
+          "walk_500_rt_bps": 5.867,
+          "walk_2000_rt_bps": 6.377,
+          "n_bids": 14,
+          "n_asks": 15
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -7.6,
+          "span_s": 102.3,
+          "prints_per_min": 21.12,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 1249986.54,
+          "obs_24h_usd": 1179850.65,
+          "obs_to_rep": 0.944
+        },
+        "lastPrice": 0.6105,
+        "oi": 2047750
+      },
+      "1000BONKUSD": {
+        "book": {
+          "best_bid": 0.001953,
+          "best_ask": 0.001954,
+          "spread_bps": 5.119,
+          "t5_min_usd": 1185714.26,
+          "walk_500_rt_bps": 9.213,
+          "walk_2000_rt_bps": 9.982,
+          "n_bids": 10,
+          "n_asks": 9
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -3.9,
+          "span_s": 208.3,
+          "prints_per_min": 10.37,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 946853.13,
+          "obs_24h_usd": 602373.36,
+          "obs_to_rep": 0.636
+        },
+        "lastPrice": 0.001952,
+        "oi": 845774000
+      },
+      "NVDAUSD": {
+        "book": {
+          "best_bid": 132.44,
+          "best_ask": 132.45,
+          "spread_bps": 0.755,
+          "t5_min_usd": 52655.28,
+          "walk_500_rt_bps": 0.756,
+          "walk_2000_rt_bps": 1.023,
+          "n_bids": 37,
+          "n_asks": 35
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -4.61,
+          "span_s": 208.7,
+          "prints_per_min": 10.35,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 580861.01,
+          "obs_24h_usd": 507461.88,
+          "obs_to_rep": 0.874
+        },
+        "lastPrice": 132.2968,
+        "oi": 25349.2
+      },
+      "AAPLUSD": {
+        "book": {
+          "best_bid": 352.79,
+          "best_ask": 352.98,
+          "spread_bps": 5.384,
+          "t5_min_usd": 99198.73,
+          "walk_500_rt_bps": 5.384,
+          "walk_2000_rt_bps": 5.384,
+          "n_bids": 33,
+          "n_asks": 33
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -13.06,
+          "span_s": 211.0,
+          "prints_per_min": 10.24,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 582682.64,
+          "obs_24h_usd": 676101.57,
+          "obs_to_rep": 1.16
+        },
+        "lastPrice": 352.9442,
+        "oi": 11748
+      },
+      "AMDUSD": {
+        "book": {
+          "best_bid": 431.22,
+          "best_ask": 431.48,
+          "spread_bps": 6.028,
+          "t5_min_usd": 20462.3,
+          "walk_500_rt_bps": 7.95,
+          "walk_2000_rt_bps": 10.543,
+          "n_bids": 33,
+          "n_asks": 33
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -14.31,
+          "span_s": 214.6,
+          "prints_per_min": 10.06,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 476237.29,
+          "obs_24h_usd": 484213.85,
+          "obs_to_rep": 1.017
+        },
+        "lastPrice": 430.5359,
+        "oi": 6963.34
+      },
+      "TSLAUSD": {
+        "book": {
+          "best_bid": 358.2,
+          "best_ask": 358.23,
+          "spread_bps": 0.837,
+          "t5_min_usd": 206433.4,
+          "walk_500_rt_bps": 0.838,
+          "walk_2000_rt_bps": 1.288,
+          "n_bids": 16,
+          "n_asks": 15
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -15.82,
+          "span_s": 105.3,
+          "prints_per_min": 20.52,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 6794582.11,
+          "obs_24h_usd": 6347075.82,
+          "obs_to_rep": 0.934
+        },
+        "lastPrice": 358.12,
+        "oi": 28273.1
+      },
+      "OPENAIUSD": {
+        "book": {
+          "best_bid": 1267.39,
+          "best_ask": 1267.41,
+          "spread_bps": 0.158,
+          "t5_min_usd": 18222.21,
+          "walk_500_rt_bps": 1.585,
+          "walk_2000_rt_bps": 5.745,
+          "n_bids": 15,
+          "n_asks": 15
+        },
+        "trades": {
+          "n": 36,
+          "last_age_s": -15.76,
+          "span_s": 211.1,
+          "prints_per_min": 10.23,
+          "zero_ms_dt_pct": 0.0,
+          "rep_vol_usd_est": 493186.78,
+          "obs_24h_usd": 327792.99,
+          "obs_to_rep": 0.665
+        },
+        "lastPrice": 1267.5,
+        "oi": 277.537
+      }
+    },
+    "fees": {
+      "len": 12334,
+      "mentions_australia": false,
+      "excerpt": "> For the complete documentation index, see [llms.txt](https://docs.evedex.com/llms.txt). Markdown versions of documentation pages are available by appending `.md` to page URLs; this page is available as [Markdown](https://docs.evedex.com/key-features-and-components/trading-platform-and-matching-engine/trading-fees.md). Agents can also search and read this documentation through its [MCP server](https://docs.evedex.com/~gitbook/mcp).\n\n# Trading Fees\n\nEVEDEX offers a progressive fee structure tied to our unique gamified user-level system. This incentivizes active participation and rewards users with increasing discounts as their level improves.\n\n### Trading Fees Difference\n\n1. **Taker Fee**: The initial fee for takers (those who remove liquidity by executing an existing order) is capped at 0.045%.\n2. **Maker Fee**: The initial fee for makers (those who provide liquidity by placing limit orders that are not immediately filled) is capped at 0.015%.\n\n**NOTE!** The Cashback Reward can significantly reduce fees (similar to VIP status on major exchanges).\n\n<figure><img src=\"https://2573079945-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/spaces%2FKSTux7bvZcJNjQDUNtUY%2Fuploads%2Fgit-blob-e20b0bbb98e8ee93e899344f556b6a1268c9eced%2FLimit%20order%20and%20maker%20-%20taker%20fee%20(4).png?alt=media\" alt=\"\"><figcaption></figcaption></figure>\n\n### What\u2019s the Difference Between Taker and Maker Fees?\n\nThe difference lies in the type of order execution:\n\n* **Takers**: When you place a market order that immediately matches an existing order on the order book, you are a taker because you \"take\" liquidity.\n\n*Example: You see an open order to sell 1 ETH at $3,000 and immediately buy it at that price. You pay the taker fee (0.045%) on the $3,000 value ($1,35).*\n\n* **Makers**: When you place a limit order that does not immediately execute but instead sits on the order book waiting for someone to match it, you are a maker because you \"make\" liquidity.\n\n*Example: You place a limit order to sell 1 ETH at $2,850. Your order stays open until someone decides to buy it at $2,850. Once the trade is executed, you pay the maker fee (0.015%) for the $2,850 value ($0,43).*\n\n### Additional Details\n\n* Trading Fees are charged only when orders are executed.\n* There are no fees for creating orders that are not executed.\n* There are no gas fees for trading positions regarding hybrid matching solutions.\n\n### Cashback Reward\n\nOur platform offers up to **35%** cashback in USDT on every"
+    },
+    "terms_global": {
+      "len": 33033,
+      "mentions_australia": false,
+      "restricted_excerpt": "> For the complete documentation index, see [llms.txt](https://docs.evedex.com/llms.txt). Markdown versions of documentation pages are available by appending `.md` to page URLs; this page is available as [Markdown](https://docs.evedex.com/legal/global/terms-of-use-global.md). Agents can also search and read this documentation through its [MCP server](https://docs.evedex.com/~gitbook/mcp).\n\n# General Terms of Use\n\n{% hint style=\"info\" %}\nLast modified: 24 February 2026\n{% endhint %}\n\nWE ARE NOT REGISTERED WITH THE U.S. SECURITIES AND EXCHANGE COMMISSION OR COMMODITY FUTURES EXCHANGE COMMISSION IN ANY CAPACITY. THE SERVICES WERE NOT DEVELOPED FOR, AND ARE NOT AVAILABLE TO PERSONS OR ENTITIES WHO RESIDE IN, ARE LOCATED IN, ARE INCORPORATED IN, OR HAVE A REGISTERED OFFICE OR PRINCIPAL PLACE OF BUSINESS IN THE UNITED STATES OF AMERICA.\n\nTHE SERVICES ARE NOT FOR UK RETAIL.\n\nYOU UNDERSTAND AND ACKNOWLEDGE THAT WE DO NOT BROKER TRADING ORDERS ON YOUR BEHALF. WE ALSO DO NOT FACILITATE THE EXECUTION OR SETTLEMENT OF YOUR TRADES, WHICH OCCUR ENTIRELY ON PUBLIC DISTRIBUTED BLOCKCHAINS.\n\n#### 1. General\n\n1.1. These general terms of use, together with any documents and additional terms they expr"
+    },
+    "terms_interface": {
+      "len": 33264,
+      "mentions_australia": false,
+      "restricted_excerpt": "> For the complete documentation index, see [llms.txt](https://docs.evedex.com/llms.txt). Markdown versions of documentation pages are available by appending `.md` to page URLs; this page is available as [Markdown](https://docs.evedex.com/legal/global/terms-of-use-interface.md). Agents can also search and read this documentation through its [MCP server](https://docs.evedex.com/~gitbook/mcp).\n\n# Terms of Use: Interface\n\n{% hint style=\"info\" %}\nLast modified: 24 February 2026\n{% endhint %}\n\nWE ARE NOT REGISTERED WITH THE U.S. SECURITIES AND EXCHANGE COMMISSION OR COMMODITY FUTURES EXCHANGE COMMISSION IN ANY CAPACITY. THE SERVICES WERE NOT DEVELOPED FOR, AND ARE NOT AVAILABLE TO PERSONS OR ENTITIES WHO RESIDE IN, ARE LOCATED IN, ARE INCORPORATED IN, OR HAVE A REGISTERED OFFICE OR PRINCIPAL PLACE OF BUSINESS IN THE UNITED STATES OF AMERICA.\n\nTHE SERVICES ARE NOT FOR UK RETAIL.\n\nYOU UNDERSTAND AND ACKNOWLEDGE THAT WE DO NOT BROKER TRADING ORDERS ON YOUR BEHALF. WE ALSO DO NOT FACILITATE THE EXECUTION OR SETTLEMENT OF YOUR TRADES, WHICH OCCUR ENTIRELY ON PUBLIC DISTRIBUTED BLOCKCHAINS.\n\n#### 1. General\n\n1.1. These Terms of Use: Interface (\u201c**Terms**\u201d) explain the terms and conditions by "
+    }
+  },
+  "ondo_perps": {
+    "ws_hits": [],
+    "api_hits": [],
+    "legal_hits": [],
+    "ws_probes": {
+      "wss://api.ondoperps.xyz/v1/ws": "HTTP/1.1 404 Not Found",
+      "wss://ws.ondoperps.xyz": "ERR:[Errno 8] nodename nor servname provided, or not known",
+      "wss://ws.ondoperps.xyz/v1/ws": "ERR:[Errno 8] nodename nor servname provided, or not known"
+    },
+    "rest_probes": {}
+  }
+}
