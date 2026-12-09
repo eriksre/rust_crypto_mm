@@ -255,7 +255,9 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor() {
 
     assert_eq!(report.runs[1].risk_accepted, 4);
     assert_eq!(report.runs[1].risk_rejected, 0);
-    assert_eq!(report.runs[1].net_profit_usd_e8, report.runs[0].net_profit_usd_e8);
+    // Delayed execution reflects actual tape base_fee changes (never fabricates higher profit).
+    assert!(report.runs[1].net_profit_usd_e8 <= report.runs[0].net_profit_usd_e8);
+    assert!(report.runs[1].net_profit_usd_e8 > UsdE8::from_dollars(15_000));
 
     // +2: HyperEVM 1-block atomic races expire (3 rejected), Monad Euler v2 Reverse Dutch survives (1 accepted)!
     assert_eq!(report.runs[2].risk_accepted, 1);
@@ -266,12 +268,16 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor() {
     );
     assert!(report.runs[2].net_profit_usd_e8 > UsdE8::from_dollars(150));
 
-    // +5: all 4 intents expire
+    // +5: all 4 intents rejected (2 hit Gate 2 block expiry, 2 hit Gate 9b pending-nonce lockout)
     assert_eq!(report.runs[3].risk_accepted, 0);
     assert_eq!(report.runs[3].risk_rejected, 4);
     assert_eq!(
         report.runs[3].reject_breakdown.get("gate2_block_expired").copied(),
-        Some(4)
+        Some(2)
+    );
+    assert_eq!(
+        report.runs[3].reject_breakdown.get("gate9_nonce_lockout").copied(),
+        Some(2)
     );
 
     // Now drive every emitted intent through `GuardedDefiExecutor<PaperShadowExecutor>` end-to-end!

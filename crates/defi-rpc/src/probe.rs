@@ -8,8 +8,10 @@ use mm_defi_evm::{IMulticall3, MULTICALL3_ADDRESS};
 use tokio::time::Instant;
 
 use crate::dedup::RaceSummary;
-use crate::error::RpcError;
-use crate::http_client::{HedgedRpcClient, HedgedRpcConfig, HttpProviderConfig, QuarantineConfig};
+use crate::error::{RpcError, redact_url};
+use crate::http_client::{
+    BlockTag, HedgedRpcClient, HedgedRpcConfig, HttpProviderConfig, QuarantineConfig,
+};
 use crate::ws_racer::{DefiWsRacer, WsProviderConfig, WsRacerConfig};
 
 #[derive(Debug, Clone)]
@@ -111,7 +113,7 @@ pub async fn probe_rpc(cfg: RpcProbeConfig) -> Result<RpcProbeReport, RpcError> 
 
         for _ in 0..n {
             match client
-                .eth_call(MULTICALL3_ADDRESS, &mc3_get_block_calldata, "latest")
+                .eth_call(MULTICALL3_ADDRESS, &mc3_get_block_calldata, BlockTag::Latest)
                 .await
             {
                 Ok((_, _, rtt_ns)) => {
@@ -129,7 +131,7 @@ pub async fn probe_rpc(cfg: RpcProbeConfig) -> Result<RpcProbeReport, RpcError> 
         }
 
         http_reports.push(HttpEndpointProbeReport {
-            url: url.clone(),
+            url: redact_url(url),
             ok_block_num: ok_bn,
             total_block_num: n,
             ok_eth_call: ok_ec,
@@ -171,7 +173,7 @@ pub async fn probe_rpc(cfg: RpcProbeConfig) -> Result<RpcProbeReport, RpcError> 
         let summary = handle.race_summary();
         handle.shutdown().await;
         Some(WsProbeReport {
-            urls: cfg.ws_urls,
+            urls: cfg.ws_urls.iter().map(|u| redact_url(u)).collect(),
             summary,
         })
     } else {

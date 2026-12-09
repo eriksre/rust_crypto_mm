@@ -1,3 +1,5 @@
+use std::fmt;
+
 use alloy_primitives::{Address, B256, Bytes, U256};
 use mm_core::{EventTimings, NormalizedEvent, OrderIntent};
 use serde::{Deserialize, Serialize};
@@ -11,8 +13,37 @@ pub enum BroadcastMode {
     PublicFanout,
     /// Strictly requires a configured MEV-protected RPC (e.g. Flashbots Protect); refuses public fallback.
     MevProtectOnly,
-    /// Flashbots / builder bundle submission endpoint; refuses public fallback.
-    FlashbotsBundle,
+}
+
+/// Execution venue for a submitted transaction/order, heartbeat, or terminal outcome.
+///
+/// Separates EVM chains (which hold per-chain nonces) from non-EVM venues (Hyperliquid L1, CEX)
+/// so non-EVM executions never corrupt EVM pending-nonce accounting or EVM strategy filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ExecutionVenue {
+    Evm(ChainId),
+    HyperliquidL1,
+    Cex,
+}
+
+impl ExecutionVenue {
+    #[inline]
+    pub const fn evm_chain(self) -> Option<ChainId> {
+        match self {
+            Self::Evm(chain) => Some(chain),
+            Self::HyperliquidL1 | Self::Cex => None,
+        }
+    }
+}
+
+impl fmt::Display for ExecutionVenue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Evm(chain) => write!(f, "{chain}"),
+            Self::HyperliquidL1 => f.write_str("hyperliquid-l1"),
+            Self::Cex => f.write_str("cex"),
+        }
+    }
 }
 
 /// RPC provider health state transitions propagated to strategies and risk guards.
@@ -144,7 +175,13 @@ pub struct DefiEvent {
 /// Candidate on-chain EVM transaction intent emitted by a strategy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DefiTxIntent {
+    /// Monotonic intent identifier assigned by the strategy or executor for exact outcome matching.
+    #[serde(default)]
+    pub intent_id: u64,
     pub strategy_id: String,
+    /// Explicit sender wallet address; multi-wallet strategies sign strictly with the matching key.
+    #[serde(default)]
+    pub from: Option<Address>,
     pub chain: ChainId,
     pub target_block: u64,
     /// Expiry block: risk guard rejects unconditionally if `current_head_block > max_valid_block`.
@@ -161,6 +198,9 @@ pub struct DefiTxIntent {
     pub estimated_flash_fee_usd_e8: UsdE8,
     pub notional_usd_e8: UsdE8,
     pub min_out_guard: Option<(Address, RawAmount)>,
+    /// Optional declared slippage tolerance in bps; checked against `DefiRiskLimits::max_slippage_bps`.
+    #[serde(default)]
+    pub slippage_bps: Option<i32>,
     pub broadcast_mode: BroadcastMode,
     /// Tokens touched by this transaction; checked by Gate 10 for FoT / rebasing / decimals.
     #[serde(default)]
@@ -171,6 +211,10 @@ pub struct DefiTxIntent {
     /// True if this tx adds non-atomic directional/inventory exposure subject to inventory cap.
     #[serde(default)]
     pub is_inventory_expanding: bool,
+    /// True for unlocks, unstakes, flattens, margin top-ups, and deleveraging; bypasses Gate 4
+    /// profit floor and Gate 6 notional/inventory caps so capital is never stranded.
+    #[serde(default)]
+    pub is_risk_reducing: bool,
     /// Optional waiver of Gate 7 pre-broadcast `eth_call` sim (honored ONLY if risk config allows).
     #[serde(default)]
     pub waive_eth_call_sim: bool,
@@ -209,18 +253,28 @@ pub enum HyperliquidActionKind {
 /// Strategy-emitted Hyperliquid L1 action intent (EIP-712 signed by executor).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HyperliquidOrderAction {
+    /// Monotonic intent identifier assigned by the strategy or executor for exact outcome matching.
+    #[serde(default)]
+    pub intent_id: u64,
     pub strategy_id: String,
     pub action: HyperliquidActionKind,
     pub expected_gross_profit_usd_e8: UsdE8,
     pub estimated_fee_usd_e8: UsdE8,
     pub notional_usd_e8: UsdE8,
+    /// Optional declared slippage tolerance in bps; checked against `DefiRiskLimits::max_slippage_bps`.
+    #[serde(default)]
+    pub slippage_bps: Option<i32>,
     /// Optional monotonic expiry deadline (`0` = no extra deadline beyond state freshness).
     pub max_valid_mono_ns: u64,
     #[serde(default)]
     pub is_inventory_expanding: bool,
+    /// True for protective actions (cancels, flattens, margin top-ups) bypassing profit/notional caps.
+    #[serde(default)]
+    pub is_risk_reducing: bool,
 }
 
 /// Unified intent union emitted by any [`crate::DefiStrategy`].
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum DefiIntent {
     EvmTx(DefiTxIntent),
@@ -234,6 +288,40 @@ impl DefiIntent {
             Self::EvmTx(tx) => &tx.strategy_id,
             Self::CexOrder(_) => "cex-hedge",
             Self::HyperliquidAction(act) => &act.strategy_id,
+        }
+    }
+
+    pub fn intent_id(&self) -> u64 {
+        match self {
+            Self::EvmTx(tx) => tx.intent_id,
+            Self::CexOrder(ord) => ord.client_order_id.0,
+            Self::HyperliquidAction(act) => act.intent_id,
+        }
+    }
+
+    pub fn venue(&self) -> ExecutionVenue {
+        match self {
+            Self::EvmTx(tx) => ExecutionVenue::Evm(tx.chain),
+            Self::HyperliquidAction(_) => ExecutionVenue::HyperliquidL1,
+            Self::CexOrder(_) => ExecutionVenue::Cex,
+        }
+    }
+
+    pub fn is_risk_reducing(&self) -> bool {
+        match self {
+            Self::EvmTx(tx) => tx.is_risk_reducing,
+            Self::CexOrder(ord) => ord.reduce_only,
+            Self::HyperliquidAction(act) => {
+                act.is_risk_reducing
+                    || match &act.action {
+                        HyperliquidActionKind::CancelOrder { .. } => true,
+                        HyperliquidActionKind::PlaceOrder { reduce_only, .. } => *reduce_only,
+                        HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => {
+                            delta_usd_e8.0 > 0
+                        }
+                        HyperliquidActionKind::UpdateLeverage { .. } => false,
+                    }
+            }
         }
     }
 }
@@ -251,25 +339,37 @@ pub struct SimOutcome {
 /// Synchronous acknowledgment returned immediately when an executor accepts/broadcasts an intent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TxSubmissionAck {
-    pub chain: ChainId,
+    #[serde(default)]
+    pub intent_id: u64,
+    pub venue: ExecutionVenue,
     pub tx_hash: B256,
     pub nonce: Option<u64>,
     pub submitted_mono_ns: u64,
     pub provider_name: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+impl TxSubmissionAck {
+    #[inline]
+    pub const fn chain(&self) -> Option<ChainId> {
+        self.venue.evm_chain()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TxStatus {
     Confirmed,
     Reverted,
     Dropped,
+    Rejected { reason: String },
 }
 
 /// Final or terminal execution outcome delivered back to `DefiStrategy::on_tx_outcome` and risk ledger.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TxOutcome {
+    #[serde(default)]
+    pub intent_id: u64,
     pub strategy_id: String,
-    pub chain: ChainId,
+    pub venue: ExecutionVenue,
     pub tx_hash: B256,
     pub status: TxStatus,
     pub block_number: Option<u64>,
@@ -279,4 +379,32 @@ pub struct TxOutcome {
     /// Inventory released (negative) or added (positive) upon finality.
     pub inventory_delta_usd_e8: UsdE8,
     pub reason: Option<String>,
+}
+
+impl TxOutcome {
+    #[inline]
+    pub const fn chain(&self) -> Option<ChainId> {
+        self.venue.evm_chain()
+    }
+
+    /// Constructs a terminal risk-rejection outcome correlated to `intent` so strategies can
+    /// release pending flags / requeue capital-recovery actions cleanly.
+    pub fn rejected(intent: &DefiIntent, reason: impl Into<String>) -> Self {
+        let reason_str = reason.into();
+        Self {
+            intent_id: intent.intent_id(),
+            strategy_id: intent.strategy_id().to_string(),
+            venue: intent.venue(),
+            tx_hash: B256::ZERO,
+            status: TxStatus::Rejected {
+                reason: reason_str.clone(),
+            },
+            block_number: None,
+            gas_used: 0,
+            realized_gas_cost_usd_e8: UsdE8::ZERO,
+            realized_pnl_usd_e8: UsdE8::ZERO,
+            inventory_delta_usd_e8: UsdE8::ZERO,
+            reason: Some(reason_str),
+        }
+    }
 }

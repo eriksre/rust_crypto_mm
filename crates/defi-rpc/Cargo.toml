@@ -9,8 +9,10 @@ mm-core.workspace = true
 mm-ingest.workspace = true
 mm-defi-core.workspace = true
 mm-defi-evm.workspace = true
+alloy-consensus.workspace = true
 alloy-primitives.workspace = true
 alloy-sol-types.workspace = true
+async-trait.workspace = true
 futures-util.workspace = true
 hdrhistogram.workspace = true
 hex.workspace = true
@@ -22,6 +24,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true

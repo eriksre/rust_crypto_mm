@@ -144,6 +144,29 @@ impl RingDedupCache {
     }
 
     #[inline]
+    pub fn record_provider_block(&mut self, provider_id: u8, block_number: u64) {
+        let pid = provider_id as usize;
+        if pid < MAX_RPC_PROVIDERS && block_number > self.provider_latest_block[pid] {
+            self.provider_latest_block[pid] = block_number;
+        }
+    }
+
+    /// Read-only check whether `key` is already in the dedup ring (does NOT mutate the ring).
+    #[inline]
+    pub fn is_duplicate(&self, key: DefiDedupKey) -> bool {
+        let (fp_hi, fp_lo) = key.to_u128_fingerprint();
+        let mut idx = self.cursor.wrapping_sub(1) & DEDUP_RING_MASK;
+        for _ in 0..self.filled {
+            let entry = self.ring[idx];
+            if entry.fp_hi == fp_hi && entry.fp_lo == fp_lo {
+                return true;
+            }
+            idx = idx.wrapping_sub(1) & DEDUP_RING_MASK;
+        }
+        false
+    }
+
+    #[inline]
     pub fn check_and_record(
         &mut self,
         key: DefiDedupKey,
@@ -151,10 +174,7 @@ impl RingDedupCache {
         wire_recv_mono_ns: u64,
         block_number: u64,
     ) -> DefiDedupOutcome {
-        let pid = provider_id as usize;
-        if pid < MAX_RPC_PROVIDERS && block_number > self.provider_latest_block[pid] {
-            self.provider_latest_block[pid] = block_number;
-        }
+        self.record_provider_block(provider_id, block_number);
 
         let (fp_hi, fp_lo) = key.to_u128_fingerprint();
 
@@ -163,6 +183,7 @@ impl RingDedupCache {
         for _ in 0..self.filled {
             let entry = self.ring[idx];
             if entry.fp_hi == fp_hi && entry.fp_lo == fp_lo {
+                let pid = provider_id as usize;
                 self.duplicates_dropped += 1;
                 if pid < MAX_RPC_PROVIDERS {
                     self.provider_dups[pid] += 1;
@@ -190,6 +211,7 @@ impl RingDedupCache {
         if self.filled < DEDUP_RING_CAP {
             self.filled += 1;
         }
+        let pid = provider_id as usize;
         self.unique_accepted += 1;
         if pid < MAX_RPC_PROVIDERS {
             self.provider_wins[pid] += 1;

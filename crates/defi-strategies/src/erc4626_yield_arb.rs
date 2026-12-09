@@ -866,7 +866,9 @@ impl Erc4626YieldArb {
         ];
 
         out.push(DefiIntent::EvmTx(DefiTxIntent {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
+            from: Some(self.cfg.slot_wallets[slot_idx]),
             chain: ChainId::Ethereum,
             target_block: event.block_number,
             max_valid_block: event
@@ -883,10 +885,12 @@ impl Erc4626YieldArb {
             estimated_flash_fee_usd_e8: UsdE8::ZERO,
             notional_usd_e8: tranche_notional_e8,
             min_out_guard: Some((TRUSD_TOKEN, RawAmount(min_trusd_out))),
+            slippage_bps: Some(self.cfg.max_slippage_bps as i32),
             broadcast_mode: BroadcastMode::MevProtectOnly,
             involved_tokens,
             approval_amount: None,
             is_inventory_expanding: true,
+            is_risk_reducing: false,
             waive_eth_call_sim: false,
         }));
 
@@ -1001,7 +1005,9 @@ impl Erc4626YieldArb {
                     .unwrap_or(UsdE8::from_dollars(1));
                 let calldata = encode_strusd_unstake(self.cfg.main_wallet);
                 out.push(DefiIntent::EvmTx(DefiTxIntent {
+                    intent_id: 0,
                     strategy_id: self.id().to_string(),
+                    from: Some(self.cfg.slot_wallets[idx]),
                     chain: ChainId::Ethereum,
                     target_block: event.block_number,
                     max_valid_block: event
@@ -1018,6 +1024,7 @@ impl Erc4626YieldArb {
                     estimated_flash_fee_usd_e8: UsdE8::ZERO,
                     notional_usd_e8,
                     min_out_guard: Some((TRUSD_TOKEN, RawAmount(trusd_locked_raw))),
+                    slippage_bps: None,
                     broadcast_mode: BroadcastMode::MevProtectOnly,
                     involved_tokens: vec![
                         TokenMeta {
@@ -1037,6 +1044,7 @@ impl Erc4626YieldArb {
                     ],
                     approval_amount: None,
                     is_inventory_expanding: false,
+                    is_risk_reducing: true,
                     waive_eth_call_sim: false,
                 }));
 
@@ -1307,7 +1315,9 @@ impl Erc4626YieldArb {
         );
 
         out.push(DefiIntent::EvmTx(DefiTxIntent {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
+            from: Some(self.cfg.main_wallet),
             chain: ChainId::Ethereum,
             target_block: event.block_number,
             max_valid_block: event
@@ -1324,10 +1334,12 @@ impl Erc4626YieldArb {
             estimated_flash_fee_usd_e8: UsdE8::ZERO,
             notional_usd_e8: equity_usd_e8,
             min_out_guard: Some((snap.pt_token.address, min_pt_out_raw)),
+            slippage_bps: Some(self.cfg.max_slippage_bps as i32),
             broadcast_mode: BroadcastMode::MevProtectOnly,
             involved_tokens: vec![snap.loan_token, snap.pt_token],
             approval_amount: None,
             is_inventory_expanding: true,
+            is_risk_reducing: false,
             waive_eth_call_sim: false,
         }));
 
@@ -1431,7 +1443,9 @@ impl Erc4626YieldArb {
                 Bytes::new(),
             );
             out.push(DefiIntent::EvmTx(DefiTxIntent {
+                intent_id: 0,
                 strategy_id: self.id().to_string(),
+                from: Some(self.cfg.main_wallet),
                 chain: ChainId::Ethereum,
                 target_block: event.block_number,
                 max_valid_block: event
@@ -1448,10 +1462,12 @@ impl Erc4626YieldArb {
                 estimated_flash_fee_usd_e8: UsdE8::ZERO,
                 notional_usd_e8: repay_notional_e8,
                 min_out_guard: Some((pos.loan_token.address, RawAmount(repay_raw))),
+                slippage_bps: None,
                 broadcast_mode: BroadcastMode::MevProtectOnly,
                 involved_tokens: vec![pos.loan_token, pos.pt_token],
                 approval_amount: None,
                 is_inventory_expanding: false,
+                is_risk_reducing: true,
                 waive_eth_call_sim: false,
             }));
         }
@@ -1465,7 +1481,9 @@ impl Erc4626YieldArb {
                 self.cfg.main_wallet,
             );
             out.push(DefiIntent::EvmTx(DefiTxIntent {
+                intent_id: 0,
                 strategy_id: self.id().to_string(),
+                from: Some(self.cfg.main_wallet),
                 chain: ChainId::Ethereum,
                 target_block: event.block_number,
                 max_valid_block: event
@@ -1482,10 +1500,12 @@ impl Erc4626YieldArb {
                 estimated_flash_fee_usd_e8: UsdE8::ZERO,
                 notional_usd_e8: repay_notional_e8,
                 min_out_guard: Some((pos.pt_token.address, RawAmount(withdraw_pt_raw))),
+                slippage_bps: None,
                 broadcast_mode: BroadcastMode::MevProtectOnly,
                 involved_tokens: vec![pos.loan_token, pos.pt_token],
                 approval_amount: None,
                 is_inventory_expanding: false,
+                is_risk_reducing: true,
                 waive_eth_call_sim: false,
             }));
         }
@@ -1719,7 +1739,7 @@ impl DefiStrategy for Erc4626YieldArb {
     }
 
     fn on_tx_outcome(&mut self, outcome: &TxOutcome) {
-        if outcome.chain != ChainId::Ethereum {
+        if outcome.chain() != Some(ChainId::Ethereum) {
             return;
         }
         if outcome.status == TxStatus::Confirmed {
@@ -1915,7 +1935,7 @@ pub async fn fetch_live_yield_events(
     // Run Ethereum block + Multicall3 + Pendle v2 REST + Morpho Blue GraphQL concurrently!
     let (block_res, mc_res, pendle_res, morpho_res) = tokio::join!(
         rpc.eth_block_number(),
-        rpc.multicall3_aggregate3(&specs, "latest"),
+        rpc.multicall3_aggregate3(&specs, mm_defi_rpc::BlockTag::Latest),
         fetch_pendle_markets(&http, &collector_cfg.pendle_active_markets_url),
         fetch_morpho_markets(&http, &collector_cfg.morpho_graphql_url),
     );

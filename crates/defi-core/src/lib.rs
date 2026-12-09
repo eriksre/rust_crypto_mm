@@ -11,9 +11,9 @@ pub use amount::{
     TokenMeta, USD_E8_SCALE, UsdE8, Wei, mul_div_ceil, mul_div_floor, pow10_u256, u512_to_u256,
 };
 pub use events::{
-    BroadcastMode, DefiEvent, DefiIntent, DefiPayload, DefiTxIntent, HyperliquidActionKind,
-    HyperliquidOrderAction, MulticallReadSpec, RpcStatusKind, SimOutcome, StateUpdate, TxOutcome,
-    TxStatus, TxSubmissionAck,
+    BroadcastMode, DefiEvent, DefiIntent, DefiPayload, DefiTxIntent, ExecutionVenue,
+    HyperliquidActionKind, HyperliquidOrderAction, MulticallReadSpec, RpcStatusKind, SimOutcome,
+    StateUpdate, TxOutcome, TxStatus, TxSubmissionAck,
 };
 pub use risk::{
     ChainHealthSnapshot, DefiRiskGuard, DefiRiskLimits, DefiRiskViolation, GuardedDefiExecutor,

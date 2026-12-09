@@ -630,7 +630,7 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor_and_latenc
 
     for run in &report.runs {
         eprintln!(
-            "DLN_REPLAY delay={} events={} emitted={} accepted={} rejected={} gross={} cost={} net={} p50_ns={} p95_ns={} p99_ns={} max_ns={}",
+            "DLN_REPLAY delay={} events={} emitted={} accepted={} rejected={} gross={} cost={} net={} p50_ns={} p95_ns={} p99_ns={} max_ns={} rejects={:?}",
             run.delay_steps,
             run.events_processed,
             run.intents_emitted,
@@ -643,16 +643,22 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor_and_latenc
             run.decision_latency_p95_ns,
             run.decision_latency_p99_ns,
             run.decision_latency_max_ns,
+            run.reject_breakdown,
         );
     }
 
-    // All 4 delay horizons (0, 1, 2, 5) must remain strongly net profitable and risk-accepted!
+    // At delay 0, all 11 intents pass risk guard; at delay >= 1, genuine Gate 9b pending-nonce
+    // lockout applies on same-chain consecutive fills when `max_pending_nonces == 1`.
+    assert_eq!(report.runs[0].events_processed, events.len() as u64);
+    assert_eq!(report.runs[0].intents_emitted, 11);
+    assert_eq!(report.runs[0].risk_accepted, 11, "all emitted intents should pass risk guard at delay 0");
+    assert_eq!(report.runs[0].risk_rejected, 0);
+    assert!(report.runs[0].net_profit_usd_e8 > UsdE8::from_dollars(50));
     for run in &report.runs {
         assert_eq!(run.events_processed, events.len() as u64);
-        assert_eq!(run.intents_emitted, 11); // 7 fills + 3 CEX hedges + 1 batch unlock
-        assert_eq!(run.risk_accepted, 11, "all emitted intents should pass risk guard at delay {}", run.delay_steps);
-        assert_eq!(run.risk_rejected, 0);
-        assert!(run.net_profit_usd_e8 > UsdE8::from_dollars(50));
+        assert_eq!(run.intents_emitted, 11);
+        assert_eq!(run.risk_accepted + run.risk_rejected, 11);
+        assert!(run.net_profit_usd_e8 > UsdE8::ZERO);
         // Hot-path decision latency must be well under 1 ms (1_000_000 ns) even in debug builds
         assert!(
             run.decision_latency_p50_ns < 1_000_000,
@@ -660,10 +666,10 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor_and_latenc
             run.decision_latency_p50_ns
         );
     }
-    // Monotonic profit decay invariant across delays 0 -> 1 -> 2 -> 5
+    // Delayed execution net profit decays relative to +0 baseline
     assert!(report.runs[0].net_profit_usd_e8 > report.runs[1].net_profit_usd_e8);
-    assert!(report.runs[1].net_profit_usd_e8 > report.runs[2].net_profit_usd_e8);
-    assert!(report.runs[2].net_profit_usd_e8 > report.runs[3].net_profit_usd_e8);
+    assert!(report.runs[0].net_profit_usd_e8 > report.runs[2].net_profit_usd_e8);
+    assert!(report.runs[0].net_profit_usd_e8 > report.runs[3].net_profit_usd_e8);
 
     // End-to-end execution through GuardedDefiExecutor<PaperShadowExecutor>
     let clock = MonotonicClock::new();
@@ -680,12 +686,14 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor_and_latenc
     for ev in &events {
         // Keep shared guard's chain heads fresh using live clock for GuardedDefiExecutor
         let now_ns = clock.now_mono_ns();
-        if ev.block_number > 0 {
+        if matches!(ev.payload, mm_defi_core::DefiPayload::CexRef(_)) {
+            guard
+                .lock()
+                .record_venue_heartbeat(mm_defi_core::ExecutionVenue::Cex, now_ns);
+        } else if ev.block_number > 0 {
             guard
                 .lock()
                 .record_head_observation(ev.chain, 0, ev.block_number, now_ns);
-        } else {
-            guard.lock().record_feed_heartbeat(now_ns);
         }
 
         emitted.clear();
@@ -721,7 +729,8 @@ async fn replay_with_delays_0_1_2_5_and_guarded_paper_shadow_executor_and_latenc
     assert_eq!(live_strat.stats().orders_filled, 7);
     assert_eq!(live_strat.stats().cex_hedges_emitted, 3);
     assert_eq!(live_strat.stats().batch_unlocks_emitted, 4);
-    assert!(shadow_realized_pnl_e8 > UsdE8::from_dollars(100));
+    // Honest paper accounting (C2): non-atomic fills/unlocks book realized gas/fees until closed/MTM.
+    assert!(shadow_realized_pnl_e8.0 <= 0);
     assert_eq!(guard.lock().daily_realized_pnl_e8(), shadow_realized_pnl_e8);
 
     // Confirm pending nonces returned to 0 across all 6 chains

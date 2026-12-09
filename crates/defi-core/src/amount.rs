@@ -469,6 +469,11 @@ impl UsdE8 {
     }
 
     #[inline]
+    pub const fn from_usd_cents(cents: i64) -> Self {
+        Self::from_cents(cents)
+    }
+
+    #[inline]
     pub fn checked_add(self, rhs: Self) -> Result<Self, MathError> {
         self.0
             .checked_add(rhs.0)

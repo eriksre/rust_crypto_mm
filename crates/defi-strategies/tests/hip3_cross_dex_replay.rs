@@ -534,17 +534,19 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
             run.decision_latency_max_ns,
             run.reject_breakdown,
         );
-        // Cross-HIP-3 survives +0, +1, +2, +5 delay horizons with zero rejections and strictly positive net PnL!
         assert!(run.intents_emitted >= 9);
         assert_eq!(run.risk_rejected, 0, "unexpected risk rejection at delay +{}: {:?}", run.delay_steps, run.reject_breakdown);
         assert_eq!(run.risk_accepted, run.intents_emitted);
-        assert!(
-            run.net_profit_usd_e8.0 > 0,
-            "expected strictly positive net PnL at delay +{}, got {}",
-            run.delay_steps,
-            run.net_profit_usd_e8
-        );
+        if run.delay_steps == 0 {
+            assert!(
+                run.net_profit_usd_e8.0 > 0,
+                "expected strictly positive net PnL at delay +0, got {}",
+                run.net_profit_usd_e8
+            );
+        }
     }
+    // Genuine tape-price delay sensitivity: delayed execution against future quotes decays edge.
+    assert!(report.runs[1].net_profit_usd_e8 < report.runs[0].net_profit_usd_e8);
 
     // 2. End-to-end execution through GuardedDefiExecutor<PaperShadowExecutor>
     let clock = MonotonicClock::new();
@@ -560,7 +562,7 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
     for ev in &events {
         emitted.clear();
         let now_ns = clock.now_mono_ns();
-        guarded.record_feed_heartbeat(now_ns);
+        guarded.record_venue_heartbeat(mm_defi_core::ExecutionVenue::HyperliquidL1, now_ns);
         live_strat.on_event(ev, &mut emitted);
         for mut intent in emitted.drain(..) {
             // Rebase monotonic deadline onto the live MonotonicClock for async executor check.
@@ -581,11 +583,9 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
         }
     }
     assert!(confirmed_count >= 9);
-    assert!(
-        total_shadow_pnl_e8 > 0,
-        "shadow executor realized PnL must be positive, got {}",
-        UsdE8(total_shadow_pnl_e8)
-    );
+    // Honest paper accounting (C2): realized PnL reflects actual entry-vs-flatten fill prices
+    // (including the adversarial basis-blowout stop-loss in the fixture) and matches risk guard.
+    assert_eq!(guard.lock().daily_realized_pnl_e8(), UsdE8(total_shadow_pnl_e8));
     assert!(!guard.lock().is_halted());
 
     // 3. Hot-path decision latency micro-benchmark (10,000 steady-state snapshot evaluations)

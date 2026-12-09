@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +16,14 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
 use crate::dedup::{DefiDedupKey, DefiDedupOutcome, RaceSummary, RingDedupCache};
-use crate::error::RpcError;
+use crate::error::{RpcError, redact_url, scrub_url_secrets};
+
+/// Fixed JSON-RPC request ID used for `eth_subscribe` frames; responses must echo this ID.
+pub const SUBSCRIBE_RPC_ID: u64 = 1;
+
+/// Callback notified on EVERY provider's `NewHead` arrival (winner AND runner-up duplicates)
+/// so `DefiRiskGuard::record_provider_head_observation` never suffers false head-skew halts.
+pub type HeadObserver = Arc<dyn Fn(ChainId, u8, u64, u64) + Send + Sync>;
 
 #[derive(Debug, Clone)]
 pub struct WsProviderConfig {
@@ -37,7 +45,7 @@ pub enum WsSubscriptionKind {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct WsRacerConfig {
     pub chain: ChainId,
     pub providers: Vec<WsProviderConfig>,
@@ -48,6 +56,22 @@ pub struct WsRacerConfig {
     pub backoff_initial: Duration,
     pub backoff_max: Duration,
     pub channel_capacity: usize,
+    /// Optional observer invoked for every provider's block head arrival (including duplicates).
+    pub head_observer: Option<HeadObserver>,
+}
+
+impl fmt::Debug for WsRacerConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WsRacerConfig")
+            .field("chain", &self.chain)
+            .field("providers_len", &self.providers.len())
+            .field("subscription", &self.subscription)
+            .field("subscribe_timeout", &self.subscribe_timeout)
+            .field("read_idle_timeout", &self.read_idle_timeout)
+            .field("channel_capacity", &self.channel_capacity)
+            .field("has_head_observer", &self.head_observer.is_some())
+            .finish()
+    }
 }
 
 impl WsRacerConfig {
@@ -62,7 +86,13 @@ impl WsRacerConfig {
             backoff_initial: Duration::from_millis(250),
             backoff_max: Duration::from_secs(30),
             channel_capacity: 1024,
+            head_observer: None,
         }
+    }
+
+    pub fn with_head_observer(mut self, observer: HeadObserver) -> Self {
+        self.head_observer = Some(observer);
+        self
     }
 }
 
@@ -106,7 +136,7 @@ impl DefiWsRacer {
             ));
         }
 
-        let (tx, rx) = mpsc::channel(cfg.channel_capacity.max(16));
+        let (tx, rx) = mpsc::channel(cfg.channel_capacity.max(1));
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let dedup = Arc::new(Mutex::new(RingDedupCache::new()));
         let tls_cfg = default_tls_config();
@@ -125,6 +155,7 @@ impl DefiWsRacer {
             let read_idle_timeout = cfg.read_idle_timeout;
             let backoff_initial = cfg.backoff_initial;
             let backoff_max = cfg.backoff_max;
+            let head_observer_c = cfg.head_observer.clone();
 
             let handle = tokio::spawn(async move {
                 let mut attempt: u32 = 0;
@@ -143,19 +174,25 @@ impl DefiWsRacer {
 
                     let mut ws = match conn_res {
                         Ok(s) => {
-                            attempt = 0;
+                            // Do NOT reset `attempt = 0` here: wait until the first valid
+                            // subscription ack or data message arrives so a subscribe-failure
+                            // loop always backs off exponentially!
                             info!(
                                 chain = %chain,
                                 provider_id = provider.id,
                                 provider = %provider.name,
+                                endpoint = %redact_url(&provider.url),
                                 "DeFi WS provider connected"
                             );
-                            let _ = tx_c.try_send(health_event(
+                            send_health_event(
+                                &tx_c,
                                 chain,
                                 provider.id,
+                                &provider.name,
                                 RpcStatusKind::Connected,
                                 clock,
-                            ));
+                            )
+                            .await;
                             s
                         }
                         Err(err) => {
@@ -167,13 +204,16 @@ impl DefiWsRacer {
                                 attempt,
                                 provider.id,
                             );
+                            let sanitized_err =
+                                scrub_url_secrets(&err.to_string(), &provider.url);
                             warn!(
                                 chain = %chain,
                                 provider_id = provider.id,
                                 provider = %provider.name,
+                                endpoint = %redact_url(&provider.url),
                                 attempt,
                                 sleep_ms = sleep_dur.as_millis() as u64,
-                                reason = %err,
+                                reason = %sanitized_err,
                                 "DeFi WS connect failed; backing off"
                             );
                             tokio::select! {
@@ -190,11 +230,14 @@ impl DefiWsRacer {
                         match timeout(subscribe_timeout, ws.send(Message::Text(msg.into()))).await {
                             Ok(Ok(())) => {}
                             Ok(Err(err)) => {
+                                let sanitized_err =
+                                    scrub_url_secrets(&err.to_string(), &provider.url);
                                 warn!(
                                     chain = %chain,
                                     provider_id = provider.id,
                                     provider = %provider.name,
-                                    reason = %err,
+                                    endpoint = %redact_url(&provider.url),
+                                    reason = %sanitized_err,
                                     "DeFi WS subscribe send failed"
                                 );
                                 sub_ok = false;
@@ -205,6 +248,7 @@ impl DefiWsRacer {
                                     chain = %chain,
                                     provider_id = provider.id,
                                     provider = %provider.name,
+                                    endpoint = %redact_url(&provider.url),
                                     timeout_ms = subscribe_timeout.as_millis() as u64,
                                     "DeFi WS subscribe timed out"
                                 );
@@ -216,16 +260,34 @@ impl DefiWsRacer {
 
                     if !sub_ok {
                         dedup_c.lock().record_disconnect(provider.id);
-                        let _ = tx_c.try_send(health_event(
+                        send_health_event(
+                            &tx_c,
                             chain,
                             provider.id,
+                            &provider.name,
                             RpcStatusKind::Disconnected,
                             clock,
-                        ));
-                        continue;
+                        )
+                        .await;
+                        attempt = attempt.saturating_add(1);
+                        let sleep_dur =
+                            compute_backoff(backoff_initial, backoff_max, attempt, provider.id);
+                        warn!(
+                            chain = %chain,
+                            provider_id = provider.id,
+                            provider = %provider.name,
+                            attempt,
+                            sleep_ms = sleep_dur.as_millis() as u64,
+                            "DeFi WS subscribe failed; backing off before reconnect"
+                        );
+                        tokio::select! {
+                            _ = sleep(sleep_dur) => continue,
+                            _ = shut_rx.changed() => break,
+                        }
                     }
 
                     // Hot read loop: stamp wire_recv_mono_ns BEFORE JSON parsing!
+                    let mut received_valid_sub_msg = false;
                     let disconnect_reason: String = loop {
                         let next_frame = tokio::select! {
                             biased;
@@ -238,7 +300,12 @@ impl DefiWsRacer {
 
                         let frame = match next_frame {
                             Ok(Some(Ok(msg))) => msg,
-                            Ok(Some(Err(err))) => break format!("ws read error: {err}"),
+                            Ok(Some(Err(err))) => {
+                                break format!(
+                                    "ws read error: {}",
+                                    scrub_url_secrets(&err.to_string(), &provider.url)
+                                );
+                            }
                             Ok(None) => break "ws stream closed".to_string(),
                             Err(_) => break format!(
                                 "ws idle timeout after {}ms",
@@ -275,25 +342,75 @@ impl DefiWsRacer {
 
                                 match parsed {
                                     Ok(Some((dedup_key, mut event))) => {
-                                        let outcome = dedup_c.lock().check_and_record(
-                                            dedup_key,
-                                            provider.id,
-                                            wire_mono_ns,
-                                            event.block_number,
-                                        );
-                                        event.timings.deduped_mono_ns = clock.now_mono_ns();
-                                        if matches!(outcome, DefiDedupOutcome::Accept)
-                                            && tx_c.try_send(event).is_err()
+                                        if !received_valid_sub_msg {
+                                            received_valid_sub_msg = true;
+                                            attempt = 0;
+                                        }
+                                        // Report EVERY provider's NewHead arrival (winner AND
+                                        // duplicate) so head-skew tracking sees all healthy feeds!
+                                        if matches!(event.payload, DefiPayload::NewHead { .. })
+                                            && let Some(obs) = &head_observer_c
                                         {
-                                            warn!(
-                                                chain = %chain,
-                                                provider_id = provider.id,
-                                                "DeFi WS event channel full or closed; dropping event"
+                                            obs(
+                                                chain,
+                                                provider.id,
+                                                event.block_number,
+                                                wire_mono_ns,
                                             );
+                                        }
+
+                                        let already_dup = dedup_c.lock().is_duplicate(dedup_key);
+                                        if already_dup {
+                                            // Record duplicate lead telemetry & latest block.
+                                            let _ = dedup_c.lock().check_and_record(
+                                                dedup_key,
+                                                provider.id,
+                                                wire_mono_ns,
+                                                event.block_number,
+                                            );
+                                        } else {
+                                            // Reserve channel slot BEFORE marking seen in the
+                                            // dedup ring so a full channel NEVER permanently
+                                            // swallows a unique block!
+                                            match tx_c.try_reserve() {
+                                                Ok(permit) => {
+                                                    let outcome = dedup_c.lock().check_and_record(
+                                                        dedup_key,
+                                                        provider.id,
+                                                        wire_mono_ns,
+                                                        event.block_number,
+                                                    );
+                                                    event.timings.deduped_mono_ns =
+                                                        clock.now_mono_ns();
+                                                    if matches!(outcome, DefiDedupOutcome::Accept) {
+                                                        permit.send(event);
+                                                    }
+                                                }
+                                                Err(mpsc::error::TrySendError::Full(_)) => {
+                                                    dedup_c.lock().record_provider_block(
+                                                        provider.id,
+                                                        event.block_number,
+                                                    );
+                                                    warn!(
+                                                        chain = %chain,
+                                                        provider_id = provider.id,
+                                                        block_number = event.block_number,
+                                                        "DeFi WS event channel full; dropping event without marking seen in dedup ring"
+                                                    );
+                                                }
+                                                Err(mpsc::error::TrySendError::Closed(_)) => {
+                                                    break "downstream event receiver closed"
+                                                        .to_string();
+                                                }
+                                            }
                                         }
                                     }
                                     Ok(None) => {
-                                        // Subscription ack / control message
+                                        // Valid subscription ack / control message resets backoff.
+                                        if !received_valid_sub_msg {
+                                            received_valid_sub_msg = true;
+                                            attempt = 0;
+                                        }
                                     }
                                     Err(reason) => {
                                         dedup_c.lock().record_parse_error(provider.id);
@@ -324,12 +441,15 @@ impl DefiWsRacer {
                     }
 
                     dedup_c.lock().record_disconnect(provider.id);
-                    let _ = tx_c.try_send(health_event(
+                    send_health_event(
+                        &tx_c,
                         chain,
                         provider.id,
+                        &provider.name,
                         RpcStatusKind::Disconnected,
                         clock,
-                    ));
+                    )
+                    .await;
                     attempt = attempt.saturating_add(1);
                     let sleep_dur =
                         compute_backoff(backoff_initial, backoff_max, attempt, provider.id);
@@ -358,6 +478,29 @@ impl DefiWsRacer {
             shutdown_tx,
             tasks,
         })
+    }
+}
+
+async fn send_health_event(
+    tx: &mpsc::Sender<DefiEvent>,
+    chain: ChainId,
+    provider_id: u8,
+    provider_name: &str,
+    status: RpcStatusKind,
+    clock: MonotonicClock,
+) {
+    let ev = health_event(chain, provider_id, status, clock);
+    if timeout(Duration::from_millis(50), tx.send(ev))
+        .await
+        .is_err()
+    {
+        warn!(
+            chain = %chain,
+            provider_id,
+            provider = %provider_name,
+            status = ?status,
+            "DeFi WS health event dropped (channel congested or closed)"
+        );
     }
 }
 
@@ -434,6 +577,7 @@ fn compute_backoff(base: Duration, max: Duration, attempt: u32, provider_id: u8)
 
 #[derive(Deserialize)]
 struct EthSubEnvelope<'a> {
+    id: Option<u64>,
     #[serde(borrow)]
     method: Option<&'a str>,
     #[serde(borrow)]
@@ -513,6 +657,12 @@ pub fn parse_evm_ws_frame(
     if env.method != Some("eth_subscription") {
         // Subscription ack (`{"jsonrpc":"2.0","id":1,"result":"0x..."}`)
         if env.result.is_some() {
+            if env.id != Some(SUBSCRIBE_RPC_ID) {
+                return Err(format!(
+                    "unexpected subscription ack JSON-RPC id {:?} (expected Some({SUBSCRIBE_RPC_ID}))",
+                    env.id
+                ));
+            }
             return Ok(None);
         }
         return Err("unexpected json-rpc frame without eth_subscription method or result".into());
@@ -759,9 +909,11 @@ mod tests {
         let bad = raw.replace("\"0x10\"", "\"not_hex\"");
         assert!(parse_evm_ws_frame(ChainId::Base, 0, &bad, 500, 1500, clock).is_err());
 
-        // Subscription ack returns Ok(None)
+        // Subscription ack with matching id returns Ok(None); mismatched id fails loudly!
         let ack = r#"{"jsonrpc":"2.0","id":1,"result":"0xabc"}"#;
         assert!(parse_evm_ws_frame(ChainId::Base, 0, ack, 500, 1500, clock).unwrap().is_none());
+        let bad_id_ack = r#"{"jsonrpc":"2.0","id":999,"result":"0xabc"}"#;
+        assert!(parse_evm_ws_frame(ChainId::Base, 0, bad_id_ack, 500, 1500, clock).is_err());
     }
 
     #[tokio::test]
@@ -798,6 +950,8 @@ mod tests {
             sleep(Duration::from_millis(300)).await;
         });
 
+        let observed_heads = Arc::new(Mutex::new(Vec::<(u8, u64)>::new()));
+        let obs_clone = Arc::clone(&observed_heads);
         let cfg = WsRacerConfig::evm_new_heads(
             ChainId::HyperEvm,
             vec![
@@ -812,7 +966,10 @@ mod tests {
                     url: format!("ws://{slow_addr}"),
                 },
             ],
-        );
+        )
+        .with_head_observer(Arc::new(move |_chain, pid, block, _mono| {
+            obs_clone.lock().push((pid, block));
+        }));
         let mut handle = DefiWsRacer::spawn(cfg, MonotonicClock::new()).unwrap();
 
         let mut head_events = Vec::new();
@@ -835,12 +992,101 @@ mod tests {
         assert_eq!(head_events[0].block_number, 100);
         assert_eq!(head_events[0].timings.winner_conn_id, 0);
 
+        // BOTH fast (0) and slow (1) providers were reported to head_observer!
+        let obs = observed_heads.lock().clone();
+        assert!(obs.contains(&(0, 100)), "expected fast provider observation: {obs:?}");
+        assert!(obs.contains(&(1, 100)), "expected slow runner-up provider observation: {obs:?}");
+
         let summary = handle.race_summary();
         assert_eq!(summary.unique_accepted, 1);
         assert_eq!(summary.duplicates_dropped, 1);
         assert_eq!(summary.providers[0].wins, 1);
         assert_eq!(summary.providers[1].wins, 0);
         assert!(summary.lead_p50_ms >= 15.0, "expected >=15ms lead, got {}", summary.lead_p50_ms);
+
+        handle.shutdown().await;
+        let _ = fast_srv.await;
+        let _ = slow_srv.await;
+    }
+
+    #[tokio::test]
+    async fn full_channel_does_not_permanently_mark_unique_block_seen_in_dedup_ring() {
+        let fast_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let slow_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fast_addr = fast_listener.local_addr().unwrap();
+        let slow_addr = slow_listener.local_addr().unwrap();
+
+        let block_a = r#"{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"0x1","result":{"number":"0xc8","hash":"0x1111111111111111111111111111111111111111111111111111111111111111","parentHash":"0x0000000000000000000000000000000000000000000000000000000000000000","timestamp":"0x65000000","gasUsed":"0x5208","gasLimit":"0x1c9c380","baseFeePerGas":"0x3b9aca00"}}}"#.to_string();
+        let block_b = r#"{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"0x1","result":{"number":"0xc9","hash":"0x2222222222222222222222222222222222222222222222222222222222222222","parentHash":"0x1111111111111111111111111111111111111111111111111111111111111111","timestamp":"0x65000001","gasUsed":"0x5208","gasLimit":"0x1c9c380","baseFeePerGas":"0x3b9aca00"}}}"#.to_string();
+        let block_b_slow = block_b.clone();
+
+        let fast_srv = tokio::spawn(async move {
+            let (sock, _) = fast_listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+            let _ = ws.next().await;
+            ws.send(Message::Text(r#"{"jsonrpc":"2.0","id":1,"result":"0x1"}"#.into()))
+                .await
+                .unwrap();
+            sleep(Duration::from_millis(20)).await;
+            // Send block_a (fills capacity-1 channel) and immediately block_b (dropped due to full channel)
+            ws.send(Message::Text(block_a.into())).await.unwrap();
+            ws.send(Message::Text(block_b.into())).await.unwrap();
+            sleep(Duration::from_millis(300)).await;
+        });
+
+        let slow_srv = tokio::spawn(async move {
+            let (sock, _) = slow_listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+            let _ = ws.next().await;
+            ws.send(Message::Text(r#"{"jsonrpc":"2.0","id":1,"result":"0x2"}"#.into()))
+                .await
+                .unwrap();
+            // Deliver block_b AFTER the receiver has drained the channel!
+            sleep(Duration::from_millis(120)).await;
+            ws.send(Message::Text(block_b_slow.into())).await.unwrap();
+            sleep(Duration::from_millis(300)).await;
+        });
+
+        let mut cfg = WsRacerConfig::evm_new_heads(
+            ChainId::HyperEvm,
+            vec![
+                WsProviderConfig {
+                    id: 0,
+                    name: "fast".into(),
+                    url: format!("ws://{fast_addr}"),
+                },
+                WsProviderConfig {
+                    id: 1,
+                    name: "slow".into(),
+                    url: format!("ws://{slow_addr}"),
+                },
+            ],
+        );
+        cfg.channel_capacity = 1;
+        let mut handle = DefiWsRacer::spawn(cfg, MonotonicClock::new()).unwrap();
+
+        // Wait briefly so fast sends both block_a (fills cap=1) and block_b (channel full!),
+        // then drain the receiver so slow's delivery of block_b arrives into an open channel.
+        sleep(Duration::from_millis(60)).await;
+
+        let mut seen_blocks = Vec::new();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(250);
+        while tokio::time::Instant::now() < deadline {
+            let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+            match timeout(rem, handle.events.recv()).await {
+                Ok(Some(ev)) if matches!(ev.payload, DefiPayload::NewHead { .. }) => {
+                    seen_blocks.push(ev.block_number);
+                }
+                Ok(Some(_)) => {}
+                _ => break,
+            }
+        }
+
+        // Because block_b was NOT marked seen when dropped on full channel, slow's delivery succeeds!
+        assert!(
+            seen_blocks.contains(&201),
+            "expected block 201 (0xc9) to be recovered by second provider, got {seen_blocks:?}"
+        );
 
         handle.shutdown().await;
         let _ = fast_srv.await;

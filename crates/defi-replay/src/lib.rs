@@ -10,7 +10,7 @@ pub use format::{
     DefiReplayError, DefiTickReader, DefiTickWriter, DefiWriterFinishStats, MAX_DEFI_FRAME_BYTES,
     read_fixture_events,
 };
-pub use paper::{PaperShadowExecutor, PaperShadowSummary};
+pub use paper::{PaperPosition, PaperShadowExecutor, PaperShadowSummary};
 pub use simulator::{
     DelayRunReport, ReplayStressConfig, ReplaySuiteReport, run_replay_with_delays,
     run_replay_with_factory,

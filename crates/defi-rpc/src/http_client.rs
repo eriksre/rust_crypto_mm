@@ -5,7 +5,7 @@ use std::time::Duration;
 use alloy_primitives::{Address, B256, Bytes};
 use alloy_sol_types::SolCall;
 use mm_core::MonotonicClock;
-use mm_defi_core::{ChainId, MulticallReadSpec};
+use mm_defi_core::{ChainId, MulticallReadSpec, Wei};
 use mm_defi_evm::{IMulticall3, MULTICALL3_ADDRESS};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -13,8 +13,33 @@ use tokio::sync::Semaphore;
 use tokio::time::{sleep, timeout};
 use tracing::warn;
 
-use crate::error::RpcError;
+use crate::error::{RpcError, format_reqwest_error, redact_url};
 use crate::ws_racer::{parse_hex_bytes, parse_hex_u64};
+
+/// Explicit block selector for block-pinned `eth_call` and Multicall3 reads.
+///
+/// Pinning state reads to `BlockTag::Number(quorum_head)` prevents reading inconsistent state
+/// across lagging vs leading RPC nodes in a hedged pool (H12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BlockTag {
+    Latest,
+    Safe,
+    Finalized,
+    Pending,
+    Number(u64),
+}
+
+impl BlockTag {
+    pub fn to_rpc_string(self) -> String {
+        match self {
+            Self::Latest => "latest".to_string(),
+            Self::Safe => "safe".to_string(),
+            Self::Finalized => "finalized".to_string(),
+            Self::Pending => "pending".to_string(),
+            Self::Number(n) => format!("0x{n:x}"),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct HttpProviderConfig {
@@ -159,13 +184,16 @@ impl HedgedRpcConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TxReceiptSummary {
+pub struct TxReceipt {
     pub tx_hash: B256,
     pub block_number: u64,
     pub status_success: bool,
     pub gas_used: u64,
     pub effective_gas_price_wei: u128,
 }
+
+/// Backward-compatible alias for [`TxReceipt`].
+pub type TxReceiptSummary = TxReceipt;
 
 /// Hedged HTTP JSON-RPC + Multicall3 `aggregate3` client built on `reqwest` (`rustls-tls`).
 pub struct HedgedRpcClient {
@@ -223,8 +251,8 @@ impl HedgedRpcClient {
     /// Queries `eth_blockNumber` using hedged failover across healthy providers.
     /// Returns `(block_number, provider_id, rtt_ns)`.
     pub async fn eth_block_number(&self) -> Result<(u64, u8, u64), RpcError> {
-        let body = self.build_rpc_body("eth_blockNumber", serde_json::json!([]));
-        let (res_str, pid, rtt) = self.hedged_json_rpc_string(&body).await?;
+        let (id, body) = self.build_rpc_body("eth_blockNumber", serde_json::json!([]));
+        let (res_str, pid, rtt) = self.hedged_json_rpc_string(id, &body).await?;
         let bn = parse_hex_u64(&res_str).map_err(|reason| RpcError::Decode {
             provider: format!("provider-{pid}"),
             reason,
@@ -232,20 +260,51 @@ impl HedgedRpcClient {
         Ok((bn, pid, rtt))
     }
 
-    /// Executes a single hedged `eth_call` against top-2 non-quarantined providers.
+    /// Executes a single hedged `eth_call` pinned to `block` against top-2 non-quarantined providers.
     /// Returns `(raw_return_bytes, winning_provider_id, rtt_ns)`.
     pub async fn eth_call(
         &self,
         to: Address,
         calldata: &[u8],
-        block_tag: &str,
+        block: BlockTag,
+    ) -> Result<(Bytes, u8, u64), RpcError> {
+        self.eth_call_with_tx(None, to, Wei::ZERO, None, calldata, block)
+            .await
+    }
+
+    /// Executes a hedged `eth_call` with explicit `from`, `value_wei`, `gas_limit`, and `block`.
+    /// Used by pre-broadcast transaction simulation (`LiveEvmExecutor::simulate`).
+    pub async fn eth_call_with_tx(
+        &self,
+        from: Option<Address>,
+        to: Address,
+        value_wei: Wei,
+        gas_limit: Option<u64>,
+        calldata: &[u8],
+        block: BlockTag,
     ) -> Result<(Bytes, u8, u64), RpcError> {
         let data_hex = format!("0x{}", hex::encode(calldata));
-        let body = self.build_rpc_body(
+        let mut call_obj = serde_json::Map::new();
+        if let Some(sender) = from {
+            call_obj.insert("from".to_string(), serde_json::json!(format!("{sender:#x}")));
+        }
+        call_obj.insert("to".to_string(), serde_json::json!(format!("{to:#x}")));
+        call_obj.insert("data".to_string(), serde_json::json!(data_hex));
+        if value_wei.0 > 0 {
+            call_obj.insert(
+                "value".to_string(),
+                serde_json::json!(format!("0x{:x}", value_wei.0)),
+            );
+        }
+        if let Some(gas) = gas_limit {
+            call_obj.insert("gas".to_string(), serde_json::json!(format!("0x{gas:x}")));
+        }
+
+        let (id, body) = self.build_rpc_body(
             "eth_call",
-            serde_json::json!([{ "to": format!("{to:#x}"), "data": data_hex }, block_tag]),
+            serde_json::json!([serde_json::Value::Object(call_obj), block.to_rpc_string()]),
         );
-        let (res_str, pid, rtt) = self.hedged_json_rpc_string(&body).await?;
+        let (res_str, pid, rtt) = self.hedged_json_rpc_string(id, &body).await?;
         let raw = parse_hex_bytes(&res_str).map_err(|reason| RpcError::Decode {
             provider: format!("provider-{pid}"),
             reason,
@@ -253,11 +312,11 @@ impl HedgedRpcClient {
         Ok((raw, pid, rtt))
     }
 
-    /// Executes a single-RTT batched Multicall3 `aggregate3` call using compile-time `sol!` ABI.
-    pub async fn multicall3_aggregate3(
+    /// Executes a single-RTT batched Multicall3 `aggregate3` call pinned to an exact [`BlockTag`].
+    pub async fn multicall3_aggregate3_at_block(
         &self,
         calls: &[MulticallReadSpec],
-        block_tag: &str,
+        block: BlockTag,
     ) -> Result<Vec<(bool, Bytes)>, RpcError> {
         if calls.is_empty() {
             return Ok(Vec::new());
@@ -276,7 +335,7 @@ impl HedgedRpcClient {
         .abi_encode();
 
         let (ret_bytes, pid, _rtt) = self
-            .eth_call(MULTICALL3_ADDRESS, &calldata, block_tag)
+            .eth_call(MULTICALL3_ADDRESS, &calldata, block)
             .await?;
 
         let decoded = IMulticall3::aggregate3Call::abi_decode_returns(&ret_bytes).map_err(|e| {
@@ -291,33 +350,43 @@ impl HedgedRpcClient {
             .collect())
     }
 
-    /// Queries `eth_getTransactionCount` for `addr` at `block_tag` (`"pending"` or `"latest"`).
+    /// Executes a single-RTT batched Multicall3 `aggregate3` call at `block`.
+    pub async fn multicall3_aggregate3(
+        &self,
+        calls: &[MulticallReadSpec],
+        block: BlockTag,
+    ) -> Result<Vec<(bool, Bytes)>, RpcError> {
+        self.multicall3_aggregate3_at_block(calls, block).await
+    }
+
+    /// Queries `eth_getTransactionCount` for `addr` at `block` (`BlockTag::Pending` or `BlockTag::Latest`).
     pub async fn get_transaction_count(
         &self,
         addr: Address,
-        block_tag: &str,
+        block: BlockTag,
     ) -> Result<u64, RpcError> {
-        let body = self.build_rpc_body(
+        let (id, body) = self.build_rpc_body(
             "eth_getTransactionCount",
-            serde_json::json!([format!("{addr:#x}"), block_tag]),
+            serde_json::json!([format!("{addr:#x}"), block.to_rpc_string()]),
         );
-        let (res_str, pid, _) = self.hedged_json_rpc_string(&body).await?;
+        let (res_str, pid, _) = self.hedged_json_rpc_string(id, &body).await?;
         parse_hex_u64(&res_str).map_err(|reason| RpcError::Decode {
             provider: format!("provider-{pid}"),
             reason,
         })
     }
 
-    /// Queries `eth_getTransactionReceipt` returning `None` if pending.
+    /// Queries `eth_getTransactionReceipt`, returning `Ok(None)` cleanly when `"result": null`
+    /// (transaction still pending or not yet indexed).
     pub async fn get_transaction_receipt(
         &self,
         tx_hash: B256,
-    ) -> Result<Option<TxReceiptSummary>, RpcError> {
-        let body = self.build_rpc_body(
+    ) -> Result<Option<TxReceipt>, RpcError> {
+        let (id, body) = self.build_rpc_body(
             "eth_getTransactionReceipt",
             serde_json::json!([format!("{tx_hash:#x}")]),
         );
-        let (raw_json, pid, _) = self.hedged_json_rpc_raw(&body).await?;
+        let (raw_json, pid, _) = self.hedged_json_rpc_raw(id, &body).await?;
         if raw_json.trim() == "null" {
             return Ok(None);
         }
@@ -356,7 +425,7 @@ impl HedgedRpcClient {
             })?,
             None => 0,
         };
-        Ok(Some(TxReceiptSummary {
+        Ok(Some(TxReceipt {
             tx_hash,
             block_number,
             status_success: status_u64 == 1,
@@ -365,19 +434,24 @@ impl HedgedRpcClient {
         }))
     }
 
-    fn build_rpc_body(&self, method: &str, params: serde_json::Value) -> String {
+    fn build_rpc_body(&self, method: &str, params: serde_json::Value) -> (u64, String) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        serde_json::json!({
+        let body = serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": method,
             "params": params
         })
-        .to_string()
+        .to_string();
+        (id, body)
     }
 
-    async fn hedged_json_rpc_string(&self, body: &str) -> Result<(String, u8, u64), RpcError> {
-        let (raw, pid, rtt) = self.hedged_json_rpc_raw(body).await?;
+    async fn hedged_json_rpc_string(
+        &self,
+        expected_id: u64,
+        body: &str,
+    ) -> Result<(String, u8, u64), RpcError> {
+        let (raw, pid, rtt) = self.hedged_json_rpc_raw(expected_id, body).await?;
         let s: String = serde_json::from_str(&raw).map_err(|e| RpcError::Decode {
             provider: format!("provider-{pid}"),
             reason: format!("expected JSON string result, got '{raw}': {e}"),
@@ -385,7 +459,11 @@ impl HedgedRpcClient {
         Ok((s, pid, rtt))
     }
 
-    async fn hedged_json_rpc_raw(&self, body: &str) -> Result<(String, u8, u64), RpcError> {
+    async fn hedged_json_rpc_raw(
+        &self,
+        expected_id: u64,
+        body: &str,
+    ) -> Result<(String, u8, u64), RpcError> {
         let active = {
             let q = self.quarantine.lock();
             let now = self.clock.now_mono_ns();
@@ -399,14 +477,14 @@ impl HedgedRpcClient {
         };
 
         if active.len() == 1 {
-            return self.call_single_provider(active[0], body).await;
+            return self.call_single_provider(active[0], expected_id, body).await;
         }
 
         // Hedged top-2 call: launch primary immediately; if primary hasn't answered within
         // `hedge_delay` (or fails fast), launch backup concurrently and return first Ok!
         let p0 = active[0];
         let p1 = active[1];
-        let f0 = self.call_single_provider(p0, body);
+        let f0 = self.call_single_provider(p0, expected_id, body);
         tokio::pin!(f0);
 
         tokio::select! {
@@ -416,7 +494,7 @@ impl HedgedRpcClient {
                     Err(err0) => {
                         // Primary failed fast -> immediately try remaining active providers
                         for &idx in &active[1..] {
-                            if let Ok(v) = self.call_single_provider(idx, body).await {
+                            if let Ok(v) = self.call_single_provider(idx, expected_id, body).await {
                                 return Ok(v);
                             }
                         }
@@ -425,7 +503,7 @@ impl HedgedRpcClient {
                 }
             }
             _ = sleep(self.hedge_delay) => {
-                let f1 = self.call_single_provider(p1, body);
+                let f1 = self.call_single_provider(p1, expected_id, body);
                 tokio::pin!(f1);
                 tokio::select! {
                     res0 = &mut f0 => {
@@ -448,6 +526,7 @@ impl HedgedRpcClient {
     pub(crate) async fn call_single_provider(
         &self,
         provider_idx: usize,
+        expected_id: u64,
         body: &str,
     ) -> Result<(String, u8, u64), RpcError> {
         let _permit = self
@@ -471,6 +550,7 @@ impl HedgedRpcClient {
         let resp = match resp_res {
             Ok(Ok(r)) => r,
             Ok(Err(err)) => {
+                let sanitized = format_reqwest_error(err);
                 let cd = self
                     .quarantine
                     .lock()
@@ -478,13 +558,14 @@ impl HedgedRpcClient {
                 warn!(
                     chain = %self.chain,
                     provider = %prov.name,
+                    endpoint = %redact_url(&prov.url),
                     cooldown_ms = cd,
-                    error = %err,
+                    error = %sanitized,
                     "HTTP RPC transport error; provider quarantined"
                 );
                 return Err(RpcError::Http {
                     provider: prov.name.clone(),
-                    reason: err.to_string(),
+                    reason: sanitized,
                 });
             }
             Err(_) => {
@@ -495,6 +576,7 @@ impl HedgedRpcClient {
                 warn!(
                     chain = %self.chain,
                     provider = %prov.name,
+                    endpoint = %redact_url(&prov.url),
                     timeout_ms = self.request_timeout.as_millis() as u64,
                     cooldown_ms = cd,
                     "HTTP RPC timeout; provider quarantined"
@@ -549,13 +631,14 @@ impl HedgedRpcClient {
 
         let text = resp.text().await.map_err(|e| RpcError::Http {
             provider: prov.name.clone(),
-            reason: e.to_string(),
+            reason: format_reqwest_error(e),
         })?;
         let rtt_ns = self.clock.now_mono_ns().saturating_sub(t0);
 
         #[derive(Deserialize)]
         struct JsonRpcResp<'a> {
-            #[serde(borrow)]
+            id: Option<u64>,
+            #[serde(default, borrow, deserialize_with = "deserialize_present_raw_value")]
             result: Option<&'a serde_json::value::RawValue>,
             error: Option<JsonRpcErr<'a>>,
         }
@@ -570,6 +653,17 @@ impl HedgedRpcClient {
             provider: prov.name.clone(),
             reason: format!("invalid JSON-RPC response: {e}"),
         })?;
+
+        if let Some(resp_id) = parsed.id
+            && resp_id != expected_id
+        {
+            return Err(RpcError::Decode {
+                provider: prov.name.clone(),
+                reason: format!(
+                    "JSON-RPC response id mismatch: got {resp_id}, expected {expected_id}"
+                ),
+            });
+        }
 
         if let Some(err) = parsed.error {
             if err.code == -32005 {
@@ -603,6 +697,18 @@ impl HedgedRpcClient {
         self.quarantine.lock().record_success(provider_idx);
         Ok((result_raw.get().to_string(), prov.id, rtt_ns))
     }
+}
+
+/// Deserializes a JSON-RPC `result` field while distinguishing `"result": null` (`Ok(Some("null"))`)
+/// from an omitted `"result"` field (`None` via `#[serde(default)]`).
+fn deserialize_present_raw_value<'de, D>(
+    deserializer: D,
+) -> Result<Option<&'de serde_json::value::RawValue>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = <&'de serde_json::value::RawValue as Deserialize>::deserialize(deserializer)?;
+    Ok(Some(raw))
 }
 
 #[cfg(test)]
@@ -734,10 +840,129 @@ mod tests {
                 calldata: Bytes::from_static(&[0x31, 0x3c, 0xe5, 0x67]),
             },
         ];
-        let results = client.multicall3_aggregate3(&calls, "latest").await.unwrap();
+        let results = client
+            .multicall3_aggregate3_at_block(&calls, BlockTag::Number(19_500_000))
+            .await
+            .unwrap();
         assert_eq!(results.len(), 2);
         assert!(results[0].0);
         assert_eq!(results[0].1, Bytes::from_static(&[0x00, 0x00, 0x00, 0x2a]));
         assert!(!results[1].0);
+    }
+
+    #[tokio::test]
+    async fn h11_reqwest_transport_error_never_leaks_api_key_in_display_or_debug() {
+        // Bind then immediately drop a localhost listener to guarantee ECONNREFUSED deterministically.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_addr = listener.local_addr().unwrap();
+        drop(listener);
+
+        let secret_key = "ALCHEMY_SUPER_SECRET_KEY_7f9a8b6c";
+        let cfg = HedgedRpcConfig::new(
+            ChainId::Ethereum,
+            vec![HttpProviderConfig {
+                id: 0,
+                name: "alchemy".into(),
+                url: format!("http://{closed_addr}/v2/{secret_key}?token=INFURA_SECRET_999"),
+            }],
+        );
+        let client = HedgedRpcClient::new(cfg, MonotonicClock::new()).unwrap();
+        let err = client.eth_block_number().await.unwrap_err();
+        let display_str = format!("{err}");
+        let debug_str = format!("{err:?}");
+        assert!(
+            !display_str.contains(secret_key) && !display_str.contains("INFURA_SECRET_999"),
+            "RpcError Display leaked secret key: {display_str}"
+        );
+        assert!(
+            !debug_str.contains(secret_key) && !debug_str.contains("INFURA_SECRET_999"),
+            "RpcError Debug leaked secret key: {debug_str}"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_transaction_receipt_returns_ok_none_on_json_null_and_some_when_mined() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": null
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {
+                    "blockNumber": "0x64",
+                    "status": "0x1",
+                    "gasUsed": "0x5208",
+                    "effectiveGasPrice": "0x3b9aca00"
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        let cfg = HedgedRpcConfig::new(
+            ChainId::Base,
+            vec![HttpProviderConfig {
+                id: 0,
+                name: "local".into(),
+                url: server.uri(),
+            }],
+        );
+        let client = HedgedRpcClient::new(cfg, MonotonicClock::new()).unwrap();
+        let tx_hash = B256::repeat_byte(0xAB);
+
+        // Pending tx (`"result": null`) MUST return Ok(None), NOT a decode error!
+        assert_eq!(client.get_transaction_receipt(tx_hash).await.unwrap(), None);
+
+        // Mined tx returns exact TxReceipt
+        let receipt = client
+            .get_transaction_receipt(tx_hash)
+            .await
+            .unwrap()
+            .expect("expected mined receipt");
+        assert_eq!(receipt.block_number, 100);
+        assert!(receipt.status_success);
+        assert_eq!(receipt.gas_used, 21_000);
+        assert_eq!(receipt.effective_gas_price_wei, 1_000_000_000);
+    }
+
+    #[tokio::test]
+    async fn h12_eth_call_sends_exact_hex_block_number_when_pinned() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(wiremock::matchers::body_string_contains("\"0x1234\""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": "0x0000000000000000000000000000000000000000000000000000000000000007"
+            })))
+            .mount(&server)
+            .await;
+
+        let cfg = HedgedRpcConfig::new(
+            ChainId::Ethereum,
+            vec![HttpProviderConfig {
+                id: 0,
+                name: "local".into(),
+                url: server.uri(),
+            }],
+        );
+        let client = HedgedRpcClient::new(cfg, MonotonicClock::new()).unwrap();
+        let (bytes, _, _) = client
+            .eth_call(
+                Address::repeat_byte(0x11),
+                &[0x01, 0x02, 0x03, 0x04],
+                BlockTag::Number(0x1234),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bytes.last().copied(), Some(7));
     }
 }

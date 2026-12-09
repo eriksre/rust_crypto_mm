@@ -1515,7 +1515,9 @@ impl IsolatedLiquidatorStrategy {
 
         self.state.stats.intents_emitted += 1;
         out.push(DefiIntent::EvmTx(DefiTxIntent {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
+            from: None,
             chain: event.chain,
             target_block: event.block_number,
             max_valid_block,
@@ -1530,10 +1532,12 @@ impl IsolatedLiquidatorStrategy {
             estimated_flash_fee_usd_e8: plan.flash_fee_usd_e8,
             notional_usd_e8: plan.debt_notional_usd_e8,
             min_out_guard: Some((snap.debt_token, RawAmount(plan.min_out_debt_raw))),
+            slippage_bps: None,
             broadcast_mode: BroadcastMode::PublicFanout,
             involved_tokens: vec![collat_meta, debt_meta],
             approval_amount: None,
             is_inventory_expanding: false,
+            is_risk_reducing: false,
             waive_eth_call_sim: false,
         }));
     }
@@ -1642,9 +1646,12 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
     }
 
     fn on_tx_outcome(&mut self, outcome: &TxOutcome) {
+        let Some(chain) = outcome.chain() else {
+            return;
+        };
         debug!(
             strategy = self.id(),
-            chain = %outcome.chain,
+            chain = %chain,
             tx_hash = %outcome.tx_hash,
             status = ?outcome.status,
             realized_pnl = %outcome.realized_pnl_usd_e8,
@@ -1652,7 +1659,7 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
         );
         // Release expired/completed in-flight locks on this chain if tx reverted/dropped.
         if !matches!(outcome.status, mm_defi_core::TxStatus::Confirmed) {
-            self.state.in_flight.retain(|k, _| k.0 != outcome.chain);
+            self.state.in_flight.retain(|k, _| k.0 != chain);
         }
     }
 }
@@ -1955,7 +1962,9 @@ pub async fn fetch_live_snapshot_events(
     let raw_results = if specs.is_empty() {
         Vec::new()
     } else {
-        client.multicall3_aggregate3(&specs, "latest").await?
+        client
+            .multicall3_aggregate3(&specs, mm_defi_rpc::BlockTag::Latest)
+            .await?
     };
     if raw_results.len() != metas.len() {
         return Err(LiveSnapshotError::ResultCountMismatch {

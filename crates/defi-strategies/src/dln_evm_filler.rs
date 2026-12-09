@@ -1655,7 +1655,9 @@ impl DlnEvmFiller {
 
         // Emit DlnDestination.fulfillOrder EVM intent.
         out.push(DefiIntent::EvmTx(DefiTxIntent {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
+            from: None,
             chain: candidate.dst_chain,
             target_block,
             max_valid_block: target_block.saturating_add(self.cfg.max_valid_blocks_ahead),
@@ -1670,10 +1672,12 @@ impl DlnEvmFiller {
             estimated_flash_fee_usd_e8: non_gas_fees_usd_e8,
             notional_usd_e8: eval.take_value_usd_e8,
             min_out_guard: Some((candidate.give_token, candidate.give_amount)),
+            slippage_bps: None,
             broadcast_mode: BroadcastMode::PublicFanout,
             involved_tokens,
             approval_amount: None,
             is_inventory_expanding: true,
+            is_risk_reducing: false,
             waive_eth_call_sim: false,
         }));
 
@@ -1911,7 +1915,9 @@ impl DlnEvmFiller {
                     .map_or(1, |h| h.block_number);
 
                 out.push(DefiIntent::EvmTx(DefiTxIntent {
+                    intent_id: 0,
                     strategy_id: self.id().to_string(),
+                    from: None,
                     chain: dst_chain,
                     target_block,
                     max_valid_block: target_block.saturating_add(self.cfg.max_valid_blocks_ahead),
@@ -1926,10 +1932,12 @@ impl DlnEvmFiller {
                     estimated_flash_fee_usd_e8: gate_fee_usd_e8,
                     notional_usd_e8: UsdE8::ZERO,
                     min_out_guard: None,
+                    slippage_bps: None,
                     broadcast_mode: BroadcastMode::PublicFanout,
                     involved_tokens: Vec::new(),
                     approval_amount: None,
                     is_inventory_expanding: false,
+                    is_risk_reducing: true,
                     waive_eth_call_sim: false,
                 }));
 
@@ -2053,13 +2061,16 @@ impl DefiStrategy for DlnEvmFiller {
         if outcome.strategy_id != self.id() {
             return;
         }
-        let Some(q) = self.in_flight_fills_by_dst.get_mut(&outcome.chain) else {
+        let Some(chain) = outcome.chain() else {
+            return;
+        };
+        let Some(q) = self.in_flight_fills_by_dst.get_mut(&chain) else {
             return;
         };
         let Some(fill) = q.pop_front() else {
             return;
         };
-        match outcome.status {
+        match &outcome.status {
             TxStatus::Confirmed => {
                 self.record_confirmed_fill_for_unlock(
                     fill.order_id,
@@ -2070,10 +2081,10 @@ impl DefiStrategy for DlnEvmFiller {
                     fill.filled_ts_s,
                 );
             }
-            TxStatus::Reverted | TxStatus::Dropped => {
+            TxStatus::Reverted | TxStatus::Dropped | TxStatus::Rejected { .. } => {
                 warn!(
                     order_id = %fill.order_id,
-                    chain = %outcome.chain,
+                    chain = %chain,
                     status = ?outcome.status,
                     reason = ?outcome.reason,
                     "dln_evm_filler fill did not confirm; not queuing for unlock"

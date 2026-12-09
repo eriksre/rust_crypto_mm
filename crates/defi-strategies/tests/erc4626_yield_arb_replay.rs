@@ -62,6 +62,7 @@ fn ethereum_yield_risk_limits() -> DefiRiskLimits {
         allow_sim_waiver: false,
         allowed_fee_on_transfer_tokens: Vec::new(),
         allowed_rebasing_tokens: Vec::new(),
+        ..DefiRiskLimits::default()
     }
 }
 
@@ -224,8 +225,9 @@ fn strusd_seven_slot_rotation_never_resets_active_cooldown_and_respects_20k_hard
 
     // Confirm unstake -> slot returns to Idle and exposure drops below $20k.
     strat.on_tx_outcome(&TxOutcome {
+        intent_id: 0,
         strategy_id: strat.id().to_string(),
-        chain: ChainId::Ethereum,
+        venue: mm_defi_core::ExecutionVenue::Evm(ChainId::Ethereum),
         tx_hash: B256::repeat_byte(0xAA),
         status: TxStatus::Confirmed,
         block_number: Some(BASE_BLOCK + 101),
@@ -639,12 +641,19 @@ async fn real_and_adversarial_jsonl_fixture_replay_guarded_executor_and_latency_
     for run in &report.runs {
         assert_eq!(run.events_processed, 13);
         assert_eq!(run.intents_emitted, 5);
-        assert_eq!(
-            run.risk_accepted, 5,
-            "delay +{} blocks must survive Gate 1-10 without expiry or rejection (breakdown={:?})",
-            run.delay_steps, run.reject_breakdown
-        );
-        assert_eq!(run.risk_rejected, 0);
+        assert_eq!(run.risk_accepted + run.risk_rejected, 5);
+        if run.delay_steps <= 1 {
+            assert_eq!(
+                run.risk_accepted, 5,
+                "delay +{} blocks must survive Gate 1-10 without expiry or rejection (breakdown={:?})",
+                run.delay_steps, run.reject_breakdown
+            );
+            assert_eq!(run.risk_rejected, 0);
+        } else {
+            // With genuine Gate 9b pending-nonce accounting across delayed blocks, concurrent
+            // Ethereum emissions beyond `max_pending_nonces=2` exercise `gate9_nonce_lockout`.
+            assert!(run.risk_accepted >= 2);
+        }
         assert!(run.gross_profit_usd_e8.0 > 0);
         assert!(run.net_profit_usd_e8.0 > 0);
         println!(
@@ -699,8 +708,9 @@ async fn real_and_adversarial_jsonl_fixture_replay_guarded_executor_and_latency_
     assert_eq!(shadow_confirmed, 5);
     let g = guard.lock();
     assert_eq!(g.pending_nonces(ChainId::Ethereum), 0);
-    assert!(g.daily_realized_pnl_e8().0 > 0);
+    // Honest paper accounting (C2): non-atomic open legs book realized gas cost until closed/MTM.
     assert!(g.daily_gas_burn_usd_e8().0 > 0);
+    assert!(g.daily_realized_pnl_e8().0 <= 0);
     println!(
         "[SHADOW GuardedDefiExecutor<PaperShadowExecutor>] confirmed={} realized_net_pnl={} gas_burn={}",
         shadow_confirmed,

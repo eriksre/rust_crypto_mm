@@ -1194,6 +1194,7 @@ impl Hip3CrossDexStrategy {
             let max_valid_mono_ns = now_mono_ns.saturating_add(self.cfg.intent_ttl_ns);
 
             out.push(DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+                intent_id: 0,
                 strategy_id: self.id().to_string(),
                 action: HyperliquidActionKind::PlaceOrder {
                     dex: long_q.dex.clone(),
@@ -1207,11 +1208,14 @@ impl Hip3CrossDexStrategy {
                 expected_gross_profit_usd_e8: UsdE8(leg_long_gross_e8),
                 estimated_fee_usd_e8: UsdE8(long_fee_e8),
                 notional_usd_e8: UsdE8(long_notional_e8),
+                slippage_bps: None,
                 max_valid_mono_ns,
                 is_inventory_expanding: true,
+                is_risk_reducing: false,
             }));
 
             out.push(DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+                intent_id: 0,
                 strategy_id: self.id().to_string(),
                 action: HyperliquidActionKind::PlaceOrder {
                     dex: short_q.dex.clone(),
@@ -1225,8 +1229,10 @@ impl Hip3CrossDexStrategy {
                 expected_gross_profit_usd_e8: UsdE8(leg_short_gross_e8),
                 estimated_fee_usd_e8: UsdE8(short_fee_e8),
                 notional_usd_e8: UsdE8(short_notional_e8),
+                slippage_bps: None,
                 max_valid_mono_ns,
                 is_inventory_expanding: true,
+                is_risk_reducing: false,
             }));
 
             // Track open isolated paired position and reserve allocated margin.
@@ -1554,6 +1560,7 @@ impl Hip3CrossDexStrategy {
 
         // Close long leg -> reduce_only SELL IOC
         out.push(DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
             action: HyperliquidActionKind::PlaceOrder {
                 dex: pos.long_leg.dex.clone(),
@@ -1567,12 +1574,15 @@ impl Hip3CrossDexStrategy {
             expected_gross_profit_usd_e8: UsdE8::ZERO,
             estimated_fee_usd_e8: UsdE8(long_fee),
             notional_usd_e8: UsdE8(long_notional),
+            slippage_bps: None,
             max_valid_mono_ns,
             is_inventory_expanding: false,
+            is_risk_reducing: true,
         }));
 
         // Close short leg -> reduce_only BUY IOC
         out.push(DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
             action: HyperliquidActionKind::PlaceOrder {
                 dex: pos.short_leg.dex.clone(),
@@ -1586,8 +1596,10 @@ impl Hip3CrossDexStrategy {
             expected_gross_profit_usd_e8: UsdE8::ZERO,
             estimated_fee_usd_e8: UsdE8(short_fee),
             notional_usd_e8: UsdE8(short_notional),
+            slippage_bps: None,
             max_valid_mono_ns,
             is_inventory_expanding: false,
+            is_risk_reducing: true,
         }));
 
         // Release initial margin back from allocated pool (conservative: do not re-inflate idle reserve).
@@ -1615,6 +1627,7 @@ impl Hip3CrossDexStrategy {
         now_mono_ns: u64,
     ) -> DefiIntent {
         DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 0,
             strategy_id: self.id().to_string(),
             action: HyperliquidActionKind::UpdateIsolatedMargin {
                 dex: dex.to_string(),
@@ -1624,8 +1637,10 @@ impl Hip3CrossDexStrategy {
             expected_gross_profit_usd_e8: UsdE8::ZERO,
             estimated_fee_usd_e8: UsdE8::ZERO,
             notional_usd_e8: delta_usd_e8,
+            slippage_bps: None,
             max_valid_mono_ns: now_mono_ns.saturating_add(self.cfg.intent_ttl_ns),
             is_inventory_expanding: false,
+            is_risk_reducing: delta_usd_e8.0 > 0,
         })
     }
 }

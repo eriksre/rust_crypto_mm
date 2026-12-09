@@ -7,8 +7,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use mm_core::MonotonicClock;
 use mm_defi_core::{
-    ChainId, DefiExecutor, DefiPayload, DefiRiskGuard, DefiRiskLimits, GuardedDefiExecutor,
-    RpcStatusKind,
+    ChainId, DefiExecutor, DefiPayload, DefiRiskGuard, DefiRiskLimits, ExecutionVenue,
+    GuardedDefiExecutor, RpcStatusKind, TxOutcome,
 };
 use mm_defi_evm::LocalEvmSigner;
 use mm_defi_replay::{
@@ -327,8 +327,18 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
             url: url.clone(),
         })
         .collect();
-    let mut racer = DefiWsRacer::spawn(WsRacerConfig::evm_new_heads(chain, providers), clock)
-        .context("failed to spawn WS racer for shadow mode")?;
+    let guard_for_obs = Arc::clone(&guard);
+    let mut racer = DefiWsRacer::spawn(
+        WsRacerConfig::evm_new_heads(chain, providers).with_head_observer(Arc::new(
+            move |obs_chain, pid, block, mono_ns| {
+                guard_for_obs
+                    .lock()
+                    .record_provider_head_observation(obs_chain, pid, block, mono_ns);
+            },
+        )),
+        clock,
+    )
+    .context("failed to spawn WS racer for shadow mode")?;
 
     let deadline = Instant::now() + Duration::from_secs(args.seconds.max(1));
     let mut events_seen = 0u64;
@@ -357,16 +367,23 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
                 let healthy = matches!(status, RpcStatusKind::Connected | RpcStatusKind::Recovered);
                 guarded.record_provider_health(ev.chain, *provider_id, healthy);
             }
+            DefiPayload::HyperliquidDexSnapshot { .. } => {
+                guarded.record_venue_heartbeat(
+                    ExecutionVenue::HyperliquidL1,
+                    ev.timings.wire_recv_mono_ns,
+                );
+            }
+            DefiPayload::CexRef(_) => {
+                guarded.record_venue_heartbeat(ExecutionVenue::Cex, ev.timings.wire_recv_mono_ns);
+            }
             _ => {
                 if ev.block_number > 0 {
-                    guarded.record_head_observation(
+                    guarded.record_provider_head_observation(
                         ev.chain,
                         ev.timings.winner_conn_id,
                         ev.block_number,
                         ev.timings.wire_recv_mono_ns,
                     );
-                } else {
-                    guarded.record_feed_heartbeat(ev.timings.wire_recv_mono_ns);
                 }
             }
         }
@@ -379,6 +396,7 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
                 Err(err) => {
                     intents_rejected += 1;
                     warn!(strategy = strategy.id(), error = %err, "shadow intent rejected by risk guard");
+                    strategy.on_tx_outcome(&TxOutcome::rejected(&intent, err.to_string()));
                 }
             }
         }
@@ -497,6 +515,7 @@ mod tests {
             .join("../../config/defi_risk.example.yaml");
         let limits = DefiRiskLimits::from_yaml_file(&yaml_path)
             .expect("config/defi_risk.example.yaml must parse and validate cleanly");
+        assert_eq!(limits.max_daily_loss_e8, 3_500_000_000);
         assert_eq!(limits.max_consecutive_reverts, 3);
         assert_eq!(limits.max_pending_nonces, 1);
         assert!(limits.require_eth_call_sim);

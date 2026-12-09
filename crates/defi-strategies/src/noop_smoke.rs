@@ -84,7 +84,9 @@ impl DefiStrategy for NoopSmokeStrategy {
         }
         if matches!(event.payload, DefiPayload::NewHead { .. }) && event.block_number > 0 {
             out.push(DefiIntent::EvmTx(DefiTxIntent {
+                intent_id: self.events_seen,
                 strategy_id: self.id().to_string(),
+                from: None,
                 chain: event.chain,
                 target_block: event.block_number,
                 max_valid_block: event
@@ -101,10 +103,12 @@ impl DefiStrategy for NoopSmokeStrategy {
                 estimated_flash_fee_usd_e8: UsdE8::ZERO,
                 notional_usd_e8: UsdE8::from_dollars(250),
                 min_out_guard: None,
+                slippage_bps: None,
                 broadcast_mode: BroadcastMode::PublicFanout,
                 involved_tokens: Vec::new(),
                 approval_amount: None,
                 is_inventory_expanding: false,
+                is_risk_reducing: false,
                 waive_eth_call_sim: false,
             }));
         }

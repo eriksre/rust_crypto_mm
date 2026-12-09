@@ -2538,8 +2538,10 @@ dependencies = [
 name = "mm-defi-rpc"
 version = "0.2.0"
 dependencies = [
+ "alloy-consensus",
  "alloy-primitives",
  "alloy-sol-types",
+ "async-trait",
  "futures-util",
  "hdrhistogram",
  "hex",
@@ -2555,6 +2557,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "url",
  "wiremock",
 ]
 

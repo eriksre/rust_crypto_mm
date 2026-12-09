@@ -12,22 +12,28 @@ use tracing::{error, warn};
 
 use crate::amount::{Bps, ChainId, MathError, RawAmount, UsdE8, Wei};
 use crate::events::{
-    DefiIntent, DefiTxIntent, HyperliquidActionKind, HyperliquidOrderAction, SimOutcome, TxOutcome,
-    TxStatus, TxSubmissionAck,
+    DefiIntent, DefiTxIntent, ExecutionVenue, HyperliquidActionKind, HyperliquidOrderAction,
+    SimOutcome, TxOutcome, TxStatus, TxSubmissionAck,
 };
 use crate::traits::{DefiExecError, DefiExecutor};
 
 /// ERC-20 `approve(address,uint256)` 4-byte function selector (`0x095ea7b3`).
 const ERC20_APPROVE_SELECTOR: [u8; 4] = [0x09, 0x5e, 0xa7, 0xb3];
 
+/// Seconds per UTC day for deterministic daily counter rollover.
+const SECS_PER_UTC_DAY: u64 = 86_400;
+
 /// Integer-checked risk configuration matching `config/defi_risk.example.yaml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DefiRiskLimits {
     /// Maximum single-transaction notional (`UsdE8`).
     pub max_tx_notional_usd_e8: i128,
+    /// Maximum native `msg.value` allowed per single EVM transaction (`wei`).
+    #[serde(default = "default_max_tx_value_wei")]
+    pub max_tx_value_wei: u128,
     /// Maximum open non-atomic strategy inventory (`UsdE8`).
     pub max_strategy_inventory_usd_e8: i128,
-    /// Hard daily realized loss kill-switch (`UsdE8`, positive magnitude).
+    /// Hard daily loss kill-switch (`UsdE8`, positive magnitude; enforces realized + unrealized loss).
     pub max_daily_loss_e8: i128,
     /// Hard daily gas burn budget across reverts/txs (`UsdE8`).
     pub max_daily_gas_burn_usd_e8: i128,
@@ -45,6 +51,9 @@ pub struct DefiRiskLimits {
     pub min_net_profit_bps: i32,
     /// Hard slippage collar in integer basis points.
     pub max_slippage_bps: i32,
+    /// Require non-zero `min_out_guard` on all non-risk-reducing EVM transactions.
+    #[serde(default)]
+    pub require_min_out_guard: bool,
     /// Latch permanent HALT after this many consecutive reverted transactions.
     pub max_consecutive_reverts: u32,
     /// Strict in-flight pending nonce limit per chain/wallet.
@@ -75,6 +84,10 @@ pub struct DefiRiskLimits {
     pub allowed_rebasing_tokens: Vec<Address>,
 }
 
+const fn default_max_tx_value_wei() -> u128 {
+    1_000_000_000_000_000_000_000 // 1,000 native tokens hard wei ceiling (paired with USD value cap)
+}
+
 const fn default_max_gas_price_wei() -> u128 {
     500_000_000_000 // 500 gwei
 }
@@ -90,16 +103,18 @@ const fn default_min_healthy_ws_providers() -> u32 {
 impl Default for DefiRiskLimits {
     fn default() -> Self {
         Self {
-            max_tx_notional_usd_e8: 100_000_000_000,        // $1,000.00
-            max_strategy_inventory_usd_e8: 250_000_000_000, // $2,500.00
-            max_daily_loss_e8: 10_000_000_000,              // $100.00
-            max_daily_gas_burn_usd_e8: 2_500_000_000,       // $25.00
-            max_gas_usd_per_tx_e8: 200_000_000,             // $2.00
+            max_tx_notional_usd_e8: 100_000_000_000,            // $1,000.00
+            max_tx_value_wei: default_max_tx_value_wei(),
+            max_strategy_inventory_usd_e8: 250_000_000_000,     // $2,500.00
+            max_daily_loss_e8: UsdE8::from_usd_cents(3_500).0,  // $35.00 (AGENTS.md $30-$40 cap)
+            max_daily_gas_burn_usd_e8: 2_500_000_000,           // $25.00
+            max_gas_usd_per_tx_e8: 200_000_000,                 // $2.00
             max_gas_price_wei: default_max_gas_price_wei(),
             max_gas_limit: default_max_gas_limit(),
-            min_net_profit_usd_e8: 50_000_000,              // $0.50
+            min_net_profit_usd_e8: 50_000_000,                  // $0.50
             min_net_profit_bps: 15,
             max_slippage_bps: 30,
+            require_min_out_guard: false,
             max_consecutive_reverts: 3,
             max_pending_nonces: 1,
             max_txs_per_window: 5,
@@ -217,8 +232,18 @@ pub enum DefiRiskViolation {
         silent_ns: u64,
         limit_ns: u64,
     },
+    #[error("gate 1 (venue heartbeat): venue {venue} silent for {silent_ns}ns > limit {limit_ns}ns")]
+    VenueHeartbeatTimeout {
+        venue: ExecutionVenue,
+        silent_ns: u64,
+        limit_ns: u64,
+    },
+    #[error("gate 1 (venue heartbeat): no heartbeat observed yet for venue {venue}")]
+    NoVenueHeartbeat { venue: ExecutionVenue },
 
     // Gate 2: Block Freshness & Expiry
+    #[error("gate 2 (no head): no block head observed yet for chain {chain}")]
+    NoHeadObserved { chain: ChainId },
     #[error("gate 2 (expiry): current head {current_block} > max_valid_block {max_valid_block}")]
     BlockExpired {
         current_block: u64,
@@ -264,10 +289,20 @@ pub enum DefiRiskViolation {
     #[error("gate 5 (priority fee): priority {} wei > max_fee {} wei", priority_wei.0, max_fee_wei.0)]
     PriorityExceedsMaxFee { priority_wei: Wei, max_fee_wei: Wei },
 
-    // Gate 6: Notional & Inventory Caps
+    // Gate 6: Notional, Native Value & Inventory Caps
     #[error("gate 6 (notional): tx notional {notional_usd_e8} > max {max_usd_e8}")]
     TxNotionalExceeded {
         notional_usd_e8: UsdE8,
+        max_usd_e8: UsdE8,
+    },
+    #[error("gate 6 (value wei): tx value {} wei > max {} wei", value_wei.0, max_value_wei.0)]
+    TxValueWeiExceeded {
+        value_wei: Wei,
+        max_value_wei: Wei,
+    },
+    #[error("gate 6 (value usd): tx native value {value_usd_e8} > max {max_usd_e8}")]
+    TxValueUsdExceeded {
+        value_usd_e8: UsdE8,
         max_usd_e8: UsdE8,
     },
     #[error("gate 6 (inventory): projected open inventory {projected_usd_e8} > max {max_usd_e8}")]
@@ -313,7 +348,7 @@ pub enum DefiRiskViolation {
         max: u32,
     },
 
-    // Gate 10: Token & Approval Hygiene
+    // Gate 10: Token, Approval, Slippage & Min-Out Hygiene
     #[error("gate 10 (token hygiene): fee-on-transfer token {token} rejected")]
     FeeOnTransferTokenRejected { token: Address },
     #[error("gate 10 (token hygiene): rebasing token {token} rejected")]
@@ -322,6 +357,13 @@ pub enum DefiRiskViolation {
     UnlimitedApprovalRejected { token: Address },
     #[error("gate 10 (token hygiene): invalid decimals {decimals} on token {token}")]
     InvalidTokenDecimals { token: Address, decimals: u8 },
+    #[error("gate 10 (slippage): slippage {}bps exceeds max {}bps", slippage_bps.0, max_slippage_bps.0)]
+    SlippageExceeded {
+        slippage_bps: Bps,
+        max_slippage_bps: Bps,
+    },
+    #[error("gate 10 (min_out_guard): {reason}")]
+    InvalidMinOutGuard { reason: String },
 }
 
 impl DefiRiskViolation {
@@ -330,6 +372,9 @@ impl DefiRiskViolation {
         match self {
             Self::Halted { .. } => "gate1_halted",
             Self::HeartbeatTimeout { .. } => "gate1_heartbeat_timeout",
+            Self::VenueHeartbeatTimeout { .. } => "gate1_venue_heartbeat_timeout",
+            Self::NoVenueHeartbeat { .. } => "gate1_no_venue_heartbeat",
+            Self::NoHeadObserved { .. } => "gate2_no_head_observed",
             Self::BlockExpired { .. } => "gate2_block_expired",
             Self::StaleState { .. } => "gate2_stale_state",
             Self::IntentDeadlineExpired { .. } => "gate2_deadline_expired",
@@ -343,6 +388,8 @@ impl DefiRiskViolation {
             Self::GasLimitExceeded { .. } => "gate5_gas_limit",
             Self::PriorityExceedsMaxFee { .. } => "gate5_priority_gt_max",
             Self::TxNotionalExceeded { .. } => "gate6_notional",
+            Self::TxValueWeiExceeded { .. } => "gate6_value_wei",
+            Self::TxValueUsdExceeded { .. } => "gate6_value_usd",
             Self::InventoryExceeded { .. } => "gate6_inventory",
             Self::SimulationFailed { .. } => "gate7_sim_revert",
             Self::SimulationNetProfitBelowFloor { .. } => "gate7_sim_profit",
@@ -355,6 +402,8 @@ impl DefiRiskViolation {
             Self::RebasingTokenRejected { .. } => "gate10_rebasing_token",
             Self::UnlimitedApprovalRejected { .. } => "gate10_unlimited_approval",
             Self::InvalidTokenDecimals { .. } => "gate10_invalid_decimals",
+            Self::SlippageExceeded { .. } => "gate10_slippage_exceeded",
+            Self::InvalidMinOutGuard { .. } => "gate10_invalid_min_out_guard",
         }
     }
 }
@@ -405,10 +454,13 @@ pub struct DefiRiskGuard {
     pending_nonces: BTreeMap<ChainId, u32>,
     open_inventory_usd_e8: i128,
     daily_realized_pnl_e8: i128,
+    unrealized_pnl_by_strategy: BTreeMap<String, i128>,
     daily_gas_burn_usd_e8: i128,
     consecutive_reverts: u32,
     recent_tx_mono_ns: VecDeque<u64>,
-    last_any_heartbeat_mono_ns: Option<u64>,
+    venue_heartbeats: BTreeMap<ExecutionVenue, u64>,
+    native_prices_usd_e8: BTreeMap<ChainId, i64>,
+    current_utc_day: Option<u64>,
 }
 
 impl DefiRiskGuard {
@@ -422,10 +474,13 @@ impl DefiRiskGuard {
             pending_nonces: BTreeMap::new(),
             open_inventory_usd_e8: 0,
             daily_realized_pnl_e8: 0,
+            unrealized_pnl_by_strategy: BTreeMap::new(),
             daily_gas_burn_usd_e8: 0,
             consecutive_reverts: 0,
             recent_tx_mono_ns: VecDeque::with_capacity(cap),
-            last_any_heartbeat_mono_ns: None,
+            venue_heartbeats: BTreeMap::new(),
+            native_prices_usd_e8: BTreeMap::new(),
+            current_utc_day: None,
         }
     }
 
@@ -466,8 +521,9 @@ impl DefiRiskGuard {
         }
     }
 
-    /// Records a newly observed block head from `provider_id` on `chain`.
-    pub fn record_head_observation(
+    /// Records a block head observation from ANY racing provider (including runner-ups/duplicates)
+    /// so per-provider head skew tracking reflects every healthy WS feed, not just `winner_conn_id`.
+    pub fn record_provider_head_observation(
         &mut self,
         chain: ChainId,
         provider_id: u8,
@@ -487,7 +543,19 @@ impl DefiRiskGuard {
             st.latest_wire_recv_mono_ns = wire_recv_mono_ns;
             st.has_head = true;
         }
-        self.last_any_heartbeat_mono_ns = Some(wire_recv_mono_ns);
+        self.venue_heartbeats
+            .insert(ExecutionVenue::Evm(chain), wire_recv_mono_ns);
+    }
+
+    /// Alias for [`Self::record_provider_head_observation`].
+    pub fn record_head_observation(
+        &mut self,
+        chain: ChainId,
+        provider_id: u8,
+        block_number: u64,
+        wire_recv_mono_ns: u64,
+    ) {
+        self.record_provider_head_observation(chain, provider_id, block_number, wire_recv_mono_ns);
     }
 
     /// Marks an RPC provider healthy or unhealthy (disconnected/quarantined).
@@ -497,9 +565,46 @@ impl DefiRiskGuard {
         entry.healthy = healthy;
     }
 
-    /// Records a non-EVM feed heartbeat (e.g. Hyperliquid L1 snapshot).
-    pub fn record_feed_heartbeat(&mut self, wire_recv_mono_ns: u64) {
-        self.last_any_heartbeat_mono_ns = Some(wire_recv_mono_ns);
+    /// Records a venue-specific feed heartbeat (e.g. `ExecutionVenue::HyperliquidL1` or
+    /// `ExecutionVenue::Cex`) without sharing liveness across unrelated feeds.
+    pub fn record_venue_heartbeat(&mut self, venue: ExecutionVenue, wire_recv_mono_ns: u64) {
+        self.venue_heartbeats.insert(venue, wire_recv_mono_ns);
+    }
+
+    /// Records the latest positive native gas token USD price (`1e-8`) for `chain` so Gate 6
+    /// enforces USD value ceilings on `msg.value` (`value_wei`) alongside the wei cap.
+    pub fn record_native_price_usd_e8(&mut self, chain: ChainId, price_usd_e8: i64) {
+        if price_usd_e8 > 0 {
+            self.native_prices_usd_e8.insert(chain, price_usd_e8);
+        }
+    }
+
+    /// Records the latest mark-to-market unrealized PnL for `strategy_id` and immediately
+    /// enforces Gate 8 combined daily loss (`realized_loss + unrealized_loss < max_daily_loss_e8`).
+    pub fn record_unrealized_pnl_e8(&mut self, strategy_id: impl Into<String>, pnl_e8: UsdE8) {
+        self.unrealized_pnl_by_strategy
+            .insert(strategy_id.into(), pnl_e8.0);
+        let _ = self.check_gate8_circuit_breakers();
+    }
+
+    /// Advances the deterministic UTC clock (Unix epoch seconds) and resets daily realized PnL
+    /// and daily gas burn counters when the UTC day rolls over. Never clears a latched `HALT`.
+    pub fn advance_utc_timestamp_s(&mut self, utc_timestamp_s: u64) {
+        if utc_timestamp_s == 0 {
+            return;
+        }
+        let day = utc_timestamp_s / SECS_PER_UTC_DAY;
+        match self.current_utc_day {
+            Some(prev) if day > prev => {
+                self.current_utc_day = Some(day);
+                self.daily_realized_pnl_e8 = 0;
+                self.daily_gas_burn_usd_e8 = 0;
+            }
+            None => {
+                self.current_utc_day = Some(day);
+            }
+            _ => {}
+        }
     }
 
     pub fn chain_health(&self, chain: ChainId) -> Option<ChainHealthSnapshot> {
@@ -526,6 +631,21 @@ impl DefiRiskGuard {
         UsdE8(self.daily_realized_pnl_e8)
     }
 
+    pub fn total_unrealized_pnl_e8(&self) -> UsdE8 {
+        let sum = self
+            .unrealized_pnl_by_strategy
+            .values()
+            .fold(0i128, |acc, &v| acc.saturating_add(v));
+        UsdE8(sum)
+    }
+
+    /// Returns conservative combined daily loss (`max(0, -realized_pnl) + max(0, -unrealized_pnl)`).
+    pub fn effective_daily_loss_e8(&self) -> UsdE8 {
+        let realized_loss = (-self.daily_realized_pnl_e8).max(0);
+        let unrealized_loss = (-self.total_unrealized_pnl_e8().0).max(0);
+        UsdE8(realized_loss.saturating_add(unrealized_loss))
+    }
+
     pub fn consecutive_reverts(&self) -> u32 {
         self.consecutive_reverts
     }
@@ -535,13 +655,24 @@ impl DefiRiskGuard {
     }
 
     /// Evaluates Gates 1, 2, 3, 4, 5, 6, 8, 9, and 10 without mutating pending reservations.
-    /// Useful for synchronous replay evaluation.
     pub fn check_intent(
         &mut self,
         intent: &DefiIntent,
         now_mono_ns: u64,
     ) -> Result<(), DefiRiskViolation> {
         let _ = self.check_and_maybe_reserve(intent, now_mono_ns, false)?;
+        Ok(())
+    }
+
+    /// Evaluates all synchronous gates AND reserves pending nonce, inventory, and rate-limit
+    /// capacity identically to [`GuardedDefiExecutor::submit`]. Used by offline replay so Gates
+    /// 8 & 9b are exercised genuinely.
+    pub fn check_and_reserve(
+        &mut self,
+        intent: &DefiIntent,
+        now_mono_ns: u64,
+    ) -> Result<(), DefiRiskViolation> {
+        let _ = self.check_and_maybe_reserve(intent, now_mono_ns, true)?;
         Ok(())
     }
 
@@ -579,43 +710,87 @@ impl DefiRiskGuard {
         match intent {
             DefiIntent::EvmTx(tx) => self.check_evm_tx(tx, now_mono_ns, reserve),
             DefiIntent::HyperliquidAction(act) => self.check_hl_action(act, now_mono_ns, reserve),
-            DefiIntent::CexOrder(ord) => {
-                // Check heartbeat, notional cap, and inventory cap for CEX hedge leg
-                if let Some(last_hb) = self.last_any_heartbeat_mono_ns {
-                    let silent = now_mono_ns.saturating_sub(last_hb);
-                    if silent > self.limits.heartbeat_timeout_ns {
-                        self.halt(format!(
-                            "feed heartbeat timeout ({silent}ns > {}ns)",
-                            self.limits.heartbeat_timeout_ns
-                        ));
-                        return Err(DefiRiskViolation::HeartbeatTimeout {
-                            chain: ChainId::Ethereum,
-                            silent_ns: silent,
-                            limit_ns: self.limits.heartbeat_timeout_ns,
-                        });
-                    }
-                }
-                let notional_e8 = (ord.price.raw() as i128)
-                    .checked_mul(ord.qty.raw() as i128)
-                    .map(|p| p / crate::amount::USD_E8_SCALE)
-                    .ok_or(MathError::Overflow)?;
-                if notional_e8 > self.limits.max_tx_notional_usd_e8 {
-                    return Err(DefiRiskViolation::TxNotionalExceeded {
-                        notional_usd_e8: UsdE8(notional_e8),
-                        max_usd_e8: UsdE8(self.limits.max_tx_notional_usd_e8),
+            DefiIntent::CexOrder(ord) => self.check_cex_order(ord, now_mono_ns, reserve),
+        }
+    }
+
+    fn check_cex_order(
+        &mut self,
+        ord: &mm_core::OrderIntent,
+        now_mono_ns: u64,
+        reserve: bool,
+    ) -> Result<Option<PendingReservation>, DefiRiskViolation> {
+        // Gate 1b + Gate 2: CEX venue-specific heartbeat check
+        match self.venue_heartbeats.get(&ExecutionVenue::Cex).copied() {
+            Some(last_hb) => {
+                let silent = now_mono_ns.saturating_sub(last_hb);
+                if silent > self.limits.heartbeat_timeout_ns {
+                    self.halt(format!(
+                        "CEX feed heartbeat timeout ({silent}ns > {}ns)",
+                        self.limits.heartbeat_timeout_ns
+                    ));
+                    return Err(DefiRiskViolation::VenueHeartbeatTimeout {
+                        venue: ExecutionVenue::Cex,
+                        silent_ns: silent,
+                        limit_ns: self.limits.heartbeat_timeout_ns,
                     });
                 }
-                if reserve {
-                    self.recent_tx_mono_ns.push_back(now_mono_ns);
-                    Ok(Some(PendingReservation {
-                        chain: None,
-                        inventory_delta_usd_e8: 0,
-                        rate_ts_mono_ns: now_mono_ns,
-                    }))
-                } else {
-                    Ok(None)
+                if silent > self.limits.max_state_age_ns {
+                    return Err(DefiRiskViolation::StaleState {
+                        age_ns: silent,
+                        limit_ns: self.limits.max_state_age_ns,
+                    });
                 }
             }
+            None if !ord.reduce_only => {
+                return Err(DefiRiskViolation::NoVenueHeartbeat {
+                    venue: ExecutionVenue::Cex,
+                });
+            }
+            None => {}
+        }
+
+        let notional_e8 = (ord.price.raw() as i128)
+            .checked_mul(ord.qty.raw() as i128)
+            .map(|p| p / crate::amount::USD_E8_SCALE)
+            .ok_or(MathError::Overflow)?;
+        let inv_delta = if ord.reduce_only {
+            0
+        } else {
+            notional_e8.max(0)
+        };
+
+        if !ord.reduce_only {
+            if notional_e8 > self.limits.max_tx_notional_usd_e8 {
+                return Err(DefiRiskViolation::TxNotionalExceeded {
+                    notional_usd_e8: UsdE8(notional_e8),
+                    max_usd_e8: UsdE8(self.limits.max_tx_notional_usd_e8),
+                });
+            }
+            if inv_delta > 0 {
+                let projected = self
+                    .open_inventory_usd_e8
+                    .checked_add(inv_delta)
+                    .ok_or(MathError::Overflow)?;
+                if projected > self.limits.max_strategy_inventory_usd_e8 {
+                    return Err(DefiRiskViolation::InventoryExceeded {
+                        projected_usd_e8: UsdE8(projected),
+                        max_usd_e8: UsdE8(self.limits.max_strategy_inventory_usd_e8),
+                    });
+                }
+            }
+        }
+
+        if reserve {
+            self.open_inventory_usd_e8 = self.open_inventory_usd_e8.saturating_add(inv_delta);
+            self.recent_tx_mono_ns.push_back(now_mono_ns);
+            Ok(Some(PendingReservation {
+                chain: None,
+                inventory_delta_usd_e8: inv_delta,
+                rate_ts_mono_ns: now_mono_ns,
+            }))
+        } else {
+            Ok(None)
         }
     }
 
@@ -636,7 +811,7 @@ impl DefiRiskGuard {
             self.halt(v.to_string());
             return Err(v);
         }
-        let loss = -self.daily_realized_pnl_e8;
+        let loss = self.effective_daily_loss_e8().0;
         if loss >= self.limits.max_daily_loss_e8 {
             let v = DefiRiskViolation::DailyLossExceeded {
                 loss_usd_e8: UsdE8(loss),
@@ -680,7 +855,11 @@ impl DefiRiskGuard {
             });
         }
 
-        if has_head {
+        if !has_head {
+            if !tx.is_risk_reducing {
+                return Err(DefiRiskViolation::NoHeadObserved { chain: tx.chain });
+            }
+        } else {
             let silent_ns = now_mono_ns.saturating_sub(latest_recv_ns);
             // Gate 1b: Dead-man's switch heartbeat timeout
             if silent_ns > self.limits.heartbeat_timeout_ns {
@@ -709,24 +888,27 @@ impl DefiRiskGuard {
             }
         }
 
-        // Gate 4: Atomic Net-Profit Floor (integer math only)
-        let net_profit = tx
-            .expected_gross_profit_usd_e8
-            .checked_sub(tx.estimated_gas_cost_usd_e8)?
-            .checked_sub(tx.estimated_flash_fee_usd_e8)?;
-        if net_profit.0 < self.limits.min_net_profit_usd_e8 {
-            return Err(DefiRiskViolation::InsufficientNetProfitUsd {
-                net_usd_e8: net_profit,
-                min_usd_e8: UsdE8(self.limits.min_net_profit_usd_e8),
-            });
-        }
-        if tx.notional_usd_e8.0 > 0 && self.limits.min_net_profit_bps > 0 {
-            let net_bps = UsdE8::ratio_bps_floor(net_profit, tx.notional_usd_e8)?;
-            if net_bps.0 < self.limits.min_net_profit_bps {
-                return Err(DefiRiskViolation::InsufficientNetProfitBps {
-                    net_bps,
-                    min_bps: Bps(self.limits.min_net_profit_bps),
+        // Gate 4: Atomic Net-Profit Floor (integer math only; bypassed for risk-reducing txs
+        // such as unlocks, unstakes, flattens, and deleveraging so capital is never stranded).
+        if !tx.is_risk_reducing {
+            let net_profit = tx
+                .expected_gross_profit_usd_e8
+                .checked_sub(tx.estimated_gas_cost_usd_e8)?
+                .checked_sub(tx.estimated_flash_fee_usd_e8)?;
+            if net_profit.0 < self.limits.min_net_profit_usd_e8 {
+                return Err(DefiRiskViolation::InsufficientNetProfitUsd {
+                    net_usd_e8: net_profit,
+                    min_usd_e8: UsdE8(self.limits.min_net_profit_usd_e8),
                 });
+            }
+            if tx.notional_usd_e8.0 > 0 && self.limits.min_net_profit_bps > 0 {
+                let net_bps = UsdE8::ratio_bps_floor(net_profit, tx.notional_usd_e8)?;
+                if net_bps.0 < self.limits.min_net_profit_bps {
+                    return Err(DefiRiskViolation::InsufficientNetProfitBps {
+                        net_bps,
+                        min_bps: Bps(self.limits.min_net_profit_bps),
+                    });
+                }
             }
         }
 
@@ -756,28 +938,50 @@ impl DefiRiskGuard {
             });
         }
 
-        // Gate 6: Notional & Inventory Caps
-        if tx.notional_usd_e8.0 > self.limits.max_tx_notional_usd_e8 {
-            return Err(DefiRiskViolation::TxNotionalExceeded {
-                notional_usd_e8: tx.notional_usd_e8,
-                max_usd_e8: UsdE8(self.limits.max_tx_notional_usd_e8),
-            });
-        }
-        let inv_delta = if tx.is_inventory_expanding {
-            tx.notional_usd_e8.0.max(0)
-        } else {
-            0
-        };
-        if inv_delta > 0 {
-            let projected = self
-                .open_inventory_usd_e8
-                .checked_add(inv_delta)
-                .ok_or(MathError::Overflow)?;
-            if projected > self.limits.max_strategy_inventory_usd_e8 {
-                return Err(DefiRiskViolation::InventoryExceeded {
-                    projected_usd_e8: UsdE8(projected),
-                    max_usd_e8: UsdE8(self.limits.max_strategy_inventory_usd_e8),
+        // Gate 6: Notional, Native `value_wei`, & Inventory Caps (bypassed for risk-reducing txs)
+        let mut inv_delta = 0i128;
+        if !tx.is_risk_reducing {
+            if tx.notional_usd_e8.0 > self.limits.max_tx_notional_usd_e8 {
+                return Err(DefiRiskViolation::TxNotionalExceeded {
+                    notional_usd_e8: tx.notional_usd_e8,
+                    max_usd_e8: UsdE8(self.limits.max_tx_notional_usd_e8),
                 });
+            }
+            if tx.value_wei.0 > self.limits.max_tx_value_wei {
+                return Err(DefiRiskViolation::TxValueWeiExceeded {
+                    value_wei: tx.value_wei,
+                    max_value_wei: Wei(self.limits.max_tx_value_wei),
+                });
+            }
+            let mut value_usd_e8 = 0i128;
+            if tx.value_wei.0 > 0
+                && let Some(&native_px_e8) = self.native_prices_usd_e8.get(&tx.chain)
+            {
+                let v_usd = tx.value_wei.to_usd_e8_ceil(native_px_e8)?;
+                value_usd_e8 = v_usd.0;
+                if v_usd.0 > self.limits.max_tx_notional_usd_e8 {
+                    return Err(DefiRiskViolation::TxValueUsdExceeded {
+                        value_usd_e8: v_usd,
+                        max_usd_e8: UsdE8(self.limits.max_tx_notional_usd_e8),
+                    });
+                }
+            }
+            inv_delta = if tx.is_inventory_expanding {
+                tx.notional_usd_e8.0.max(value_usd_e8).max(0)
+            } else {
+                0
+            };
+            if inv_delta > 0 {
+                let projected = self
+                    .open_inventory_usd_e8
+                    .checked_add(inv_delta)
+                    .ok_or(MathError::Overflow)?;
+                if projected > self.limits.max_strategy_inventory_usd_e8 {
+                    return Err(DefiRiskViolation::InventoryExceeded {
+                        projected_usd_e8: UsdE8(projected),
+                        max_usd_e8: UsdE8(self.limits.max_strategy_inventory_usd_e8),
+                    });
+                }
             }
         }
 
@@ -814,26 +1018,51 @@ impl DefiRiskGuard {
         now_mono_ns: u64,
         reserve: bool,
     ) -> Result<Option<PendingReservation>, DefiRiskViolation> {
-        // Gate 1b: Heartbeat check if feed has ever ticked
-        if let Some(last_hb) = self.last_any_heartbeat_mono_ns {
-            let silent = now_mono_ns.saturating_sub(last_hb);
-            if silent > self.limits.heartbeat_timeout_ns {
-                self.halt(format!(
-                    "Hyperliquid feed silent for {silent}ns > {}ns",
-                    self.limits.heartbeat_timeout_ns
-                ));
-                return Err(DefiRiskViolation::HeartbeatTimeout {
-                    chain: ChainId::HyperEvm,
-                    silent_ns: silent,
-                    limit_ns: self.limits.heartbeat_timeout_ns,
+        // Risk-reducing actions (explicit flag, Cancel, reduce_only PlaceOrder, positive
+        // UpdateIsolatedMargin) bypass profit floor and notional/inventory caps so protective
+        // actions always succeed.
+        let is_risk_reducing = act.is_risk_reducing
+            || match &act.action {
+                HyperliquidActionKind::CancelOrder { .. } => true,
+                HyperliquidActionKind::PlaceOrder { reduce_only, .. } => *reduce_only,
+                HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => {
+                    delta_usd_e8.0 > 0
+                }
+                HyperliquidActionKind::UpdateLeverage { .. } => false,
+            };
+
+        // Gate 1b + Gate 2: Separate Hyperliquid L1 heartbeat check (never shares EVM/CEX feeds!)
+        match self
+            .venue_heartbeats
+            .get(&ExecutionVenue::HyperliquidL1)
+            .copied()
+        {
+            Some(last_hb) => {
+                let silent = now_mono_ns.saturating_sub(last_hb);
+                if silent > self.limits.heartbeat_timeout_ns {
+                    self.halt(format!(
+                        "Hyperliquid L1 feed silent for {silent}ns > {}ns",
+                        self.limits.heartbeat_timeout_ns
+                    ));
+                    return Err(DefiRiskViolation::VenueHeartbeatTimeout {
+                        venue: ExecutionVenue::HyperliquidL1,
+                        silent_ns: silent,
+                        limit_ns: self.limits.heartbeat_timeout_ns,
+                    });
+                }
+                if silent > self.limits.max_state_age_ns {
+                    return Err(DefiRiskViolation::StaleState {
+                        age_ns: silent,
+                        limit_ns: self.limits.max_state_age_ns,
+                    });
+                }
+            }
+            None if !is_risk_reducing => {
+                return Err(DefiRiskViolation::NoVenueHeartbeat {
+                    venue: ExecutionVenue::HyperliquidL1,
                 });
             }
-            if silent > self.limits.max_state_age_ns {
-                return Err(DefiRiskViolation::StaleState {
-                    age_ns: silent,
-                    limit_ns: self.limits.max_state_age_ns,
-                });
-            }
+            None => {}
         }
 
         // Gate 2: Monotonic deadline check
@@ -844,13 +1073,40 @@ impl DefiRiskGuard {
             });
         }
 
-        // Risk-reducing actions (Cancel, reduce_only PlaceOrder, positive UpdateIsolatedMargin)
-        // bypass profit floor checks so protective actions always succeed.
-        let is_risk_reducing = match &act.action {
-            HyperliquidActionKind::CancelOrder { .. } => true,
-            HyperliquidActionKind::PlaceOrder { reduce_only, .. } => *reduce_only,
-            HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => delta_usd_e8.0 > 0,
-            HyperliquidActionKind::UpdateLeverage { .. } => false,
+        // Gate 10: Slippage ceiling
+        if let Some(slip) = act.slippage_bps
+            && (slip < 0 || slip > self.limits.max_slippage_bps)
+        {
+            return Err(DefiRiskViolation::SlippageExceeded {
+                slippage_bps: Bps(slip),
+                max_slippage_bps: Bps(self.limits.max_slippage_bps),
+            });
+        }
+
+        // Derive effective order notional from explicit field or price*size for PlaceOrder.
+        let derived_notional_e8 = match &act.action {
+            HyperliquidActionKind::PlaceOrder {
+                price_e8, size_e8, ..
+            } if *price_e8 > 0 && *size_e8 > 0 => (*price_e8 as i128)
+                .checked_mul(*size_e8 as i128)
+                .map(|p| p / crate::amount::USD_E8_SCALE)
+                .ok_or(MathError::Overflow)?,
+            _ => 0,
+        };
+        let effective_notional = UsdE8(act.notional_usd_e8.0.max(derived_notional_e8));
+        let expands_inventory = !is_risk_reducing
+            && (act.is_inventory_expanding
+                || matches!(
+                    act.action,
+                    HyperliquidActionKind::PlaceOrder {
+                        reduce_only: false,
+                        ..
+                    }
+                ));
+        let inv_delta = if expands_inventory {
+            effective_notional.0.max(0)
+        } else {
+            0
         };
 
         if !is_risk_reducing {
@@ -864,8 +1120,8 @@ impl DefiRiskGuard {
                     min_usd_e8: UsdE8(self.limits.min_net_profit_usd_e8),
                 });
             }
-            if act.notional_usd_e8.0 > 0 && self.limits.min_net_profit_bps > 0 {
-                let bps = UsdE8::ratio_bps_floor(net, act.notional_usd_e8)?;
+            if effective_notional.0 > 0 && self.limits.min_net_profit_bps > 0 {
+                let bps = UsdE8::ratio_bps_floor(net, effective_notional)?;
                 if bps.0 < self.limits.min_net_profit_bps {
                     return Err(DefiRiskViolation::InsufficientNetProfitBps {
                         net_bps: bps,
@@ -874,16 +1130,16 @@ impl DefiRiskGuard {
                 }
             }
             // Gate 6: Notional & inventory caps
-            if act.notional_usd_e8.0 > self.limits.max_tx_notional_usd_e8 {
+            if effective_notional.0 > self.limits.max_tx_notional_usd_e8 {
                 return Err(DefiRiskViolation::TxNotionalExceeded {
-                    notional_usd_e8: act.notional_usd_e8,
+                    notional_usd_e8: effective_notional,
                     max_usd_e8: UsdE8(self.limits.max_tx_notional_usd_e8),
                 });
             }
-            if act.is_inventory_expanding {
+            if inv_delta > 0 {
                 let projected = self
                     .open_inventory_usd_e8
-                    .checked_add(act.notional_usd_e8.0.max(0))
+                    .checked_add(inv_delta)
                     .ok_or(MathError::Overflow)?;
                 if projected > self.limits.max_strategy_inventory_usd_e8 {
                     return Err(DefiRiskViolation::InventoryExceeded {
@@ -895,11 +1151,6 @@ impl DefiRiskGuard {
         }
 
         if reserve {
-            let inv_delta = if act.is_inventory_expanding && !is_risk_reducing {
-                act.notional_usd_e8.0.max(0)
-            } else {
-                0
-            };
             self.open_inventory_usd_e8 = self.open_inventory_usd_e8.saturating_add(inv_delta);
             self.recent_tx_mono_ns.push_back(now_mono_ns);
             Ok(Some(PendingReservation {
@@ -950,6 +1201,41 @@ impl DefiRiskGuard {
                 return Err(DefiRiskViolation::UnlimitedApprovalRejected { token: tx.to });
             }
         }
+
+        // Enforce `max_slippage_bps` collar when declared on the intent.
+        if let Some(slip) = tx.slippage_bps
+            && (slip < 0 || slip > self.limits.max_slippage_bps)
+        {
+            return Err(DefiRiskViolation::SlippageExceeded {
+                slippage_bps: Bps(slip),
+                max_slippage_bps: Bps(self.limits.max_slippage_bps),
+            });
+        }
+
+        // Enforce `min_out_guard` non-zero validity (always if present; required if configured).
+        match tx.min_out_guard {
+            Some((addr, amt)) => {
+                if addr == Address::ZERO {
+                    return Err(DefiRiskViolation::InvalidMinOutGuard {
+                        reason: "min_out_guard token address must be non-zero".into(),
+                    });
+                }
+                if amt.is_zero() {
+                    return Err(DefiRiskViolation::InvalidMinOutGuard {
+                        reason: format!(
+                            "min_out_guard minimum output for token {addr} must be > 0"
+                        ),
+                    });
+                }
+            }
+            None if self.limits.require_min_out_guard && !tx.is_risk_reducing => {
+                return Err(DefiRiskViolation::InvalidMinOutGuard {
+                    reason: "min_out_guard is required for non-risk-reducing EVM transactions"
+                        .into(),
+                });
+            }
+            None => {}
+        }
         Ok(())
     }
 
@@ -974,7 +1260,15 @@ impl DefiRiskGuard {
     /// Applies a terminal transaction outcome to pending nonces, gas burn, consecutive reverts,
     /// daily PnL, and open inventory. Latches `HALT` if Gate 8 limits are breached.
     pub fn record_tx_outcome(&mut self, outcome: &TxOutcome) {
-        if let Some(cnt) = self.pending_nonces.get_mut(&outcome.chain) {
+        // Rejected intents never acquired an on-chain nonce or burned gas.
+        if matches!(outcome.status, TxStatus::Rejected { .. }) {
+            return;
+        }
+        // Only EVM chain outcomes release EVM pending nonces; Hyperliquid/CEX outcomes
+        // never corrupt EVM chain nonce counters.
+        if let Some(chain) = outcome.venue.evm_chain()
+            && let Some(cnt) = self.pending_nonces.get_mut(&chain)
+        {
             *cnt = cnt.saturating_sub(1);
         }
         self.daily_gas_burn_usd_e8 = self
@@ -988,14 +1282,14 @@ impl DefiRiskGuard {
             .saturating_add(outcome.inventory_delta_usd_e8.0)
             .max(0);
 
-        match outcome.status {
+        match &outcome.status {
             TxStatus::Confirmed => {
                 self.consecutive_reverts = 0;
             }
             TxStatus::Reverted => {
                 self.consecutive_reverts = self.consecutive_reverts.saturating_add(1);
             }
-            TxStatus::Dropped => {}
+            TxStatus::Dropped | TxStatus::Rejected { .. } => {}
         }
 
         // Evaluate Gate 8 immediately so halt latches before the next submission attempt.
@@ -1064,7 +1358,7 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
         Arc::clone(&self.guard)
     }
 
-    pub fn record_head_observation(
+    pub fn record_provider_head_observation(
         &self,
         chain: ChainId,
         provider_id: u8,
@@ -1073,7 +1367,17 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
     ) {
         self.guard
             .lock()
-            .record_head_observation(chain, provider_id, block_number, wire_recv_mono_ns);
+            .record_provider_head_observation(chain, provider_id, block_number, wire_recv_mono_ns);
+    }
+
+    pub fn record_head_observation(
+        &self,
+        chain: ChainId,
+        provider_id: u8,
+        block_number: u64,
+        wire_recv_mono_ns: u64,
+    ) {
+        self.record_provider_head_observation(chain, provider_id, block_number, wire_recv_mono_ns);
     }
 
     pub fn record_provider_health(&self, chain: ChainId, provider_id: u8, healthy: bool) {
@@ -1082,8 +1386,16 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
             .record_provider_health(chain, provider_id, healthy);
     }
 
-    pub fn record_feed_heartbeat(&self, wire_recv_mono_ns: u64) {
-        self.guard.lock().record_feed_heartbeat(wire_recv_mono_ns);
+    pub fn record_venue_heartbeat(&self, venue: ExecutionVenue, wire_recv_mono_ns: u64) {
+        self.guard
+            .lock()
+            .record_venue_heartbeat(venue, wire_recv_mono_ns);
+    }
+
+    pub fn record_unrealized_pnl_e8(&self, strategy_id: impl Into<String>, pnl_e8: UsdE8) {
+        self.guard
+            .lock()
+            .record_unrealized_pnl_e8(strategy_id, pnl_e8);
     }
 
     pub async fn halt_and_cancel_pending(
@@ -1106,10 +1418,13 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
 
     async fn submit(&self, intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
         let now_mono_ns = self.clock.now_mono_ns();
+        let wall_s = (self.clock.mono_to_wall_ns(now_mono_ns).max(0) as u64) / 1_000_000_000;
+        let is_risk_reducing = intent.is_risk_reducing();
 
         // Scope mutex strictly before any `.await`.
         let (reservation, needs_sim, min_sim_profit_e8) = {
             let mut g = self.guard.lock();
+            g.advance_utc_timestamp_s(wall_s);
             let res = g.check_and_maybe_reserve(intent, now_mono_ns, true)?;
             let needs_sim = match intent {
                 DefiIntent::EvmTx(tx) => {
@@ -1138,7 +1453,10 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
                         },
                     ));
                 }
-                Ok(sim) if sim.simulated_net_profit_usd_e8.0 < min_sim_profit_e8 => {
+                Ok(sim)
+                    if !is_risk_reducing
+                        && sim.simulated_net_profit_usd_e8.0 < min_sim_profit_e8 =>
+                {
                     if let Some(res) = reservation {
                         self.guard.lock().rollback_reservation(res);
                     }
@@ -1234,12 +1552,9 @@ mod tests {
 
         async fn submit(&self, intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
             self.submitted_count.fetch_add(1, Ordering::SeqCst);
-            let chain = match intent {
-                DefiIntent::EvmTx(tx) => tx.chain,
-                _ => ChainId::Ethereum,
-            };
             Ok(TxSubmissionAck {
-                chain,
+                intent_id: intent.intent_id(),
+                venue: intent.venue(),
                 tx_hash: B256::repeat_byte(0xAA),
                 nonce: Some(1),
                 submitted_mono_ns: 1_000,
@@ -1260,7 +1575,9 @@ mod tests {
 
     fn sample_tx() -> DefiTxIntent {
         DefiTxIntent {
+            intent_id: 1,
             strategy_id: "test_strat".to_string(),
+            from: Some(Address::repeat_byte(0x01)),
             chain: ChainId::HyperEvm,
             target_block: 100,
             max_valid_block: 102,
@@ -1275,6 +1592,7 @@ mod tests {
             estimated_flash_fee_usd_e8: UsdE8::from_cents(10),
             notional_usd_e8: UsdE8::from_dollars(500),
             min_out_guard: None,
+            slippage_bps: None,
             broadcast_mode: BroadcastMode::PublicFanout,
             involved_tokens: vec![
                 TokenMeta::new(ChainId::HyperEvm, Address::repeat_byte(0x22), 6, false, false)
@@ -1282,6 +1600,7 @@ mod tests {
             ],
             approval_amount: None,
             is_inventory_expanding: false,
+            is_risk_reducing: false,
             waive_eth_call_sim: false,
         }
     }
@@ -1461,11 +1780,16 @@ mod tests {
 
     #[test]
     fn gate8_reverts_gas_burn_and_daily_loss_latch_halt() {
+        assert_eq!(
+            DefiRiskLimits::default().max_daily_loss_e8,
+            UsdE8::from_usd_cents(3_500).0
+        );
         let mut g = setup_guard(DefiRiskLimits::default(), 1_000_000_000);
-        for _ in 0..3 {
+        for i in 0..3 {
             g.record_tx_outcome(&TxOutcome {
+                intent_id: i,
                 strategy_id: "test".into(),
-                chain: ChainId::HyperEvm,
+                venue: ExecutionVenue::Evm(ChainId::HyperEvm),
                 tx_hash: B256::ZERO,
                 status: TxStatus::Reverted,
                 block_number: Some(100),
@@ -1485,8 +1809,9 @@ mod tests {
         // Test daily gas burn trip independently
         let mut g2 = setup_guard(DefiRiskLimits::default(), 1_000_000_000);
         g2.record_tx_outcome(&TxOutcome {
+            intent_id: 1,
             strategy_id: "test".into(),
-            chain: ChainId::HyperEvm,
+            venue: ExecutionVenue::Evm(ChainId::HyperEvm),
             tx_hash: B256::ZERO,
             status: TxStatus::Confirmed,
             block_number: Some(100),
@@ -1498,17 +1823,18 @@ mod tests {
         });
         assert!(g2.is_halted());
 
-        // Test daily loss trip independently
+        // Test daily loss trip independently at AGENTS.md $35.00 default cap
         let mut g3 = setup_guard(DefiRiskLimits::default(), 1_000_000_000);
         g3.record_tx_outcome(&TxOutcome {
+            intent_id: 1,
             strategy_id: "test".into(),
-            chain: ChainId::HyperEvm,
+            venue: ExecutionVenue::Evm(ChainId::HyperEvm),
             tx_hash: B256::ZERO,
             status: TxStatus::Confirmed,
             block_number: Some(100),
             gas_used: 100_000,
             realized_gas_cost_usd_e8: UsdE8::from_dollars(1),
-            realized_pnl_usd_e8: UsdE8::from_dollars(-100), // == max_daily_loss
+            realized_pnl_usd_e8: UsdE8::from_usd_cents(-3_500), // == -$35.00 default cap
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
         });
@@ -1543,10 +1869,30 @@ mod tests {
             })
         ));
 
+        // Non-EVM outcomes (HyperliquidL1 / CEX) and Rejected outcomes MUST NOT free EVM nonces!
+        guard.lock().record_tx_outcome(&TxOutcome {
+            intent_id: 99,
+            strategy_id: "hl".into(),
+            venue: ExecutionVenue::HyperliquidL1,
+            tx_hash: B256::ZERO,
+            status: TxStatus::Confirmed,
+            block_number: None,
+            gas_used: 0,
+            realized_gas_cost_usd_e8: UsdE8::ZERO,
+            realized_pnl_usd_e8: UsdE8::ZERO,
+            inventory_delta_usd_e8: UsdE8::ZERO,
+            reason: None,
+        });
+        guard
+            .lock()
+            .record_tx_outcome(&TxOutcome::rejected(&DefiIntent::EvmTx(sample_tx()), "test"));
+        assert_eq!(guard.lock().pending_nonces(ChainId::HyperEvm), 1);
+
         // Confirm first tx -> frees nonce slot
         guard.lock().record_tx_outcome(&TxOutcome {
+            intent_id: 1,
             strategy_id: "test".into(),
-            chain: ChainId::HyperEvm,
+            venue: ExecutionVenue::Evm(ChainId::HyperEvm),
             tx_hash: B256::repeat_byte(0xAA),
             status: TxStatus::Confirmed,
             block_number: Some(101),
@@ -1559,8 +1905,9 @@ mod tests {
         // Second tx now succeeds (total 2 in rate window)
         guarded.submit(&DefiIntent::EvmTx(sample_tx())).await.unwrap();
         guard.lock().record_tx_outcome(&TxOutcome {
+            intent_id: 2,
             strategy_id: "test".into(),
-            chain: ChainId::HyperEvm,
+            venue: ExecutionVenue::Evm(ChainId::HyperEvm),
             tx_hash: B256::repeat_byte(0xAA),
             status: TxStatus::Confirmed,
             block_number: Some(102),
@@ -1611,5 +1958,200 @@ mod tests {
             g.check_intent(&DefiIntent::EvmTx(approve_tx), 1_000_000_100),
             Err(DefiRiskViolation::UnlimitedApprovalRejected { .. })
         ));
+    }
+
+    #[test]
+    fn h10_unrealized_mtm_loss_and_utc_day_rollover_enforce_35_dollar_cap() {
+        let mut g = setup_guard(DefiRiskLimits::default(), 1_000_000_000);
+        // Day 1: -$20 realized loss (< $35 cap)
+        g.advance_utc_timestamp_s(1_700_000_000);
+        g.record_tx_outcome(&TxOutcome {
+            intent_id: 1,
+            strategy_id: "hip3".into(),
+            venue: ExecutionVenue::HyperliquidL1,
+            tx_hash: B256::ZERO,
+            status: TxStatus::Confirmed,
+            block_number: None,
+            gas_used: 0,
+            realized_gas_cost_usd_e8: UsdE8::from_dollars(5),
+            realized_pnl_usd_e8: UsdE8::from_dollars(-20),
+            inventory_delta_usd_e8: UsdE8::ZERO,
+            reason: None,
+        });
+        assert!(!g.is_halted());
+
+        // Unrealized paper gain (+$10) does NOT mask -$20 realized loss
+        g.record_unrealized_pnl_e8("hip3", UsdE8::from_dollars(10));
+        assert_eq!(g.effective_daily_loss_e8(), UsdE8::from_dollars(20));
+        assert!(!g.is_halted());
+
+        // Unrealized MTM loss (-$15) pushes combined loss to $20 + $15 = $35 => HALT!
+        g.record_unrealized_pnl_e8("hip3", UsdE8::from_dollars(-15));
+        assert_eq!(g.effective_daily_loss_e8(), UsdE8::from_dollars(35));
+        assert!(g.is_halted());
+
+        // UTC day rollover resets daily realized & gas counters, NEVER clears latched HALT
+        g.advance_utc_timestamp_s(1_700_000_000 + 86_400);
+        assert_eq!(g.daily_realized_pnl_e8(), UsdE8::ZERO);
+        assert_eq!(g.daily_gas_burn_usd_e8(), UsdE8::ZERO);
+        assert!(g.is_halted());
+    }
+
+    #[tokio::test]
+    async fn c6_risk_reducing_evm_tx_bypasses_profit_floor_and_notional_cap_but_still_blocks_revert()
+    {
+        let clock = MonotonicClock::new();
+        let now_ns = clock.now_mono_ns();
+        let guard = Arc::new(Mutex::new(setup_guard(DefiRiskLimits::default(), now_ns)));
+        let mock = MockExecutor::new_passing();
+        // Negative simulated net profit (unlock/unstake pays gas with 0 new arb spread)
+        mock.sim_outcome.lock().simulated_net_profit_usd_e8 = UsdE8::from_cents(-50);
+        let guarded = GuardedDefiExecutor::new(mock, Arc::clone(&guard), clock);
+
+        let mut unlock_tx = sample_tx();
+        unlock_tx.is_risk_reducing = true;
+        unlock_tx.expected_gross_profit_usd_e8 = UsdE8::ZERO;
+        unlock_tx.estimated_gas_cost_usd_e8 = UsdE8::from_cents(50);
+        unlock_tx.notional_usd_e8 = UsdE8::from_dollars(5_000); // > $1k normal notional cap
+
+        // Must succeed so capital is never stranded!
+        let ack = guarded
+            .submit(&DefiIntent::EvmTx(unlock_tx.clone()))
+            .await
+            .unwrap();
+        assert_eq!(ack.intent_id, 1);
+
+        // Even for risk-reducing tx, a reverting simulation MUST still be blocked.
+        let clock2 = MonotonicClock::new();
+        let guard2 = Arc::new(Mutex::new(setup_guard(
+            DefiRiskLimits::default(),
+            clock2.now_mono_ns(),
+        )));
+        let mock2 = MockExecutor::new_passing();
+        mock2.sim_outcome.lock().success = false;
+        let guarded2 = GuardedDefiExecutor::new(mock2, Arc::clone(&guard2), clock2);
+        let err = guarded2
+            .submit(&DefiIntent::EvmTx(unlock_tx))
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            DefiExecError::RiskRejected(DefiRiskViolation::SimulationFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn h10_enforces_no_head_value_wei_slippage_min_out_and_separate_venue_heartbeats() {
+        // 1. Reject non-risk-reducing EVM tx before any head has been observed (even if provider connected)
+        let mut g = DefiRiskGuard::new(DefiRiskLimits {
+            require_min_out_guard: true,
+            max_tx_value_wei: 1_000_000_000_000_000_000, // 1 ETH
+            ..DefiRiskLimits::default()
+        });
+        g.record_provider_health(ChainId::HyperEvm, 0, true);
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(sample_tx()), 1_000_000_000),
+            Err(DefiRiskViolation::NoHeadObserved {
+                chain: ChainId::HyperEvm
+            })
+        ));
+
+        // 2. Now observe head & native ETH price ($3,000)
+        g.record_provider_head_observation(ChainId::HyperEvm, 0, 100, 1_000_000_000);
+        g.record_native_price_usd_e8(ChainId::HyperEvm, 3_000 * 100_000_000);
+
+        // Missing min_out_guard rejected when require_min_out_guard=true
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(sample_tx()), 1_000_000_100),
+            Err(DefiRiskViolation::InvalidMinOutGuard { .. })
+        ));
+
+        // Zero min_out_guard rejected
+        let mut zero_min_out = sample_tx();
+        zero_min_out.min_out_guard = Some((Address::repeat_byte(0x22), RawAmount::ZERO));
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(zero_min_out), 1_000_000_100),
+            Err(DefiRiskViolation::InvalidMinOutGuard { .. })
+        ));
+
+        // Excessive slippage rejected (> 30 bps)
+        let mut high_slip = sample_tx();
+        high_slip.min_out_guard = Some((Address::repeat_byte(0x22), RawAmount::from_u128(100)));
+        high_slip.slippage_bps = Some(45);
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(high_slip), 1_000_000_100),
+            Err(DefiRiskViolation::SlippageExceeded { .. })
+        ));
+
+        // Excessive value_wei (> 1 ETH) rejected
+        let mut high_wei = sample_tx();
+        high_wei.min_out_guard = Some((Address::repeat_byte(0x22), RawAmount::from_u128(100)));
+        high_wei.value_wei = Wei(2_000_000_000_000_000_000);
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(high_wei), 1_000_000_100),
+            Err(DefiRiskViolation::TxValueWeiExceeded { .. })
+        ));
+
+        // 0.5 ETH = $1,500 > $1,000 max_tx_notional_usd_e8 even though <= 1 ETH wei cap!
+        let mut high_val_usd = sample_tx();
+        high_val_usd.min_out_guard = Some((Address::repeat_byte(0x22), RawAmount::from_u128(100)));
+        high_val_usd.value_wei = Wei(500_000_000_000_000_000);
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(high_val_usd), 1_000_000_100),
+            Err(DefiRiskViolation::TxValueUsdExceeded { .. })
+        ));
+
+        // 3. Separate Hyperliquid L1 heartbeat: EVM head does NOT satisfy Hyperliquid heartbeat!
+        let hl_act = DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 7,
+            strategy_id: "hip3".into(),
+            action: HyperliquidActionKind::PlaceOrder {
+                dex: "xyz".into(),
+                coin: "NVDA".into(),
+                is_buy: true,
+                price_e8: 100 * 100_000_000,
+                size_e8: 5 * 100_000_000, // $500 notional
+                post_only: false,
+                reduce_only: false,
+            },
+            expected_gross_profit_usd_e8: UsdE8::from_dollars(5),
+            estimated_fee_usd_e8: UsdE8::from_cents(20),
+            notional_usd_e8: UsdE8::from_dollars(500),
+            slippage_bps: Some(10),
+            max_valid_mono_ns: 0,
+            is_inventory_expanding: true,
+            is_risk_reducing: false,
+        });
+        assert!(matches!(
+            g.check_intent(&hl_act, 1_000_000_100),
+            Err(DefiRiskViolation::NoVenueHeartbeat {
+                venue: ExecutionVenue::HyperliquidL1
+            })
+        ));
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, 1_000_000_050);
+        g.check_and_reserve(&hl_act, 1_000_000_100).unwrap();
+        assert_eq!(g.open_inventory_usd_e8(), UsdE8::from_dollars(500));
+
+        // 4. CEX order reserves real inventory (not 0!) and enforces separate CEX heartbeat
+        let cex_ord = DefiIntent::CexOrder(mm_core::OrderIntent {
+            client_order_id: mm_core::ClientOrderId(8),
+            venue: mm_core::VenueId::Hyperliquid,
+            symbol: mm_core::SymbolId(1),
+            side: mm_core::Side::Bid,
+            price: mm_core::Price::from_raw(2_000 * 100_000_000),
+            qty: mm_core::Qty::from_raw(25_000_000), // 0.25 ETH = $500
+            tif: mm_core::TimeInForce::Ioc,
+            reduce_only: false,
+            created_mono_ns: 1_000_000_100,
+        });
+        assert!(matches!(
+            g.check_intent(&cex_ord, 1_000_000_100),
+            Err(DefiRiskViolation::NoVenueHeartbeat {
+                venue: ExecutionVenue::Cex
+            })
+        ));
+        g.record_venue_heartbeat(ExecutionVenue::Cex, 1_000_000_050);
+        g.check_and_reserve(&cex_ord, 1_000_000_100).unwrap();
+        assert_eq!(g.open_inventory_usd_e8(), UsdE8::from_dollars(1_000));
     }
 }
