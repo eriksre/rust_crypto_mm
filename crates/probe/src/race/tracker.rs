@@ -5,6 +5,10 @@
 //! are held until every contender has delivered it, it ages past the settle window, or the
 //! pending set is full. Only then is it attributed, so the result is correct even when one
 //! contender's arrival is processed before an earlier-stamped arrival from another.
+//!
+//! Attributed keys are remembered (bounded FIFO) so an arrival after attribution counts as
+//! late instead of opening a new, falsely uncontested key. When several contenders share the
+//! earliest stamp the key is a tie: nobody wins it and nobody gets a fabricated lead.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -76,7 +80,9 @@ struct ContenderAcc {
     keys_seen: u64,
     wins: u64,
     losses: u64,
+    ties: u64,
     solo: u64,
+    late: u64,
     lead_ns: Histogram<u64>,
     lag_ns: Histogram<u64>,
 }
@@ -87,7 +93,9 @@ impl ContenderAcc {
             keys_seen: 0,
             wins: 0,
             losses: 0,
+            ties: 0,
             solo: 0,
+            late: 0,
             lead_ns: Histogram::new_with_bounds(1, MAX_TRACKED_NS, 3).expect("valid bounds"),
             lag_ns: Histogram::new_with_bounds(1, MAX_TRACKED_NS, 3).expect("valid bounds"),
         }
@@ -129,9 +137,14 @@ pub struct ContenderResult {
     pub wins: u64,
     /// Contested keys someone else delivered first.
     pub losses: u64,
+    /// Contested keys where this contender shared the earliest stamp with another.
+    pub ties: u64,
     /// Keys only this contender delivered (others down or filtered).
     pub solo: u64,
-    /// `wins / (wins + losses)`.
+    /// Arrivals after the key had already been attributed (beyond the settle window or after
+    /// eviction); not counted as keys seen.
+    pub late: u64,
+    /// `wins / (wins + losses + ties)`.
     pub win_rate: Option<f64>,
     /// When winning: margin over the runner-up.
     pub lead: Option<UsQuantiles>,
@@ -143,10 +156,14 @@ pub struct ContenderResult {
 pub struct TrackerSummary {
     pub contested_keys: u64,
     pub uncontested_keys: u64,
+    /// Contested keys whose earliest stamp was shared by several contenders.
+    pub tied_keys: u64,
     /// Keys attributed early because the pending set was full.
     pub evicted_incomplete: u64,
     /// Same contender delivering the same key twice (resend or overlapping subscriptions).
     pub same_contender_repeats: u64,
+    /// Arrivals for keys already attributed.
+    pub late_arrivals: u64,
     pub contenders: Vec<ContenderResult>,
 }
 
@@ -156,13 +173,20 @@ pub struct RaceTracker {
     capacity: usize,
     settle_ns: u64,
     pending: HashMap<RaceKey, Pending>,
+    /// Pending keys in arrival order; stale slots (completed keys) are compacted away once
+    /// they outnumber `capacity`.
     order: VecDeque<(RaceKey, u64)>,
     next_generation: u64,
+    /// Arrival masks of the last `capacity` attributed keys, oldest first in `attributed_order`.
+    attributed: HashMap<RaceKey, u64>,
+    attributed_order: VecDeque<RaceKey>,
     acc: Vec<ContenderAcc>,
     contested_keys: u64,
     uncontested_keys: u64,
+    tied_keys: u64,
     evicted_incomplete: u64,
     same_contender_repeats: u64,
+    late_arrivals: u64,
 }
 
 impl RaceTracker {
@@ -181,11 +205,15 @@ impl RaceTracker {
             pending: HashMap::with_capacity(capacity.min(1 << 16)),
             order: VecDeque::with_capacity(capacity.min(1 << 16)),
             next_generation: 0,
+            attributed: HashMap::with_capacity(capacity.min(1 << 16)),
+            attributed_order: VecDeque::with_capacity(capacity.min(1 << 16)),
             acc: (0..contenders).map(|_| ContenderAcc::new()).collect(),
             contested_keys: 0,
             uncontested_keys: 0,
+            tied_keys: 0,
             evicted_incomplete: 0,
             same_contender_repeats: 0,
+            late_arrivals: 0,
         }
     }
 
@@ -193,35 +221,41 @@ impl RaceTracker {
     pub fn record(&mut self, key: RaceKey, contender: usize, mono_ns: u64) {
         assert!(contender < self.n, "contender index out of range");
         let bit = 1u64 << contender;
-        let complete = if let Some(p) = self.pending.get_mut(&key) {
+        if let Some(p) = self.pending.get_mut(&key) {
             if p.mask & bit != 0 {
                 self.same_contender_repeats += 1;
-                return;
+            } else {
+                p.mask |= bit;
+                p.arrivals.push((contender as u8, mono_ns));
+                p.first_mono_ns = p.first_mono_ns.min(mono_ns);
+                if p.arrivals.len() == self.n {
+                    let p = self.pending.remove(&key).expect("present");
+                    self.attribute(key, p);
+                }
             }
-            p.mask |= bit;
-            p.arrivals.push((contender as u8, mono_ns));
-            p.first_mono_ns = p.first_mono_ns.min(mono_ns);
-            p.arrivals.len() == self.n
+        } else if let Some(mask) = self.attributed.get_mut(&key) {
+            if *mask & bit != 0 {
+                self.same_contender_repeats += 1;
+            } else {
+                *mask |= bit;
+                self.late_arrivals += 1;
+                self.acc[contender].late += 1;
+            }
         } else {
             let generation = self.next_generation;
             self.next_generation += 1;
-            let mut arrivals = Vec::with_capacity(self.n);
-            arrivals.push((contender as u8, mono_ns));
-            self.pending.insert(
-                key,
-                Pending {
-                    generation,
-                    first_mono_ns: mono_ns,
-                    mask: bit,
-                    arrivals,
-                },
-            );
-            self.order.push_back((key, generation));
-            self.n == 1
-        };
-        if complete {
-            let p = self.pending.remove(&key).expect("present");
-            self.attribute(p);
+            let p = Pending {
+                generation,
+                first_mono_ns: mono_ns,
+                mask: bit,
+                arrivals: vec![(contender as u8, mono_ns)],
+            };
+            if self.n == 1 {
+                self.attribute(key, p);
+            } else {
+                self.pending.insert(key, p);
+                self.order.push_back((key, generation));
+            }
         }
         self.expire(mono_ns);
     }
@@ -229,15 +263,12 @@ impl RaceTracker {
     /// Attributes keys older than the settle window and enforces capacity.
     fn expire(&mut self, now_mono_ns: u64) {
         while let Some(&(key, generation)) = self.order.front() {
-            let Some(p) = self.pending.get(&key) else {
-                self.order.pop_front();
-                continue;
-            };
-            if p.generation != generation {
-                // Key was completed and re-inserted later; this queue slot is stale.
+            if !self.is_live(&key, generation) {
+                // Completed (or completed and re-opened) key; this queue slot is stale.
                 self.order.pop_front();
                 continue;
             }
+            let p = &self.pending[&key];
             let over_capacity = self.pending.len() > self.capacity;
             let aged = now_mono_ns.saturating_sub(p.first_mono_ns) > self.settle_ns;
             if !over_capacity && !aged {
@@ -248,11 +279,25 @@ impl RaceTracker {
             if over_capacity && !aged {
                 self.evicted_incomplete += 1;
             }
-            self.attribute(p);
+            self.attribute(key, p);
+        }
+        // A stuck front key (one contender dropped it) keeps completed keys queued behind it
+        // until it ages out; drop their stale slots so `order` stays bounded by `capacity`.
+        if self.order.len() > self.capacity.saturating_mul(2) {
+            let pending = &self.pending;
+            self.order
+                .retain(|(k, g)| pending.get(k).is_some_and(|p| p.generation == *g));
         }
     }
 
-    fn attribute(&mut self, mut p: Pending) {
+    fn is_live(&self, key: &RaceKey, generation: u64) -> bool {
+        self.pending
+            .get(key)
+            .is_some_and(|p| p.generation == generation)
+    }
+
+    fn attribute(&mut self, key: RaceKey, mut p: Pending) {
+        self.remember(key, p.mask);
         for &(c, _) in &p.arrivals {
             self.acc[c as usize].keys_seen += 1;
         }
@@ -263,30 +308,43 @@ impl RaceTracker {
         }
         self.contested_keys += 1;
         p.arrivals.sort_by_key(|&(c, t)| (t, c));
-        let (winner, t0) = p.arrivals[0];
-        let runner_up = p.arrivals[1].1;
-        let w = &mut self.acc[winner as usize];
-        w.wins += 1;
-        w.lead_ns
-            .saturating_record(runner_up.saturating_sub(t0).clamp(1, MAX_TRACKED_NS));
-        for &(c, t) in &p.arrivals[1..] {
+        let t0 = p.arrivals[0].1;
+        let first = p.arrivals.iter().take_while(|&&(_, t)| t == t0).count();
+        if first == 1 {
+            let (winner, runner_up) = (p.arrivals[0].0, p.arrivals[1].1);
+            let w = &mut self.acc[winner as usize];
+            w.wins += 1;
+            w.lead_ns.saturating_record(runner_up - t0);
+        } else {
+            self.tied_keys += 1;
+            for &(c, _) in &p.arrivals[..first] {
+                self.acc[c as usize].ties += 1;
+            }
+        }
+        for &(c, t) in &p.arrivals[first..] {
             let a = &mut self.acc[c as usize];
             a.losses += 1;
-            a.lag_ns
-                .saturating_record(t.saturating_sub(t0).clamp(1, MAX_TRACKED_NS));
+            a.lag_ns.saturating_record(t - t0);
         }
+    }
+
+    /// Keeps the last `capacity` attributed keys so late arrivals can be recognised.
+    fn remember(&mut self, key: RaceKey, mask: u64) {
+        if self.attributed_order.len() >= self.capacity
+            && let Some(oldest) = self.attributed_order.pop_front()
+        {
+            self.attributed.remove(&oldest);
+        }
+        self.attributed.insert(key, mask);
+        self.attributed_order.push_back(key);
     }
 
     /// Attributes everything still pending and returns the summary.
     pub fn finish(mut self) -> TrackerSummary {
         while let Some((key, generation)) = self.order.pop_front() {
-            if self
-                .pending
-                .get(&key)
-                .is_some_and(|p| p.generation == generation)
-            {
+            if self.is_live(&key, generation) {
                 let p = self.pending.remove(&key).expect("present");
-                self.attribute(p);
+                self.attribute(key, p);
             }
         }
         let contenders = self
@@ -294,13 +352,15 @@ impl RaceTracker {
             .iter()
             .enumerate()
             .map(|(i, a)| {
-                let contested = a.wins + a.losses;
+                let contested = a.wins + a.losses + a.ties;
                 ContenderResult {
                     contender: i,
                     keys_seen: a.keys_seen,
                     wins: a.wins,
                     losses: a.losses,
+                    ties: a.ties,
                     solo: a.solo,
+                    late: a.late,
                     win_rate: (contested > 0).then(|| a.wins as f64 / contested as f64),
                     lead: UsQuantiles::from_hist(&a.lead_ns),
                     lag: UsQuantiles::from_hist(&a.lag_ns),
@@ -310,8 +370,10 @@ impl RaceTracker {
         TrackerSummary {
             contested_keys: self.contested_keys,
             uncontested_keys: self.uncontested_keys,
+            tied_keys: self.tied_keys,
             evicted_incomplete: self.evicted_incomplete,
             same_contender_repeats: self.same_contender_repeats,
+            late_arrivals: self.late_arrivals,
             contenders,
         }
     }
@@ -423,5 +485,57 @@ mod tests {
         assert_eq!(s.contested_keys, 1);
         assert_eq!(s.uncontested_keys, 2);
         assert_eq!(s.evicted_incomplete, 0);
+    }
+
+    #[test]
+    fn equal_stamps_are_ties_not_wins_for_the_lowest_index() {
+        let mut t = RaceTracker::new(3, 1024, SETTLE);
+        for i in 0..200u64 {
+            let base = i * 1_000_000;
+            t.record(key(i), 0, base);
+            t.record(key(i), 1, base);
+            t.record(key(i), 2, base + 500);
+        }
+        let s = t.finish();
+        assert_eq!((s.contested_keys, s.tied_keys), (200, 200));
+        let (c0, c1, c2) = (&s.contenders[0], &s.contenders[1], &s.contenders[2]);
+        assert_eq!((c0.wins, c0.ties, c0.losses), (0, 200, 0));
+        assert_eq!((c1.wins, c1.ties, c1.losses), (0, 200, 0));
+        assert_eq!((c2.wins, c2.ties, c2.losses), (0, 0, 200));
+        assert_eq!(c0.win_rate, Some(0.0));
+        assert!(c0.lead.is_none(), "no fabricated lead on a tie");
+        assert!(within(c2.lag.unwrap().p50_us, 0.5, 0.01));
+    }
+
+    #[test]
+    fn arrival_after_attribution_is_late_not_a_new_solo_key() {
+        let mut t = RaceTracker::new(2, 1024, 1_000);
+        t.record(key(1), 0, 0);
+        t.record(key(2), 0, 5_000); // ages key 1 out as solo for contender 0
+        t.record(key(1), 1, 5_001); // contender 1 delivers key 1 after attribution
+        t.record(key(1), 1, 5_002); // and resends it
+        let s = t.finish();
+        assert_eq!(s.uncontested_keys, 2, "keys 1 and 2, each once");
+        assert_eq!(s.late_arrivals, 1);
+        assert_eq!(s.same_contender_repeats, 1);
+        assert_eq!((s.contenders[1].late, s.contenders[1].solo), (1, 0));
+        assert_eq!(s.contenders[1].keys_seen, 0);
+    }
+
+    #[test]
+    fn stuck_key_does_not_grow_the_order_queue_without_bound() {
+        // Contender 1 drops key 0, which then blocks the queue front for the whole settle
+        // window while 100k completed keys pass behind it.
+        let capacity = 64;
+        let mut t = RaceTracker::new(2, capacity, u64::MAX);
+        t.record(key(0), 0, 1);
+        for i in 1..=100_000u64 {
+            t.record(key(i), 0, i * 10);
+            t.record(key(i), 1, i * 10 + 1);
+            assert!(t.order.len() <= 2 * capacity + 1, "order {}", t.order.len());
+        }
+        assert!(t.attributed.len() <= capacity);
+        let s = t.finish();
+        assert_eq!((s.contested_keys, s.uncontested_keys), (100_000, 1));
     }
 }

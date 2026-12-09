@@ -38,7 +38,6 @@ pub enum RateLimitField {
     Used,
     Reset,
     RetryAfter,
-    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -173,10 +172,9 @@ pub fn classify_rate_limit(name: &str, value: &str) -> Option<RateLimitHeader> {
         RateLimitField::Reset
     } else if name.contains("used") || name.contains("count") {
         RateLimitField::Used
-    } else if name.contains("limit") {
-        RateLimitField::Limit
     } else {
-        RateLimitField::Other
+        // Every remaining `is_rl` name contains "limit" (`ratelimit`, `rate-limit`, `bapi-limit`).
+        RateLimitField::Limit
     };
     Some(RateLimitHeader {
         name: name.to_string(),

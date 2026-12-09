@@ -66,10 +66,19 @@ impl Target {
         } else {
             format!("https://{trimmed}")
         };
-        let url = Url::parse(&with_scheme).map_err(|e| TargetError::Invalid {
+        let mut url = Url::parse(&with_scheme).map_err(|e| TargetError::Invalid {
             raw: raw.to_string(),
             reason: e.to_string(),
         })?;
+        if !url.username().is_empty() || url.password().is_some() {
+            // Never echo the credentials back into errors, logs, or reports.
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            return Err(TargetError::Invalid {
+                raw: url.to_string(),
+                reason: "credentials in URLs are not supported".to_string(),
+            });
+        }
         let scheme = match url.scheme() {
             "http" => Scheme::Http,
             "https" => Scheme::Https,
@@ -127,6 +136,35 @@ impl Target {
     }
 }
 
+/// Masks URL credentials and query values in one command-line argument (`URL`, `--flag=URL`,
+/// `venue=URL`) so a stored command line cannot leak a key passed inside a URL. Arguments
+/// without `://` are returned unchanged.
+pub fn redact_url_arg(arg: &str) -> String {
+    let Some(sep) = arg.find("://") else {
+        return arg.to_string();
+    };
+    let start = arg[..sep]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .map_or(0, |i| i + 1);
+    let (prefix, raw) = arg.split_at(start);
+    let Ok(mut url) = Url::parse(raw) else {
+        return format!("{prefix}<unparseable URL redacted>");
+    };
+    if !url.username().is_empty() || url.password().is_some() {
+        let _ = url.set_username("***");
+        let _ = url.set_password(None);
+    }
+    let keys: Vec<String> = url.query_pairs().map(|(k, _)| k.into_owned()).collect();
+    if !keys.is_empty() {
+        let mut q = url.query_pairs_mut();
+        q.clear();
+        for k in &keys {
+            q.append_pair(k, "***");
+        }
+    }
+    format!("{prefix}{url}")
+}
+
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.url)
@@ -154,6 +192,35 @@ mod tests {
         assert_eq!(t.port, 9443);
         assert_eq!(t.path_and_query, "/stream?streams=btcusdt@bookTicker");
         assert_eq!(t.host_header(), "stream.binance.com:9443");
+    }
+
+    #[test]
+    fn rejects_embedded_credentials_without_echoing_them() {
+        let err = Target::parse("https://user:hunter2@api.example.com/x").unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("credentials"), "{msg}");
+        assert!(!msg.contains("hunter2") && !msg.contains("user"), "{msg}");
+    }
+
+    #[test]
+    fn stored_command_lines_mask_url_credentials_and_query_values() {
+        let r = redact_url_arg("wss://user:hunter2@h.example/ws?listenKey=abc123&x=1");
+        assert!(!r.contains("hunter2") && !r.contains("abc123"), "{r}");
+        assert!(
+            r.contains("h.example/ws") && r.contains("listenKey=***"),
+            "{r}"
+        );
+        let r = redact_url_arg("--base-url=gate-futures=https://u:p@api.example/");
+        assert!(
+            r.starts_with("--base-url=gate-futures=https://***@api.example"),
+            "{r}"
+        );
+        assert!(!r.contains("u:p"), "{r}");
+        assert_eq!(redact_url_arg("--venue"), "--venue");
+        assert_eq!(
+            redact_url_arg("wss://[::1:/x"),
+            "<unparseable URL redacted>"
+        );
     }
 
     #[test]

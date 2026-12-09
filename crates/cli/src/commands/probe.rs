@@ -1,7 +1,10 @@
 //! `mm probe`: endpoint discovery, WS racing, long-tail market scanning, exec-surface modeling.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,16 +20,29 @@ use mm_probe::endpoints::{
 use mm_probe::exec::{ExecModelConfig, VenueExecReport, parse_paths_file, run_exec_model};
 use mm_probe::fingerprint::Edge;
 use mm_probe::markets::{
-    MarketScanConfig, MarketsReport, ScoreParams, default_base_url, scan_markets,
+    MarketScanConfig, MarketsReport, ScoreParams, default_base_url, parse_base_url, scan_markets,
 };
 use mm_probe::race::{ContenderOptions, RaceConfig, RaceReport, build_contenders, run_race};
 use mm_probe::resolve::AddrFamily;
 use mm_probe::search::{DEFAULT_WORDS, SearchConfig, SearchReport, dns_search, parse_wordlist};
 use mm_probe::stats::NsSummary;
-use mm_probe::target::Target;
+use mm_probe::target::{Target, redact_url_arg};
 use serde::Serialize;
 
 use crate::common::{build_symbol_registry, resolve_venues, shutdown_signal};
+
+/// Clap parser for counts, limits, and durations where `0` has no meaning.
+fn positive<T>(s: &str) -> Result<T, String>
+where
+    T: FromStr + PartialOrd + From<u8>,
+    T::Err: Display,
+{
+    let v: T = s.parse().map_err(|e: T::Err| e.to_string())?;
+    if v < T::from(1u8) {
+        return Err("must be at least 1".to_string());
+    }
+    Ok(v)
+}
 
 #[derive(Args, Debug)]
 pub struct ProbeArgs {
@@ -83,22 +99,22 @@ pub struct EndpointsArgs {
     #[arg(long)]
     pub wordlist: Option<PathBuf>,
     /// Samples per stage per IP.
-    #[arg(long, default_value_t = 5)]
+    #[arg(long, default_value_t = 5, value_parser = positive::<u32>)]
     pub samples: u32,
     /// DNS lookups per host (union of all answers).
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, default_value_t = 3, value_parser = positive::<u32>)]
     pub dns_rounds: u32,
     /// Address family: v4, v6, any.
     #[arg(long, default_value = "v4")]
     pub family: AddrFamily,
     /// Maximum IP probes in flight.
-    #[arg(long, default_value_t = 16)]
+    #[arg(long, default_value_t = 16, value_parser = positive::<usize>)]
     pub concurrency: usize,
     /// Per-stage timeout in milliseconds.
-    #[arg(long, default_value_t = 3000)]
+    #[arg(long, default_value_t = 3000, value_parser = positive::<u64>)]
     pub timeout_ms: u64,
     /// Maximum IPs probed per host.
-    #[arg(long, default_value_t = 16)]
+    #[arg(long, default_value_t = 16, value_parser = positive::<usize>)]
     pub max_ips: usize,
     /// Skip WebSocket upgrade timing.
     #[arg(long)]
@@ -127,8 +143,9 @@ pub struct WsRaceArgs {
     /// Alternate `host[:port]`s serving the same path (e.g. fstream-mm.binance.com).
     #[arg(long, value_delimiter = ',')]
     pub alt_hosts: Vec<String>,
-    /// Fully custom WS URLs (subscriptions still come from the venue adapter).
-    #[arg(long, value_delimiter = ',')]
+    /// Fully custom WS URL (subscriptions still come from the venue adapter); repeatable.
+    /// Not comma-split: query strings may contain commas.
+    #[arg(long)]
     pub urls: Vec<String>,
     /// Do not include the adapter's primary endpoint.
     #[arg(long)]
@@ -138,15 +155,15 @@ pub struct WsRaceArgs {
     pub fanout_ips: bool,
     #[arg(long, default_value = "v4")]
     pub family: AddrFamily,
-    #[arg(long, default_value_t = 8)]
+    #[arg(long, default_value_t = 8, value_parser = positive::<usize>)]
     pub max_ips: usize,
     /// Independent connections per endpoint/IP.
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, value_parser = positive::<usize>)]
     pub conns_per_endpoint: usize,
-    #[arg(long, default_value_t = 30)]
+    #[arg(long, default_value_t = 30, value_parser = positive::<u64>)]
     pub seconds: u64,
     /// How long an event waits for slower contenders before it is attributed.
-    #[arg(long, default_value_t = 5000)]
+    #[arg(long, default_value_t = 5000, value_parser = positive::<u64>)]
     pub settle_ms: u64,
     #[command(flatten)]
     pub output: OutputArgs,
@@ -160,12 +177,12 @@ pub struct MarketsArgs {
     /// Do not add leader venues as an unranked reference set.
     #[arg(long)]
     pub no_leader_reference: bool,
-    #[arg(long, default_value_t = 15_000)]
+    #[arg(long, default_value_t = 15_000, value_parser = positive::<u64>)]
     pub timeout_ms: u64,
     /// Per-symbol book requests per venue lacking a bulk BBO endpoint (top by volume).
     #[arg(long, default_value_t = 60)]
     pub book_limit: usize,
-    #[arg(long, default_value_t = 4)]
+    #[arg(long, default_value_t = 4, value_parser = positive::<usize>)]
     pub book_concurrency: usize,
     /// REST base override `venue=https://host` (alternate/regional host), repeatable.
     #[arg(long)]
@@ -195,19 +212,19 @@ pub struct MarketsArgs {
 pub struct ExecModelArgs {
     #[arg(long, value_delimiter = ',', default_value = "all")]
     pub venues: Vec<String>,
-    #[arg(long, default_value_t = 5)]
+    #[arg(long, default_value_t = 5, value_parser = positive::<u32>)]
     pub samples: u32,
-    #[arg(long, default_value_t = 3000)]
+    #[arg(long, default_value_t = 3000, value_parser = positive::<u64>)]
     pub timeout_ms: u64,
     #[arg(long, default_value = "v4")]
     pub family: AddrFamily,
-    #[arg(long, default_value_t = 16)]
+    #[arg(long, default_value_t = 16, value_parser = positive::<usize>)]
     pub concurrency: usize,
     /// Send unsigned, key-less requests to documented order paths to observe status, rejection
     /// RTT, and rate-limit headers. Cannot place orders. Stops a venue on 429/418.
     #[arg(long)]
     pub reject_probes: bool,
-    #[arg(long, default_value_t = 2)]
+    #[arg(long, default_value_t = 2, value_parser = positive::<u32>)]
     pub reject_samples: u32,
     /// Extra paths to reject-probe: `VENUE METHOD URL` per line.
     #[arg(long)]
@@ -257,11 +274,15 @@ async fn emit<T: Serialize>(
     report: &T,
     print_tables: impl FnOnce(),
 ) -> Result<()> {
+    if !out.json && out.out.is_none() {
+        print_tables();
+        return Ok(());
+    }
     let env = Envelope {
         tool: "mm-probe",
         version: env!("CARGO_PKG_VERSION"),
         command,
-        argv: std::env::args().collect(),
+        argv: std::env::args().map(|a| redact_url_arg(&a)).collect(),
         vantage: out.vantage.as_deref(),
         started_utc_ns: clock.origin_wall_ns(),
         finished_utc_ns: clock.now_pair().1,
@@ -361,7 +382,7 @@ struct EndpointsOutput {
 async fn run_endpoints(args: EndpointsArgs) -> Result<()> {
     let clock = MonotonicClock::new();
     let venues = resolve_venues(&args.venues)?;
-    let timeout = Duration::from_millis(args.timeout_ms.max(1));
+    let timeout = Duration::from_millis(args.timeout_ms);
 
     let roles: Vec<EndpointRole> = args
         .roles
@@ -412,17 +433,18 @@ async fn run_endpoints(args: EndpointsArgs) -> Result<()> {
             &known,
             &SearchConfig {
                 words,
-                concurrency: args.concurrency.max(1) * 2,
+                concurrency: args.concurrency.saturating_mul(2),
                 timeout,
                 family: args.family,
             },
         )
         .await;
-        let already: HashSet<String> = candidates.iter().map(|c| c.target.host.clone()).collect();
+        let mut already: HashSet<String> =
+            candidates.iter().map(|c| c.target.host.clone()).collect();
         for hit in report
             .hits
             .iter()
-            .filter(|h| !h.wildcard && !already.contains(&h.fqdn))
+            .filter(|h| !h.wildcard && already.insert(h.fqdn.clone()))
         {
             candidates.push(Candidate {
                 venue: Some(hit.venue),
@@ -443,17 +465,8 @@ async fn run_endpoints(args: EndpointsArgs) -> Result<()> {
 
     let mut pinned: HashMap<String, Vec<PinnedAddr>> = HashMap::new();
     for spec in &args.resolve {
-        let (host, addrs) = spec
-            .split_once('=')
-            .with_context(|| format!("--resolve '{spec}' must be host=ip[:port][;ip...]"))?;
-        let parsed: Vec<PinnedAddr> = addrs
-            .split(';')
-            .map(|a| a.parse::<PinnedAddr>().map_err(|e| anyhow::anyhow!(e)))
-            .collect::<Result<_>>()?;
-        pinned
-            .entry(host.trim().to_string())
-            .or_default()
-            .extend(parsed);
+        let (host, addrs) = parse_resolve(spec)?;
+        pinned.entry(host).or_default().extend(addrs);
     }
 
     let aws = match &args.aws_ranges {
@@ -466,12 +479,12 @@ async fn run_endpoints(args: EndpointsArgs) -> Result<()> {
     };
 
     let cfg = EndpointProbeConfig {
-        samples: args.samples.max(1),
-        dns_rounds: args.dns_rounds.max(1),
+        samples: args.samples,
+        dns_rounds: args.dns_rounds,
         family: args.family,
-        concurrency: args.concurrency.max(1),
+        concurrency: args.concurrency,
         stage_timeout: timeout,
-        max_ips_per_host: args.max_ips.max(1),
+        max_ips_per_host: args.max_ips,
         ws_upgrade: !args.no_ws_upgrade,
         pinned,
     };
@@ -488,6 +501,34 @@ async fn run_endpoints(args: EndpointsArgs) -> Result<()> {
         print_endpoints(&output)
     })
     .await
+}
+
+/// Parses one `--resolve host=ip[:port][;ip...]`. The host is normalized the way probe targets
+/// are (lowercase; IPv6 without brackets, canonical form) so the pin always matches.
+fn parse_resolve(spec: &str) -> Result<(String, Vec<PinnedAddr>)> {
+    let (host, addrs) = spec
+        .split_once('=')
+        .with_context(|| format!("--resolve '{spec}' must be host=ip[:port][;ip...]"))?;
+    let host = host.trim();
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    if host.is_empty() {
+        bail!("--resolve '{spec}' has an empty host");
+    }
+    let host = match host.parse::<IpAddr>() {
+        Ok(ip) => ip.to_string(),
+        Err(_) => host.to_ascii_lowercase(),
+    };
+    let parsed: Vec<PinnedAddr> = addrs
+        .split(';')
+        .map(|a| {
+            a.parse::<PinnedAddr>()
+                .map_err(|e| anyhow::anyhow!("--resolve '{spec}': {e}"))
+        })
+        .collect::<Result<_>>()?;
+    Ok((host, parsed))
 }
 
 fn print_endpoints(out: &EndpointsOutput) {
@@ -665,8 +706,8 @@ async fn run_ws_race(args: WsRaceArgs) -> Result<()> {
         urls: args.urls.clone(),
         fanout_ips: args.fanout_ips,
         family: args.family,
-        max_ips_per_host: args.max_ips.max(1),
-        conns_per_endpoint: args.conns_per_endpoint.max(1),
+        max_ips_per_host: args.max_ips,
+        conns_per_endpoint: args.conns_per_endpoint,
         dns_timeout: Duration::from_secs(3),
     };
     let specs = build_contenders(adapter.as_ref(), &symbols, &opts)
@@ -687,8 +728,8 @@ async fn run_ws_race(args: WsRaceArgs) -> Result<()> {
     for (i, s) in specs.iter().enumerate() {
         eprintln!("  c{i}: {}", s.label);
     }
-    let mut cfg = RaceConfig::new(symbols, Duration::from_secs(args.seconds.max(1)));
-    cfg.settle = Duration::from_millis(args.settle_ms.max(1));
+    let mut cfg = RaceConfig::new(symbols, Duration::from_secs(args.seconds));
+    cfg.settle = Duration::from_millis(args.settle_ms);
     let stop = async {
         let sig = shutdown_signal().await;
         eprintln!("received {sig}; stopping race early");
@@ -704,21 +745,24 @@ async fn run_ws_race(args: WsRaceArgs) -> Result<()> {
 
 fn print_race(r: &RaceReport) {
     println!(
-        "\nRace {} [{}] {:.1}s: contested={} uncontested={} evicted={} repeats={}",
+        "\nRace {} [{}] {:.1}s: contested={} (tied={}) uncontested={} evicted={} repeats={} late={}",
         r.venue,
         r.symbols.join(","),
         r.duration_s,
         r.contested_keys,
+        r.tied_keys,
         r.uncontested_keys,
         r.evicted_incomplete,
-        r.same_contender_repeats
+        r.same_contender_repeats,
+        r.late_arrivals
     );
     println!(
-        "{:<3} {:<44} {:>7} {:>7} {:>6} {:>26} {:>26} {:>8} {:>5} {:>6} {:>7}",
+        "{:<3} {:<44} {:>7} {:>7} {:>6} {:>6} {:>26} {:>26} {:>8} {:>5} {:>6} {:>7}",
         "#",
         "CONTENDER",
         "WINS",
         "LOSSES",
+        "TIES",
         "WIN%",
         "LEAD p50/p95/p99 us",
         "LAG p50/p95/p99 us",
@@ -733,11 +777,12 @@ fn print_race(r: &RaceReport) {
                 .unwrap_or_else(|| "-".into())
         };
         println!(
-            "c{:<2} {:<44} {:>7} {:>7} {:>6} {:>26} {:>26} {:>8} {:>5} {:>6} {:>7}{}",
+            "c{:<2} {:<44} {:>7} {:>7} {:>6} {:>6} {:>26} {:>26} {:>8} {:>5} {:>6} {:>7}{}",
             i,
             truncate(&c.label, 44),
             c.race.wins,
             c.race.losses,
+            c.race.ties,
             c.race
                 .win_rate
                 .map(|w| format!("{:.1}", w * 100.0))
@@ -776,11 +821,11 @@ async fn run_markets(args: MarketsArgs) -> Result<()> {
             .split_once('=')
             .with_context(|| format!("--base-url '{spec}' must be venue=https://host"))?;
         let venue: VenueId = v.parse().with_context(|| format!("unknown venue '{v}'"))?;
-        base_urls.insert(venue, url.trim().to_string());
+        let url =
+            parse_base_url(url).map_err(|e| anyhow::anyhow!("--base-url for {venue}: {e}"))?;
+        base_urls.insert(venue, url);
     }
-    if !(args.participation > 0.0 && args.participation <= 1.0) {
-        bail!("--participation must be in (0, 1]");
-    }
+    let params = score_params(&args)?;
     eprintln!(
         "Scanning {} venues directly (no aggregators)...",
         venues.len()
@@ -797,17 +842,11 @@ async fn run_markets(args: MarketsArgs) -> Result<()> {
     let report = scan_markets(MarketScanConfig {
         venues,
         reference_venues,
-        timeout: Duration::from_millis(args.timeout_ms.max(1)),
+        timeout: Duration::from_millis(args.timeout_ms),
         book_limit: args.book_limit,
-        book_concurrency: args.book_concurrency.max(1),
+        book_concurrency: args.book_concurrency,
         base_urls,
-        params: ScoreParams {
-            participation: args.participation,
-            min_volume_usd: args.min_volume_usd,
-            min_leader_overlap: args.min_leader_overlap,
-            max_spread_bps: args.max_spread_bps,
-            max_leader_basis_bps: args.max_leader_basis_bps,
-        },
+        params,
     })
     .await?;
     let top = args.top;
@@ -815,6 +854,28 @@ async fn run_markets(args: MarketsArgs) -> Result<()> {
         print_markets(&report, top)
     })
     .await
+}
+
+/// Ranking gates from the CLI; a NaN or negative threshold would silently disable its gate.
+fn score_params(args: &MarketsArgs) -> Result<ScoreParams> {
+    if !(args.participation > 0.0 && args.participation <= 1.0) {
+        bail!("--participation must be in (0, 1]");
+    }
+    for (flag, v) in [
+        ("--max-spread-bps", args.max_spread_bps),
+        ("--max-leader-basis-bps", args.max_leader_basis_bps),
+    ] {
+        if !(v.is_finite() && v >= 0.0) {
+            bail!("{flag} must be a finite number >= 0, got {v}");
+        }
+    }
+    Ok(ScoreParams {
+        participation: args.participation,
+        min_volume_usd: args.min_volume_usd,
+        min_leader_overlap: args.min_leader_overlap,
+        max_spread_bps: args.max_spread_bps,
+        max_leader_basis_bps: args.max_leader_basis_bps,
+    })
 }
 
 fn fmt_px(e8: Option<i64>) -> String {
@@ -971,10 +1032,10 @@ async fn run_exec(args: ExecModelArgs) -> Result<()> {
     };
     let ctx = Arc::new(ProbeContext::new(
         EndpointProbeConfig {
-            samples: args.samples.max(1),
+            samples: args.samples,
             family: args.family,
-            concurrency: args.concurrency.max(1),
-            stage_timeout: Duration::from_millis(args.timeout_ms.max(1)),
+            concurrency: args.concurrency,
+            stage_timeout: Duration::from_millis(args.timeout_ms),
             ws_upgrade: false,
             ..EndpointProbeConfig::default()
         },
@@ -990,7 +1051,7 @@ async fn run_exec(args: ExecModelArgs) -> Result<()> {
         &ExecModelConfig {
             venues,
             reject_probes: args.reject_probes,
-            reject_samples: args.reject_samples.max(1),
+            reject_samples: args.reject_samples,
             extra_paths,
         },
     )
@@ -1158,6 +1219,109 @@ fn fmt_resolution(ns: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
+
+    #[derive(Parser, Debug)]
+    struct Cli {
+        #[command(subcommand)]
+        command: ProbeCommand,
+    }
+
+    fn parse(args: &[&str]) -> Result<ProbeCommand, clap::Error> {
+        Cli::try_parse_from(std::iter::once("probe").chain(args.iter().copied())).map(|c| c.command)
+    }
+
+    #[test]
+    fn zero_counts_and_durations_are_rejected_not_clamped() {
+        for args in [
+            &["endpoints", "--samples", "0"][..],
+            &["endpoints", "--timeout-ms", "0"],
+            &["endpoints", "--concurrency", "0"],
+            &["endpoints", "--dns-rounds", "0"],
+            &["endpoints", "--max-ips", "0"],
+            &["ws-race", "--venue", "binance-futures", "--seconds", "0"],
+            &["ws-race", "--venue", "binance-futures", "--settle-ms", "0"],
+            &[
+                "ws-race",
+                "--venue",
+                "binance-futures",
+                "--conns-per-endpoint",
+                "0",
+            ],
+            &["markets", "--book-concurrency", "0"],
+            &["markets", "--timeout-ms", "0"],
+            &["exec-model", "--reject-samples", "0"],
+            &["exec-model", "--samples", "0"],
+        ] {
+            let err = parse(args).unwrap_err();
+            assert!(err.to_string().contains("at least 1"), "{args:?}: {err}");
+        }
+        let ProbeCommand::Endpoints(e) = parse(&["endpoints", "--samples", "1"]).unwrap() else {
+            panic!("endpoints");
+        };
+        assert_eq!((e.samples, e.timeout_ms), (1, 3000));
+    }
+
+    #[test]
+    fn ws_race_urls_keep_commas_in_query_strings() {
+        let ProbeCommand::WsRace(a) = parse(&[
+            "ws-race",
+            "--venue",
+            "binance-futures",
+            "--urls",
+            "wss://a.example/stream?streams=btcusdt@bookTicker,ethusdt@bookTicker",
+            "--urls",
+            "wss://b.example/ws",
+        ])
+        .unwrap() else {
+            panic!("ws-race");
+        };
+        assert_eq!(
+            a.urls,
+            vec![
+                "wss://a.example/stream?streams=btcusdt@bookTicker,ethusdt@bookTicker",
+                "wss://b.example/ws"
+            ]
+        );
+    }
+
+    #[test]
+    fn non_finite_or_negative_ranking_gates_are_rejected() {
+        let markets = |extra: &[&str]| {
+            let mut args = vec!["markets"];
+            args.extend_from_slice(extra);
+            let ProbeCommand::Markets(m) = parse(&args).unwrap() else {
+                panic!("markets");
+            };
+            score_params(&m)
+        };
+        assert!(markets(&[]).is_ok());
+        for bad in [
+            "--max-spread-bps=NaN",
+            "--max-spread-bps=-5",
+            "--max-spread-bps=inf",
+            "--max-leader-basis-bps=NaN",
+            "--participation=NaN",
+        ] {
+            assert!(markets(&[bad]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn resolve_pins_match_normalized_target_hosts() {
+        let (host, addrs) = parse_resolve("FAPI.Binance.com=1.2.3.4;5.6.7.8:8443").unwrap();
+        assert_eq!(
+            host,
+            Target::parse("https://FAPI.Binance.com/x").unwrap().host
+        );
+        assert_eq!(addrs.len(), 2);
+        let (host, _) = parse_resolve("[2001:DB8:0::1]=::1").unwrap();
+        assert_eq!(host, Target::parse("https://[2001:db8::1]/").unwrap().host);
+        assert!(parse_resolve("=1.2.3.4").is_err());
+        assert!(parse_resolve("[]=1.2.3.4").is_err());
+        assert!(parse_resolve("host=").is_err());
+        assert!(parse_resolve("host").is_err());
+    }
 
     #[test]
     fn utc_stamp_formats_known_instants() {

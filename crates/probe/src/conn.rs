@@ -89,6 +89,41 @@ fn map_tcp_error(err: &WsError, budget: Duration) -> StageError {
     }
 }
 
+/// Attributes a full WebSocket connect failure (`connect_ws_at`) to the stage it happened in.
+pub fn map_ws_connect_error(err: &WsError) -> StageError {
+    match err {
+        WsError::InvalidUrl { .. } => {
+            StageError::new(Stage::WsUpgrade, FailureKind::Protocol, err.to_string())
+        }
+        WsError::Dns { .. } | WsError::NoAddresses { .. } => {
+            StageError::new(Stage::Dns, FailureKind::NotFound, err.to_string())
+        }
+        WsError::TcpConnect { source, .. } => {
+            let mut e = StageError::from_io(Stage::TcpConnect, source);
+            e.detail = err.to_string();
+            e
+        }
+        WsError::ConnectTimeout(d) => StageError::timeout(Stage::TcpConnect, d.as_millis()),
+        WsError::Tls { source, .. } => {
+            let mut e = StageError::from_io(Stage::TlsHandshake, source);
+            if e.kind == FailureKind::Io {
+                e.kind = FailureKind::Tls;
+            }
+            e.detail = err.to_string();
+            e
+        }
+        // The same budget covers TLS and the upgrade; the detail says which timed out first.
+        WsError::HandshakeTimeout(d) => StageError::timeout(Stage::WsUpgrade, d.as_millis()),
+        WsError::WsHandshake { source, .. } => {
+            let kind = match source.as_ref() {
+                tokio_tungstenite::tungstenite::Error::Http(_) => FailureKind::HttpStatus,
+                _ => FailureKind::Protocol,
+            };
+            StageError::new(Stage::WsUpgrade, kind, err.to_string())
+        }
+    }
+}
+
 /// Socket configuration for probes: production socket options with probe-specific timeouts.
 pub fn probe_socket_config(stage_timeout: Duration) -> SocketConfig {
     SocketConfig {

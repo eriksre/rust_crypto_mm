@@ -10,21 +10,23 @@
 pub mod tracker;
 
 use std::io::Read;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use mm_core::{EventTimings, MonotonicClock, NormalizedEvent, SymbolRegistry, VenueId};
 use mm_ingest::{
-    ParseOutcome, SocketConfig, VenueAdapter, connect_ws, connect_ws_at, default_tls_config,
+    ConnectionPlan, ParseOutcome, SocketConfig, VenueAdapter, WsStream, connect_ws, connect_ws_at,
+    default_tls_config,
 };
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use url::Url;
 
 use crate::resolve::{AddrFamily, resolve_all};
@@ -79,9 +81,20 @@ impl RaceConfig {
     }
 }
 
+/// Distinct peer addresses recorded per contender; further new peers only set
+/// [`ConnStats::peer_addrs_truncated`].
+const MAX_RECORDED_PEERS: usize = 16;
+
+/// Bound on a WebSocket `Close` sent while shutting down or abandoning a connection.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConnStats {
     pub url: Option<String>,
+    /// TCP peers this contender was connected to, distinct, in first-connect order.
+    pub peer_addrs: Vec<SocketAddr>,
+    /// More than [`MAX_RECORDED_PEERS`] distinct peers were seen; the rest are not listed.
+    pub peer_addrs_truncated: bool,
     pub connects: u32,
     pub connect_failures: u32,
     pub disconnects: u32,
@@ -99,6 +112,8 @@ pub struct ConnStats {
 pub struct ContenderReport {
     pub label: String,
     pub endpoint: ContenderEndpoint,
+    /// The pinned address, or for an unpinned contender the peer of its first successful
+    /// connection (`conn.peer_addrs` lists every peer it used). `None` if it never connected.
     pub addr: Option<SocketAddr>,
     pub conn: ConnStats,
     pub race: ContenderResult,
@@ -111,8 +126,12 @@ pub struct RaceReport {
     pub duration_s: f64,
     pub contested_keys: u64,
     pub uncontested_keys: u64,
+    /// Contested keys whose earliest stamp was shared by several contenders.
+    pub tied_keys: u64,
     pub evicted_incomplete: u64,
     pub same_contender_repeats: u64,
+    /// Arrivals for keys already attributed (after the settle window or an eviction).
+    pub late_arrivals: u64,
     /// Contender with the highest win rate over at least 100 contested keys.
     pub leader: Option<usize>,
     pub contenders: Vec<ContenderReport>,
@@ -196,7 +215,7 @@ pub async fn run_race(
     let leader = summary
         .contenders
         .iter()
-        .filter(|c| c.wins + c.losses >= 100)
+        .filter(|c| c.wins + c.losses + c.ties >= 100)
         .max_by(|a, b| {
             a.win_rate
                 .unwrap_or(0.0)
@@ -211,7 +230,7 @@ pub async fn run_race(
         .map(|((spec, conn), race)| ContenderReport {
             label: spec.label,
             endpoint: spec.endpoint,
-            addr: spec.addr,
+            addr: spec.addr.or_else(|| conn.peer_addrs.first().copied()),
             conn,
             race,
         })
@@ -223,8 +242,10 @@ pub async fn run_race(
         duration_s,
         contested_keys: summary.contested_keys,
         uncontested_keys: summary.uncontested_keys,
+        tied_keys: summary.tied_keys,
         evicted_incomplete: summary.evicted_incomplete,
         same_contender_repeats: summary.same_contender_repeats,
+        late_arrivals: summary.late_arrivals,
         leader,
         contenders,
     })
@@ -258,7 +279,13 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
             res = connect_once(&p) => res,
             _ = shutdown.changed() => break,
         };
-        let (ws, url, plan, handshake_ns) = match connected {
+        let Connected {
+            ws,
+            url,
+            plan,
+            handshake_ns,
+            peer,
+        } = match connected {
             Ok(v) => v,
             Err(reason) => {
                 stats.connect_failures += 1;
@@ -273,37 +300,26 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
         };
         stats.connects += 1;
         stats.url = Some(url);
+        if !stats.peer_addrs.contains(&peer) {
+            if stats.peer_addrs.len() < MAX_RECORDED_PEERS {
+                stats.peer_addrs.push(peer);
+            } else {
+                stats.peer_addrs_truncated = true;
+            }
+        }
         if stats.first_handshake_us.is_none() {
             stats.first_handshake_us = Some(handshake_ns as f64 / 1_000.0);
         }
         let (mut sink, mut stream) = ws.split();
 
-        let mut sub_failed = None;
-        if p.adapter.wait_for_welcome_before_subscribe() {
-            match timeout(p.cfg.socket.handshake_timeout, stream.next()).await {
-                Ok(Some(Ok(_))) => {}
-                Ok(Some(Err(e))) => sub_failed = Some(format!("welcome read failed: {e}")),
-                Ok(None) => sub_failed = Some("closed before welcome".to_string()),
-                Err(_) => sub_failed = Some("welcome timed out".to_string()),
+        let subscribed = tokio::select! {
+            r = subscribe(&p, &plan, &mut sink, &mut stream) => r,
+            _ = shutdown.changed() => {
+                close_bounded(&mut sink, &label).await;
+                break;
             }
-        }
-        if sub_failed.is_none() {
-            for msg in &plan.subscribe_messages {
-                let send = sink.send(Message::Text(msg.clone().into()));
-                match timeout(p.cfg.socket.handshake_timeout, send).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(e)) => {
-                        sub_failed = Some(format!("subscribe send failed: {e}"));
-                        break;
-                    }
-                    Err(_) => {
-                        sub_failed = Some("subscribe send timed out".to_string());
-                        break;
-                    }
-                }
-            }
-        }
-        if let Some(reason) = sub_failed {
+        };
+        if let Err(reason) = subscribed {
             stats.connect_failures += 1;
             warn!(venue = %venue, contender = %label, attempt, reason = %reason, "race contender subscribe failed");
             stats.last_error = Some(reason);
@@ -322,22 +338,23 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
         hb.set_missed_tick_behavior(MissedTickBehavior::Delay);
         hb.tick().await;
 
+        let send_limit = p.cfg.socket.handshake_timeout;
         let mut shutting_down = false;
         loop {
             tokio::select! {
                 biased;
                 _ = shutdown.changed() => {
                     if *shutdown.borrow() {
-                        let _ = sink.send(Message::Close(None)).await;
+                        close_bounded(&mut sink, &label).await;
                         shutting_down = true;
                         break;
                     }
                 }
                 _ = hb.tick(), if hb_enabled => {
                     if let Some(ping) = &plan.ping_message
-                        && let Err(e) = sink.send(Message::Text(ping.clone().into())).await
+                        && let Err(e) = send_bounded(&mut sink, Message::Text(ping.clone().into()), send_limit, "heartbeat").await
                     {
-                        stats.last_error = Some(format!("heartbeat send failed: {e}"));
+                        stats.last_error = Some(e);
                         break;
                     }
                 }
@@ -361,8 +378,8 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
                             }
                         }
                         Some(Ok(Message::Ping(x))) => {
-                            if let Err(e) = sink.send(Message::Pong(x)).await {
-                                stats.last_error = Some(format!("pong send failed: {e}"));
+                            if let Err(e) = send_bounded(&mut sink, Message::Pong(x), send_limit, "pong").await {
+                                stats.last_error = Some(e);
                                 break;
                             }
                             continue;
@@ -384,8 +401,8 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
                     stats.frames += 1;
                     if let Some(pong) = p.adapter.pong_response(&payload) {
                         stats.control_frames += 1;
-                        if let Err(e) = sink.send(Message::Text(pong.into())).await {
-                            stats.last_error = Some(format!("app pong send failed: {e}"));
+                        if let Err(e) = send_bounded(&mut sink, Message::Text(pong.into()), send_limit, "app pong").await {
+                            stats.last_error = Some(e);
                             break;
                         }
                         continue;
@@ -434,7 +451,16 @@ async fn run_contender(p: ContenderTask, mut shutdown: watch::Receiver<bool>) ->
     stats
 }
 
-type Connected = (mm_ingest::WsStream, String, mm_ingest::ConnectionPlan, u64);
+type WsSink = SplitSink<WsStream, Message>;
+type WsRead = SplitStream<WsStream>;
+
+struct Connected {
+    ws: WsStream,
+    url: String,
+    plan: ConnectionPlan,
+    handshake_ns: u64,
+    peer: SocketAddr,
+}
 
 async fn connect_once(p: &ContenderTask) -> Result<Connected, String> {
     let plan = timeout(
@@ -448,11 +474,70 @@ async fn connect_once(p: &ContenderTask) -> Result<Connected, String> {
     let t0 = p.clock.now_mono_ns();
     let ws = match p.spec.addr {
         Some(addr) => connect_ws_at(&url, addr, &p.cfg.socket, p.tls.clone()).await,
-        None => connect_ws(&url, &p.cfg.socket, p.tls.clone(), 0).await,
+        // Contender index rotates through the resolved IPs so unpinned contenders on the same
+        // host spread across edges instead of all landing on the first record.
+        None => connect_ws(&url, &p.cfg.socket, p.tls.clone(), p.idx as usize).await,
     }
     .map_err(|e| e.to_string())?;
     let handshake_ns = p.clock.now_mono_ns().saturating_sub(t0);
-    Ok((ws, url, plan, handshake_ns))
+    let peer = ws
+        .get_ref()
+        .peer_addr()
+        .map_err(|e| format!("connected socket has no peer address: {e}"))?;
+    Ok(Connected {
+        ws,
+        url,
+        plan,
+        handshake_ns,
+        peer,
+    })
+}
+
+/// Optional welcome read, then the adapter's subscriptions; every step is time-bounded.
+async fn subscribe(
+    p: &ContenderTask,
+    plan: &ConnectionPlan,
+    sink: &mut WsSink,
+    stream: &mut WsRead,
+) -> Result<(), String> {
+    let limit = p.cfg.socket.handshake_timeout;
+    if p.adapter.wait_for_welcome_before_subscribe() {
+        match timeout(limit, stream.next()).await {
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(e))) => return Err(format!("welcome read failed: {e}")),
+            Ok(None) => return Err("closed before welcome".to_string()),
+            Err(_) => return Err("welcome timed out".to_string()),
+        }
+    }
+    for msg in &plan.subscribe_messages {
+        send_bounded(sink, Message::Text(msg.clone().into()), limit, "subscribe").await?;
+    }
+    Ok(())
+}
+
+/// Sends one frame within `limit`, so a stalled peer (full send buffer, half-open TCP) cannot
+/// block the contender or its shutdown.
+async fn send_bounded(
+    sink: &mut WsSink,
+    msg: Message,
+    limit: Duration,
+    what: &str,
+) -> Result<(), String> {
+    match timeout(limit, sink.send(msg)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(format!("{what} send failed: {e}")),
+        Err(_) => Err(format!(
+            "{what} send timed out after {} ms",
+            limit.as_millis()
+        )),
+    }
+}
+
+/// Best-effort `Close` on shutdown; the connection is dropped either way.
+async fn close_bounded(sink: &mut WsSink, label: &str) {
+    if let Err(e) = send_bounded(sink, Message::Close(None), CLOSE_TIMEOUT, "close").await {
+        debug!(contender = %label, error = %e, "race contender close not delivered");
+    }
 }
 
 /// Resolves a contender endpoint against the adapter's current URLs.
@@ -474,20 +559,40 @@ pub fn endpoint_url(endpoint: &ContenderEndpoint, plan_urls: &[String]) -> Resul
     }
 }
 
-/// Replaces the host (and port, if given as `host:port`) of `url`, keeping path and query.
+/// Replaces the host (and port, if given) of `url`, keeping path and query.
+///
+/// Accepts `host`, `host:port`, a bare IPv4/IPv6 address, `[ipv6]`, or `[ipv6]:port`.
 pub fn replace_host(url: &str, host_port: &str) -> Result<String, String> {
     let mut u = Url::parse(url).map_err(|e| format!("invalid URL '{url}': {e}"))?;
-    let (host, port) = match host_port.rsplit_once(':') {
-        Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) && !p.is_empty() => (
-            h,
-            Some(
-                p.parse::<u16>()
-                    .map_err(|_| format!("invalid port in '{host_port}'"))?,
+    let bad_port = || format!("invalid port in '{host_port}'");
+    if let Ok(ip) = host_port.parse::<IpAddr>() {
+        u.set_ip_host(ip)
+            .map_err(|_| format!("cannot set host on '{url}'"))?;
+        return Ok(u.to_string());
+    }
+    let (host, port) = if let Some(rest) = host_port.strip_prefix('[') {
+        let (inside, after) = rest
+            .split_once(']')
+            .ok_or_else(|| format!("unclosed '[' in '{host_port}'"))?;
+        let port = match after {
+            "" => None,
+            p => Some(
+                p.strip_prefix(':')
+                    .and_then(|p| p.parse::<u16>().ok())
+                    .ok_or_else(bad_port)?,
             ),
-        ),
-        _ => (host_port, None),
+        };
+        (format!("[{inside}]"), port)
+    } else {
+        match host_port.rsplit_once(':') {
+            Some((h, p)) => (
+                h.to_string(),
+                Some(p.parse::<u16>().map_err(|_| bad_port())?),
+            ),
+            None => (host_port.to_string(), None),
+        }
     };
-    u.set_host(Some(host))
+    u.set_host(Some(&host))
         .map_err(|e| format!("invalid host '{host}': {e}"))?;
     if port.is_some() {
         u.set_port(port)
@@ -547,16 +652,27 @@ pub async fn build_contenders(
     for ep in endpoints {
         let url = endpoint_url(&ep, &plan.urls)?;
         let parsed = Url::parse(&url).map_err(|e| format!("invalid URL '{url}': {e}"))?;
-        let host = parsed
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(format!(
+                "URL for {} embeds credentials; credentials in URLs are not supported",
+                parsed.host_str().unwrap_or("?")
+            ));
+        }
+        let url_host = parsed
             .host_str()
-            .ok_or_else(|| format!("URL '{url}' has no host"))?
+            .ok_or_else(|| format!("URL '{url}' has no host"))?;
+        // `host_str` keeps IPv6 literals bracketed; resolution needs the bare address.
+        let host = url_host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .unwrap_or(url_host)
             .to_string();
         let port = parsed
             .port_or_known_default()
             .ok_or_else(|| format!("URL '{url}' has no port"))?;
         let host_label = match parsed.port() {
-            Some(p) => format!("{host}:{p}"),
-            None => host.clone(),
+            Some(p) => format!("{url_host}:{p}"),
+            None => url_host.to_string(),
         };
         let bases: Vec<(String, Option<SocketAddr>)> = if opts.fanout_ips {
             let r = resolve_all(&host, port, 3, opts.dns_timeout, opts.family)
@@ -610,7 +726,7 @@ fn next_backoff(current: Duration, max: Duration, idx: u8) -> Duration {
 }
 
 fn gunzip_bounded(input: &[u8], max: usize) -> Result<Vec<u8>, String> {
-    let mut out = Vec::with_capacity(input.len() * 4);
+    let mut out = Vec::with_capacity(input.len().saturating_mul(4).min(max.saturating_add(1)));
     let mut dec = GzDecoder::new(input).take(max as u64 + 1);
     dec.read_to_end(&mut out)
         .map_err(|e| format!("gzip decompression failed: {e}"))?;
@@ -643,6 +759,26 @@ mod tests {
             replace_host("ws://a.example/ws", "127.0.0.1:9001").unwrap(),
             "ws://127.0.0.1:9001/ws"
         );
+    }
+
+    #[test]
+    fn replace_host_accepts_ipv6_with_and_without_brackets() {
+        let base = "wss://fstream.binance.com/public/stream?streams=x";
+        // Unbracketed IPv6 ending in digits must not be split into host + port.
+        assert_eq!(
+            replace_host(base, "2001:db8::8080").unwrap(),
+            "wss://[2001:db8::8080]/public/stream?streams=x"
+        );
+        assert_eq!(
+            replace_host(base, "[2001:db8::1]").unwrap(),
+            "wss://[2001:db8::1]/public/stream?streams=x"
+        );
+        assert_eq!(
+            replace_host(base, "[::1]:9443").unwrap(),
+            "wss://[::1]:9443/public/stream?streams=x"
+        );
+        assert!(replace_host(base, "[::1]9443").is_err());
+        assert!(replace_host(base, "host:notaport").is_err());
     }
 
     #[test]

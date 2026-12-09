@@ -273,8 +273,10 @@ fn metrics_for(
     if spread_bps.is_some_and(|s| s > params.max_spread_bps) {
         flags.push(Flag::WideSpread);
     }
-    let spread_ticks = spread_e8.map(|s| s as f64 / row.tick_e8 as f64);
-    let tick_bps = ref_px.map(|p| bps(row.tick_e8 as i128, p as i128));
+    // A non-positive tick has no meaning; leave tick-based ratios empty instead of infinite.
+    let tick = Some(row.tick_e8).filter(|t| *t > 0);
+    let spread_ticks = spread_e8.zip(tick).map(|(s, t)| s as f64 / t as f64);
+    let tick_bps = ref_px.zip(tick).map(|(p, t)| bps(t as i128, p as i128));
     let funding_bps = row.funding_rate_e8.map(|f| f as f64 / 10_000.0);
     let funding_bps_8h = match (funding_bps, row.funding_interval_h) {
         (Some(f), Some(h)) if h > 0 => Some(f * 8.0 / h as f64),
@@ -363,17 +365,18 @@ pub fn is_usd_quote(q: &str) -> bool {
 }
 
 /// Hyperliquid perp tick: prices allow 5 significant figures and at most `6 - sz_decimals`
-/// decimals; integer prices are always allowed. `None` if below `1e-8` resolution.
+/// decimals; integer prices are always allowed, so the tick never exceeds 1. `None` if below
+/// `1e-8` resolution.
 pub fn hyperliquid_tick_e8(price_e8: i64, sz_decimals: u32) -> Option<i64> {
     if price_e8 <= 0 {
         return None;
     }
-    let digits = (price_e8 as u64).ilog10() as i32 + 1;
+    let digits = i64::from((price_e8 as u64).ilog10()) + 1;
     let int_digits = digits - 8;
     let sig_exp = ((int_digits - 1) - 4).min(0);
-    let dec_exp = -(6 - sz_decimals as i32);
+    let dec_exp = (i64::from(sz_decimals) - 6).min(0);
     let e8_exp = sig_exp.max(dec_exp) + 8;
-    (e8_exp >= 0).then(|| 10i64.pow(e8_exp as u32))
+    (0..=18).contains(&e8_exp).then(|| 10i64.pow(e8_exp as u32))
 }
 
 #[cfg(test)]
@@ -676,5 +679,18 @@ mod tests {
         assert_eq!(hyperliquid_tick_e8(1_200_000, 0), Some(100));
         // Price 0.5 (szDecimals 3): 5 sig figs => 1e-5, decimals cap 3 => 1e-3 wins.
         assert_eq!(hyperliquid_tick_e8(E8 / 2, 3), Some(100_000));
+        // szDecimals above 6 leave no decimals, but integer prices stay allowed: $1, not $10^k.
+        assert_eq!(hyperliquid_tick_e8(3_500 * E8, 10), Some(E8));
+        assert_eq!(hyperliquid_tick_e8(97_000 * E8, 17), Some(E8));
+        assert_eq!(hyperliquid_tick_e8(97_000 * E8, u32::MAX), Some(E8));
+    }
+
+    #[test]
+    fn non_positive_tick_leaves_tick_ratios_empty() {
+        let mut r = row(VenueId::GateFutures, "ABC", 99.95, 100.05, 0.01, 1_000_000);
+        r.tick_e8 = 0;
+        let m = &compute_metrics(vec![r], &[VenueId::GateFutures], &ScoreParams::default())[0];
+        assert_eq!((m.spread_ticks, m.tick_bps), (None, None));
+        assert!(m.spread_bps.is_some());
     }
 }

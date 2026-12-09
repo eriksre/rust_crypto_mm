@@ -57,6 +57,23 @@ pub struct MarketsReport {
     pub markets: Vec<MarketMetrics>,
 }
 
+/// Validates a REST base override: an absolute `http(s)` URL without credentials. Returns it
+/// without a trailing `/` (venue paths are appended to it).
+pub fn parse_base_url(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    let url = url::Url::parse(raw).map_err(|e| format!("not a valid URL: {e}"))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("credentials in URLs are not supported".to_string());
+    }
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(format!(
+            "'{}' must be an http(s) URL with a host",
+            crate::target::redact_url_arg(raw)
+        ));
+    }
+    Ok(raw.trim_end_matches('/').to_string())
+}
+
 pub async fn scan_markets(cfg: MarketScanConfig) -> anyhow::Result<MarketsReport> {
     let ctx = std::sync::Arc::new(
         ScanCtx::new(cfg.timeout, cfg.book_limit, cfg.book_concurrency)
@@ -141,4 +158,28 @@ pub async fn scan_markets(cfg: MarketScanConfig) -> anyhow::Result<MarketsReport
         venues: scans,
         markets,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_url_must_be_http_without_credentials() {
+        assert_eq!(
+            parse_base_url(" https://api.gateio.ws/ ").unwrap(),
+            "https://api.gateio.ws"
+        );
+        assert_eq!(
+            parse_base_url("http://127.0.0.1:8080").unwrap(),
+            "http://127.0.0.1:8080"
+        );
+        let err = parse_base_url("https://key:secret@api.example").unwrap_err();
+        assert!(
+            err.contains("credentials") && !err.contains("secret"),
+            "{err}"
+        );
+        assert!(parse_base_url("wss://api.example").is_err());
+        assert!(parse_base_url("api.example").is_err());
+    }
 }
