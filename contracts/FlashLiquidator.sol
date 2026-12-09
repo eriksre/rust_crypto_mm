@@ -76,6 +76,7 @@ struct BatchItem {
 }
 
 interface IEulerEvc {
+    function enableController(address account, address vault) external;
     function batch(BatchItem[] calldata items) external payable;
 }
 
@@ -150,7 +151,8 @@ contract FlashLiquidator {
         address morpho;
         MarketParams marketParams;
         address borrower;
-        uint256 repayAssets;
+        uint256 flashBorrowAssets;
+        uint256 repaidShares;
         uint256 minSeizedCollateral;
         uint256 minProfitLoanToken;
         SwapHop[] swapPath;
@@ -195,6 +197,8 @@ contract FlashLiquidator {
     error TokenApproveFailed();
     error NativeTransferFailed();
     error ZeroSwapOutput();
+    error ZeroRepaidShares();
+    error InsufficientYieldShares(uint256 actual, uint256 minRequired);
 
     // -------------------------------------------------------------------------
     // Events
@@ -279,17 +283,21 @@ contract FlashLiquidator {
     // Execution Entrypoints
     // -------------------------------------------------------------------------
 
-    /// @notice Executes an atomic 0-bps Morpho Blue flash-loan liquidation + multi-hop unwind.
+    /// @notice Executes an atomic 0-bps Morpho Blue flash-loan liquidation (by `repaidShares`) + multi-hop unwind.
+    /// @dev Flash-borrows `flashBorrowAssets` (exact `toAssetsUp(repaidShares)` + safety buffer) so
+    ///      Morpho upward rounding and 1-block interest accrual never revert on allowance; unused
+    ///      loan tokens remain in `address(this)` and are returned cleanly when Morpho pulls `assets`.
     function executeMorphoLiquidation(MorphoLiqParams calldata params)
         external
         onlyOwner
         nonReentrant
     {
+        if (params.repaidShares == 0) revert ZeroRepaidShares();
         _activeFlashLender = params.morpho;
         bytes memory payload = abi.encode(FLASH_KIND_MORPHO, params);
         IMorphoBlue(params.morpho).flashLoan(
             params.marketParams.loanToken,
-            params.repayAssets,
+            params.flashBorrowAssets,
             payload
         );
         _activeFlashLender = address(0);
@@ -413,16 +421,20 @@ contract FlashLiquidator {
         uint256 collatBefore = IERC20(collateralToken).balanceOf(address(this));
 
         _safeApprove(loanToken, p.morpho, assets);
-        (uint256 seizedAssets, ) = IMorphoBlue(p.morpho).liquidate(
+        // Liquidate strictly by `repaidShares` (`seizedAssets = 0`) so Morpho computes exact
+        // `repaidAssets = toAssetsUp(repaidShares)` without share-underflow or allowance reverts.
+        // Any unused safety buffer (`assets - repaidAssets`) remains in this contract and is
+        // returned to Morpho as part of the full `assets` flash-loan repayment below.
+        (uint256 seizedAssets, uint256 repaidAssets) = IMorphoBlue(p.morpho).liquidate(
             p.marketParams,
             p.borrower,
-            p.minSeizedCollateral,
             0,
+            p.repaidShares,
             ""
         );
 
         uint256 seized = IERC20(collateralToken).balanceOf(address(this)) - collatBefore;
-        if (seized < p.minSeizedCollateral && seizedAssets < p.minSeizedCollateral) {
+        if (seized < p.minSeizedCollateral || seizedAssets < p.minSeizedCollateral) {
             revert InsufficientSeizedCollateral(seized, p.minSeizedCollateral);
         }
 
@@ -440,18 +452,31 @@ contract FlashLiquidator {
             revert InsufficientProfit(profit, p.minProfitLoanToken);
         }
 
-        // Exact approval for Morpho Blue `transferFrom` repayment (0 bps fee).
+        // Exact approval for Morpho Blue `transferFrom` flash-loan repayment (resets unused
+        // liquidation allowance to 0 first; 0 bps flash fee).
         _safeApprove(loanToken, p.morpho, assets);
-        emit LiquidationExecuted(0, p.borrower, loanToken, assets, profit);
+        emit LiquidationExecuted(0, p.borrower, loanToken, repaidAssets, profit);
     }
 
     function _handleEulerLiquidation(uint256 assets, EulerLiqParams memory p) internal {
         uint256 balBefore = IERC20(p.debtAsset).balanceOf(address(this)) - assets;
+        uint256 sharesBefore = IERC4626(p.collateralVault).balanceOf(address(this));
 
         _safeApprove(p.debtAsset, p.liabilityVault, assets);
 
-        BatchItem[] memory items = new BatchItem[](3);
+        // EVC batch:
+        // 0. Enable liabilityVault as controller for address(this) (EVC self-call uses address(0)).
+        // 1. Liquidate violator, inheriting debt + collateralVault shares (`minYieldShares` in shares).
+        // 2. Repay inherited liability in full.
+        // 3. Disable controller before deferred EVC account-status checks run.
+        BatchItem[] memory items = new BatchItem[](4);
         items[0] = BatchItem({
+            targetContract: p.evc,
+            onBehalfOfAccount: address(0),
+            value: 0,
+            data: abi.encodeCall(IEulerEvc.enableController, (address(this), p.liabilityVault))
+        });
+        items[1] = BatchItem({
             targetContract: p.liabilityVault,
             onBehalfOfAccount: address(this),
             value: 0,
@@ -460,13 +485,13 @@ contract FlashLiquidator {
                 (p.violator, p.collateralVault, p.repayAssets, p.minYieldShares)
             )
         });
-        items[1] = BatchItem({
+        items[2] = BatchItem({
             targetContract: p.liabilityVault,
             onBehalfOfAccount: address(this),
             value: 0,
             data: abi.encodeCall(IEulerVault.repay, (type(uint256).max, address(this)))
         });
-        items[2] = BatchItem({
+        items[3] = BatchItem({
             targetContract: p.liabilityVault,
             onBehalfOfAccount: address(this),
             value: 0,
@@ -474,8 +499,14 @@ contract FlashLiquidator {
         });
         IEulerEvc(p.evc).batch(items);
 
+        // Clear any leftover approval on liabilityVault so no dangling allowance remains.
+        _safeApprove(p.debtAsset, p.liabilityVault, 0);
+
         // Redeem seized EVault ERC-4626 collateral shares into underlying collateral asset.
-        uint256 seizedShares = IERC4626(p.collateralVault).balanceOf(address(this));
+        uint256 seizedShares = IERC4626(p.collateralVault).balanceOf(address(this)) - sharesBefore;
+        if (seizedShares < p.minYieldShares) {
+            revert InsufficientYieldShares(seizedShares, p.minYieldShares);
+        }
         uint256 seizedAssets = seizedShares > 0
             ? IERC4626(p.collateralVault).redeem(seizedShares, address(this), address(this))
             : 0;
