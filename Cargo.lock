@@ -2450,6 +2450,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "clap",
+ "futures-util",
  "mm-core",
  "mm-defi-core",
  "mm-defi-evm",
@@ -2466,11 +2467,13 @@ dependencies = [
  "mm-risk",
  "mm-telemetry",
  "parking_lot",
+ "reqwest",
  "serde",
  "serde_json",
  "serde_yaml",
  "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
