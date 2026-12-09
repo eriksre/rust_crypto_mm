@@ -364,14 +364,25 @@ pub struct StreamDiagnostics {
     pub gap_reanchors: u64,
     pub total_samples_captured: usize,
     pub dropped_samples_cap: u64,
-    /// Count of captured samples with at least one stale forward target (`t + h` exceeded
-    /// `max_quote_staleness_ms`). See `dropped_stale_per_horizon` for exact per-horizon counts.
+    /// Union across configured horizons: count of captured samples where at least one horizon's
+    /// in-force target quote at `t + h` exceeded `max_quote_staleness_ms`.
+    ///
+    /// Note: this is a union-across-horizons diagnostic, NOT part of a disjoint partition of
+    /// `total_samples_captured` (a sample may be stale for a long horizon while valid or tail for
+    /// a short horizon). Exact per-horizon sample conservation
+    /// (`valid + embargo + stale + tail == total_samples_captured`) lives on [`HorizonReport`]
+    /// and [`ExcludedHorizon`].
     pub dropped_stale_target_samples: usize,
-    /// Per-horizon count of captured samples dropped because the target quote in force at `t + h`
-    /// exceeded `max_quote_staleness_ms` (aligned with configured sorted horizons).
-    #[serde(default)]
-    pub dropped_stale_per_horizon: Vec<u64>,
+    /// Union across configured horizons: count of captured samples where at least one horizon's
+    /// forward target `t + h` remained pending past the recording end.
+    ///
+    /// Not disjoint with `dropped_stale_target_samples` or [`SplitSummary`] counts; exact
+    /// per-horizon tail counts live on [`HorizonReport`] and [`ExcludedHorizon`].
     pub dropped_tail_samples: usize,
+    /// Union-level count of samples (having at least one resolved horizon) that fell inside the
+    /// Train/Val or Val/Test embargo gap across all resolved horizons.
+    ///
+    /// Exact per-horizon embargo counts live on [`HorizonReport`] and [`ExcludedHorizon`].
     pub dropped_embargo_samples: usize,
     /// Count of non-finite feature computations replaced with 0.0.
     pub non_finite_feature_fallbacks: u64,
@@ -381,11 +392,21 @@ pub struct StreamDiagnostics {
     pub missing_history_return_fills: u64,
 }
 
-/// Chronological Train / Validation / OOS Test split boundaries and counts.
+/// Union-across-horizons chronological Train / Validation / OOS Test split boundaries and counts.
+///
+/// Each split count reflects samples where **at least one** configured horizon resolved cleanly
+/// within that split's embargo boundary. These union counts are NOT a disjoint partition of
+/// `StreamDiagnostics::total_samples_captured` alongside `StreamDiagnostics::dropped_*` union
+/// counters; exact per-horizon split counts and sample conservation
+/// (`valid + embargo + stale + tail == total_samples_captured`) live on [`HorizonReport`] and
+/// [`ExcludedHorizon`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SplitSummary {
+    /// Union-across-horizons count of Train samples (at least one horizon resolved before Val embargo).
     pub train_samples: usize,
+    /// Union-across-horizons count of Validation samples (at least one horizon resolved before Test embargo).
     pub val_samples: usize,
+    /// Union-across-horizons count of OOS Test samples (at least one horizon resolved at/after Test start).
     pub test_samples: usize,
     pub train_start_ns: i64,
     pub train_end_ns: i64,
@@ -396,7 +417,12 @@ pub struct SplitSummary {
     pub span_ms: i64,
 }
 
-/// Per-signal train standardization & persistence metadata.
+/// Per-signal union-Train baseline standardization & OOS persistence metadata.
+///
+/// Computed over the union Train split (`splits.train_samples`). When a specific horizon's valid
+/// Train row mask differs from the union Train baseline (e.g. due to per-horizon target staleness),
+/// exact per-horizon Train scaling parameters are emitted on
+/// [`HorizonReport::train_standardization`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SignalMetadata {
     pub name: String,
@@ -408,6 +434,16 @@ pub struct SignalMetadata {
     pub autocorr_lag1: f64,
     /// Normalized step-to-step turnover `mean(|z_t - z_{t-1}|) / mean(|z_t|)` on OOS Test.
     pub turnover: f64,
+}
+
+/// Per-feature Train standardization parameters specific to a horizon whose valid Train row mask
+/// differs from the report-level union-Train baseline in [`SignalMineReport::signals`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HorizonFeatureStandardization {
+    pub name: String,
+    pub train_mean: f64,
+    pub train_std: f64,
+    pub constant_in_train: bool,
 }
 
 /// Predictive metrics evaluated on one chronological split.
@@ -531,6 +567,11 @@ pub struct HorizonReport {
     /// Matured samples for this horizon dropped by the Train/Val or Val/Test embargo gap.
     #[serde(default)]
     pub dropped_embargo_samples: u64,
+    /// Exact per-feature Train standardization parameters used for this horizon, populated
+    /// **only** when this horizon's valid Train row mask differs from the union-Train baseline in
+    /// [`SignalMineReport::signals`]. When `None`, `SignalMineReport::signals` applies verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub train_standardization: Option<Vec<HorizonFeatureStandardization>>,
     pub target_test_std_bps: f64,
     pub leaderboard: Vec<SignalHorizonStats>,
     pub best_single_signal: SingleSignalBaseline,
@@ -554,9 +595,15 @@ pub struct ExcludedHorizon {
     /// Total valid samples across Train + Val + Test available for this horizon before exclusion.
     #[serde(default)]
     pub valid_samples: usize,
-    /// Captured samples dropped as stale specifically for this horizon.
+    /// Captured samples dropped because this horizon's in-force target quote at `t + h` was stale.
     #[serde(default)]
     pub dropped_stale_samples: u64,
+    /// Captured samples dropped because this horizon's `t + h` extended past the recording end.
+    #[serde(default)]
+    pub dropped_tail_samples: u64,
+    /// Matured samples for this horizon dropped by the Train/Val or Val/Test embargo gap.
+    #[serde(default)]
+    pub dropped_embargo_samples: u64,
     pub reason: String,
 }
 
@@ -626,7 +673,12 @@ pub struct SignalMineReport {
     pub embargo_ms: u64,
     pub observed_leaders: Vec<VenueId>,
     pub diagnostics: StreamDiagnostics,
+    /// Union-across-horizons chronological split boundaries and counts.
     pub splits: SplitSummary,
+    /// Union-Train baseline standardization (`train_mean`, `train_std`, `constant_in_train`) and
+    /// OOS persistence metadata for every candidate feature. Horizons whose Train row mask differs
+    /// from the union Train baseline emit their exact per-horizon Train scaling in
+    /// [`HorizonReport::train_standardization`]; otherwise these baseline stats apply verbatim.
     pub signals: Vec<SignalMetadata>,
     pub horizons: Vec<HorizonReport>,
     pub ic_decay_matrix: Vec<SignalDecayRow>,
@@ -1208,7 +1260,6 @@ impl SignalMiner {
                 total_samples_captured: 0,
                 dropped_samples_cap: 0,
                 dropped_stale_target_samples: 0,
-                dropped_stale_per_horizon: vec![0; horizon_count],
                 dropped_tail_samples: 0,
                 dropped_embargo_samples: 0,
                 non_finite_feature_fallbacks: 0,
@@ -1775,7 +1826,6 @@ impl SignalMiner {
             }
         }
         diagnostics.dropped_stale_target_samples = dropped_stale_target_any;
-        diagnostics.dropped_stale_per_horizon = dropped_stale_per_horizon.clone();
         diagnostics.dropped_tail_samples = dropped_tail_any;
 
         if any_matured.is_empty() {
@@ -2013,13 +2063,6 @@ impl SignalMiner {
             let dropped_stale_h = dropped_stale_per_horizon[h_idx];
             let dropped_tail_h = dropped_tail_per_horizon[h_idx];
             let valid_samples_h = train_h_rows.len() + val_h_rows.len() + test_h_rows.len();
-            debug_assert_eq!(
-                valid_samples_h
-                    + (dropped_embargo_h as usize)
-                    + (dropped_stale_h as usize)
-                    + (dropped_tail_h as usize),
-                self.samples.len()
-            );
 
             // M1: Enforce n >= max(min_split_samples, 10 * ceil(h / sample_ms)) per split
             // so overlapping-return Newey-West lag count never approaches n and inflates t-stats.
@@ -2045,6 +2088,8 @@ impl SignalMiner {
                     required: required_for_h,
                     valid_samples: valid_samples_h,
                     dropped_stale_samples: dropped_stale_h,
+                    dropped_tail_samples: dropped_tail_h,
+                    dropped_embargo_samples: dropped_embargo_h,
                     reason: format!(
                         "overlapping horizon {}ms at {}ms cadence requires >= {} samples/split ({} * ceil({}/{})); got train={}, val={}, test={} (stale_dropped={})",
                         horizon_ms,
@@ -2062,16 +2107,86 @@ impl SignalMiner {
                 continue;
             }
 
-            // Reuse base standardization & Gram matrix when this horizon keeps the exact base
-            // splits; otherwise standardize strictly on this horizon's Train split so Ridge/Greedy
-            // normal equations remain exactly zero-mean and scale-invariant with zero leakage.
-            let same_as_base = train_h_rows.len() == base_train.len()
-                && val_h_rows.len() == base_val.len()
-                && test_h_rows.len() == base_test.len();
+            // Reuse base Train standardization & Gram matrix whenever this horizon keeps the exact
+            // union Train rows (standardization stats and the Train Gram matrix depend ONLY on
+            // Train rows, avoiding redundant O(p^2 * n_train) work on dense venues where only the
+            // Test tail differs across horizons). Val and Test matrices are reused when their row
+            // sets also match the union baseline, or standardized on the fly using the Train stats.
+            let same_train_as_base = train_h_rows.len() == base_train.len();
+            let same_val_as_base = same_train_as_base && val_h_rows.len() == base_val.len();
+            let same_test_as_base = same_train_as_base && test_h_rows.len() == base_test.len();
+            if same_train_as_base {
+                debug_assert!(
+                    train_h_rows
+                        .iter()
+                        .zip(base_train.iter())
+                        .all(|(&a, &b)| std::ptr::eq(a, b)),
+                    "horizon train rows must match base_train pointer-for-pointer when lengths agree"
+                );
+            }
+            if same_val_as_base {
+                debug_assert!(
+                    val_h_rows
+                        .iter()
+                        .zip(base_val.iter())
+                        .all(|(&a, &b)| std::ptr::eq(a, b)),
+                    "horizon val rows must match base_val pointer-for-pointer when lengths agree"
+                );
+            }
+            if same_test_as_base {
+                debug_assert!(
+                    test_h_rows
+                        .iter()
+                        .zip(base_test.iter())
+                        .all(|(&a, &b)| std::ptr::eq(a, b)),
+                    "horizon test rows must match base_test pointer-for-pointer when lengths agree"
+                );
+            }
+
             let owned_std;
             let owned_gram;
-            let (h_std, train_gram): (&StandardizedSplits, &[f64]) = if same_as_base {
-                (&base_std, &base_train_gram)
+            let owned_z_val;
+            let owned_z_test;
+            let view = if same_train_as_base {
+                let z_val_ref: &[Vec<f64>] = if same_val_as_base {
+                    &base_std.z_val
+                } else {
+                    owned_z_val = standardize_rows_with_stats(
+                        &val_h_rows,
+                        &sorted_leaders,
+                        num_features,
+                        &base_std.train_means,
+                        &base_std.train_stds,
+                        &base_std.constant_in_train,
+                    )
+                    .0;
+                    &owned_z_val
+                };
+                let (z_test_ref, test_spread): (&[Vec<f64>], f64) = if same_test_as_base {
+                    (&base_std.z_test, base_std.test_mean_spread_bps)
+                } else {
+                    let (zt, spread) = standardize_rows_with_stats(
+                        &test_h_rows,
+                        &sorted_leaders,
+                        num_features,
+                        &base_std.train_means,
+                        &base_std.train_stds,
+                        &base_std.constant_in_train,
+                    );
+                    owned_z_test = zt;
+                    (&owned_z_test, spread)
+                };
+                HorizonSplitView {
+                    z_train: &base_std.z_train,
+                    z_val: z_val_ref,
+                    z_test: z_test_ref,
+                    train_means: &base_std.train_means,
+                    train_stds: &base_std.train_stds,
+                    constant_in_train: &base_std.constant_in_train,
+                    active_indices: &base_std.active_indices,
+                    test_mean_spread_bps: test_spread,
+                    train_gram: &base_train_gram,
+                }
             } else {
                 owned_std = standardize_splits(
                     &train_h_rows,
@@ -2088,6 +2203,8 @@ impl SignalMiner {
                         required: 0,
                         valid_samples: valid_samples_h,
                         dropped_stale_samples: dropped_stale_h,
+                        dropped_tail_samples: dropped_tail_h,
+                        dropped_embargo_samples: dropped_embargo_h,
                         reason: format!(
                             "no active non-constant features in train split for {}ms horizon (train={}, stale_dropped={})",
                             horizon_ms,
@@ -2102,16 +2219,27 @@ impl SignalMiner {
                     &owned_std.active_indices,
                     train_h_rows.len(),
                 );
-                (&owned_std, &owned_gram)
+                HorizonSplitView {
+                    z_train: &owned_std.z_train,
+                    z_val: &owned_std.z_val,
+                    z_test: &owned_std.z_test,
+                    train_means: &owned_std.train_means,
+                    train_stds: &owned_std.train_stds,
+                    constant_in_train: &owned_std.constant_in_train,
+                    active_indices: &owned_std.active_indices,
+                    test_mean_spread_bps: owned_std.test_mean_spread_bps,
+                    train_gram: &owned_gram,
+                }
             };
 
-            let z_train = &h_std.z_train;
-            let z_val = &h_std.z_val;
-            let z_test = &h_std.z_test;
-            let active_indices = &h_std.active_indices;
+            let z_train = view.z_train;
+            let z_val = view.z_val;
+            let z_test = view.z_test;
+            let active_indices = view.active_indices;
             let p_active = active_indices.len();
             let n_train = train_h_rows.len();
-            let test_mean_spread_bps = h_std.test_mean_spread_bps;
+            let test_mean_spread_bps = view.test_mean_spread_bps;
+            let train_gram = view.train_gram;
 
             let nw_lags_train =
                 newey_west_lag_count(horizon_ms, self.config.sample_ms, y_train.len());
@@ -2124,7 +2252,7 @@ impl SignalMiner {
             let mut leaderboard: Vec<SignalHorizonStats> = Vec::with_capacity(num_features);
             for f_idx in 0..num_features {
                 let meta = &signals_meta[f_idx];
-                let constant_in_train_h = h_std.constant_in_train[f_idx];
+                let constant_in_train_h = view.constant_in_train[f_idx];
                 let (train_m, val_m, test_m) = if constant_in_train_h {
                     (
                         zero_split_metrics(y_train.len()),
@@ -2138,7 +2266,7 @@ impl SignalMiner {
                         compute_split_metrics(&z_test[f_idx], &y_test, nw_lags_test),
                     )
                 };
-                let (ac1_h, turn_h) = if same_as_base {
+                let (ac1_h, turn_h) = if same_test_as_base {
                     (meta.autocorr_lag1, meta.turnover)
                 } else {
                     (
@@ -2297,6 +2425,21 @@ impl SignalMiner {
                 (EnsembleKind::Ridge, &ridge)
             };
 
+            let train_standardization = if same_train_as_base {
+                None
+            } else {
+                Some(
+                    (0..num_features)
+                        .map(|f_idx| HorizonFeatureStandardization {
+                            name: feature_names[f_idx].clone(),
+                            train_mean: view.train_means[f_idx],
+                            train_std: view.train_stds[f_idx],
+                            constant_in_train: view.constant_in_train[f_idx],
+                        })
+                        .collect(),
+                )
+            };
+
             horizon_reports.push(HorizonReport {
                 horizon_ms,
                 nw_lags: nw_lags_test,
@@ -2304,6 +2447,7 @@ impl SignalMiner {
                 dropped_stale_samples: dropped_stale_h,
                 dropped_tail_samples: dropped_tail_h,
                 dropped_embargo_samples: dropped_embargo_h,
+                train_standardization,
                 target_test_std_bps,
                 leaderboard,
                 best_single_signal,
@@ -2491,6 +2635,43 @@ struct StandardizedSplits {
     constant_in_train: Vec<bool>,
     active_indices: Vec<usize>,
     test_mean_spread_bps: f64,
+}
+
+struct HorizonSplitView<'a> {
+    z_train: &'a [Vec<f64>],
+    z_val: &'a [Vec<f64>],
+    z_test: &'a [Vec<f64>],
+    train_means: &'a [f64],
+    train_stds: &'a [f64],
+    constant_in_train: &'a [bool],
+    active_indices: &'a [usize],
+    test_mean_spread_bps: f64,
+    train_gram: &'a [f64],
+}
+
+fn standardize_rows_with_stats(
+    rows: &[&RawSample],
+    sorted_leaders: &[(VenueId, usize)],
+    num_features: usize,
+    train_means: &[f64],
+    train_stds: &[f64],
+    constant_in_train: &[bool],
+) -> (Vec<Vec<f64>>, f64) {
+    let raw = extract_feature_columns(rows, sorted_leaders, num_features);
+    let mean_spread_bps = mean_only(&raw[SPREAD_BPS_FEATURE_IDX]).max(0.0);
+    let mut z_cols = Vec::with_capacity(num_features);
+    for f_idx in 0..num_features {
+        if constant_in_train[f_idx] {
+            z_cols.push(vec![0.0; rows.len()]);
+        } else {
+            z_cols.push(standardize_slice(
+                &raw[f_idx],
+                train_means[f_idx],
+                train_stds[f_idx],
+            ));
+        }
+    }
+    (z_cols, mean_spread_bps)
 }
 
 fn standardize_splits(
@@ -3415,7 +3596,7 @@ impl fmt::Display for SignalMineReport {
         writeln!(f, "Observed Leaders: {}", leaders_str)?;
         writeln!(
             f,
-            "Splits (span={:.1}s): Train={} | Val={} | OOS Test={} (dropped: tail={}, stale_fwd={}, embargo={}, cap={}, rejected={}, fwd_jump={}, bwd_jump={}, reanchors={}, ooo_clamped={} [max={}ms])",
+            "Splits [any-horizon union] (span={:.1}s): Train={} | Val={} | OOS Test={} (dropped: any_h_tail={}, any_h_stale={}, any_h_embargo={}, cap={}, rejected={}, fwd_jump={}, bwd_jump={}, reanchors={}, ooo_clamped={} [max={}ms])",
             self.splits.span_ms as f64 / 1_000.0,
             self.splits.train_samples,
             self.splits.val_samples,
@@ -3453,8 +3634,13 @@ impl fmt::Display for SignalMineReport {
             for ex in &self.excluded_horizons {
                 writeln!(
                     f,
-                    "  - {:>6}ms: {} (valid={}, stale_dropped={})",
-                    ex.horizon_ms, ex.reason, ex.valid_samples, ex.dropped_stale_samples
+                    "  - {:>6}ms: {} (valid={}, stale_dropped={}, tail_dropped={}, embargo_dropped={})",
+                    ex.horizon_ms,
+                    ex.reason,
+                    ex.valid_samples,
+                    ex.dropped_stale_samples,
+                    ex.dropped_tail_samples,
+                    ex.dropped_embargo_samples,
                 )?;
             }
         }

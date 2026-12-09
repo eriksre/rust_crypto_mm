@@ -224,17 +224,41 @@ fn emit_diagnostic_warnings(report: &mm_pricing::SignalMineReport) {
             d.future_jump_rejected_events
         );
     }
-    if d.dropped_stale_target_samples > 0 {
-        eprintln!(
-            "warning: dropped {} sample(s) whose in-force target quote at t+h exceeded max_quote_staleness_ms",
-            d.dropped_stale_target_samples
-        );
+    if let Some(warning) = format_stale_target_warning(report) {
+        eprintln!("{warning}");
     }
     if !report.excluded_horizons.is_empty() {
         for ex in &report.excluded_horizons {
             eprintln!("warning: excluded horizon {}ms: {}", ex.horizon_ms, ex.reason);
         }
     }
+}
+
+fn format_stale_target_warning(report: &mm_pricing::SignalMineReport) -> Option<String> {
+    let any_h_stale = report.diagnostics.dropped_stale_target_samples;
+    if any_h_stale == 0 {
+        return None;
+    }
+    let mut per_horizon: Vec<(u64, u64)> = report
+        .horizons
+        .iter()
+        .map(|h| (h.horizon_ms, h.dropped_stale_samples))
+        .chain(
+            report
+                .excluded_horizons
+                .iter()
+                .map(|ex| (ex.horizon_ms, ex.dropped_stale_samples)),
+        )
+        .collect();
+    per_horizon.sort_by_key(|&(h_ms, _)| h_ms);
+    let per_h_summary = per_horizon
+        .iter()
+        .map(|(h_ms, stale)| format!("{h_ms}ms={stale}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "warning: {any_h_stale} sample(s) had a stale in-force target quote at t+h for at least one horizon (per-horizon stale drops: {per_h_summary})"
+    ))
 }
 
 fn parse_horizons_csv(raw: &str) -> Result<Vec<u64>> {
@@ -272,5 +296,85 @@ fn resolve_segments(input: &Path) -> Result<Vec<PathBuf>> {
         Ok(paths)
     } else {
         Ok(vec![input.to_path_buf()])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mm_core::{EventTimings, MarketEvent, NormalizedEvent, SCALE, SymbolId};
+
+    #[test]
+    fn stale_target_warning_lists_per_horizon_counts_for_evaluated_and_excluded_horizons() {
+        let btc = SymbolId(0);
+        let base_ns: i64 = 1_796_800_000_000_000_000;
+        let ns_per_ms: i64 = 1_000_000;
+        let cycle_ns = 50_000 * ns_per_ms;
+        let step_ns = 500 * ns_per_ms;
+
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, btc);
+        cfg.sample_ms = 500;
+        cfg.horizons_ms = vec![100, 500, 30_000];
+        cfg.embargo_ms = Some(30_000);
+        cfg.max_quote_staleness_ms = 5_000;
+
+        let mut miner = SignalMiner::new(cfg).expect("valid config");
+        let mut seq = 1u64;
+        let mut mid = 65_000 * SCALE;
+        for c in 0..8_i64 {
+            let start = base_ns + c * cycle_ns;
+            for step in 0..76_i64 {
+                let ts = start + step * step_ns;
+                let obi_shift = if step % 2 == 0 { 2 * SCALE } else { -2 * SCALE };
+                miner.on_event(&NormalizedEvent {
+                    venue: VenueId::GateFutures,
+                    symbol: btc,
+                    seq,
+                    timings: EventTimings::from_wire((ts - base_ns + 1) as u64, ts, 0),
+                    payload: MarketEvent::Bbo {
+                        bid_px: mid - 10 * SCALE,
+                        bid_qty: 10 * SCALE + obi_shift,
+                        ask_px: mid + 10 * SCALE,
+                        ask_qty: 10 * SCALE - obi_shift,
+                    },
+                });
+                seq += 1;
+                mid += if step % 2 == 0 { SCALE } else { -SCALE };
+                let ts2 = ts + 100 * ns_per_ms;
+                miner.on_event(&NormalizedEvent {
+                    venue: VenueId::GateFutures,
+                    symbol: btc,
+                    seq,
+                    timings: EventTimings::from_wire((ts2 - base_ns + 1) as u64, ts2, 0),
+                    payload: MarketEvent::Bbo {
+                        bid_px: mid - 10 * SCALE,
+                        bid_qty: 10 * SCALE,
+                        ask_px: mid + 10 * SCALE,
+                        ask_qty: 10 * SCALE,
+                    },
+                });
+                seq += 1;
+            }
+        }
+
+        let report = miner.finalize().expect("report with excluded 30s horizon");
+        assert_eq!(report.horizons_ms, vec![100, 500]);
+        assert_eq!(report.excluded_horizons.len(), 1);
+        let msg = format_stale_target_warning(&report).expect("stale warning expected");
+        let h100_stale = report.horizon(100).unwrap().dropped_stale_samples;
+        let h500_stale = report.horizon(500).unwrap().dropped_stale_samples;
+        let h30s_stale = report.excluded_horizons[0].dropped_stale_samples;
+        let expected_list = format!("100ms={h100_stale}, 500ms={h500_stale}, 30000ms={h30s_stale}");
+        assert!(
+            msg.contains(&expected_list),
+            "expected per-horizon stale breakdown '{expected_list}' in warning: {msg}"
+        );
+        assert!(
+            msg.contains(&format!(
+                "{} sample(s)",
+                report.diagnostics.dropped_stale_target_samples
+            )),
+            "expected any-horizon stale count in warning: {msg}"
+        );
     }
 }
