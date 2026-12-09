@@ -719,6 +719,21 @@ async fn a_dead_pinned_address_falls_back_to_the_next_one_without_a_reconnect_ba
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pinned_hostname_matches_its_url_host_case_insensitively() {
+    let (addr, log) = spawn_racing_venue(|_| Shard::Fast).await;
+    let adapter = SeqBboAdapter::new(unresolvable_url("feed.invalid", addr.port()), &[]);
+    let mut cfg = racing_cfg(None);
+    cfg.pinned_ws_addrs = HashMap::from([("FEED.Invalid".to_string(), vec![addr])]);
+    // Falling back to DNS would fail and park both sockets far beyond this test's run.
+    cfg.initial_reconnect_backoff = Duration::from_secs(10);
+    cfg.max_reconnect_backoff = Duration::from_secs(10);
+
+    let run = run_racer(adapter, cfg, &log, Duration::from_millis(400)).await;
+
+    assert_eq!(run.sockets_before_shutdown.len(), 2);
+}
+
 #[test]
 fn pinned_addresses_that_could_never_be_dialed_are_rejected() {
     let adapter = || -> Arc<dyn VenueAdapter> {

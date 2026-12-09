@@ -127,6 +127,8 @@ struct StreamDedupState {
     seq_filled: usize,
 
     max_hash_ts: i64,
+    /// Connection that delivered `max_hash_ts` first: the one furthest ahead on this stream.
+    max_hash_conn_id: u8,
     hash_keys: [u64; SEEN_RING_CAP],
     hash_ts: [i64; SEEN_RING_CAP],
     hash_meta: [WinnerMeta; SEEN_RING_CAP],
@@ -145,6 +147,7 @@ impl Default for StreamDedupState {
             seq_cursor: 0,
             seq_filled: 0,
             max_hash_ts: i64::MIN,
+            max_hash_conn_id: 0,
             hash_keys: [0; SEEN_RING_CAP],
             hash_ts: [0; SEEN_RING_CAP],
             hash_meta: [WinnerMeta::default(); SEEN_RING_CAP],
@@ -243,12 +246,14 @@ impl StreamDedupState {
         payload_hash: u64,
         recv_mono_ns: u64,
         conn_id: u8,
+        allow_out_of_order_accept: bool,
     ) -> DedupOutcome {
         let count = self.hash_filled;
         // Fast path: if the ring is empty or `exchange_ts_ns` strictly exceeds every timestamp
         // ever recorded in the ring, this `(exchange_ts_ns, payload_hash)` cannot be a duplicate.
         if count == 0 || exchange_ts_ns > self.max_hash_ts {
             self.max_hash_ts = exchange_ts_ns;
+            self.max_hash_conn_id = conn_id;
             self.push_hash(exchange_ts_ns, payload_hash, recv_mono_ns, conn_id);
             return DedupOutcome::Accept { seq_gap: None };
         }
@@ -265,6 +270,16 @@ impl StreamDedupState {
                 };
             }
             idx = idx.wrapping_sub(1) & SEEN_RING_MASK;
+        }
+
+        // Not seen, and timestamped strictly before the newest update on a stream whose updates
+        // replace state (BBO, book, mark): stale state, dropped like a stale sequence number and
+        // blamed on whoever delivered the newest update. Trades may legitimately interleave
+        // timestamps; `exchange_ts_ns == 0` (venue omits it) carries no ordering.
+        if !allow_out_of_order_accept && exchange_ts_ns > 0 && exchange_ts_ns < self.max_hash_ts {
+            return DedupOutcome::Stale {
+                leader_conn_id: self.max_hash_conn_id,
+            };
         }
 
         self.push_hash(exchange_ts_ns, payload_hash, recv_mono_ns, conn_id);
@@ -487,8 +502,8 @@ impl PacketDeduplicator {
         let conn_id = event.timings.winner_conn_id;
         let recv_mono_ns = event.timings.wire_recv_mono_ns;
 
+        let allow_ooo = stream_kind == StreamKind::Trade;
         let outcome = if event.seq > 0 {
-            let allow_ooo = stream_kind == StreamKind::Trade;
             state.check_seq(event.seq, recv_mono_ns, conn_id, allow_ooo)
         } else {
             let payload_hash = event.payload.payload_hash();
@@ -497,6 +512,7 @@ impl PacketDeduplicator {
                 payload_hash,
                 recv_mono_ns,
                 conn_id,
+                allow_ooo,
             )
         };
 

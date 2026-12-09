@@ -14,9 +14,10 @@ const KRAKEN_FUTURES_WS: &str = "wss://futures.kraken.com/ws/v1";
 /// The full-depth `book` feed is deliberately NOT subscribed: from Tokyo it was 34-38% of all
 /// recorded ticks (`~6.2 GB/day`) for a 316 ms London venue whose BBO the `ticker` feed already
 /// carries (Squad 5 Tokyo segment `#35`; `knowledge/` `M-013`). `book` / `book_snapshot` frames
-/// still parse (offline captures, or a future explicit depth subscription), and their per-product
-/// `seq` is contiguous (`snapshot seq + 1, + 2, ...`; measured 279,428 / 279,428 contiguous deltas
-/// across 6 products in a Tokyo recording), so the racer can flag real gaps.
+/// still parse (offline captures). Their per-product `seq` is contiguous (`snapshot seq + 1, + 2,
+/// ...`; measured 279,428 / 279,428 contiguous deltas across 6 products in a Tokyo recording), so
+/// a future depth subscription should also return `true` from `book_seq_contiguous` to let the
+/// racer flag real gaps.
 pub struct KrakenFuturesAdapter;
 
 #[derive(Deserialize)]
@@ -168,10 +169,6 @@ impl VenueAdapter for KrakenFuturesAdapter {
             format!(r#"{{"event":"subscribe","feed":"ticker","product_ids":[{prod_list}]}}"#),
             r#"{"event":"subscribe","feed":"heartbeat"}"#.to_string(),
         ]
-    }
-
-    fn book_seq_contiguous(&self) -> bool {
-        true
     }
 
     fn parse_frame(

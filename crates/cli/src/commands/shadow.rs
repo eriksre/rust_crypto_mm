@@ -139,6 +139,15 @@ impl ShadowRecording {
     }
 }
 
+/// Recorder settings for `--record-out`: the capture must hold exactly the events the strategy
+/// saw, so rotated segments get no synthesized checkpoint frames.
+fn shadow_recorder_config(dir: &std::path::Path) -> RecorderConfig {
+    RecorderConfig {
+        write_checkpoints: false,
+        ..RecorderConfig::new(dir)
+    }
+}
+
 /// Thin forwarding wrapper allowing the shadow loop to feed live market data into
 /// [`PaperGateway::on_market_event`] while keeping ALL order submission structurally routed
 /// through [`RiskGuardedGateway`].
@@ -244,7 +253,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     let mut recording = match &args.record_out {
         Some(dir) => Some(ShadowRecording {
             dir: dir.clone(),
-            recorder: AsyncTickRecorder::from_registry(RecorderConfig::new(dir), &registry)
+            recorder: AsyncTickRecorder::from_registry(shadow_recorder_config(dir), &registry)
                 .with_context(|| format!("failed to start tick recorder in {}", dir.display()))?,
             events_seen: 0,
             fills: Vec::new(),
@@ -463,7 +472,15 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         }
     }
 
-    let _ = guarded.cancel_all(target_venue, symbol_id).await;
+    if let Err(err) = guarded.cancel_all(target_venue, symbol_id).await {
+        gateway_errors += 1;
+        tracing::error!(
+            venue = %target_venue,
+            symbol = %canonical_symbol,
+            error = %err,
+            "shutdown cancel_all failed; paper orders may still be resting"
+        );
+    }
     let racer_stats = racer_handle.shutdown().await;
     while let Ok(ev) = rx.try_recv() {
         events_processed += 1;
@@ -475,6 +492,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         markout.on_event(&ev);
         let _ = paper.on_market_event(&ev);
     }
+    // Fills from post-shutdown events stay out of the capture for the same reason.
     drain_fills_and_reports(
         &paper,
         &guarded,
@@ -482,7 +500,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         &mut markout,
         &mut maker_fills,
         &mut taker_fills,
-        &mut recording,
+        &mut None,
     )
     .await;
 
@@ -569,11 +587,14 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
             );
         } else {
             println!(
-                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3}",
+                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3} --tick-size {4} --lot-size {5} --min-notional {6}",
                 dir.display(),
                 target_venue.as_str(),
                 canonical_symbol,
                 args.strategy.as_str(),
+                args.instrument.tick_size,
+                args.instrument.lot_size,
+                args.instrument.min_notional,
             );
         }
     }

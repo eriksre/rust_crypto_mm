@@ -270,6 +270,9 @@ pub fn export_to_csv(
 }
 
 /// Streams a `.mmtick.zst` file or directory of segments as CSV into any [`Write`] sink.
+///
+/// A directory reads as one continuous stream: a segment's checkpoint frames are skipped when
+/// it directly follows the segment before it (see [`TickReader::open_continuing`]).
 pub fn export_to_csv_writer<W: Write>(
     input: impl AsRef<Path>,
     mut out: W,
@@ -280,13 +283,15 @@ pub fn export_to_csv_writer<W: Write>(
     let mut count = 0u64;
     let mut levels_buf = String::with_capacity(256);
 
+    let mut previous: Option<ArchiveHeader> = None;
     for seg_path in segments {
-        let mut reader = TickReader::open(&seg_path)?;
+        let mut reader = TickReader::open_continuing(&seg_path, previous.as_ref())?;
         let header = reader.header().clone();
         while let Some(event) = reader.next_event()? {
             write_csv_row(&mut out, &header, &event, &mut levels_buf)?;
             count += 1;
         }
+        previous = Some(header);
     }
     out.flush()?;
     Ok(count)
@@ -323,6 +328,9 @@ pub fn export_to_ndjson(
 }
 
 /// Streams a `.mmtick.zst` file or directory of segments as NDJSON into any [`Write`] sink.
+///
+/// A directory reads as one continuous stream: a segment's checkpoint frames are skipped when
+/// it directly follows the segment before it (see [`TickReader::open_continuing`]).
 pub fn export_to_ndjson_writer<W: Write>(
     input: impl AsRef<Path>,
     mut out: W,
@@ -330,8 +338,9 @@ pub fn export_to_ndjson_writer<W: Write>(
     let segments = resolve_input_segments(input.as_ref())?;
     let mut count = 0u64;
 
+    let mut previous: Option<ArchiveHeader> = None;
     for seg_path in segments {
-        let mut reader = TickReader::open(&seg_path)?;
+        let mut reader = TickReader::open_continuing(&seg_path, previous.as_ref())?;
         let header = reader.header().clone();
         while let Some(event) = reader.next_event()? {
             let t = &event.timings;
@@ -354,6 +363,7 @@ pub fn export_to_ndjson_writer<W: Write>(
             out.write_all(b"\n")?;
             count += 1;
         }
+        previous = Some(header);
     }
     out.flush()?;
     Ok(count)
@@ -361,6 +371,9 @@ pub fn export_to_ndjson_writer<W: Write>(
 
 /// Inspects a single `.mmtick.zst` file or a directory of segments in streaming fashion,
 /// returning per-venue/symbol/kind counts, time spans, compression ratio, and bytes per event.
+///
+/// A directory reads as one continuous stream: a segment's checkpoint frames are skipped when
+/// it directly follows the segment before it (see [`TickReader::open_continuing`]).
 pub fn inspect_path(path: impl AsRef<Path>) -> Result<RecordSummary, RecorderError> {
     let segments = resolve_input_segments(path.as_ref())?;
     let mut total_events = 0u64;
@@ -374,8 +387,9 @@ pub fn inspect_path(path: impl AsRef<Path>) -> Result<RecordSummary, RecorderErr
     let mut events_by_symbol: BTreeMap<String, u64> = BTreeMap::new();
     let mut events_by_kind: BTreeMap<String, u64> = BTreeMap::new();
 
+    let mut previous: Option<ArchiveHeader> = None;
     for seg_path in &segments {
-        let mut reader = TickReader::open(seg_path)?;
+        let mut reader = TickReader::open_continuing(seg_path, previous.as_ref())?;
         let header = reader.header().clone();
         while let Some(event) = reader.next_event()? {
             total_events += 1;
@@ -413,6 +427,7 @@ pub fn inspect_path(path: impl AsRef<Path>) -> Result<RecordSummary, RecorderErr
         }
         compressed_bytes += reader.compressed_bytes();
         uncompressed_bytes += reader.uncompressed_bytes_read();
+        previous = Some(header);
     }
 
     let compression_ratio = if compressed_bytes > 0 {
@@ -557,7 +572,9 @@ impl ParquetExportStats {
 }
 
 /// Exports a `.mmtick.zst` file or directory of segments to one zstd-compressed columnar Parquet
-/// file ([`PARQUET_SCHEMA`]) that DuckDB / Polars query directly.
+/// file ([`PARQUET_SCHEMA`]) that DuckDB / Polars query directly. A directory exports as one
+/// continuous stream: a segment's checkpoint frames are skipped when it directly follows the
+/// segment before it (see [`TickReader::open_continuing`]).
 ///
 /// Each input segment becomes one or more row groups sorted by
 /// `(venue, symbol, event_type, wire_recv_wall_ns)` (recorded order breaks ties), declared in the
@@ -637,9 +654,10 @@ fn write_parquet_file(input: &Path, tmp_path: &Path) -> Result<ParquetExportStat
         output_bytes: 0,
     };
     let mut rows: Vec<NormalizedEvent> = Vec::new();
+    let mut previous: Option<ArchiveHeader> = None;
     for seg_path in &segments {
         stats.input_bytes += std::fs::metadata(seg_path)?.len();
-        let mut reader = TickReader::open(seg_path)?;
+        let mut reader = TickReader::open_continuing(seg_path, previous.as_ref())?;
         let header = reader.header().clone();
         while let Some(event) = reader.next_event()? {
             rows.push(event);
@@ -650,6 +668,7 @@ fn write_parquet_file(input: &Path, tmp_path: &Path) -> Result<ParquetExportStat
         if !rows.is_empty() {
             write_parquet_row_group(&mut writer, &header, &mut rows, &mut stats)?;
         }
+        previous = Some(header);
     }
 
     let file = writer.into_inner()?;

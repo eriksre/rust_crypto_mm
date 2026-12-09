@@ -50,7 +50,9 @@ pub struct RacerConfig {
     ///
     /// A racing socket whose URL host (plan host or alternate host) has an entry dials these
     /// instead of resolving DNS, spread and rotated across reconnects and churns exactly like
-    /// DNS A records. Every key must be a host some adapter dials.
+    /// DNS A records. Every key must be a host some adapter dials. Hostnames are
+    /// case-insensitive: [`MultiConnRacer::new`] lowercases the keys (as URL parsing lowercases
+    /// hosts) and merges keys that differ only in case.
     pub pinned_ws_addrs: HashMap<String, Vec<SocketAddr>>,
 }
 
@@ -120,7 +122,7 @@ pub struct MultiConnRacer {
 
 impl MultiConnRacer {
     pub fn new(
-        cfg: RacerConfig,
+        mut cfg: RacerConfig,
         clock: MonotonicClock,
         registry: Arc<SymbolRegistry>,
         symbols: Vec<String>,
@@ -144,6 +146,7 @@ impl MultiConnRacer {
         if let Some(churn) = &cfg.shard_churn {
             churn.validate()?;
         }
+        cfg.pinned_ws_addrs = normalize_pinned_ws_addrs(std::mem::take(&mut cfg.pinned_ws_addrs));
         validate_pinned_ws_addrs(&cfg.pinned_ws_addrs, &adapters, &symbols)?;
         Ok(Self {
             cfg,
@@ -241,6 +244,26 @@ impl MultiConnRacer {
     }
 }
 
+/// Lowercases pinned hostnames, which are matched against URL-parsed (lowercase) hosts. Keys
+/// that differ only in case pin the same host: their addresses merge in key order, each address
+/// once.
+fn normalize_pinned_ws_addrs(
+    pinned: HashMap<String, Vec<SocketAddr>>,
+) -> HashMap<String, Vec<SocketAddr>> {
+    let mut entries: Vec<(String, Vec<SocketAddr>)> = pinned.into_iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out: HashMap<String, Vec<SocketAddr>> = HashMap::with_capacity(entries.len());
+    for (host, addrs) in entries {
+        let merged = out.entry(host.to_ascii_lowercase()).or_default();
+        for addr in addrs {
+            if !merged.contains(&addr) {
+                merged.push(addr);
+            }
+        }
+    }
+    out
+}
+
 /// Rejects pinned addresses that could never be dialed: an empty list, or a key that is not the
 /// host of any adapter URL or alternate host (a typo would otherwise silently fall back to DNS).
 fn validate_pinned_ws_addrs(
@@ -261,7 +284,12 @@ fn validate_pinned_ws_addrs(
                 dialed.insert(host);
             }
         }
-        dialed.extend(adapter.alt_ws_hosts().iter().map(|h| (*h).to_owned()));
+        dialed.extend(
+            adapter
+                .alt_ws_hosts()
+                .iter()
+                .map(|h| h.to_ascii_lowercase()),
+        );
     }
     for (host, addrs) in pinned {
         if addrs.is_empty() {
@@ -1012,7 +1040,7 @@ mod tests {
 
     use super::{
         GzipDecompressError, MAX_RETAINED_GUNZIP_CAP, MultiConnRacer, RacerConfig,
-        decompress_gzip_bounded, shrink_gunzip_buf, url_for_conn,
+        decompress_gzip_bounded, normalize_pinned_ws_addrs, shrink_gunzip_buf, url_for_conn,
     };
     use crate::adapter::{ParseOutcome, VenueAdapter};
     use crate::shard_churn::ShardChurnConfig;
@@ -1021,6 +1049,27 @@ mod tests {
         let mut enc = GzEncoder::new(Vec::new(), Compression::best());
         enc.write_all(data).unwrap();
         enc.finish().unwrap()
+    }
+
+    #[test]
+    fn pinned_hostnames_lowercase_and_case_variants_merge_each_address_once() {
+        use std::collections::HashMap;
+        use std::net::SocketAddr;
+
+        let a = SocketAddr::from(([10, 0, 0, 1], 443));
+        let b = SocketAddr::from(([10, 0, 0, 2], 443));
+        let normalized = normalize_pinned_ws_addrs(HashMap::from([
+            ("Feed.Example".to_string(), vec![a, b]),
+            ("feed.example".to_string(), vec![b]),
+            ("ALT.example".to_string(), vec![b]),
+        ]));
+        assert_eq!(
+            normalized,
+            HashMap::from([
+                ("feed.example".to_string(), vec![a, b]),
+                ("alt.example".to_string(), vec![b]),
+            ])
+        );
     }
 
     #[test]

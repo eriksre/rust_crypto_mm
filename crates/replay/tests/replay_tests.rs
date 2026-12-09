@@ -7,7 +7,7 @@ use mm_core::{
     TickSink, TimeInForce, VenueId,
 };
 use mm_metrics::{MarkoutConfig, PromotionVerdict, StressConfig, WalkForwardConfig};
-use mm_recorder::{ArchiveHeader, FORMAT_VERSION_V1, TickWriter};
+use mm_recorder::{ArchiveHeader, TickWriter};
 use mm_replay::{
     CrossVenueLeadLagMaker, CrossVenueLeadLagTaker, FillModel, InstrumentSpec, LatencyModel,
     LeadLagMakerConfig, LeadLagTakerConfig, MeanReversionFade, MeanReversionFadeConfig,
@@ -805,11 +805,7 @@ fn end_to_end_mmtick_zst_replay_and_stress_suite() {
     let tape = build_lead_lag_tape(sym, 18);
 
     let archive_path = temp_test_path("e2e", ".mmtick.zst");
-    let header = ArchiveHeader {
-        version: FORMAT_VERSION_V1,
-        created_wall_ns: ORIGIN_WALL_NS,
-        symbols: vec!["SOL-USDT".to_string()],
-    };
+    let header = ArchiveHeader::new(ORIGIN_WALL_NS, vec!["SOL-USDT".to_string()]);
     {
         let mut writer = TickWriter::create(&archive_path, &header, 3).expect("create mmtick");
         for ev in &tape {
@@ -938,11 +934,10 @@ fn end_to_end_mmtick_zst_replay_and_stress_suite() {
     let split = tape.len() / 2;
     for (idx, chunk) in [&tape[..split], &tape[split..]].iter().enumerate() {
         let seg_path = seg_dir.join(format!("seg_{idx:03}.mmtick.zst"));
-        let seg_hdr = ArchiveHeader {
-            version: FORMAT_VERSION_V1,
-            created_wall_ns: ORIGIN_WALL_NS + (idx as i64) * 10_000_000_000,
-            symbols: vec!["SOL-USDT".to_string()],
-        };
+        let seg_hdr = ArchiveHeader::new(
+            ORIGIN_WALL_NS + (idx as i64) * 10_000_000_000,
+            vec!["SOL-USDT".to_string()],
+        );
         let mut w = TickWriter::create(&seg_path, &seg_hdr, 3).expect("create segment");
         for ev in *chunk {
             w.write_event(ev).expect("write seg event");

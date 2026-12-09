@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mm_core::{NormalizedEvent, SinkError, SymbolRegistry, TickSink, VenueId};
+use mm_core::{EventTimings, NormalizedEvent, SinkError, SymbolRegistry, TickSink, VenueId};
 use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
@@ -44,6 +44,10 @@ pub struct RecorderConfig {
     pub drop_warn_interval: Duration,
     /// Call `File::sync_all()` before atomically renaming `.tmp` -> `.mmtick.zst`.
     pub fsync_on_finalize: bool,
+    /// Open every rotated segment with reconstructed `BookSnapshot` checkpoints so it replays
+    /// standalone (default `true`). Disable for captures that must hold exactly the events a
+    /// consumer saw, such as `mm shadow --record-out`.
+    pub write_checkpoints: bool,
 }
 
 impl RecorderConfig {
@@ -57,6 +61,7 @@ impl RecorderConfig {
             max_segment_duration: Duration::from_secs(300),
             drop_warn_interval: Duration::from_secs(5),
             fsync_on_finalize: true,
+            write_checkpoints: true,
         }
     }
 
@@ -94,7 +99,8 @@ impl RecorderConfig {
 /// Metadata for a single finalized `.mmtick.zst` segment.
 ///
 /// A segment holds `checkpoint_events + events_written` frames: first the reconstructed
-/// `BookSnapshot` checkpoints, then the recorded market events.
+/// `BookSnapshot` checkpoints (declared in its header's `checkpoint_frames`), then the recorded
+/// market events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentInfo {
     pub path: PathBuf,
@@ -302,10 +308,12 @@ impl TickSink for RecorderHandle {
 /// A dedicated OS writer thread compresses batches into `.mmtick.zst.tmp` segments, rotates on
 /// uncompressed byte size or duration thresholds, fsyncs, and atomically renames to `.mmtick.zst`.
 ///
-/// Segments are self-contained: the writer thread folds every recorded L2 event into a per
-/// `(venue, symbol)` `L2Book<10>` and opens each new segment with one reconstructed
-/// `BookSnapshot` checkpoint per seeded book (see [`SegmentInfo::checkpoint_events`]), so a reader
-/// starting at any segment reconstructs the same books as one that replayed every earlier segment.
+/// Segments are self-contained (unless [`RecorderConfig::write_checkpoints`] is off): the writer
+/// thread folds every recorded L2 event into a per `(venue, symbol)` `L2Book<10>` and opens each
+/// new segment with one reconstructed `BookSnapshot` checkpoint per seeded book (see
+/// [`SegmentInfo::checkpoint_events`]), so a reader starting at any segment reconstructs the same
+/// books as one that replayed every earlier segment. Each segment header links the segment it
+/// follows, so continuous readers skip those checkpoints.
 pub struct AsyncTickRecorder {
     shared: Arc<SharedQueue>,
     done_rx: Option<oneshot::Receiver<Result<RecorderStats, RecorderError>>>,
@@ -488,12 +496,17 @@ impl ActiveSegment {
     }
 }
 
-/// Rotates now unless a delta batch is in flight and the rotation may still wait for it.
-/// Returns `true` when the caller must finalize the segment.
-fn rotate_now(seg: &mut ActiveSegment, books: &BookCheckpoints, stats: &mut RecorderStats) -> bool {
-    if !books.has_open_batch() {
+/// Rotates now unless a delta batch is in flight and the rotation may still wait for it (only
+/// relevant when checkpoints are written). Returns `true` when the caller must finalize the
+/// segment.
+fn rotate_now(
+    seg: &mut ActiveSegment,
+    books: Option<&BookCheckpoints>,
+    stats: &mut RecorderStats,
+) -> bool {
+    let Some(books) = books.filter(|b| b.has_open_batch()) else {
         return true;
-    }
+    };
     if seg.deferral_exhausted() {
         stats.forced_mid_batch_rotations += 1;
         tracing::warn!(
@@ -507,11 +520,15 @@ fn rotate_now(seg: &mut ActiveSegment, books: &BookCheckpoints, stats: &mut Reco
     false
 }
 
+/// Opens the segment that will hold `opening` as its first recorded event, after
+/// `follows_created_wall_ns` (the previous segment of this run, if any).
 fn open_next_segment(
     cfg: &RecorderConfig,
     symbols: &[String],
     segment_seq: &mut u64,
-    books: &BookCheckpoints,
+    books: Option<&BookCheckpoints>,
+    follows_created_wall_ns: Option<i64>,
+    opening: &EventTimings,
 ) -> Result<ActiveSegment, RecorderError> {
     let created_wall_ns = now_wall_ns();
     // Ensure we never collide with or overwrite an existing finalized or in-progress segment.
@@ -526,9 +543,13 @@ fn open_next_segment(
         }
     };
 
-    let header = ArchiveHeader::new(created_wall_ns, symbols.to_vec());
+    let checkpoints = books
+        .map(|b| b.checkpoint_events(opening))
+        .unwrap_or_default();
+    let mut header = ArchiveHeader::new(created_wall_ns, symbols.to_vec());
+    header.checkpoint_frames = checkpoints.len() as u64;
+    header.follows_segment_created_wall_ns = follows_created_wall_ns;
     let mut writer = TickWriter::create(&tmp_path, &header, cfg.zstd_level)?;
-    let checkpoints = books.checkpoint_events();
     for checkpoint in &checkpoints {
         writer.write_event(checkpoint).map_err(sink_to_recorder_error)?;
     }
@@ -584,7 +605,9 @@ fn run_writer_loop(
     let mut segment_seq: u64 = 0;
     let mut batch: Vec<NormalizedEvent> = Vec::with_capacity(DRAIN_BATCH_SIZE);
     let mut stats = RecorderStats::default();
-    let mut books = BookCheckpoints::new(VenueId::COUNT * symbols.len().max(1));
+    let mut books = cfg
+        .write_checkpoints
+        .then(|| BookCheckpoints::new(VenueId::COUNT * symbols.len().max(1)));
 
     let result: Result<(), RecorderError> = (|| {
         loop {
@@ -613,7 +636,7 @@ fn run_writer_loop(
             if batch.is_empty()
                 && let Some(seg) = active.as_mut()
                 && seg.rotation_due(&cfg)
-                && rotate_now(seg, &books, &mut stats)
+                && rotate_now(seg, books.as_ref(), &mut stats)
             {
                 let seg = active.take().expect("checked Some");
                 let info = finalize_segment(seg, cfg.fsync_on_finalize, &cfg.output_dir)?;
@@ -622,7 +645,14 @@ fn run_writer_loop(
 
             for event in batch.drain(..) {
                 if active.is_none() {
-                    active = Some(open_next_segment(&cfg, &symbols, &mut segment_seq, &books)?);
+                    active = Some(open_next_segment(
+                        &cfg,
+                        &symbols,
+                        &mut segment_seq,
+                        books.as_ref(),
+                        stats.segments.last().map(|s| s.created_wall_ns),
+                        &event.timings,
+                    )?);
                 }
 
                 let should_rotate = {
@@ -631,9 +661,11 @@ fn run_writer_loop(
                         .write_event(&event)
                         .map_err(sink_to_recorder_error)?;
                     shared.events_written.fetch_add(1, Ordering::Relaxed);
-                    books.observe(&event);
+                    if let Some(books) = books.as_mut() {
+                        books.observe(&event);
+                    }
                     if seg.rotation_due(&cfg) {
-                        let rotate = rotate_now(seg, &books, &mut stats);
+                        let rotate = rotate_now(seg, books.as_ref(), &mut stats);
                         if !rotate {
                             seg.deferred_events += 1;
                         }
