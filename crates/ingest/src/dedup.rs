@@ -111,6 +111,8 @@ struct WinnerMeta {
 struct StreamDedupState {
     initialized_seq: bool,
     high_water_seq: u64,
+    /// Connection that delivered `high_water_seq` first: the one that is furthest ahead.
+    high_water_conn_id: u8,
     seq_keys: [u64; SEEN_RING_CAP],
     seq_meta: [WinnerMeta; SEEN_RING_CAP],
     seq_cursor: usize,
@@ -129,6 +131,7 @@ impl Default for StreamDedupState {
         Self {
             initialized_seq: false,
             high_water_seq: 0,
+            high_water_conn_id: 0,
             seq_keys: [0; SEEN_RING_CAP],
             seq_meta: [WinnerMeta::default(); SEEN_RING_CAP],
             seq_cursor: 0,
@@ -163,12 +166,14 @@ impl StreamDedupState {
                     None
                 };
                 self.high_water_seq = seq;
+                self.high_water_conn_id = conn_id;
                 self.push_seq(seq, recv_mono_ns, conn_id);
                 return DedupOutcome::Accept { seq_gap };
             }
         } else {
             self.initialized_seq = true;
             self.high_water_seq = seq;
+            self.high_water_conn_id = conn_id;
             self.push_seq(seq, recv_mono_ns, conn_id);
             return DedupOutcome::Accept { seq_gap: None };
         }
@@ -199,8 +204,12 @@ impl StreamDedupState {
             return DedupOutcome::Accept { seq_gap: None };
         }
 
+        // The frame's own winner has left the ring. Credit the connection holding the high-water
+        // mark, which is ahead of this one, so shard churn still sees a connection that lags by
+        // more than the window as losing. `latency_saved_ns: 0` keeps the unknown saving out of the
+        // latency histogram.
         DedupOutcome::Duplicate {
-            winner_conn_id: conn_id,
+            winner_conn_id: self.high_water_conn_id,
             latency_saved_ns: 0,
         }
     }

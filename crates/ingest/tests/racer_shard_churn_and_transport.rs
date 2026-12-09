@@ -13,7 +13,8 @@ use mm_core::{
 };
 use mm_ingest::venues::DydxV4Adapter;
 use mm_ingest::{
-    MultiConnRacer, ParseOutcome, RaceStatsSnapshot, RacerConfig, ShardChurnConfig, VenueAdapter,
+    DedupOutcome, MultiConnRacer, PacketDeduplicator, ParseOutcome, RaceStatsSnapshot, RacerConfig,
+    ShardChurnConfig, VenueAdapter,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -61,6 +62,15 @@ impl VenueLog {
 }
 
 async fn spawn_racing_venue(shard_for: fn(usize) -> Shard) -> (SocketAddr, Arc<VenueLog>) {
+    spawn_racing_venue_by_host(shard_for, |_| None).await
+}
+
+/// Like [`spawn_racing_venue`], but `host_delay` can override a socket's delay by the `Host` it
+/// dialed: one load-balancer pool per hostname (e.g. a slower CDN in front of the same origin).
+async fn spawn_racing_venue_by_host(
+    shard_for: fn(usize) -> Shard,
+    host_delay: fn(&str) -> Option<Duration>,
+) -> (SocketAddr, Arc<VenueLog>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let log = Arc::new(VenueLog::default());
@@ -95,7 +105,15 @@ async fn spawn_racing_venue(shard_for: fn(usize) -> Shard) -> (SocketAddr, Arc<V
             };
             let log = accept_log.clone();
             let frames = frames_tx.subscribe();
-            tokio::spawn(serve_racing_socket(k, tcp, log, frames, delay, close_after));
+            tokio::spawn(serve_racing_socket(
+                k,
+                tcp,
+                log,
+                frames,
+                delay,
+                close_after,
+                host_delay,
+            ));
         }
     });
     (addr, log)
@@ -108,6 +126,7 @@ async fn serve_racing_socket(
     mut frames: broadcast::Receiver<(u64, Instant)>,
     delay: Duration,
     close_after: Option<Duration>,
+    host_delay: fn(&str) -> Option<Duration>,
 ) {
     let host = Arc::new(Mutex::new(String::new()));
     let host_cb = host.clone();
@@ -125,10 +144,12 @@ async fn serve_racing_socket(
     })
     .await
     .unwrap();
+    let host = host.lock().unwrap().clone();
+    let delay = host_delay(&host).unwrap_or(delay);
     log.sockets.lock().unwrap().insert(
         k,
         SocketLog {
-            host: host.lock().unwrap().clone(),
+            host,
             ..SocketLog::default()
         },
     );
@@ -152,6 +173,8 @@ async fn serve_racing_socket(
                     }
                     tokio::time::sleep_until(generated + delay).await;
                     if sink.send(Message::Text(seq.to_string().into())).await.is_err() {
+                        // The client closed first; its Close may not have been read yet.
+                        log.sockets.lock().unwrap().get_mut(&k).unwrap().closed_by_client = true;
                         return;
                     }
                 }
@@ -166,6 +189,18 @@ async fn serve_racing_socket(
 struct SeqBboAdapter {
     url: String,
     alt_hosts: &'static [&'static str],
+    /// `conn_id`s passed to `on_disconnect`, in call order.
+    disconnects: Mutex<Vec<u8>>,
+}
+
+impl SeqBboAdapter {
+    fn new(url: String, alt_hosts: &'static [&'static str]) -> Arc<Self> {
+        Arc::new(Self {
+            url,
+            alt_hosts,
+            disconnects: Mutex::new(Vec::new()),
+        })
+    }
 }
 
 impl VenueAdapter for SeqBboAdapter {
@@ -183,6 +218,10 @@ impl VenueAdapter for SeqBboAdapter {
 
     fn subscribe_messages(&self, _symbols: &[String]) -> Vec<String> {
         vec!["subscribe".to_string()]
+    }
+
+    fn on_disconnect(&self, conn_id: u8) {
+        self.disconnects.lock().unwrap().push(conn_id);
     }
 
     fn parse_frame(
@@ -215,12 +254,16 @@ struct RunResult {
     stats: RaceStatsSnapshot,
     /// `conn_id`s that reported `Disconnected` before shutdown.
     disconnected_conns: BTreeSet<u8>,
+    /// One `conn_id` per `Disconnected` status read before shutdown.
+    disconnect_events: Vec<u8>,
+    /// `on_disconnect` calls the adapter received before shutdown.
+    on_disconnect_before_shutdown: Vec<u8>,
     sockets_before_shutdown: BTreeMap<usize, SocketLog>,
     elapsed: Duration,
 }
 
 async fn run_racer(
-    adapter: Arc<dyn VenueAdapter>,
+    adapter: Arc<SeqBboAdapter>,
     cfg: RacerConfig,
     log: &VenueLog,
     run_for: Duration,
@@ -230,12 +273,13 @@ async fn run_racer(
         MonotonicClock::new(),
         Arc::new(SymbolRegistry::with_defaults()),
         vec!["BTC-USDT".to_string()],
-        vec![adapter],
+        vec![adapter.clone()],
     )
     .unwrap();
     let started = Instant::now();
     let (mut rx, handle) = racer.start();
     let mut disconnected_conns = BTreeSet::new();
+    let mut disconnect_events = Vec::new();
     let deadline = started + run_for;
     while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
         if let MarketEvent::FeedStatus {
@@ -244,14 +288,18 @@ async fn run_racer(
         } = ev.payload
         {
             disconnected_conns.insert(conn_id);
+            disconnect_events.push(conn_id);
         }
     }
+    let on_disconnect_before_shutdown = adapter.disconnects.lock().unwrap().clone();
     let sockets_before_shutdown = log.sockets();
     let elapsed = started.elapsed();
     let mut stats = handle.shutdown().await;
     RunResult {
         stats: stats.remove(&VenueId::BinanceFutures).unwrap(),
         disconnected_conns,
+        disconnect_events,
+        on_disconnect_before_shutdown,
         sockets_before_shutdown,
         elapsed,
     }
@@ -289,10 +337,7 @@ async fn shard_churn_redraws_only_the_slow_loser_and_never_drops_the_winner() {
         }
     })
     .await;
-    let adapter = Arc::new(SeqBboAdapter {
-        url: format!("ws://{addr}/feed"),
-        alt_hosts: &[],
-    });
+    let adapter = SeqBboAdapter::new(format!("ws://{addr}/feed"), &[]);
 
     let run = run_racer(
         adapter,
@@ -345,10 +390,7 @@ async fn shard_churn_never_fires_while_only_one_connection_is_up() {
         _ => Shard::Refused,
     })
     .await;
-    let adapter = Arc::new(SeqBboAdapter {
-        url: format!("ws://{addr}/feed"),
-        alt_hosts: &[],
-    });
+    let adapter = SeqBboAdapter::new(format!("ws://{addr}/feed"), &[]);
 
     let run = run_racer(
         adapter,
@@ -381,10 +423,10 @@ async fn shard_churn_never_fires_while_only_one_connection_is_up() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn alternate_host_is_dialed_by_odd_connections() {
     let (addr, log) = spawn_racing_venue(|_| Shard::Fast).await;
-    let adapter = Arc::new(SeqBboAdapter {
-        url: format!("ws://127.0.0.1:{}/feed", addr.port()),
-        alt_hosts: &["localhost"],
-    });
+    let adapter = SeqBboAdapter::new(
+        format!("ws://127.0.0.1:{}/feed", addr.port()),
+        &["localhost"],
+    );
 
     let run = run_racer(adapter, racing_cfg(None), &log, Duration::from_millis(400)).await;
 
@@ -402,6 +444,216 @@ async fn alternate_host_is_dialed_by_odd_connections() {
     assert!(
         run.stats.duplicates_dropped > 0,
         "both hosts must carry the raced feed"
+    );
+}
+
+fn seq_bbo(seq: u64, conn_id: u8, wire_mono_ns: u64) -> NormalizedEvent {
+    NormalizedEvent {
+        venue: VenueId::BinanceFutures,
+        symbol: SymbolRegistry::with_defaults().get("BTC-USDT").unwrap(),
+        seq,
+        timings: EventTimings::from_wire(wire_mono_ns, 0, conn_id),
+        payload: MarketEvent::Bbo {
+            bid_px: 100 * SCALE,
+            bid_qty: SCALE,
+            ask_px: 101 * SCALE,
+            ask_qty: SCALE,
+        },
+    }
+}
+
+#[test]
+fn a_duplicate_older_than_the_seen_window_is_lost_to_the_leader_without_a_saving_sample() {
+    const MS: u64 = 1_000_000;
+    let mut dedup = PacketDeduplicator::default();
+    // One frame per ms. Conn 0 delivers on time, conn 1 100 frames late (past the 64-frame seen
+    // window), conn 2 10 frames late (inside it).
+    for t in 1..=300u64 {
+        assert!(matches!(
+            dedup.check_and_record(&seq_bbo(t, 0, t * MS)),
+            DedupOutcome::Accept { .. }
+        ));
+        if t > 100 {
+            assert_eq!(
+                dedup.check_and_record(&seq_bbo(t - 100, 1, t * MS)),
+                DedupOutcome::Duplicate {
+                    winner_conn_id: 0,
+                    latency_saved_ns: 0,
+                },
+                "the lagging connection must lose to the high-water connection"
+            );
+        }
+        if t > 10 {
+            assert_eq!(
+                dedup.check_and_record(&seq_bbo(t - 10, 2, t * MS)),
+                DedupOutcome::Duplicate {
+                    winner_conn_id: 0,
+                    latency_saved_ns: 10 * MS,
+                }
+            );
+        }
+    }
+    let stats = dedup.stats_for(VenueId::BinanceFutures, 3).unwrap();
+    assert_eq!(stats.duplicates_dropped, 200 + 290);
+    // Only conn 2's measured savings reach the histogram; conn 1's are unknown, not zero.
+    assert_eq!(stats.saved_samples, 290);
+    // HdrHistogram keeps 3 significant digits.
+    assert!(
+        (stats.saved_max_us - 10_000.0).abs() <= 10.0,
+        "{}",
+        stats.saved_max_us
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shard_lagging_past_the_dedup_window_is_still_churned() {
+    // Every socket after the first lags 150 frames (150 ms at one frame per ms), so none of its
+    // duplicates is still in the 64-entry seen window when it arrives.
+    let (addr, log) = spawn_racing_venue(|k| {
+        if k == 0 {
+            Shard::Fast
+        } else {
+            Shard::Slow(Duration::from_millis(150))
+        }
+    })
+    .await;
+    let adapter = SeqBboAdapter::new(format!("ws://{addr}/feed"), &[]);
+
+    let run = run_racer(
+        adapter.clone(),
+        racing_cfg(Some(fast_churn())),
+        &log,
+        Duration::from_millis(1_600),
+    )
+    .await;
+
+    let sockets = &run.sockets_before_shutdown;
+    assert!(
+        !sockets[&0].closed_by_client,
+        "the leading connection must keep its socket: {sockets:?}"
+    );
+    assert!(
+        sockets[&1].closed_by_client && sockets.contains_key(&2),
+        "the lagging socket must be churned and replaced: {sockets:?}"
+    );
+    assert!(run.stats.shard_churns >= 1);
+    assert!(
+        run.stats.duplicates_dropped > 0,
+        "scenario: the sockets raced"
+    );
+    assert_eq!(
+        run.stats.saved_samples, 0,
+        "duplicates past the window have no measurable saving and must stay out of the histogram"
+    );
+
+    // Which conn_id drew the fast shard depends on accept order; the other one is churned.
+    assert_eq!(
+        run.disconnected_conns.len(),
+        1,
+        "only the lagging conn_id may disconnect: {:?}",
+        run.disconnected_conns
+    );
+    let loser = *run.disconnected_conns.first().unwrap();
+    let leader = 1 - loser;
+
+    // The racer releases per-connection parser state each time a socket closes...
+    let count = |calls: &[u8], conn: u8| calls.iter().filter(|&&c| c == conn).count();
+    let before = &run.on_disconnect_before_shutdown;
+    assert!(
+        count(before, loser) >= count(&run.disconnect_events, loser),
+        "conn {loser} disconnected {} times but on_disconnect saw {before:?}",
+        count(&run.disconnect_events, loser)
+    );
+    // ...and at shutdown, where the never-churned leader closes for the first time.
+    assert_eq!(count(before, leader), 0, "{before:?}");
+    let after = adapter.disconnects.lock().unwrap().clone();
+    assert_eq!(count(&after, leader), 1, "{after:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_churned_alternate_host_loser_reconnects_to_the_primary_host() {
+    // The alternate host is a slower CDN in front of the same feed: every socket dialed through
+    // it lags 3 ms, whichever backend it lands on.
+    let (addr, log) = spawn_racing_venue_by_host(
+        |_| Shard::Fast,
+        |host| {
+            host.starts_with("localhost")
+                .then_some(Duration::from_millis(3))
+        },
+    )
+    .await;
+    let primary = format!("127.0.0.1:{}", addr.port());
+    let alternate = format!("localhost:{}", addr.port());
+    let adapter = SeqBboAdapter::new(format!("ws://{primary}/feed"), &["localhost"]);
+
+    let run = run_racer(
+        adapter,
+        racing_cfg(Some(fast_churn())),
+        &log,
+        Duration::from_millis(1_000),
+    )
+    .await;
+
+    let sockets = &run.sockets_before_shutdown;
+    let first_alternate = sockets
+        .values()
+        .find(|s| s.host == alternate)
+        .expect("conn 1 starts on the alternate host");
+    assert!(
+        first_alternate.closed_by_client && run.stats.shard_churns >= 1,
+        "the slow alternate-host connection must be churned: {sockets:?}"
+    );
+    assert!(
+        sockets.values().filter(|s| s.host == primary).count() >= 2,
+        "after its churn the loser must race on the primary host, not redraw the slow one: {sockets:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropping_the_racer_handle_without_shutdown_closes_every_socket_and_ends_the_stream() {
+    let (addr, log) = spawn_racing_venue(|_| Shard::Fast).await;
+    let racer = MultiConnRacer::new(
+        racing_cfg(Some(fast_churn())),
+        MonotonicClock::new(),
+        Arc::new(SymbolRegistry::with_defaults()),
+        vec!["BTC-USDT".to_string()],
+        vec![SeqBboAdapter::new(format!("ws://{addr}/feed"), &[])],
+    )
+    .unwrap();
+    let (mut rx, handle) = racer.start();
+
+    let mut connected = BTreeSet::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while connected.len() < 2 {
+        let ev = tokio::time::timeout_at(deadline, rx.recv())
+            .await
+            .expect("both connections must come up")
+            .expect("stream open while the handle lives");
+        if let MarketEvent::FeedStatus {
+            conn_id,
+            status: FeedStatusKind::Connected,
+        } = ev.payload
+        {
+            connected.insert(conn_id);
+        }
+    }
+
+    drop(handle);
+    // Every connection task exits, dropping its event sender, so the stream ends.
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while rx.recv().await.is_some() {}
+    })
+    .await
+    .expect("connection tasks must stop once the handle is dropped");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !log.sockets().values().all(|s| s.closed_by_client) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let sockets = log.sockets();
+    assert_eq!(sockets.len(), 2, "{sockets:?}");
+    assert!(
+        sockets.values().all(|s| s.closed_by_client),
+        "every socket must be closed by the racer: {sockets:?}"
     );
 }
 

@@ -64,29 +64,40 @@ impl ShardChurnConfig {
 }
 
 struct ConnSlot {
-    wins: AtomicU64,
-    losses: AtomicU64,
     connected: AtomicBool,
     /// Bumped to ask this connection's task to close its socket and reconnect.
     churn_tx: watch::Sender<u64>,
 }
 
-/// Lock-free per-connection race score for one racing group (one URL × `conns_per_venue` sockets).
+/// Lock-free race score for one racing group (one URL × `conns_per_venue` sockets).
+///
+/// Contests are kept pairwise (`winner × loser`), so a reconnect forgets exactly the contests
+/// its old socket took part in. Per-connection totals would leave a surviving socket carrying the
+/// losses it took against a dead fast socket into the next comparison, against that socket's
+/// slower replacement.
 pub(crate) struct ShardGroup {
+    conns: usize,
+    /// `contests[winner * conns + loser]`: frames `loser` delivered after `winner` delivered them,
+    /// this epoch.
+    contests: Box<[AtomicU64]>,
     slots: Box<[ConnSlot]>,
 }
 
 impl ShardGroup {
     pub(crate) fn new(conns: u8) -> Self {
+        let conns = conns as usize;
+        let contests = (0..conns * conns).map(|_| AtomicU64::new(0)).collect();
         let slots = (0..conns)
             .map(|_| ConnSlot {
-                wins: AtomicU64::new(0),
-                losses: AtomicU64::new(0),
                 connected: AtomicBool::new(false),
                 churn_tx: watch::channel(0).0,
             })
             .collect();
-        Self { slots }
+        Self {
+            conns,
+            contests,
+            slots,
+        }
     }
 
     pub(crate) fn churn_receiver(&self, conn_id: u8) -> watch::Receiver<u64> {
@@ -96,20 +107,20 @@ impl ShardGroup {
     /// Hot path: `loser` delivered a frame that `winner` had already delivered.
     #[inline]
     pub(crate) fn record_contest(&self, winner: u8, loser: u8) {
-        self.slots[winner as usize]
-            .wins
-            .fetch_add(1, Ordering::Relaxed);
-        self.slots[loser as usize]
-            .losses
-            .fetch_add(1, Ordering::Relaxed);
+        let (winner, loser) = (winner as usize, loser as usize);
+        debug_assert!(winner < self.conns && loser < self.conns);
+        self.contests[winner * self.conns + loser].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// A fresh socket is a fresh shard draw: its score restarts from zero.
+    /// A fresh socket is a fresh shard draw: every contest it took part in is forgotten, on both
+    /// sides, while contests between the other connections keep counting.
     pub(crate) fn mark_connected(&self, conn_id: u8) {
-        let slot = &self.slots[conn_id as usize];
-        slot.wins.store(0, Ordering::Relaxed);
-        slot.losses.store(0, Ordering::Relaxed);
-        slot.connected.store(true, Ordering::Release);
+        let conn = conn_id as usize;
+        for other in 0..self.conns {
+            self.contests[conn * self.conns + other].store(0, Ordering::Relaxed);
+            self.contests[other * self.conns + conn].store(0, Ordering::Relaxed);
+        }
+        self.slots[conn].connected.store(true, Ordering::Release);
     }
 
     pub(crate) fn mark_disconnected(&self, conn_id: u8) {
@@ -118,16 +129,26 @@ impl ShardGroup {
             .store(false, Ordering::Release);
     }
 
-    /// Reads and zeroes every connection's score, starting a new epoch.
+    /// Reads and zeroes every contest, starting a new epoch.
     fn take_epoch(&self) -> Vec<ConnEpoch> {
-        self.slots
+        let n = self.conns;
+        let mut epoch: Vec<ConnEpoch> = self
+            .slots
             .iter()
             .map(|s| ConnEpoch {
-                wins: s.wins.swap(0, Ordering::Relaxed),
-                losses: s.losses.swap(0, Ordering::Relaxed),
+                wins: 0,
+                losses: 0,
                 connected: s.connected.load(Ordering::Acquire),
             })
-            .collect()
+            .collect();
+        for winner in 0..n {
+            for loser in 0..n {
+                let won = self.contests[winner * n + loser].swap(0, Ordering::Relaxed);
+                epoch[winner].wins += won;
+                epoch[loser].losses += won;
+            }
+        }
+        epoch
     }
 
     fn request_churn(&self, conn_id: u8) {
@@ -219,10 +240,13 @@ pub(crate) async fn run_shard_churn_supervisor(
     loop {
         tokio::select! {
             _ = tick.tick() => {}
-            _ = shutdown_rx.changed() => {
-                if *shutdown_rx.borrow() {
+            res = shutdown_rx.changed() => {
+                // `Err`: the racer handle is gone without a shutdown signal. Returning (rather than
+                // re-polling a closed channel, which resolves immediately) keeps this from spinning.
+                if res.is_err() || *shutdown_rx.borrow() {
                     return;
                 }
+                // A non-shutdown value change is not an epoch boundary.
                 continue;
             }
         }
@@ -320,6 +344,69 @@ mod tests {
             ..up(990, 10)
         };
         assert_eq!(pick_slow_shard(&[down_winner, up(10, 990)], &cfg()), None);
+    }
+
+    fn contest(group: &ShardGroup, winner: u8, loser: u8, times: u64) {
+        for _ in 0..times {
+            group.record_contest(winner, loser);
+        }
+    }
+
+    #[test]
+    fn a_prior_winner_reconnecting_onto_a_slower_shard_does_not_get_the_survivor_churned() {
+        let group = ShardGroup::new(2);
+        group.mark_connected(0);
+        group.mark_connected(1);
+        // Conn 0 sits on a fast shard and beats conn 1 for most of the epoch...
+        contest(&group, 0, 1, 900);
+        // ...then drops and reconnects onto a shard a little slower than conn 1's.
+        group.mark_disconnected(0);
+        group.mark_connected(0);
+        contest(&group, 1, 0, 60);
+        contest(&group, 0, 1, 40);
+
+        let epoch = group.take_epoch();
+        // Conn 1's 900 losses were against a socket that no longer exists.
+        assert_eq!(epoch, vec![up(40, 60), up(60, 40)]);
+        assert_eq!(
+            pick_slow_shard(&epoch, &cfg()),
+            None,
+            "conn 1 now wins 60% and must keep its socket"
+        );
+        assert_eq!(group.take_epoch(), vec![up(0, 0), up(0, 0)], "epoch resets");
+    }
+
+    #[test]
+    fn a_reconnect_keeps_the_contests_between_the_other_connections() {
+        let group = ShardGroup::new(3);
+        for conn in 0..3 {
+            group.mark_connected(conn);
+        }
+        contest(&group, 1, 2, 300);
+        contest(&group, 0, 2, 100);
+        group.mark_connected(0);
+
+        let epoch = group.take_epoch();
+        assert_eq!(epoch, vec![up(0, 0), up(300, 0), up(0, 300)]);
+        let d = pick_slow_shard(&epoch, &cfg()).expect("conn 2 still trails conn 1");
+        assert_eq!((d.loser, d.winner), (2, 1));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn supervisor_exits_when_the_shutdown_sender_is_gone_without_a_signal() {
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        drop(shutdown_tx);
+        let supervisor = tokio::spawn(run_shard_churn_supervisor(
+            VenueId::BinanceFutures,
+            vec![Arc::new(ShardGroup::new(2))],
+            ShardChurnConfig::default(),
+            Arc::new(Mutex::new(PacketDeduplicator::default())),
+            shutdown_rx,
+        ));
+        tokio::time::timeout(Duration::from_secs(2), supervisor)
+            .await
+            .expect("a closed shutdown channel must end the supervisor, not spin it")
+            .expect("supervisor must not panic");
     }
 
     #[test]

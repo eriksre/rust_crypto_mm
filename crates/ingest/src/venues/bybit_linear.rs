@@ -11,6 +11,7 @@ use serde_json::value::RawValue;
 
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::venues::json_fast::{FastJsonErr, JsonCursor};
+use crate::venues::parse_or_hash_id;
 
 const BYBIT_LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
 
@@ -24,7 +25,10 @@ const BYBIT_LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
 ///
 /// The top of book is kept per `(conn_id, symbol)`: each racing socket is an independent replica
 /// of the feed, and sharing state would let a lagging socket's older update overwrite a newer one.
-/// Entries exist only for registry symbols, so the map is bounded by `256 × registry size`.
+/// A connection's entries are dropped when its socket closes ([`VenueAdapter::on_disconnect`]) and
+/// when a subscription is acknowledged on it, so a reconnected socket never completes a delta with
+/// a level from the previous session. Entries exist only for registry symbols, so the map is
+/// bounded by `256 × registry size`.
 #[derive(Default)]
 pub struct BybitLinearAdapter {
     tops: Mutex<HashMap<(u8, SymbolId), TopOfBook>>,
@@ -53,38 +57,67 @@ impl BookFrameKind {
     }
 }
 
+/// Zero-size levels tracked per frame side. A depth-1 frame lists one or two; past this many, any
+/// cached level may have been removed, so the side is treated as unknown.
+const MAX_TRACKED_REMOVALS: usize = 8;
+
 /// One side of an `orderbook.1` frame.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct SideUpdate {
-    /// The frame listed at least one level for this side.
-    present: bool,
-    /// Last level with a non-zero size: the side's new best.
+    side: Side,
+    /// Best listed level with a non-zero size (highest bid, lowest ask): the side's new best.
     best: Option<(i64, i64)>,
-    /// Price of the first zero-size level: that level was removed.
-    removed_px: Option<i64>,
+    /// Prices of the listed zero-size levels: those levels were removed.
+    removed: [i64; MAX_TRACKED_REMOVALS],
+    removed_len: usize,
+    /// More removals than `removed` holds.
+    removed_overflow: bool,
 }
 
 impl SideUpdate {
-    #[inline]
-    fn push(&mut self, px: i64, qty: i64) {
-        self.present = true;
-        if qty > 0 {
-            self.best = Some((px, qty));
-        } else if self.removed_px.is_none() {
-            self.removed_px = Some(px);
+    fn new(side: Side) -> Self {
+        Self {
+            side,
+            best: None,
+            removed: [0; MAX_TRACKED_REMOVALS],
+            removed_len: 0,
+            removed_overflow: false,
         }
     }
 
-    /// Applies a delta to the cached best level of this side.
+    /// Adds one listed level. Callers have checked `px > 0 && qty >= 0`.
     #[inline]
-    fn apply_delta(self, side: &mut Option<(i64, i64)>) {
-        if let Some(px) = self.removed_px
-            && side.is_some_and(|(cur_px, _)| cur_px == px)
-        {
-            *side = None;
+    fn push(&mut self, px: i64, qty: i64) {
+        if qty > 0 {
+            // Ties take the later entry: the most recent size for that price.
+            let better = self.best.is_none_or(|(best_px, _)| match self.side {
+                Side::Bid => px >= best_px,
+                Side::Ask => px <= best_px,
+            });
+            if better {
+                self.best = Some((px, qty));
+            }
+        } else if self.removed_len < MAX_TRACKED_REMOVALS {
+            self.removed[self.removed_len] = px;
+            self.removed_len += 1;
+        } else {
+            self.removed_overflow = true;
         }
+    }
+
+    #[inline]
+    fn removes(&self, px: i64) -> bool {
+        self.removed_overflow || self.removed[..self.removed_len].contains(&px)
+    }
+
+    /// Applies a delta to the cached best level of this side: a listed non-zero level becomes the
+    /// new best; otherwise a cached level the frame removed leaves the side unknown.
+    #[inline]
+    fn apply_delta(&self, cached: &mut Option<(i64, i64)>) {
         if let Some(best) = self.best {
-            *side = Some(best);
+            *cached = Some(best);
+        } else if cached.is_some_and(|(px, _)| self.removes(px)) {
+            *cached = None;
         }
     }
 }
@@ -145,21 +178,6 @@ struct BybitTrade<'a> {
     i: &'a str,
 }
 
-#[inline]
-fn parse_or_hash_id(raw: &str) -> u64 {
-    if let Ok(n) = raw.parse::<u64>() {
-        return n;
-    }
-    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const FNV_PRIME: u64 = 0x0100_0000_01b3;
-    let mut h = FNV_OFFSET;
-    for &b in raw.as_bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(FNV_PRIME);
-    }
-    h
-}
-
 impl VenueAdapter for BybitLinearAdapter {
     fn venue_id(&self) -> VenueId {
         VenueId::BybitLinear
@@ -197,6 +215,10 @@ impl VenueAdapter for BybitLinearAdapter {
         Some(r#"{"op":"ping"}"#.to_string())
     }
 
+    fn on_disconnect(&self, conn_id: u8) {
+        self.forget_conn(conn_id);
+    }
+
     fn parse_frame(
         &self,
         bytes: &[u8],
@@ -216,6 +238,11 @@ impl VenueAdapter for BybitLinearAdapter {
 }
 
 impl BybitLinearAdapter {
+    /// Drops every top of book `conn_id` carries: its next session starts from a snapshot.
+    fn forget_conn(&self, conn_id: u8) {
+        self.tops.lock().retain(|&(cid, _), _| cid != conn_id);
+    }
+
     /// Applies one `orderbook.1` frame to this connection's top of book and emits a complete BBO.
     fn emit_top_of_book(
         &self,
@@ -249,8 +276,10 @@ impl BybitLinearAdapter {
             ));
         };
         if bid_px >= ask_px {
-            // The side this frame did not mention is the stale one; drop it until it updates.
-            let stale = match (frame.bid.present, frame.ask.present) {
+            // The side this frame did not set a new best for is the stale one; drop it until it
+            // updates. A stored complete book is never crossed, so a cross needs at least one new
+            // best: when both are new, the venue itself sent a crossed book.
+            let stale = match (frame.bid.best.is_some(), frame.ask.best.is_some()) {
                 (true, false) => {
                     top.ask = None;
                     "ask"
@@ -285,6 +314,21 @@ impl BybitLinearAdapter {
     }
 }
 
+/// A book level as fixed-point `(price, size)`; `None` unless `price > 0` and `size >= 0` (size `0`
+/// removes the level).
+#[inline]
+fn valid_level(px: &[u8], qty: &[u8]) -> Option<(i64, i64)> {
+    match (parse_fixed_e8(px), parse_fixed_e8(qty)) {
+        (Some(px), Some(qty)) if px > 0 && qty >= 0 => Some((px, qty)),
+        _ => None,
+    }
+}
+
+#[cold]
+fn invalid_level(label: &str, px: &str, qty: &str) -> String {
+    format!("invalid bybit {label} level [{px}, {qty}]: need price > 0 and size >= 0")
+}
+
 /// Zero-allocation single-pass fast path for Bybit `orderbook.1.*` frames.
 #[inline]
 fn parse_bybit_orderbook1_fast(
@@ -304,8 +348,8 @@ fn parse_bybit_orderbook1_fast(
     let mut sym_str: Option<&str> = None;
     let mut seq: u64 = 0;
     let mut u_val: u64 = 0;
-    let mut bid = SideUpdate::default();
-    let mut ask = SideUpdate::default();
+    let mut bid = SideUpdate::new(Side::Bid);
+    let mut ask = SideUpdate::new(Side::Ask);
     let mut num_error: Option<ParseOutcome> = None;
 
     cur.read_object(|key, c| match key {
@@ -361,13 +405,13 @@ fn parse_bybit_orderbook1_fast(
                         let qty_b = ac.read_raw_str()?;
                         ac.expect_byte(b']')?;
                         if num_error.is_none() {
-                            match (parse_fixed_e8(px_b), parse_fixed_e8(qty_b)) {
-                                (Some(px), Some(qty)) => side.push(px, qty),
-                                _ => {
-                                    num_error = Some(ParseOutcome::Error(format!(
-                                        "invalid bybit {label} level [{}, {}]",
-                                        String::from_utf8_lossy(px_b),
-                                        String::from_utf8_lossy(qty_b),
+                            match valid_level(px_b, qty_b) {
+                                Some((px, qty)) => side.push(px, qty),
+                                None => {
+                                    num_error = Some(ParseOutcome::Error(invalid_level(
+                                        label,
+                                        &String::from_utf8_lossy(px_b),
+                                        &String::from_utf8_lossy(qty_b),
                                     )));
                                 }
                             }
@@ -428,6 +472,10 @@ fn parse_bybit_serde(
     };
 
     if let Some(op) = env.op {
+        if op == "subscribe" {
+            // A subscription acknowledged on this connection opens a new session on it.
+            adapter.forget_conn(timings.winner_conn_id);
+        }
         if env.success == Some(false) {
             return ParseOutcome::Error(format!(
                 "bybit op '{op}' failed: {}",
@@ -467,16 +515,11 @@ fn parse_bybit_serde(
         let ts_ms = env.cts.or(env.ts).unwrap_or(0);
         timings.exchange_ts_ns = ts_ms.saturating_mul(1_000_000);
 
-        let mut sides = [SideUpdate::default(); 2];
+        let mut sides = [SideUpdate::new(Side::Bid), SideUpdate::new(Side::Ask)];
         for (side, levels, label) in [(0, &ob.b, "bid"), (1, &ob.a, "ask")] {
             for [px_s, qty_s] in levels {
-                let (Some(px), Some(qty)) = (
-                    parse_fixed_e8(px_s.as_bytes()),
-                    parse_fixed_e8(qty_s.as_bytes()),
-                ) else {
-                    return ParseOutcome::Error(format!(
-                        "invalid bybit {label} level [{px_s}, {qty_s}]"
-                    ));
+                let Some((px, qty)) = valid_level(px_s.as_bytes(), qty_s.as_bytes()) else {
+                    return ParseOutcome::Error(invalid_level(label, px_s, qty_s));
                 };
                 sides[side].push(px, qty);
             }
