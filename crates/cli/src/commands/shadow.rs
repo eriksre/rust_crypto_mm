@@ -21,6 +21,7 @@ use crate::common::{
     adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
 };
+use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct ShadowArgs {
@@ -51,6 +52,9 @@ pub struct ShadowArgs {
     /// Optional YAML file matching `mm_risk::RiskLimits` (defaults to `RiskLimits::default()`).
     #[arg(long)]
     pub risk_config: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub telemetry: TelemetryArgs,
 }
 
 /// Thin forwarding wrapper allowing the shadow loop to feed live market data into
@@ -112,6 +116,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     let risk_guard = Arc::new(Mutex::new(
         HardRiskGuard::try_new(risk_limits).context("invalid risk limits")?,
     ));
+    let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
 
     let clock = MonotonicClock::new();
     let paper = Arc::new(PaperGateway::new(clock));
@@ -124,7 +129,12 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
 
     let mut strategy = build_strategy(args.strategy.as_str(), target_venue, symbol_id)
         .context("failed to initialize shadow strategy")?;
-    let mut markout = MarkoutEngine::new(MarkoutConfig::default());
+    // Engine sorts + dedups horizons; telemetry needs the 1s/10s/60s markouts.
+    let mut markout_cfg = MarkoutConfig::default();
+    markout_cfg
+        .horizons_ms
+        .extend(observability::TELEMETRY_MARKOUT_HORIZONS_MS);
+    let mut markout = MarkoutEngine::new(markout_cfg);
 
     let racer_cfg = RacerConfig {
         conns_per_venue: args.conns,
@@ -230,11 +240,26 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                     halted,
                 );
             }
+            _ = observability::tick(&mut telemetry) => {
+                if let Some(t) = telemetry.as_mut() {
+                    publish_shadow_telemetry(
+                        t,
+                        &clock,
+                        &racer_handle.stats_snapshot(),
+                        &risk_guard,
+                        &markout,
+                        (target_venue, symbol_id, &canonical_symbol),
+                    );
+                }
+            }
             maybe_ev = rx.recv() => {
                 let Some(ev) = maybe_ev else {
                     break;
                 };
                 events_processed += 1;
+                if let Some(t) = telemetry.as_mut() {
+                    t.observe(&ev);
+                }
 
                 // 1. Update risk guard market-data freshness / MTM and markout mid-prices.
                 guarded.on_market_event(&ev);
@@ -332,9 +357,12 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     }
 
     let _ = guarded.cancel_all(target_venue, symbol_id).await;
-    let _racer_stats = racer_handle.shutdown().await;
+    let racer_stats = racer_handle.shutdown().await;
     while let Ok(ev) = rx.try_recv() {
         events_processed += 1;
+        if let Some(t) = telemetry.as_mut() {
+            t.observe(&ev);
+        }
         guarded.on_market_event(&ev);
         markout.on_event(&ev);
         let _ = paper.on_market_event(&ev);
@@ -402,7 +430,41 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     println!();
     print!("{report}");
 
+    if let Some(mut t) = telemetry {
+        publish_shadow_telemetry(
+            &mut t,
+            &clock,
+            &racer_stats,
+            &risk_guard,
+            &markout,
+            (target_venue, symbol_id, &canonical_symbol),
+        );
+        t.finish().await;
+    }
+
     Ok(())
+}
+
+/// Queues venue health, risk-guard state and markouts for one telemetry tick. Synchronous and
+/// non-blocking; the risk lock is held only while reading the guard.
+fn publish_shadow_telemetry(
+    t: &mut LiveTelemetry,
+    clock: &MonotonicClock,
+    race_stats: &std::collections::HashMap<VenueId, mm_ingest::RaceStatsSnapshot>,
+    risk_guard: &Mutex<HardRiskGuard>,
+    markout: &MarkoutEngine,
+    (venue, symbol, symbol_name): (VenueId, SymbolId, &str),
+) {
+    let ts_ms = observability::wall_ms(clock);
+    t.publish_venue_stats(ts_ms, race_stats);
+    t.publish_risk(
+        ts_ms,
+        &risk_guard.lock(),
+        venue,
+        symbol,
+        clock.now_mono_ns(),
+    );
+    t.publish_markouts(ts_ms, venue, symbol_name, &markout.report());
 }
 
 async fn drain_fills_and_reports(

@@ -9,6 +9,7 @@ use mm_ingest::{MultiConnRacer, RacerConfig};
 use crate::common::{
     build_symbol_registry, resolve_venues_and_adapters, shutdown_signal, validate_conns,
 };
+use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct IngestArgs {
@@ -27,12 +28,16 @@ pub struct IngestArgs {
     /// Duration in seconds to run (`0` = run until Ctrl-C / SIGTERM).
     #[arg(long, default_value_t = 15)]
     pub seconds: u64,
+
+    #[command(flatten)]
+    pub telemetry: TelemetryArgs,
 }
 
 pub async fn run(args: IngestArgs) -> Result<()> {
     validate_conns(args.conns)?;
     let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
+    let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
 
     let clock = MonotonicClock::new();
     let cfg = RacerConfig {
@@ -108,11 +113,19 @@ pub async fn run(args: IngestArgs) -> Result<()> {
                     venues.len()
                 );
             }
+            _ = observability::tick(&mut telemetry) => {
+                if let Some(t) = telemetry.as_mut() {
+                    t.publish_venue_stats(observability::wall_ms(&clock), &handle.stats_snapshot());
+                }
+            }
             maybe_ev = rx.recv() => {
                 let Some(ev) = maybe_ev else {
                     break;
                 };
                 total_events += 1;
+                if let Some(t) = telemetry.as_mut() {
+                    t.observe(&ev);
+                }
                 count_event(&ev.venue, &ev.payload, &mut per_venue_bbo, &mut per_venue_book, &mut per_venue_trades);
             }
         }
@@ -121,6 +134,9 @@ pub async fn run(args: IngestArgs) -> Result<()> {
     let final_stats = handle.shutdown().await;
     while let Ok(ev) = rx.try_recv() {
         total_events += 1;
+        if let Some(t) = telemetry.as_mut() {
+            t.observe(&ev);
+        }
         count_event(
             &ev.venue,
             &ev.payload,
@@ -188,6 +204,11 @@ pub async fn run(args: IngestArgs) -> Result<()> {
             saved_str,
             s.parse_p50_us
         );
+    }
+
+    if let Some(mut t) = telemetry {
+        t.publish_venue_stats(observability::wall_ms(&clock), &final_stats);
+        t.finish().await;
     }
 
     Ok(())

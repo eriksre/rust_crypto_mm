@@ -9,6 +9,7 @@ members = [
     "crates/metrics",
     "crates/pricing",
     "crates/execution",
+    "crates/telemetry",
     "crates/cli",
 ]
 
@@ -27,6 +28,7 @@ mm-risk = { path = "crates/risk" }
 mm-metrics = { path = "crates/metrics" }
 mm-pricing = { path = "crates/pricing" }
 mm-execution = { path = "crates/execution" }
+mm-telemetry = { path = "crates/telemetry" }
 
 # Async & networking (semver ranges — never exact pins)
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
@@ -61,6 +63,9 @@ thiserror = "2.0"
 anyhow = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+uuid = { version = "1.10", features = ["v7"] }
+wiremock = "0.6"
 hdrhistogram = "7.5"
 parking_lot = "0.12"
 criterion = "0.5"

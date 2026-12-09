@@ -169,6 +169,34 @@ Fill models: `pessimistic` (default conservative trade-through) | `touch` (optim
   --risk-config config/risk.example.yaml
 ```
 
+### 11. Structured Logs & Live Control-Plane Telemetry
+```bash
+# Global flags (any subcommand): JSONL logs appended via a non-blocking background writer.
+# Also settable as MM_LOG_FORMAT / MM_LOG_FILE; RUST_LOG sets the filter (default warn).
+./target/release/mm --log-format json --log-file /var/lib/mm/logs/ingest.jsonl ingest ...
+
+# ingest / record / shadow: ship venue health (+ risk & markouts for shadow) to the Worker's
+# POST /api/telemetry every 10s. Needs MM_API_TOKEN (>= 16 chars) in the env; misconfiguration
+# fails before any socket opens. The queue is bounded: when full, records are dropped and counted
+# rather than stalling the market-data loop.
+MM_API_TOKEN=... ./target/release/mm record --venues leaders --symbols BTC-USDT \
+  --telemetry-url https://mm-control-plane.<sub>.workers.dev --host mm-tokyo-1
+```
+
+### 12. Knowledge Base & Experiment Ledger
+```bash
+./target/release/mm kb status [--json]           # counts per status + most recent IDs
+./target/release/mm kb validate [--json]         # non-zero exit on any malformed entry
+./target/release/mm kb sync --dry-run            # print the exact /api/knowledge/sync payload
+MM_API_TOKEN=... ./target/release/mm kb sync --url https://mm-control-plane.<sub>.workers.dev
+
+# Append-only JSONL ledger (experiments/ledger.jsonl); git SHA + dirty flag auto-detected.
+./target/release/mm ledger log --command "mm replay --stress ..." --verdict refuted \
+  --dataset "tokyo 2026-12-10..17" --venue gate-futures --symbol BTC-USDT \
+  --metrics-json '{"net_bps":-0.4,"n":4310}' --notes "fails 2x fee stress"
+./target/release/mm ledger list --limit 20 --verdict refuted [--json]
+```
+
 ---
 
 ## 2-Plane Infrastructure Setup (EC2 Tokyo + M4 Pro + Cloudflare)

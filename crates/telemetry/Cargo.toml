@@ -1,0 +1,23 @@
+[package]
+name = "mm-telemetry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Structured logging, non-blocking control-plane telemetry, knowledge-base tooling and the append-only experiment ledger"
+
+[dependencies]
+mm-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber = { workspace = true, features = ["json"] }
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+wiremock.workspace = true
