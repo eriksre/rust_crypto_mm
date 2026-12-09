@@ -52,11 +52,25 @@ const MAX_SINGLE_LEADER_LEAD_BPS: f64 = 35.0;
 /// Default forward maturation horizon (ms) for precision-error tracking when lead-lag RLS is disabled.
 const DEFAULT_PRECISION_HORIZON_MS: u64 = 250;
 
-/// Slow upward drift half-life (ns) for each venue's minimum-envelope wire-lag baseline (`10s`).
+/// Slow upward drift half-life (ns) for each venue's minimum-envelope wire-lag baseline (`600s` = 10 min).
 /// Bounded downward snaps absorb normal network jitter in 1–2 packets while preventing a single
-/// freak early clock glitch from poisoning the baseline for minutes; bounded upward drift tracks
-/// gradual NTP clock slew without letting transient congestion spikes raise the baseline.
-const WIRE_LAG_BASELINE_HALFLIFE_NS: f64 = 10_000_000_000.0;
+/// freak early clock glitch from poisoning the baseline for minutes; very slow bounded upward drift
+/// (capped at `<= 0.5 ms/s`) tracks genuine NTP clock slew without absorbing 1–2 minute feed
+/// congestion episodes.
+const WIRE_LAG_BASELINE_HALFLIFE_NS: f64 = 600_000_000_000.0;
+
+/// Compile-time guard: `active_venue_mask`, `fresh_mask`, and `extreme_outlier_mask` are `u32`.
+const _: () = assert!(
+    VenueId::COUNT <= 32,
+    "FairValueEstimator u32 venue bitmasks require VenueId::COUNT <= 32"
+);
+
+/// Minimum fraction of the healthiest fresh Tier-1 venue's precision weight required for another
+/// Tier-1 venue to count as a healthy peer when deciding whether to apply the 1-venue Byzantine
+/// median cap. Relative (scale-invariant) so market-wide volatility never disables peer protection,
+/// while a blown-out wide-spread Tier-1 (`prec = 0.05` vs `0.80`) cannot gang up with long-tail
+/// venues to outvote the sole healthy Tier-1 leader.
+const HEALTHY_PEER_MIN_REL_PRECISION: f64 = 0.25;
 
 /// Maximum downward baseline snap (ns) per single packet (`50 ms`) so a lone corrupted early
 /// exchange timestamp cannot poison `baseline_ns` by hundreds of milliseconds.
@@ -289,7 +303,11 @@ impl WireLagTracker {
         let dt_ns = now_ns.saturating_sub(self.last_mono_ns);
         if dt_ns > 0 {
             let alpha = (1.0 - decay_half_life(dt_ns, inv_neg_wire_lag_hl_ns)).clamp(0.0, 0.05);
-            let step = ((excess_u64.min(50_000_000) as f64) * alpha).round() as i64;
+            // Cap upward drift to <= 0.5 ms/s (500 ppm) so real NTP clock slew is tracked while
+            // multi-minute exchange congestion cannot be absorbed into the baseline.
+            let max_drift_ns = (dt_ns / 2_000).min(i64::MAX as u64) as i64;
+            let step = (((excess_u64.min(50_000_000) as f64) * alpha).round() as i64)
+                .min(max_drift_ns);
             if step > 0 {
                 self.baseline_ns = self.baseline_ns.saturating_add(step);
                 self.last_mono_ns = now_ns;
@@ -514,7 +532,10 @@ impl VenueBookState {
 struct FreshSample {
     venue: VenueId,
     adj_px: f64,
+    /// Full weight used for Step 3 inlier mean and Kish `N_eff`.
     weight: f64,
+    /// Weight used for weighted median and weighted MAD (may be Byzantine-capped when peer venues exist).
+    med_weight: f64,
     quality_weight: f64,
     half_spread_bps: f64,
     dev_bps: f64,
@@ -962,11 +983,12 @@ impl FairValueEstimator {
 
         let idx = venue.as_u8() as usize;
 
-        // If a delayed BBO arrives with an exchange timestamp older than a sweep trade we already
-        // processed, refresh the book state without whipsawing `recent_return_bps` backward.
+        // If a delayed BBO arrives with an exchange timestamp older than or equal to a sweep trade
+        // we already processed (millisecond-resolution exchanges commonly stamp both in the same
+        // ms), refresh the book state without whipsawing `recent_return_bps` backward.
         let older_than_sweep_trade = exchange_ts_ns > 0
             && self.venues[idx].as_ref().is_some_and(|s| {
-                s.last_trade_exchange_ts_ns > 0 && exchange_ts_ns < s.last_trade_exchange_ts_ns
+                s.last_trade_exchange_ts_ns > 0 && exchange_ts_ns <= s.last_trade_exchange_ts_ns
             });
 
         let (prev_priced_f64, prev_ret_bps, prev_ret_ns) = match self.venues[idx].as_ref() {
@@ -1040,14 +1062,32 @@ impl FairValueEstimator {
         self.precision_weights[idx] = prec;
         self.active_venue_mask |= 1u32 << idx;
 
-        // Auto-register only Tier-1 price-discovery leaders (`!is_long_tail()`) into the 8 RLS
-        // slots so long-tail venues can never crowd out Binance/Bybit/OKX under `--venues all`.
-        // Callers can still explicitly register any venue via `register_leader()`.
+        // Auto-register any non-target venue into free RLS slots so long-tail-only symbols still
+        // get full cross-venue lead-lag. When all 8 slots are occupied and a Tier-1 leader arrives,
+        // preempt the last long-tail slot (resetting its RLS column & clearing pending x[slot])
+        // so Tier-1 venues are never crowded out under `--venues all`.
         if venue != self.config.target_venue
-            && !venue.is_long_tail()
             && self.config.lead_lag_horizon_ms.is_some()
+            && self.leader_slot[idx].is_none()
         {
-            self.register_leader(venue);
+            if self.active_leaders < MAX_LEAD_LAG_VENUES {
+                self.register_leader(venue);
+            } else if !venue.is_long_tail()
+                && let Some(evict_slot) = (0..self.active_leaders)
+                    .rev()
+                    .find(|&s| self.leader_venues[s].is_some_and(VenueId::is_long_tail))
+            {
+                if let Some(old_venue) = self.leader_venues[evict_slot] {
+                    self.leader_slot[old_venue.as_u8() as usize] = None;
+                }
+                self.leader_venues[evict_slot] = Some(venue);
+                self.leader_slot[idx] = Some(evict_slot);
+                self.lead_lag_ols.reset_feature(evict_slot);
+                for slot_idx in 0..self.pending_len {
+                    let ring_idx = (self.pending_head + slot_idx) % PENDING_RING_CAP;
+                    self.pending[ring_idx].x[evict_slot] = 0.0;
+                }
+            }
         }
 
         // Update bounded rolling bias offset(s) when venue and target are freshly synchronized.
@@ -1087,10 +1127,8 @@ impl FairValueEstimator {
                 .update(exchange_ts_ns, wall_ns, now_ns, inv_neg_wire_lag);
 
         if !st.has_valid_book() {
-            st.last_trade_px_e8 = Some(price_e8);
-            st.last_trade_side = Some(aggressor_side);
-            st.last_trade_exchange_ts_ns = exchange_ts_ns;
-            st.last_trade_mono_ns = now_ns;
+            // Do not store a trade unchecked before the venue has a valid BBO; without a book it
+            // cannot be fat-finger validated or evaluated as a directional sweep.
             if !lag_plausible {
                 self.rejected_events += 1;
             }
@@ -1400,8 +1438,9 @@ impl FairValueEstimator {
     ///   cancellation when a majority of leaders confirm a move while one leader still lags.
     /// - Once consensus catches up to moved leaders (`d_i = 0`), `x_i = 0` immediately (zero
     ///   double-counting).
-    /// - Unconfirmed single-leader spikes (`|d_i| > MAX_SINGLE_LEADER_LEAD_BPS` with only 1 active
-    ///   leader) are zeroed out so one bad feed cannot inject a large false lead signal.
+    /// - Unconfirmed single-leader spikes (`|d_i| > MAX_SINGLE_LEADER_LEAD_BPS` without at least
+    ///   one other leader confirming in the same direction by `>= 25%` of the spike magnitude) are
+    ///   zeroed out so one bad feed cannot inject a large false lead signal.
     #[inline]
     fn build_lead_features(
         &self,
@@ -1447,7 +1486,9 @@ impl FairValueEstimator {
         // Reject unconfirmed extreme single-leader spikes (> MAX_SINGLE_LEADER_LEAD_BPS):
         // require at least one OTHER leader moving in the SAME direction by at least
         // LEADER_SPIKE_CONFIRM_FRAC (25%) of the spike magnitude so an unrelated tiny 1–2 bps
-        // tick on another venue can never bypass the spike gate.
+        // tick on another venue can never bypass the spike gate. Check against an unmodified
+        // snapshot `raw_x` so the gate is strictly independent of leader slot registration order.
+        let raw_x = x;
         for slot in 0..self.active_leaders {
             let dev = raw_devs[slot];
             let abs_dev = dev.abs();
@@ -1455,8 +1496,8 @@ impl FairValueEstimator {
                 let confirm_threshold = abs_dev * LEADER_SPIKE_CONFIRM_FRAC;
                 let confirmed = (0..self.active_leaders).any(|other| {
                     other != slot
-                        && x[other] * dev > 0.0
-                        && x[other].abs() >= confirm_threshold
+                        && raw_x[other] * dev > 0.0
+                        && raw_x[other].abs() >= confirm_threshold
                 });
                 if !confirmed {
                     x[slot] = 0.0;
@@ -1496,11 +1537,13 @@ impl FairValueEstimator {
             venue: VenueId::BinanceFutures,
             adj_px: 0.0,
             weight: 0.0,
+            med_weight: 0.0,
             quality_weight: 1.0,
             half_spread_bps: 0.0,
             dev_bps: 0.0,
         }; VenueId::COUNT];
         let mut count = 0usize;
+        let mut max_tier1_precision = 0.0_f64;
         let mut fresh_mask = 0u32;
         let mut target_microprice = None;
         let target_idx = self.config.target_venue.as_u8() as usize;
@@ -1522,7 +1565,8 @@ impl FairValueEstimator {
                 continue;
             }
             let stale_weight = decay_half_life(eff_age_ns, inv_neg_stale);
-            let quality_weight = self.precision_weights[idx] * stale_weight;
+            let precision = self.precision_weights[idx];
+            let quality_weight = precision * stale_weight;
             let weight = self.base_weights[idx] * quality_weight;
             let bias_factor = 1.0 + st.bias_bps * 1e-4;
             if !weight.is_finite() || weight <= 0.0 || !bias_factor.is_finite() || bias_factor <= 0.0
@@ -1536,11 +1580,15 @@ impl FairValueEstimator {
             if idx == target_idx {
                 target_microprice = Some(st.microprice_f64);
             }
+            if !st.venue.is_long_tail() && precision > max_tier1_precision {
+                max_tier1_precision = precision;
+            }
             fresh_mask |= 1u32 << idx;
             samples[count] = FreshSample {
                 venue: st.venue,
                 adj_px,
                 weight,
+                med_weight: weight,
                 quality_weight,
                 half_spread_bps: self.half_spreads_bps[idx],
                 dev_bps: 0.0,
@@ -1552,10 +1600,13 @@ impl FairValueEstimator {
             return None;
         }
 
-        // Enforce 1-venue breakdown protection when 3+ fresh venues are active:
-        // cap the single largest weight at `second_w + 0.5 * rest_w` so every venue stays
-        // strictly below 50% of total weight while preserving rank order and never inflating
-        // stale venues. Guarantees a single corrupt/spiking venue can never hijack the median.
+        // Enforce 1-venue breakdown protection on median/MAD weights (`med_weight`) when 3+ fresh
+        // venues are active AND the highest-weight venue has at least one peer of equal or higher
+        // trust (i.e., either the max venue is long-tail or >= 2 healthy Tier-1 venues are fresh).
+        // Crucially:
+        // - A lone healthy Tier-1 leader alongside long-tail/target venues is NOT capped below the
+        //   long-tail venues, so it still moves consensus immediately on altcoins or 1-leader setups.
+        // - Step 3 inlier mean and Kish `N_eff` keep the uncapped `weight` for inliers.
         if count >= 3 {
             let mut max_idx = 0usize;
             let mut max_w = samples[0].weight;
@@ -1572,14 +1623,30 @@ impl FairValueEstimator {
                     second_w = w;
                 }
             }
-            let rest_w = (total_w - max_w - second_w).max(0.0);
-            let max_allowed = second_w + 0.5 * rest_w;
-            if max_w > max_allowed && max_allowed > 0.0 {
-                samples[max_idx].weight = max_allowed;
+            let has_trust_peer = if samples[max_idx].venue.is_long_tail() {
+                true
+            } else {
+                let min_peer_prec = max_tier1_precision * HEALTHY_PEER_MIN_REL_PRECISION;
+                let mut healthy_tier1_count = 0usize;
+                for sample in &samples[..count] {
+                    if !sample.venue.is_long_tail()
+                        && self.precision_weights[sample.venue.as_u8() as usize] >= min_peer_prec
+                    {
+                        healthy_tier1_count += 1;
+                    }
+                }
+                healthy_tier1_count >= 2
+            };
+            if has_trust_peer {
+                let rest_w = (total_w - max_w - second_w).max(0.0);
+                let max_allowed = second_w + 0.5 * rest_w;
+                if max_w > max_allowed && max_allowed > 0.0 {
+                    samples[max_idx].med_weight = max_allowed;
+                }
             }
         }
 
-        // Step 1: Weighted median across fresh bias-adjusted venues.
+        // Step 1: Weighted median across fresh bias-adjusted venues (using `med_weight`).
         let med_px = weighted_median_samples(&mut samples[..count])?;
 
         // Step 2: Weighted MAD in bps and outlier gating (compute dev_bps once per sample).
@@ -1589,7 +1656,7 @@ impl FairValueEstimator {
         for i in 0..count {
             let dev_bps = ((samples[i].adj_px - med_px) * inv_med_bps).abs();
             samples[i].dev_bps = dev_bps;
-            abs_devs[i] = (dev_bps, samples[i].weight);
+            abs_devs[i] = (dev_bps, samples[i].med_weight);
             if dev_bps > max_bias_bps {
                 extreme_outlier_mask |= 1u32 << (samples[i].venue.as_u8() as usize);
             }
@@ -1767,10 +1834,10 @@ fn weighted_median_samples(items: &mut [FreshSample]) -> Option<f64> {
     if n == 0 {
         return None;
     }
-    let mut total_w = items[0].weight;
+    let mut total_w = items[0].med_weight;
     for i in 1..n {
         let key = items[i];
-        total_w += key.weight;
+        total_w += key.med_weight;
         let mut j = i;
         while j > 0 && items[j - 1].adj_px > key.adj_px {
             items[j] = items[j - 1];
@@ -1785,7 +1852,7 @@ fn weighted_median_samples(items: &mut [FreshSample]) -> Option<f64> {
     let tol = 1e-12 * total_w;
     let mut cum = 0.0;
     for i in 0..n {
-        cum += items[i].weight;
+        cum += items[i].med_weight;
         if (cum - half).abs() <= tol && i + 1 < n {
             return Some(0.5 * (items[i].adj_px + items[i + 1].adj_px));
         }
@@ -1875,6 +1942,7 @@ mod tests {
                 venue: VenueId::BinanceFutures,
                 adj_px: 10.0,
                 weight: 0.1,
+                med_weight: 0.1,
                 quality_weight: 1.0,
                 half_spread_bps: 1.0,
                 dev_bps: 0.0,
@@ -1883,6 +1951,7 @@ mod tests {
                 venue: VenueId::BybitLinear,
                 adj_px: 20.0,
                 weight: 0.2,
+                med_weight: 0.2,
                 quality_weight: 1.0,
                 half_spread_bps: 1.0,
                 dev_bps: 0.0,
@@ -1891,6 +1960,7 @@ mod tests {
                 venue: VenueId::GateFutures,
                 adj_px: 30.0,
                 weight: 0.3,
+                med_weight: 0.3,
                 quality_weight: 1.0,
                 half_spread_bps: 1.0,
                 dev_bps: 0.0,

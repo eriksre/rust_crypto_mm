@@ -759,6 +759,22 @@ impl<const P: usize> RankOneForgettingOls<P> {
         }
     }
 
+    /// Resets a single feature column `slot` (`beta[slot] = 0`, off-diagonal `p_inv` entries
+    /// zeroed, diagonal restored to `1 / initial_ridge`) without disturbing other features.
+    /// Used when a higher-priority leader preempts a lower-priority feature slot.
+    pub fn reset_feature(&mut self, slot: usize) {
+        if slot >= P {
+            return;
+        }
+        let init_diag = 1.0 / self.initial_ridge;
+        self.beta[slot] = 0.0;
+        for j in 0..P {
+            self.p_inv[slot][j] = 0.0;
+            self.p_inv[j][slot] = 0.0;
+        }
+        self.p_inv[slot][slot] = init_diag;
+    }
+
     /// Compile-time constant-dimension `P` rank-1 Sherman-Morrison update (in-place `p_inv`,
     /// zero matrix copies, full SIMD unrolling, branchless off-diagonal finiteness barrier).
     #[inline]
