@@ -23,7 +23,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// List all 18 implemented venues, leader/long-tail categories, and default retail fees.
+    /// List all implemented venues, leader/long-tail categories, and default retail fees.
     Venues(commands::venues::VenuesArgs),
     /// Stream live market data with N-way WS connection racing and O(1) packet deduplication.
     Ingest(commands::ingest::IngestArgs),

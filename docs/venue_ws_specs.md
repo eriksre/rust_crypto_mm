@@ -447,7 +447,7 @@
 Captured `2026-12-09T14:26Z–14:45Z` UTC (2026-12-10 AEDT) from the Sydney macOS host with a read-only
 Node 26 WebSocket probe (`~/Documents/rust_crypto_mm_probes/ws_schema_2026-12-10/`). Frames below are verbatim; the
 test fixtures in `crates/ingest/tests/fixtures/{aevo,extended}/` are the same raw frames. All three hosts resolve to AWS
-`ap-northeast-1` (`M-012`, `M-013`).
+`ap-northeast-1` (`M-012`, `M-014`).
 
 #### 19. Aevo
 - **URL (LIVE):** `wss://ws.aevo.xyz` (EKS ELB `k8s-reflecto-...ap-northeast-1.elb.amazonaws.com`).
@@ -506,8 +506,10 @@ test fixtures in `crates/ingest/tests/fixtures/{aevo,extended}/` are the same ra
 - **Full book (no `depth`):** `SNAPSHOT` (`"d":"f"`, ~100+ levels) then `DELTA` frames where `q` is the **size change**
   (negative = removal) and `c` the absolute size. Not used by the adapter.
 - **Trades:** `S` is the **taker** side (401/410 live prints hit that side's prevailing touch; the other 9 swept several
-  levels). `T` is match time in **ms**; `i` increases per market but is not contiguous. **Every (re)connect first replays
-  the last 50 trades** (`seq` 1, `ts` up to minutes after the newest `T`); using `i` as the dedup sequence drops the replay.
+  levels). `T` is match time in **ms**; `i` is a snowflake id that increases per market but jumps by ~2^22 per ms, so the
+  adapter keeps it as `trade_id` (part of the dedup hash) and emits `seq = 0`; as a sequence it would count every print
+  as a gap. **Every (re)connect first replays the last 50 trades** as one frame with per-connection `seq` 1 (`ts` up to
+  minutes after the newest `T`); the adapter returns it as a control frame and emits nothing from it.
   `tT` ∈ `TRADE` | `LIQUIDATION` | `DELEVERAGE` (ADL, off-book; skipped by the adapter).
 - **Captured Raw Frames:**
   ```json
