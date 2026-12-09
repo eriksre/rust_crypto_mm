@@ -7,14 +7,15 @@ use hdrhistogram::Histogram;
 use mm_core::{EventTimings, MonotonicClock};
 use mm_defi_core::{
     ChainId, DefiEvent, DefiExecutor, DefiIntent, DefiPayload, DefiRiskGuard, DefiRiskLimits,
-    DefiStrategy, GuardedDefiExecutor, HyperliquidActionKind, StateUpdate, TxStatus, UsdE8, Wei,
+    DefiStrategy, ExecutionVenue, GuardedDefiExecutor, HyperliquidActionKind, StateUpdate,
+    TxOutcome, TxStatus, UsdE8, Wei,
 };
 use mm_defi_evm::LocalEvmSigner;
 use mm_defi_evm::protocols::hyperliquid::{
     HlExchangeAction, hip3_asset_id, sign_l1_action,
 };
 use mm_defi_replay::{
-    PaperShadowExecutor, ReplayStressConfig, read_fixture_events, run_replay_with_delays,
+    PaperShadowExecutor, ReplayStressConfig, read_fixture_events, run_replay_with_factory,
 };
 use mm_defi_strategies::hip3_cross_dex::{
     Hip3CollectorConfig, Hip3CrossDexConfig, Hip3CrossDexStrategy, Hip3DexMetaUpdate,
@@ -98,21 +99,53 @@ fn mk_meta_event(mono_ns: u64, upd: Hip3DexMetaUpdate) -> DefiEvent {
     }
 }
 
-fn hip3_risk_limits() -> DefiRiskLimits {
-    DefiRiskLimits {
-        max_tx_notional_usd_e8: 150_000_000_000,        // $1,500 per leg
-        max_strategy_inventory_usd_e8: 2_000_000_000_000, // $20,000 total
-        max_daily_loss_e8: 4_000_000_000,               // $40 hard loss cap
-        max_daily_gas_burn_usd_e8: 2_500_000_000,
-        max_gas_usd_per_tx_e8: 200_000_000,
-        min_net_profit_usd_e8: 10_000_000,              // $0.10 per leg
-        min_net_profit_bps: 2,                          // 2 bps per leg (0.90 bps HL growth fee)
-        max_txs_per_window: 24,
-        rate_window_ns: 60_000_000_000,
-        max_state_age_ns: 15_000_000_000,
-        heartbeat_timeout_ns: 60_000_000_000,
-        ..DefiRiskLimits::default()
+fn load_shipped_hip3_config() -> Hip3CrossDexConfig {
+    let cfg_path = workspace_root()
+        .join("config")
+        .join("defi_hip3_cross_dex.example.yaml");
+    let raw = std::fs::read_to_string(&cfg_path).expect("shipped HIP-3 strategy YAML exists");
+    serde_yaml::from_str(&raw).expect("shipped HIP-3 strategy YAML parses cleanly")
+}
+
+fn load_shipped_hip3_risk_limits() -> DefiRiskLimits {
+    let risk_path = workspace_root()
+        .join("config")
+        .join("defi_risk_hip3_cross_dex.example.yaml");
+    DefiRiskLimits::from_yaml_file(&risk_path)
+        .expect("shipped HIP-3 risk YAML loads and validates cleanly")
+}
+
+fn mk_outcome(intent: &DefiIntent, status: TxStatus) -> TxOutcome {
+    TxOutcome {
+        intent_id: intent.intent_id(),
+        strategy_id: intent.strategy_id().to_string(),
+        venue: intent.venue(),
+        tx_hash: B256::ZERO,
+        status,
+        block_number: None,
+        gas_used: 0,
+        realized_gas_cost_usd_e8: UsdE8::ZERO,
+        realized_pnl_usd_e8: UsdE8::ZERO,
+        inventory_delta_usd_e8: UsdE8::ZERO,
+        reason: None,
     }
+}
+
+fn confirm_all(strat: &mut Hip3CrossDexStrategy, intents: &[DefiIntent]) {
+    for intent in intents {
+        assert!(
+            intent.intent_id() > 0,
+            "every emitted HIP-3 intent must have a non-zero monotonic intent_id"
+        );
+        strat.on_tx_outcome(&mk_outcome(intent, TxStatus::Confirmed));
+    }
+}
+
+fn count_sig_figs(wire: &str) -> usize {
+    let digits: String = wire.chars().filter(|c| c.is_ascii_digit()).collect();
+    let trimmed_leading = digits.trim_start_matches('0');
+    let trimmed = trimmed_leading.trim_end_matches('0');
+    trimmed.len()
 }
 
 #[test]
@@ -125,11 +158,18 @@ fn example_yaml_config_loads_and_registers_via_build_strategy() {
         .join("defi_hip3_cross_dex.example.yaml");
     let raw = std::fs::read_to_string(&cfg_path).expect("example yaml exists");
     assert!(raw.contains("DEFI_HIP3_AGENT_KEY"));
+    assert!(raw.contains("[ASSUMPTION]"));
     assert!(!raw.contains("0xac0974"));
 
     let strat = build_strategy("hip3_cross_dex", Some(&cfg_path)).unwrap();
     assert_eq!(strat.id(), "hip3_cross_dex");
     assert_eq!(strat.required_chains(), &[ChainId::HyperEvm]);
+
+    let limits = load_shipped_hip3_risk_limits();
+    assert_eq!(limits.max_daily_loss_e8, 3_500_000_000);
+    assert_eq!(limits.max_tx_notional_usd_e8, 1_000_000_000_000);
+    assert_eq!(limits.min_net_profit_bps, 2);
+    assert_eq!(limits.min_net_profit_usd_e8, 10_000_000);
 }
 
 #[test]
@@ -137,13 +177,17 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
     let events = read_fixture_events(&fixture_path()).expect("valid replay jsonl fixture");
     assert!(events.len() >= 30, "expected >=30 real+adversarial events");
 
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut strat = Hip3CrossDexStrategy::new(load_shipped_hip3_config()).unwrap();
     let initial_reserve = strat.idle_usdc_reserve_e8();
     assert_eq!(initial_reserve, UsdE8::from_dollars(6_000)); // 30% of $20,000
 
     let mut all_intents = Vec::new();
+    let mut tick_intents = Vec::new();
     for ev in &events {
-        strat.on_event(ev, &mut all_intents);
+        tick_intents.clear();
+        strat.on_event(ev, &mut tick_intents);
+        confirm_all(&mut strat, &tick_intents);
+        all_intents.append(&mut tick_intents);
     }
 
     let hl_actions: Vec<&HyperliquidActionKind> = all_intents
@@ -193,10 +237,16 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
         "expected IOC short xyz:NBIS leg"
     );
 
-    // 2. Real live NET (xyz:NET <-> para:NET) triggers maker-taker ALO on thinner para:NET + IOC on xyz:NET
+    // 2. Real live NET (xyz:NET <-> para:NET) triggers maker-taker ALO on thinner para:NET
+    //    and ONLY emits IOC xyz:NET hedge AFTER maker confirmation!
     assert!(
         strat.stats().maker_taker_entries >= 1,
-        "expected >=1 maker-taker entry (para:NET ALO + xyz:NET IOC), got {:?}",
+        "expected >=1 maker-taker entry (para:NET ALO + deferred xyz:NET IOC), got {:?}",
+        strat.stats()
+    );
+    assert!(
+        strat.stats().maker_hedges_emitted >= 1,
+        "expected >=1 deferred IOC hedge after maker confirm, got {:?}",
         strat.stats()
     );
     assert!(
@@ -206,6 +256,14 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
             if coin == "para:NET"
         )),
         "expected passive ALO maker order on para:NET"
+    );
+    assert!(
+        hl_actions.iter().any(|a| matches!(
+            a,
+            HyperliquidActionKind::PlaceOrder { coin, is_buy: true, post_only: false, reduce_only: false, .. }
+            if coin == "xyz:NET"
+        )),
+        "expected deferred IOC long hedge on xyz:NET"
     );
 
     // 3. Adversarial Trap (a): Oracle scale mismatch (xyz:ANT ~$115 vs io:ANTH ~$2,035) MUST be rejected
@@ -289,6 +347,10 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
         HyperliquidActionKind::PlaceOrder { coin, reduce_only: true, .. }
         if coin == "xyz:NET"
     )));
+    // After all confirmations, only NVDA remains open & hedged; zero dangling pending intents!
+    assert_eq!(strat.open_pair_count(), 1);
+    assert_eq!(strat.hedged_pair_count(), 1);
+    assert_eq!(strat.pending_intent_count(), 0);
 }
 
 #[test]
@@ -365,6 +427,7 @@ fn fail_closed_growth_mode_and_deployer_fee_scale_gate_blocks_elevated_fees() {
                 is_delisted: Some(false),
                 near_earnings_halt: Some(false),
                 max_leverage: Some(25),
+                sz_decimals: Some(2),
             },
         ),
         &mut out,
@@ -414,6 +477,7 @@ fn fail_closed_growth_mode_and_deployer_fee_scale_gate_blocks_elevated_fees() {
                 is_delisted: None,
                 near_earnings_halt: None,
                 max_leverage: None,
+                sz_decimals: None,
             },
         ),
         &mut out,
@@ -444,8 +508,12 @@ fn eip712_phantom_agent_signs_strategy_emitted_intents_deterministically() {
     let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
 
     let mut intents = Vec::new();
+    let mut tick_intents = Vec::new();
     for ev in &events {
-        strat.on_event(ev, &mut intents);
+        tick_intents.clear();
+        strat.on_event(ev, &mut tick_intents);
+        confirm_all(&mut strat, &tick_intents);
+        intents.append(&mut tick_intents);
     }
 
     // Also include startup isolated-leverage actions (<= 2x)
@@ -487,11 +555,26 @@ fn eip712_phantom_agent_signs_strategy_emitted_intents_deterministically() {
             for o in orders {
                 assert!(!o.p.ends_with('.'));
                 assert!(!o.s.ends_with('.'));
-                if o.p.contains('.') {
-                    assert!(!o.p.ends_with('0'), "price wire string has trailing zero: {}", o.p);
+                assert!(
+                    count_sig_figs(&o.p) <= 5,
+                    "price wire string exceeds 5 sig figs: {}",
+                    o.p
+                );
+                if let Some((_, frac)) = o.p.split_once('.') {
+                    assert!(!frac.ends_with('0'), "price wire string has trailing zero: {}", o.p);
+                    assert!(
+                        frac.len() <= 4,
+                        "price wire string exceeds 6 - sz_decimals(2) = 4 decimals: {}",
+                        o.p
+                    );
                 }
-                if o.s.contains('.') {
-                    assert!(!o.s.ends_with('0'), "size wire string has trailing zero: {}", o.s);
+                if let Some((_, frac)) = o.s.split_once('.') {
+                    assert!(!frac.ends_with('0'), "size wire string has trailing zero: {}", o.s);
+                    assert!(
+                        frac.len() <= 2,
+                        "size wire string exceeds sz_decimals(2): {}",
+                        o.s
+                    );
                 }
             }
         }
@@ -503,7 +586,8 @@ fn eip712_phantom_agent_signs_strategy_emitted_intents_deterministically() {
 #[tokio::test]
 async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency() {
     let events = read_fixture_events(&fixture_path()).unwrap();
-    let limits = hip3_risk_limits();
+    let strategy_cfg = load_shipped_hip3_config();
+    let limits = load_shipped_hip3_risk_limits();
     let stress = ReplayStressConfig {
         gas_multiplier_bps: 10_000,
         profit_decay_per_delay_bps: 0,
@@ -511,23 +595,32 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
         risk_limits: limits.clone(),
     };
 
-    // 1. Deterministic delay-sensitivity replay across delays &[0, 1, 2, 5]
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
-    let report = run_replay_with_delays(&mut strat, &events, &[0, 1, 2, 5], &stress).unwrap();
+    // 1. Deterministic interactive delay-sensitivity replay across delays &[0, 1, 2, 5]
+    //    using the ACTUAL shipped strategy YAML + shipped HIP-3 risk YAML together!
+    let report = run_replay_with_factory(
+        || Hip3CrossDexStrategy::new(strategy_cfg.clone()).unwrap(),
+        &events,
+        &[0, 1, 2, 5],
+        &stress,
+    )
+    .unwrap();
     assert_eq!(report.strategy_id, "hip3_cross_dex");
     assert_eq!(report.runs.len(), 4);
 
     for run in &report.runs {
         eprintln!(
-            "HIP3 REPLAY delay=+{} | events={} emitted={} accepted={} rejected={} gross={} cost={} net={} | p50={}ns p95={}ns p99={}ns max={}ns | rejects={:?}",
+            "HIP3 REPLAY delay=+{} | events={} emitted={} accepted={} rejected={} outcomes={} gross={} cost={} net={} realized={} mtm={} | p50={}ns p95={}ns p99={}ns max={}ns | rejects={:?}",
             run.delay_steps,
             run.events_processed,
             run.intents_emitted,
             run.risk_accepted,
             run.risk_rejected,
+            run.outcomes_delivered,
             run.gross_profit_usd_e8,
             run.gas_and_fee_cost_usd_e8,
             run.net_profit_usd_e8,
+            run.realized_pnl_usd_e8,
+            run.unrealized_pnl_usd_e8,
             run.decision_latency_p50_ns,
             run.decision_latency_p95_ns,
             run.decision_latency_p99_ns,
@@ -535,8 +628,13 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
             run.reject_breakdown,
         );
         assert!(run.intents_emitted >= 9);
-        assert_eq!(run.risk_rejected, 0, "unexpected risk rejection at delay +{}: {:?}", run.delay_steps, run.reject_breakdown);
+        assert_eq!(
+            run.risk_rejected, 0,
+            "unexpected risk rejection with shipped YAML configs at delay +{}: {:?}",
+            run.delay_steps, run.reject_breakdown
+        );
         assert_eq!(run.risk_accepted, run.intents_emitted);
+        assert_eq!(run.outcomes_delivered, run.intents_emitted);
         if run.delay_steps == 0 {
             assert!(
                 run.net_profit_usd_e8.0 > 0,
@@ -548,13 +646,13 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
     // Genuine tape-price delay sensitivity: delayed execution against future quotes decays edge.
     assert!(report.runs[1].net_profit_usd_e8 < report.runs[0].net_profit_usd_e8);
 
-    // 2. End-to-end execution through GuardedDefiExecutor<PaperShadowExecutor>
+    // 2. End-to-end execution through GuardedDefiExecutor<PaperShadowExecutor> with shipped configs
     let clock = MonotonicClock::new();
     let guard = Arc::new(Mutex::new(DefiRiskGuard::new(limits)));
     let paper = PaperShadowExecutor::new(clock);
     let guarded = GuardedDefiExecutor::new(paper, Arc::clone(&guard), clock);
 
-    let mut live_strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut live_strat = Hip3CrossDexStrategy::new(strategy_cfg.clone()).unwrap();
     let mut emitted = Vec::new();
     let mut confirmed_count = 0usize;
     let mut total_shadow_pnl_e8 = 0i128;
@@ -562,7 +660,7 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
     for ev in &events {
         emitted.clear();
         let now_ns = clock.now_mono_ns();
-        guarded.record_venue_heartbeat(mm_defi_core::ExecutionVenue::HyperliquidL1, now_ns);
+        guarded.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, now_ns);
         live_strat.on_event(ev, &mut emitted);
         for mut intent in emitted.drain(..) {
             // Rebase monotonic deadline onto the live MonotonicClock for async executor check.
@@ -683,6 +781,9 @@ fn isolated_margin_reserve_exhaustion_flattens_both_legs_and_invalid_books_fail_
     );
     assert_eq!(out.len(), 2);
     assert_eq!(strat.open_pair_count(), 1);
+    assert_eq!(strat.hedged_pair_count(), 0, "must remain PendingEntry until both legs confirm");
+    confirm_all(&mut strat, &out);
+    assert_eq!(strat.hedged_pair_count(), 1);
     out.clear();
 
     // Extreme +90% gap on both legs: short io:NVDA needs > $600 top-up (exceeds entire $600 idle reserve)
@@ -718,15 +819,655 @@ fn isolated_margin_reserve_exhaustion_flattens_both_legs_and_invalid_books_fail_
         &mut out,
     );
     assert_eq!(strat.stats().reserve_exhausted_flattens, 1);
-    assert_eq!(strat.open_pair_count(), 0);
+    // C7: Position MUST stay tracked in Flattening until BOTH close orders confirm!
+    assert_eq!(strat.open_pair_count(), 1);
+    assert!(strat.is_pair_flattening("NVDA:io|xyz"));
     assert_eq!(out.len(), 2);
     for intent in &out {
+        assert!(intent.is_risk_reducing());
         assert!(matches!(
             intent,
             DefiIntent::HyperliquidAction(a)
-                if matches!(a.action, HyperliquidActionKind::PlaceOrder { reduce_only: true, .. })
+                if a.is_risk_reducing
+                    && matches!(a.action, HyperliquidActionKind::PlaceOrder { reduce_only: true, .. })
         ));
     }
+    confirm_all(&mut strat, &out);
+    assert_eq!(strat.open_pair_count(), 0);
+    assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
+}
+
+#[test]
+fn maker_taker_defers_ioc_hedge_until_maker_confirms_and_aborts_cleanly_on_reject() {
+    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut out = Vec::new();
+
+    // 1. Wide spread on para:NET (30 bps) vs tight xyz:NET -> triggers MakerTakerShortMaker
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NET",
+            bid_e8: 356_15000000,
+            ask_e8: 356_19000000,
+            sz_e8: 40_00000000,
+            oracle_e8: 356_17000000,
+            funding_hourly_e8: 625,
+            growth_mode: true,
+            only_isolated: true,
+        }),
+        &mut out,
+    );
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_050_000_000,
+            dex: "para",
+            coin: "para:NET",
+            bid_e8: 355_70000000,
+            ask_e8: 356_80000000,
+            sz_e8: 25_00000000,
+            oracle_e8: 356_22000000,
+            funding_hourly_e8: 3_250,
+            growth_mode: true,
+            only_isolated: true,
+        }),
+        &mut out,
+    );
+
+    // C7 invariant: ONLY the ALO post-only maker order is emitted — ZERO IOC taker hedge!
+    assert_eq!(out.len(), 1, "maker-taker must submit ONLY the ALO maker order first");
+    let maker_intent = out[0].clone();
+    assert!(matches!(
+        &maker_intent,
+        DefiIntent::HyperliquidAction(a)
+            if a.intent_id > 0
+                && matches!(
+                    &a.action,
+                    HyperliquidActionKind::PlaceOrder {
+                        coin,
+                        is_buy: false,
+                        post_only: true,
+                        reduce_only: false,
+                        ..
+                    } if coin == "para:NET"
+                )
+    ));
+    assert_eq!(strat.stats().maker_hedges_emitted, 0);
+    assert_eq!(strat.hedged_pair_count(), 0);
+    out.clear();
+
+    // 2. Reject the maker order -> must clean up with ZERO taker hedge and release all margin!
+    strat.on_tx_outcome(&mk_outcome(
+        &maker_intent,
+        TxStatus::Rejected {
+            reason: "post-only would cross".into(),
+        },
+    ));
+    assert_eq!(strat.open_pair_count(), 0);
+    assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
+    assert_eq!(strat.stats().maker_entries_aborted, 1);
+
+    // Next tick (within cooldown on NET, so no re-entry) must emit ZERO hedge!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 2_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NET",
+            bid_e8: 356_15000000,
+            ask_e8: 356_19000000,
+            sz_e8: 40_00000000,
+            oracle_e8: 356_17000000,
+            funding_hourly_e8: 625,
+            growth_mode: true,
+            only_isolated: true,
+        }),
+        &mut out,
+    );
+    assert!(out.is_empty(), "rejected maker must NEVER trigger a taker hedge");
+    assert_eq!(strat.stats().maker_hedges_emitted, 0);
+
+    // 3. Re-enter after cooldown (>30s), CONFIRM maker -> next tick MUST emit offsetting IOC hedge!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 35_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NET",
+            bid_e8: 356_15000000,
+            ask_e8: 356_19000000,
+            sz_e8: 40_00000000,
+            oracle_e8: 356_17000000,
+            funding_hourly_e8: 625,
+            growth_mode: true,
+            only_isolated: true,
+        }),
+        &mut out,
+    );
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 35_050_000_000,
+            dex: "para",
+            coin: "para:NET",
+            bid_e8: 355_70000000,
+            ask_e8: 356_80000000,
+            sz_e8: 25_00000000,
+            oracle_e8: 356_22000000,
+            funding_hourly_e8: 3_250,
+            growth_mode: true,
+            only_isolated: true,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    let confirmed_maker = out.pop().unwrap();
+    strat.on_tx_outcome(&mk_outcome(&confirmed_maker, TxStatus::Confirmed));
+
+    // Next event flushes offsetting IOC buy hedge on xyz:NET!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 35_100_000_000,
+            dex: "xyz",
+            coin: "xyz:NET",
+            bid_e8: 356_16000000,
+            ask_e8: 356_20000000,
+            sz_e8: 40_00000000,
+            oracle_e8: 356_18000000,
+            funding_hourly_e8: 625,
+            growth_mode: true,
+            only_isolated: true,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    let hedge = out.pop().unwrap();
+    assert!(matches!(
+        &hedge,
+        DefiIntent::HyperliquidAction(a)
+            if a.is_risk_reducing
+                && matches!(
+                    &a.action,
+                    HyperliquidActionKind::PlaceOrder {
+                        coin,
+                        is_buy: true,
+                        post_only: false,
+                        reduce_only: false,
+                        price_e8: 356_20000000,
+                        ..
+                    } if coin == "xyz:NET"
+                )
+    ));
+    assert_eq!(strat.stats().maker_hedges_emitted, 1);
+
+    strat.on_tx_outcome(&mk_outcome(&hedge, TxStatus::Confirmed));
+    assert_eq!(strat.hedged_pair_count(), 1);
+    assert_eq!(strat.pending_intent_count(), 0);
+}
+
+#[test]
+fn taker_taker_leg_mismatch_flattens_exposed_leg_and_retries_until_confirmed_flat() {
+    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut out = Vec::new();
+
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 128_67000000,
+            ask_e8: 128_68000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_65000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_050_000_000,
+            dex: "io",
+            coin: "io:NVDA",
+            bid_e8: 128_77000000,
+            ask_e8: 128_79000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_67000000,
+            funding_hourly_e8: 6_531,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 2);
+    let long_intent = out[0].clone();
+    let short_intent = out[1].clone();
+    out.clear();
+
+    // Long leg confirms, short leg is Rejected -> MUST enter LegMismatch!
+    strat.on_tx_outcome(&mk_outcome(&long_intent, TxStatus::Confirmed));
+    strat.on_tx_outcome(&mk_outcome(
+        &short_intent,
+        TxStatus::Rejected {
+            reason: "IOC unfilled".into(),
+        },
+    ));
+    assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
+    assert_eq!(strat.stats().leg_mismatches_detected, 1);
+
+    // Next tick emits an `is_risk_reducing = true` SELL reduce_only IOC flatten for xyz:NVDA!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_100_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 128_66000000,
+            ask_e8: 128_68000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_65000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    let flatten_1 = out.pop().unwrap();
+    let px_1 = match &flatten_1 {
+        DefiIntent::HyperliquidAction(a) => {
+            assert!(a.is_risk_reducing);
+            match &a.action {
+                HyperliquidActionKind::PlaceOrder {
+                    coin,
+                    is_buy: false,
+                    post_only: false,
+                    reduce_only: true,
+                    price_e8,
+                    ..
+                } if coin == "xyz:NVDA" => *price_e8,
+                other => panic!("unexpected mismatch flatten action: {other:?}"),
+            }
+        }
+        other => panic!("unexpected intent: {other:?}"),
+    };
+
+    // First flatten attempt reverts -> MUST stay in LegMismatch and retry on next tick with wider slip!
+    strat.on_tx_outcome(&mk_outcome(&flatten_1, TxStatus::Reverted));
+    assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
+    assert_eq!(strat.open_pair_count(), 1);
+    assert_eq!(strat.stats().close_retries, 1);
+
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_200_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 128_66000000,
+            ask_e8: 128_68000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_65000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    let flatten_2 = out.pop().unwrap();
+    let px_2 = match &flatten_2 {
+        DefiIntent::HyperliquidAction(a) => {
+            assert!(a.is_risk_reducing);
+            match &a.action {
+                HyperliquidActionKind::PlaceOrder {
+                    is_buy: false,
+                    reduce_only: true,
+                    price_e8,
+                    ..
+                } => *price_e8,
+                other => panic!("unexpected retry flatten action: {other:?}"),
+            }
+        }
+        other => panic!("unexpected intent: {other:?}"),
+    };
+    assert!(
+        px_2 < px_1,
+        "retry sell flatten must widen limit price downward for fillability ({px_2} < {px_1})"
+    );
+
+    // Retry confirms -> position cleanly removed and margin released!
+    strat.on_tx_outcome(&mk_outcome(&flatten_2, TxStatus::Confirmed));
+    assert_eq!(strat.open_pair_count(), 0);
+    assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
+    assert_eq!(strat.pending_intent_count(), 0);
+}
+
+#[test]
+fn flattening_retains_position_until_both_close_legs_confirm_and_retries_only_failed_leg() {
+    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut out = Vec::new();
+
+    // Enter & confirm NVDA pair
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 128_67000000,
+            ask_e8: 128_68000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_65000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_050_000_000,
+            dex: "io",
+            coin: "io:NVDA",
+            bid_e8: 128_77000000,
+            ask_e8: 128_79000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_67000000,
+            funding_hourly_e8: 6_531,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    confirm_all(&mut strat, &out);
+    assert_eq!(strat.hedged_pair_count(), 1);
+    out.clear();
+
+    // Trigger delist flatten -> emits 2 risk-reducing close orders, keeps pair in Flattening!
+    strat.on_event(
+        &mk_meta_event(
+            2_000_000_000,
+            Hip3DexMetaUpdate {
+                dex: "io".into(),
+                coin: Some("io:NVDA".into()),
+                deployer_fee_scale_bps: None,
+                is_delisted: Some(true),
+                near_earnings_halt: None,
+                max_leverage: None,
+                sz_decimals: None,
+            },
+        ),
+        &mut out,
+    );
+    assert_eq!(out.len(), 2);
+    assert!(strat.is_pair_flattening("NVDA:io|xyz"));
+    assert_eq!(strat.open_pair_count(), 1);
+
+    let close_long = out[0].clone();
+    let close_short = out[1].clone();
+    out.clear();
+
+    // Long close confirms, short close is Rejected -> position MUST stay in Flattening!
+    strat.on_tx_outcome(&mk_outcome(&close_long, TxStatus::Confirmed));
+    strat.on_tx_outcome(&mk_outcome(
+        &close_short,
+        TxStatus::Rejected {
+            reason: "IOC expired".into(),
+        },
+    ));
+    assert_eq!(strat.open_pair_count(), 1);
+    assert!(strat.is_pair_flattening("NVDA:io|xyz"));
+    assert_eq!(strat.stats().close_retries, 1);
+
+    // Next tick MUST retry ONLY the failed short close leg (BUY io:NVDA), NOT re-close long!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 2_500_000_000,
+            dex: "io",
+            coin: "io:NVDA",
+            bid_e8: 128_77000000,
+            ask_e8: 128_80000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_67000000,
+            funding_hourly_e8: 6_531,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1, "must retry ONLY the failed close leg");
+    let retry_short = out.pop().unwrap();
+    assert!(matches!(
+        &retry_short,
+        DefiIntent::HyperliquidAction(a)
+            if a.is_risk_reducing
+                && matches!(
+                    &a.action,
+                    HyperliquidActionKind::PlaceOrder {
+                        coin,
+                        is_buy: true,
+                        reduce_only: true,
+                        ..
+                    } if coin == "io:NVDA"
+                )
+    ));
+
+    strat.on_tx_outcome(&mk_outcome(&retry_short, TxStatus::Confirmed));
+    assert_eq!(strat.open_pair_count(), 0);
+    assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
+}
+
+#[test]
+fn quote_staleness_blocks_entry_and_never_fabricates_entry_price_on_stale_close() {
+    let cfg = Hip3CrossDexConfig {
+        max_quote_age_ns: 5_000_000_000, // 5s strict quote freshness
+        max_leg_skew_ns: 30_000_000_000, // intentionally larger than max_quote_age_ns
+        ..Hip3CrossDexConfig::default()
+    };
+    let mut strat = Hip3CrossDexStrategy::new(cfg).unwrap();
+    let mut out = Vec::new();
+
+    // 1. Leg A at t=1s, Leg B at t=10s -> Leg A is 9s old (> 5s max_quote_age_ns) => REJECT!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 128_67000000,
+            ask_e8: 128_68000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_65000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 10_000_000_000,
+            dex: "io",
+            coin: "io:NVDA",
+            bid_e8: 128_77000000,
+            ask_e8: 128_79000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_67000000,
+            funding_hourly_e8: 6_531,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert!(out.is_empty(), "stale quote (> max_quote_age_ns) must block entry");
+    assert_eq!(strat.stats().rejected_stale_leg, 1);
+
+    // 2. Refresh Leg A at t=10.1s -> both fresh, enters & confirms cleanly!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 10_100_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 128_67000000,
+            ask_e8: 128_68000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 128_65000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 2);
+    confirm_all(&mut strat, &out);
+    out.clear();
+
+    // 3. Trigger delist at t=30s when BOTH quotes are 20s stale (> 5s):
+    //    MUST NOT emit close orders using fabricated entry_px_e8!
+    strat.on_event(
+        &mk_meta_event(
+            30_000_000_000,
+            Hip3DexMetaUpdate {
+                dex: "io".into(),
+                coin: Some("io:NVDA".into()),
+                deployer_fee_scale_bps: None,
+                is_delisted: Some(true),
+                near_earnings_halt: None,
+                max_leverage: None,
+                sz_decimals: None,
+            },
+        ),
+        &mut out,
+    );
+    assert!(
+        out.is_empty(),
+        "must NOT fabricate entry price when close quotes are stale"
+    );
+    assert!(strat.is_pair_flattening("NVDA:io|xyz"));
+    assert!(strat.stats().close_skipped_missing_or_stale_quote >= 2);
+
+    // 4. Fresh quotes arrive at $120.00 (different from $128.68/$128.77 entry) -> closes at live book!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 31_000_000_000,
+            dex: "xyz",
+            coin: "xyz:NVDA",
+            bid_e8: 120_00000000,
+            ask_e8: 120_05000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 120_02000000,
+            funding_hourly_e8: 1_950,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    assert!(matches!(
+        &out[0],
+        DefiIntent::HyperliquidAction(a)
+            if matches!(
+                &a.action,
+                HyperliquidActionKind::PlaceOrder {
+                    coin,
+                    is_buy: false,
+                    reduce_only: true,
+                    price_e8: 120_00000000,
+                    ..
+                } if coin == "xyz:NVDA"
+            )
+    ));
+    confirm_all(&mut strat, &out);
+    out.clear();
+
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 31_050_000_000,
+            dex: "io",
+            coin: "io:NVDA",
+            bid_e8: 120_00000000,
+            ask_e8: 120_10000000,
+            sz_e8: 300_00000000,
+            oracle_e8: 120_05000000,
+            funding_hourly_e8: 6_531,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 1);
+    assert!(matches!(
+        &out[0],
+        DefiIntent::HyperliquidAction(a)
+            if matches!(
+                &a.action,
+                HyperliquidActionKind::PlaceOrder {
+                    coin,
+                    is_buy: true,
+                    reduce_only: true,
+                    price_e8: 120_10000000,
+                    ..
+                } if coin == "io:NVDA"
+            )
+    ));
+    confirm_all(&mut strat, &out);
+    assert_eq!(strat.open_pair_count(), 0);
+}
+
+#[test]
+fn round_trip_fee_hurdle_rejects_sub_round_trip_cross_and_requires_2bps_net_edge() {
+    let mut strat = Hip3CrossDexStrategy::new(load_shipped_hip3_config()).unwrap();
+    let mut out = Vec::new();
+
+    // 4.00 bps cross (100.00 ask -> 100.04 bid): clears 3.60 bps round-trip fees by ONLY 0.40 bps (< 2.20 bps) -> REJECT!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_000_000_000,
+            dex: "xyz",
+            coin: "xyz:FEE",
+            bid_e8: 99_99000000,
+            ask_e8: 100_00000000,
+            sz_e8: 500_00000000,
+            oracle_e8: 100_00000000,
+            funding_hourly_e8: 1_000,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_050_000_000,
+            dex: "io",
+            coin: "io:FEE",
+            bid_e8: 100_04000000,
+            ask_e8: 100_05000000,
+            sz_e8: 500_00000000,
+            oracle_e8: 100_02000000,
+            funding_hourly_e8: 2_000,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert!(
+        out.is_empty(),
+        "4.00 bps gross cross (< 5.80 bps round-trip hurdle) must be rejected"
+    );
+    assert_eq!(strat.stats().rejected_insufficient_edge, 1);
+
+    // 6.00 bps cross (100.00 ask -> 100.06 bid): +2.40 bps net AFTER 3.60 bps round-trip fees -> ALLOW!
+    strat.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_100_000_000,
+            dex: "io",
+            coin: "io:FEE",
+            bid_e8: 100_06000000,
+            ask_e8: 100_07000000,
+            sz_e8: 500_00000000,
+            oracle_e8: 100_03000000,
+            funding_hourly_e8: 2_000,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 2, "6.00 bps gross cross must clear round-trip hurdle");
 }
 
 #[test]

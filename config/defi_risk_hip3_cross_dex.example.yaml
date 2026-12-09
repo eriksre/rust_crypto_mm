@@ -1,0 +1,29 @@
+# Hyperliquid L1 Cross-HIP-3-DEX (`hip3_cross_dex`) Risk Guard Configuration Example
+# Exact fixed-point 1e-8 USD units ($1.00 = 100_000_000), wei, and monotonic nanoseconds.
+# ZERO SECRETS IN CONFIG — never put private keys or API keys in YAML files.
+#
+# Pair with: config/defi_hip3_cross_dex.example.yaml
+
+max_tx_notional_usd_e8: 1000000000000        # $10,000.00 max single order notional
+max_tx_value_wei: 1000000000000000000000     # 1,000 native tokens hard wei ceiling per EVM tx
+max_strategy_inventory_usd_e8: 2000000000000 # $20,000.00 max open cross-DEX inventory
+max_daily_loss_e8: 3500000000                # $35.00 hard daily loss cap (AGENTS.md $30-$40 cap; realized + unrealized)
+max_daily_gas_burn_usd_e8: 2500000000        # $25.00 max daily gas/fee burn
+max_gas_usd_per_tx_e8: 200000000             # $2.00 max estimated gas cost per tx
+max_gas_price_wei: 500000000000              # 500 gwei max fee per gas
+max_gas_limit: 1800000                       # 1.8M gas ceiling
+min_net_profit_usd_e8: 10000000              # $0.10 minimum net profit per non-risk-reducing leg
+min_net_profit_bps: 2                        # 2 bps minimum net edge relative to notional
+max_slippage_bps: 30                         # 30 bps hard slippage collar
+max_consecutive_reverts: 3                   # Latch permanent HALT after 3 consecutive reverts
+max_pending_nonces: 1                        # Strict 1 in-flight nonce per EVM hot wallet/chain
+max_txs_per_window: 24                       # Bounded order pacing across simultaneous HIP-3 pairs
+rate_window_ns: 60000000000                  # 60s sliding rate-limit window
+max_state_age_ns: 15000000000                # Reject if Hyperliquid feed snapshot > 15s old
+heartbeat_timeout_ns: 60000000000            # Dead-man's switch at 60s venue silence
+min_healthy_ws_providers: 1                  # Require >= 1 healthy WS provider
+max_head_skew_blocks: 2                      # Reject if racing RPCs diverge > 2 blocks
+require_eth_call_sim: true                   # Mandatory pre-broadcast eth_call simulation gate
+allow_sim_waiver: false                      # Do not waive eth_call sim unless explicitly enabled
+allowed_fee_on_transfer_tokens: []           # Fee-on-transfer tokens hard-rejected by default
+allowed_rebasing_tokens: []                  # Rebasing tokens hard-rejected by default
