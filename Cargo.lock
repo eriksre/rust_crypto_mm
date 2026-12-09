@@ -1079,6 +1079,7 @@ dependencies = [
  "mm-ingest",
  "mm-metrics",
  "mm-pricing",
+ "mm-probe",
  "mm-recorder",
  "mm-replay",
  "mm-risk",
@@ -1175,6 +1176,30 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "mm-probe"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "futures-util",
+ "hdrhistogram",
+ "httparse",
+ "mm-core",
+ "mm-ingest",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
 ]
 
 [[package]]

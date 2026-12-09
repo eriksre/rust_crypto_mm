@@ -18,6 +18,7 @@ mm-metrics.workspace = true
 mm-pricing.workspace = true
 mm-execution.workspace = true
 mm-telemetry.workspace = true
+mm-probe.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 clap = { workspace = true, features = ["env"] }

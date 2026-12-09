@@ -53,6 +53,8 @@ enum Command {
     Kb(commands::kb::KbArgs),
     /// Append-only experiment ledger (`experiments/ledger.jsonl`).
     Ledger(commands::ledger::LedgerArgs),
+    /// Endpoint discovery, per-IP fingerprinting, WS racing, market scanning, exec-surface modeling.
+    Probe(commands::probe::ProbeArgs),
 }
 
 #[tokio::main]
@@ -84,5 +86,6 @@ async fn run(command: Command) -> Result<()> {
         Command::Zoom(args) => commands::zoom::run(args),
         Command::Kb(args) => commands::kb::run(args).await,
         Command::Ledger(args) => commands::ledger::run(args),
+        Command::Probe(args) => commands::probe::run(args).await,
     }
 }

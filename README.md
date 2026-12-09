@@ -20,6 +20,7 @@ Designed around a strict **2-plane architecture**:
 | [`crates/risk`](crates/risk) | Fail-closed fixed-point `HardRiskGuard` (`RiskLimits` YAML loader, order/symbol/portfolio notional caps, sliding-window rate limit, fat-finger collar, stale data gate, daily-loss kill-switch latch, dead-man's switch). |
 | [`crates/execution`](crates/execution) | `ExecutionGateway` implementations: `PaperGateway` (pessimistic shadow simulator), `GateExecutionGateway`, `LighterExecutionGateway` (native FFI signer), and structural `RiskGuardedGateway` decorator. |
 | [`crates/replay`](crates/replay) | Deterministic tick-by-tick `ReplayEngine`, latency/jitter/rate-limit `SimExchange` (`Pessimistic` vs `Touch` fill models), 4-scenario stress suite (`Baseline`, `2x Fee`, `+50ms Latency`, `Combined`), and low-DOF baseline strategies (`lead-lag-maker`, `lead-lag-taker`, `mean-reversion-fade`). |
+| [`crates/probe`](crates/probe) | Direct-from-source probes: all-IP endpoint discovery & fingerprinting (TCP/TLS/TTFB/WS upgrade, CDN PoP, AWS region, rate limits, clock offset), live multi-endpoint/IP WS racing, long-tail market scanner, read-only execution-surface model. See [`docs/probe_toolkit.md`](docs/probe_toolkit.md). |
 | [`crates/cli`](crates/cli) | Unified `mm` operator binary wiring all workspace crates. |
 
 Supporting directories:
@@ -197,6 +198,17 @@ MM_API_TOKEN=... ./target/release/mm kb sync --url https://mm-control-plane.<sub
   --metrics-json '{"net_bps":-0.4,"n":4310}' --notes "fails 2x fee stress"
 ./target/release/mm ledger list --limit 20 --verdict refuted [--json]
 ```
+
+### 13. Endpoint, Race, Market & Execution-Surface Probes
+
+```bash
+mm probe endpoints --venues all --aws-ranges download --out ~/probe-runs/
+mm probe ws-race --venue binance-futures --fanout-ips --alt-hosts fstream-mm.binance.com --seconds 300
+mm probe markets --venues long-tail --book-limit 200
+mm probe exec-model --venues gate,binance-futures,okx,hyperliquid   # add --reject-probes for unsigned order-path probes
+```
+
+Column meanings, gates, and limitations: [`docs/probe_toolkit.md`](docs/probe_toolkit.md).
 
 ---
 

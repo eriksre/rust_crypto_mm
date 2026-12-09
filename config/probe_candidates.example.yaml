@@ -1,0 +1,22 @@
+# Extra endpoint candidates for `mm probe endpoints --candidates config/probe_candidates.example.yaml`.
+# Fields: url (required), venue, role (primary|alternate|market_maker|ws_api|regional|sbe|
+# market_data_only|authenticated|speculative|custom), note, and time_pointer + time_unit
+# (s|ms|us|ns|iso) together when the URL returns a server timestamp.
+# A plain .txt file with "URL" or "VENUE URL" per line also works.
+
+- url: https://fapi-mm.binance.com/fapi/v1/time
+  venue: binance-futures
+  role: market_maker
+  note: MM REST host; expect 403 unless this IP is allow-listed
+  time_pointer: /serverTime
+  time_unit: ms
+
+- url: https://api.hbdm.vn/linear-swap-api/v1/swap_contract_info?contract_code=BTC-USDT
+  venue: htx
+  role: regional
+  note: HTX domain documented for AWS-hosted clients
+
+- url: wss://wsaws.okx.com/ws/v5/public
+  venue: okx
+  role: regional
+  note: AWS-hosted OKX public WS
