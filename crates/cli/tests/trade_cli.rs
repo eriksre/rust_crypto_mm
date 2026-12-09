@@ -1,0 +1,229 @@
+//! `mm trade` operator-gate promises, through the real binary (no venue, no credentials, no
+//! network):
+//! - live trading refuses to start unless BOTH `--i-accept-live-trading` and
+//!   `MM_LIVE_TRADING_APPROVED=1` are present, and refusing writes no experiment state;
+//! - a loss cap outside `$30..=$40`, or a risk config looser than the cap, is rejected;
+//! - an experiment whose loss-cap latch already HALTED exits `42` (systemd's no-restart status)
+//!   before any credential is loaded, live or `--dry-run`.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use mm_core::SCALE;
+use mm_risk::{ExperimentLatchConfig, ExperimentRiskLatch, RISK_HALT_EXIT_CODE};
+
+/// Venue credentials and approvals that must not leak in from the developer's or CI's shell.
+const SCRUBBED_ENV: [&str; 9] = [
+    "MM_LIVE_TRADING_APPROVED",
+    "LIGHTER_ACCOUNT_INDEX",
+    "LIGHTER_API_KEY_INDEX",
+    "LIGHTER_TAKER_API_KEY_INDEX",
+    "LIGHTER_API_PRIVATE_KEY",
+    "LIGHTER_TAKER_API_PRIVATE_KEY",
+    "GATE_API_KEY",
+    "GATE_API_SECRET",
+    "MM_LOG_FILE",
+];
+
+const CANARY_RISK_YAML: &str = "\
+max_order_notional_e8: 10000000000
+max_symbol_position_notional_e8: 25000000000
+max_portfolio_gross_notional_e8: 50000000000
+max_portfolio_net_notional_e8: 25000000000
+max_daily_loss_e8: 3500000000
+max_orders_per_window: 5
+max_price_deviation_bps: 150
+";
+
+/// Unique state directory holding the risk config, removed on drop.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "mm_trade_cli_{label}_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("risk.yaml"), CANARY_RISK_YAML).unwrap();
+        Self(dir)
+    }
+
+    fn risk_config(&self) -> PathBuf {
+        self.0.join("risk.yaml")
+    }
+
+    /// Files other than the risk config: experiment state the command wrote.
+    fn state_files(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "risk.yaml")
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs `mm trade` on Lighter for experiment `exp-cli` with the canary risk config in `dir`.
+fn mm_trade(dir: &TempDir, extra: &[&str], approval: Option<&str>) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mm"));
+    for var in SCRUBBED_ENV {
+        cmd.env_remove(var);
+    }
+    if let Some(value) = approval {
+        cmd.env("MM_LIVE_TRADING_APPROVED", value);
+    }
+    cmd.args([
+        "trade", "--venue", "lighter", "--symbol", "NET-USDC", "--feeds", "lighter",
+    ])
+    .args(["--experiment-id", "exp-cli", "--state-dir"])
+    .arg(&dir.0)
+    .arg("--risk-config")
+    .arg(dir.risk_config())
+    .args(extra)
+    .output()
+    .expect("spawn mm trade")
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn halt_experiment(state_dir: &Path, file_name: &str) {
+    let mut latch = ExperimentRiskLatch::open(ExperimentLatchConfig {
+        state_path: state_dir.join(file_name),
+        experiment_id: "exp-cli".into(),
+        max_experiment_loss_e8: 35 * SCALE,
+        start_equity_e8: 1_000 * SCALE as i128,
+    })
+    .unwrap();
+    latch
+        .latch_halt("experiment loss 3501000000 >= cap 3500000000")
+        .unwrap();
+}
+
+#[test]
+fn live_trading_refuses_to_start_without_both_the_flag_and_the_env_approval() {
+    let dir = TempDir::new("signoff");
+    let cases: [(&[&str], Option<&str>); 3] = [
+        (&[], Some("1")),
+        (&["--i-accept-live-trading"], None),
+        (&["--i-accept-live-trading"], Some("true")),
+    ];
+    for (flags, approval) in cases {
+        let out = mm_trade(&dir, flags, approval);
+        let err = stderr(&out);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "flags={flags:?} env={approval:?}: {err}"
+        );
+        assert!(
+            err.contains("REFUSING live trading")
+                && err.contains("--i-accept-live-trading")
+                && err.contains("MM_LIVE_TRADING_APPROVED=1"),
+            "flags={flags:?} env={approval:?}: {err}"
+        );
+    }
+    assert!(
+        dir.state_files().is_empty(),
+        "a refused start must not write experiment state: {:?}",
+        dir.state_files()
+    );
+
+    let both = mm_trade(&dir, &["--i-accept-live-trading", "--dry-run"], Some("1"));
+    assert_eq!(
+        both.status.code(),
+        Some(2),
+        "live and dry-run are exclusive: {}",
+        stderr(&both)
+    );
+}
+
+#[test]
+fn loss_caps_outside_30_to_40_dollars_and_looser_risk_configs_are_rejected() {
+    let dir = TempDir::new("cap");
+    for cap in ["40.01", "41", "29.99", "100"] {
+        let out = mm_trade(&dir, &["--dry-run", "--max-loss-usd", cap], None);
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "cap {cap}: {err}");
+        assert!(err.contains("outside the canary range"), "cap {cap}: {err}");
+    }
+
+    // The guard's in-memory session limit must not be looser than the experiment cap.
+    let loose = dir.0.join("loose.yaml");
+    std::fs::write(
+        &loose,
+        CANARY_RISK_YAML.replace(
+            "max_daily_loss_e8: 3500000000",
+            "max_daily_loss_e8: 25000000000",
+        ),
+    )
+    .unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mm"));
+    for var in SCRUBBED_ENV {
+        cmd.env_remove(var);
+    }
+    let out = cmd
+        .args([
+            "trade", "--venue", "lighter", "--symbol", "NET-USDC", "--feeds", "lighter",
+        ])
+        .args(["--experiment-id", "exp-cli", "--dry-run", "--state-dir"])
+        .arg(&dir.0)
+        .arg("--risk-config")
+        .arg(&loose)
+        .output()
+        .unwrap();
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("looser than the experiment cap"), "{err}");
+}
+
+#[test]
+fn a_halted_experiment_exits_42_before_loading_any_credentials() {
+    let dir = TempDir::new("halted");
+    halt_experiment(&dir.0, "exp_exp-cli.risk.json");
+
+    // Live sign-off is complete but no Lighter credentials exist: the halt must win first.
+    let live = mm_trade(&dir, &["--i-accept-live-trading"], Some("1"));
+    let err = stderr(&live);
+    assert_eq!(live.status.code(), Some(RISK_HALT_EXIT_CODE), "{err}");
+    assert!(err.contains("already HALTED"), "{err}");
+    assert!(
+        !err.contains("LIGHTER"),
+        "no credential may be looked up: {err}"
+    );
+
+    // The pre-flight dry run reports the same dead experiment, without writing a dry-run latch.
+    let dry = mm_trade(&dir, &["--dry-run"], None);
+    assert_eq!(
+        dry.status.code(),
+        Some(RISK_HALT_EXIT_CODE),
+        "{}",
+        stderr(&dry)
+    );
+    assert_eq!(
+        dir.state_files(),
+        vec!["exp_exp-cli.risk.json", "exp_exp-cli.risk.json.lock"]
+    );
+}
+
+#[test]
+fn a_live_start_without_venue_credentials_fails_loudly_and_writes_no_state() {
+    let dir = TempDir::new("no_creds");
+    let out = mm_trade(&dir, &["--i-accept-live-trading"], Some("1"));
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("--lighter-account-index"), "{err}");
+    assert!(dir.state_files().is_empty(), "{:?}", dir.state_files());
+}

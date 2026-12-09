@@ -155,7 +155,7 @@ pub fn validate_signer_binary_magic(path: &Path) -> Result<(), GatewayError> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LighterCreateOrderSignReq {
-    pub market_index: u8,
+    pub market_index: u16,
     pub client_order_index: i64,
     pub base_amount: i64,
     pub price: u32,
@@ -167,7 +167,7 @@ pub struct LighterCreateOrderSignReq {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LighterCancelOrderSignReq {
-    pub market_index: u8,
+    pub market_index: u16,
     pub cancel_index: i64,
     pub nonce: i64,
 }
@@ -252,19 +252,38 @@ type FnSignCreateOrderV0 = unsafe extern "C" fn(
 type FnSignCancelOrderV0 = unsafe extern "C" fn(c_int, c_longlong, c_longlong) -> SignerResp;
 type FnCreateAuthTokenV0 = unsafe extern "C" fn(c_longlong) -> SignerResp;
 
+/// A signing request for the FFI thread, always naming the API key to sign with.
 enum SignerCmd {
     CreateOrder {
+        api_key_index: i32,
         req: LighterCreateOrderSignReq,
         reply: oneshot::Sender<Result<SignedLighterTx, GatewayError>>,
     },
     CancelOrder {
+        api_key_index: i32,
         req: LighterCancelOrderSignReq,
         reply: oneshot::Sender<Result<SignedLighterTx, GatewayError>>,
     },
     AuthToken {
+        api_key_index: i32,
         deadline_unix_secs: i64,
         reply: oneshot::Sender<Result<String, GatewayError>>,
     },
+}
+
+/// One Lighter API key: its index on the account and its private key (redacted in `Debug`).
+pub struct LighterApiKey {
+    pub api_key_index: i32,
+    pub private_key_hex: String,
+}
+
+impl fmt::Debug for LighterApiKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LighterApiKey")
+            .field("api_key_index", &self.api_key_index)
+            .field("private_key_hex", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// Safe async wrapper around `libs/lighter/signer-*.{dylib,so}` isolating all cgo/FFI calls on a
@@ -285,24 +304,43 @@ impl fmt::Debug for LighterNativeSigner {
 }
 
 impl LighterNativeSigner {
-    /// Loads the native signer shared library and initializes the cgo client on a dedicated OS
-    /// thread. Fails loudly if the shared library is missing, wrong binary format, or client
-    /// initialization fails.
-    pub fn load(
+    /// Loads the native signer shared library ONCE on a dedicated OS thread and registers every
+    /// key in `keys` with it (`CreateClient` + `CheckClient` per key). Returns one signer per key,
+    /// in the same order, all sharing that thread: FFI calls are serialized, so two keys can never
+    /// interleave (the legacy ABI selects the key with a process-global `SwitchApiKey`) and Tokio
+    /// threads are never blocked. Fails loudly if the library is missing or the wrong binary
+    /// format, if `keys` is empty, repeats an index, or holds an empty key, or if any client
+    /// fails to initialize.
+    pub fn load_keys(
         library_path: impl AsRef<Path>,
         base_url: String,
-        api_key_hex: String,
         chain_id: i32,
-        api_key_index: i32,
         account_index: i64,
-    ) -> Result<Self, GatewayError> {
+        keys: Vec<LighterApiKey>,
+    ) -> Result<Vec<Self>, GatewayError> {
         let lib_path = library_path.as_ref().to_path_buf();
         validate_signer_binary_magic(&lib_path)?;
-        if api_key_hex.trim().is_empty() {
-            return Err(GatewayError::Auth(
-                "Lighter API private key must be non-empty".to_string(),
+        if keys.is_empty() {
+            return Err(GatewayError::InvalidRequest(
+                "Lighter signer needs at least one API key".to_string(),
             ));
         }
+        let mut seen = std::collections::HashSet::with_capacity(keys.len());
+        for key in &keys {
+            if key.private_key_hex.trim().is_empty() {
+                return Err(GatewayError::Auth(format!(
+                    "Lighter API private key for api_key_index {} must be non-empty",
+                    key.api_key_index
+                )));
+            }
+            if !seen.insert(key.api_key_index) {
+                return Err(GatewayError::InvalidRequest(format!(
+                    "Lighter api_key_index {} is listed twice; each key needs its own index",
+                    key.api_key_index
+                )));
+            }
+        }
+        let key_indices: Vec<i32> = keys.iter().map(|k| k.api_key_index).collect();
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<SignerCmd>(FFI_QUEUE_CAP);
         let (init_tx, init_rx) = std_mpsc::sync_channel::<Result<(), GatewayError>>(1);
@@ -313,10 +351,9 @@ impl LighterNativeSigner {
                 Self::worker_loop(
                     lib_path,
                     base_url,
-                    api_key_hex,
                     chain_id,
-                    api_key_index,
                     account_index,
+                    keys,
                     init_tx,
                     cmd_rx,
                 );
@@ -329,21 +366,22 @@ impl LighterNativeSigner {
             GatewayError::Internal("lighter-ffi-signer thread terminated during init".to_string())
         })??;
 
-        Ok(Self {
-            tx: cmd_tx,
-            account_index,
-            api_key_index,
-        })
+        Ok(key_indices
+            .into_iter()
+            .map(|api_key_index| Self {
+                tx: cmd_tx.clone(),
+                account_index,
+                api_key_index,
+            })
+            .collect())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn worker_loop(
         lib_path: PathBuf,
         base_url: String,
-        api_key_hex: String,
         chain_id: i32,
-        api_key_index: i32,
         account_index: i64,
+        keys: Vec<LighterApiKey>,
         init_tx: std_mpsc::SyncSender<Result<(), GatewayError>>,
         mut cmd_rx: mpsc::Receiver<SignerCmd>,
     ) {
@@ -359,11 +397,15 @@ impl LighterNativeSigner {
             }
         };
 
-        let init_res = (|| -> Result<(), GatewayError> {
+        let init_res = keys.iter().try_for_each(|key| {
+            let api_key_index = key.api_key_index;
             let c_url = CString::new(base_url.as_str())
                 .map_err(|e| GatewayError::InvalidRequest(format!("invalid base_url: {e}")))?;
-            let c_key = CString::new(api_key_hex.as_str())
-                .map_err(|e| GatewayError::Auth(format!("invalid api_key_hex: {e}")))?;
+            let c_key = CString::new(key.private_key_hex.as_str()).map_err(|e| {
+                GatewayError::Auth(format!(
+                    "invalid private key for api_key_index {api_key_index}: {e}"
+                ))
+            })?;
 
             unsafe {
                 let create_client: Symbol<'_, FnCreateClient> =
@@ -379,7 +421,7 @@ impl LighterNativeSigner {
                 );
                 if let Some(err_str) = take_c_string(err_ptr) {
                     return Err(GatewayError::Auth(format!(
-                        "Lighter CreateClient failed: {err_str}"
+                        "Lighter CreateClient failed for api_key_index {api_key_index}: {err_str}"
                     )));
                 }
 
@@ -394,7 +436,7 @@ impl LighterNativeSigner {
                         let transient = err_str.contains("429") || err_str.contains("23000");
                         if !transient || attempt == 3 {
                             return Err(GatewayError::Auth(format!(
-                                "Lighter CheckClient failed: {err_str}"
+                                "Lighter CheckClient failed for api_key_index {api_key_index}: {err_str}"
                             )));
                         }
                         let delay = jittered_backoff(
@@ -407,7 +449,8 @@ impl LighterNativeSigner {
                 }
             }
             Ok(())
-        })();
+        });
+        drop(keys);
 
         let init_ok = init_res.is_ok();
         let _ = init_tx.send(init_res);
@@ -420,19 +463,28 @@ impl LighterNativeSigner {
 
         while let Some(cmd) = cmd_rx.blocking_recv() {
             match cmd {
-                SignerCmd::CreateOrder { req, reply } => {
+                SignerCmd::CreateOrder {
+                    api_key_index,
+                    req,
+                    reply,
+                } => {
                     let res = unsafe {
                         ffi_sign_create_order(&lib, use_v1, req, api_key_index, account_index)
                     };
                     let _ = reply.send(res);
                 }
-                SignerCmd::CancelOrder { req, reply } => {
+                SignerCmd::CancelOrder {
+                    api_key_index,
+                    req,
+                    reply,
+                } => {
                     let res = unsafe {
                         ffi_sign_cancel_order(&lib, use_v1, req, api_key_index, account_index)
                     };
                     let _ = reply.send(res);
                 }
                 SignerCmd::AuthToken {
+                    api_key_index,
                     deadline_unix_secs,
                     reply,
                 } => {
@@ -460,7 +512,11 @@ impl LighterSigner for LighterNativeSigner {
     ) -> Result<SignedLighterTx, GatewayError> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(SignerCmd::CreateOrder { req, reply })
+            .send(SignerCmd::CreateOrder {
+                api_key_index: self.api_key_index,
+                req,
+                reply,
+            })
             .await
             .map_err(|_| GatewayError::Internal("Lighter signer thread disconnected".into()))?;
         rx.await
@@ -473,7 +529,11 @@ impl LighterSigner for LighterNativeSigner {
     ) -> Result<SignedLighterTx, GatewayError> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(SignerCmd::CancelOrder { req, reply })
+            .send(SignerCmd::CancelOrder {
+                api_key_index: self.api_key_index,
+                req,
+                reply,
+            })
             .await
             .map_err(|_| GatewayError::Internal("Lighter signer thread disconnected".into()))?;
         rx.await
@@ -484,6 +544,7 @@ impl LighterSigner for LighterNativeSigner {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(SignerCmd::AuthToken {
+                api_key_index: self.api_key_index,
                 deadline_unix_secs,
                 reply,
             })
@@ -935,9 +996,11 @@ impl SendTxRateLimiter {
 // Typed Lighter Wire Structs & Fixed-Point Scaling
 // ============================================================================
 
+/// Lighter market ids exceed `u8`: long-tail perps such as `NET` (`14793`) and `SOXS` (`14073`)
+/// and spot markets (`2048+`) all fit in `u16` (largest live id `15796` on 2026-12-10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LighterMarketMeta {
-    pub market_index: u8,
+    pub market_index: u16,
     pub price_decimals: u8,
     pub size_decimals: u8,
 }
@@ -1073,7 +1136,7 @@ pub struct LighterWsFrame {
 pub struct LighterWsOrder {
     pub order_index: i64,
     pub client_order_index: i64,
-    pub market_index: u8,
+    pub market_index: u16,
     pub initial_base_amount: String,
     pub filled_base_amount: String,
     pub filled_quote_amount: String,
@@ -1304,7 +1367,7 @@ pub struct LighterActiveOrder {
     pub order_index: i64,
     #[serde(default)]
     pub client_order_index: i64,
-    pub market_index: u8,
+    pub market_index: u16,
     #[serde(default)]
     pub price: String,
     #[serde(default)]
@@ -1321,7 +1384,7 @@ struct LighterActiveOrdersResp {
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct LighterAccountPosition {
-    pub market_id: u8,
+    pub market_id: u16,
     #[serde(default)]
     pub symbol: String,
     #[serde(default)]
@@ -1346,6 +1409,9 @@ struct LighterAccountResp {
 struct LighterAccountEntry {
     #[serde(default)]
     positions: Vec<LighterAccountPosition>,
+    /// Total account value: collateral + unrealized PnL, a USDC decimal string.
+    #[serde(default)]
+    total_asset_value: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1356,7 +1422,7 @@ struct LighterOrderBookDetailsResp {
 
 #[derive(Debug, Deserialize)]
 struct LighterOrderBookDetailRaw {
-    market_id: u8,
+    market_id: u16,
     #[serde(default)]
     symbol: String,
     price_decimals: u8,
@@ -1373,7 +1439,12 @@ pub struct LighterConfig {
     pub ws_url: String,
     pub chain_id: i32,
     pub account_index: i64,
+    /// API key that signs maker (`PostOnly` / `Gtc`) orders, cancels, `cancel_all` and auth tokens.
     pub api_key_index: i32,
+    /// Optional dedicated API key for `Ioc` taker orders. Lighter queues a key's transactions in
+    /// order, so a `140 ms` taker order delays every `0 ms` maker/cancel transaction behind it on
+    /// the same key; a separate taker key keeps cancels fast. Requires a taker signer.
+    pub taker_api_key_index: Option<i32>,
     pub sendtx_burst_capacity: u32,
     pub sendtx_refill_per_sec: u32,
     pub quota_penalty_cooldown: Duration,
@@ -1399,6 +1470,7 @@ impl Default for LighterConfig {
             chain_id: LIGHTER_MAINNET_CHAIN_ID,
             account_index: 0,
             api_key_index: 0,
+            taker_api_key_index: None,
             sendtx_burst_capacity: 10,
             sendtx_refill_per_sec: 5,
             quota_penalty_cooldown: Duration::from_secs(2),
@@ -1421,6 +1493,12 @@ impl LighterConfig {
             return Err(GatewayError::InvalidRequest(
                 "Lighter REST and WS URLs must be non-empty".to_string(),
             ));
+        }
+        if self.taker_api_key_index == Some(self.api_key_index) {
+            return Err(GatewayError::InvalidRequest(format!(
+                "Lighter taker_api_key_index must differ from api_key_index ({}); a shared key queues cancels behind taker orders",
+                self.api_key_index
+            )));
         }
         if self.sendtx_burst_capacity == 0 || self.sendtx_refill_per_sec == 0 {
             return Err(GatewayError::InvalidRequest(
@@ -1455,6 +1533,8 @@ impl LighterConfig {
 
 struct PendingBatchMeta {
     reply: oneshot::Sender<Result<(), GatewayError>>,
+    /// Nonce sequence of the key that signed the batch (a nonce error marks only it stale).
+    nonce: Arc<NonceManager>,
 }
 
 /// What a signed transaction awaiting its `account_tx` outcome does to its order.
@@ -1465,11 +1545,51 @@ enum LighterTxKind {
 }
 
 /// A sent transaction awaiting its `account_tx` outcome.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone)]
 struct PendingTx {
     cid: ClientOrderId,
     symbol: SymbolId,
     kind: LighterTxKind,
+    /// Nonce sequence of the key that signed the transaction.
+    nonce: Arc<NonceManager>,
+}
+
+/// One API key the gateway signs with and its independent nonce sequence.
+#[derive(Clone)]
+struct KeyLane {
+    api_key_index: i32,
+    signer: Arc<dyn LighterSigner>,
+    nonce: Arc<NonceManager>,
+}
+
+impl KeyLane {
+    fn new(api_key_index: i32, signer: Arc<dyn LighterSigner>) -> Self {
+        Self {
+            api_key_index,
+            signer,
+            nonce: Arc::new(NonceManager::new()),
+        }
+    }
+}
+
+/// The maker/cancel key and the optional dedicated taker key (see
+/// [`LighterConfig::taker_api_key_index`]).
+#[derive(Clone)]
+struct KeyLanes {
+    maker: KeyLane,
+    taker: Option<KeyLane>,
+}
+
+impl KeyLanes {
+    fn iter(&self) -> impl Iterator<Item = &KeyLane> {
+        std::iter::once(&self.maker).chain(self.taker.as_ref())
+    }
+
+    fn mark_all_needs_refresh(&self) {
+        for lane in self.iter() {
+            lane.nonce.mark_needs_refresh();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1494,14 +1614,19 @@ struct LighterSharedState {
 }
 
 /// Asynchronous zkLighter DEX execution gateway.
+///
+/// `PostOnly` / `Gtc` orders, cancels and `cancel_all` are signed with the maker key
+/// ([`LighterConfig::api_key_index`]). `Ioc` orders use the dedicated taker key when one is
+/// configured ([`LighterConfig::taker_api_key_index`]); each key has its own nonce sequence.
 pub struct LighterExecutionGateway {
     config: LighterConfig,
-    signer: Arc<dyn LighterSigner>,
+    lanes: KeyLanes,
     clock: MonotonicClock,
     http: reqwest::Client,
-    nonce_manager: Arc<NonceManager>,
     rate_limiter: Arc<SendTxRateLimiter>,
     batch_seq: AtomicU64,
+    /// `Ioc` orders signed with the maker key because no taker key is configured.
+    single_key_taker_orders: AtomicU64,
     state: Arc<Mutex<LighterSharedState>>,
     /// Dropping the gateway drops this sender, which stops the WS supervisor.
     shutdown_tx: watch::Sender<()>,
@@ -1511,9 +1636,8 @@ pub struct LighterExecutionGateway {
 #[derive(Clone)]
 struct LighterWsSession {
     config: LighterConfig,
-    signer: Arc<dyn LighterSigner>,
+    lanes: KeyLanes,
     clock: MonotonicClock,
-    nonce_manager: Arc<NonceManager>,
     rate_limiter: Arc<SendTxRateLimiter>,
     state: Arc<Mutex<LighterSharedState>>,
 }
@@ -1533,12 +1657,33 @@ impl LighterWsConn {
 }
 
 impl LighterExecutionGateway {
+    /// Builds the gateway. `taker_signer` must be given exactly when
+    /// [`LighterConfig::taker_api_key_index`] is set, and must sign with that key.
     pub fn new(
         config: LighterConfig,
         signer: Arc<dyn LighterSigner>,
+        taker_signer: Option<Arc<dyn LighterSigner>>,
         clock: MonotonicClock,
     ) -> Result<Self, GatewayError> {
         config.validate()?;
+        let taker = match (config.taker_api_key_index, taker_signer) {
+            (Some(index), Some(taker_signer)) => Some(KeyLane::new(index, taker_signer)),
+            (None, None) => None,
+            (Some(index), None) => {
+                return Err(GatewayError::InvalidRequest(format!(
+                    "Lighter taker_api_key_index {index} is configured without a taker signer"
+                )));
+            }
+            (None, Some(_)) => {
+                return Err(GatewayError::InvalidRequest(
+                    "Lighter taker signer given without taker_api_key_index".to_string(),
+                ));
+            }
+        };
+        let lanes = KeyLanes {
+            maker: KeyLane::new(config.api_key_index, signer),
+            taker,
+        };
         let rate_limiter = Arc::new(SendTxRateLimiter::new(
             config.sendtx_burst_capacity,
             config.sendtx_refill_per_sec,
@@ -1552,12 +1697,12 @@ impl LighterExecutionGateway {
         let (shutdown_tx, _) = watch::channel(());
         Ok(Self {
             config,
-            signer,
+            lanes,
             clock,
             http,
-            nonce_manager: Arc::new(NonceManager::new()),
             rate_limiter,
             batch_seq: AtomicU64::new(1),
+            single_key_taker_orders: AtomicU64::new(0),
             state: Arc::new(Mutex::new(LighterSharedState {
                 reports: VecDeque::with_capacity(256),
                 ..LighterSharedState::default()
@@ -1571,8 +1716,23 @@ impl LighterExecutionGateway {
         self.state.lock().markets.insert(symbol, meta);
     }
 
+    /// Nonce sequence of the maker/cancel key.
     pub fn nonce_manager(&self) -> Arc<NonceManager> {
-        Arc::clone(&self.nonce_manager)
+        Arc::clone(&self.lanes.maker.nonce)
+    }
+
+    /// Nonce sequence of the dedicated taker key, if one is configured.
+    pub fn taker_nonce_manager(&self) -> Option<Arc<NonceManager>> {
+        self.lanes
+            .taker
+            .as_ref()
+            .map(|lane| Arc::clone(&lane.nonce))
+    }
+
+    /// `Ioc` orders that had to be signed with the maker key because no taker key is configured
+    /// (each one can delay the maker key's cancels).
+    pub fn single_key_taker_orders(&self) -> u64 {
+        self.single_key_taker_orders.load(Ordering::Relaxed)
     }
 
     pub fn rate_limiter(&self) -> Arc<SendTxRateLimiter> {
@@ -1616,9 +1776,8 @@ impl LighterExecutionGateway {
     fn ws_session(&self) -> LighterWsSession {
         LighterWsSession {
             config: self.config.clone(),
-            signer: Arc::clone(&self.signer),
+            lanes: self.lanes.clone(),
             clock: self.clock,
-            nonce_manager: Arc::clone(&self.nonce_manager),
             rate_limiter: Arc::clone(&self.rate_limiter),
             state: Arc::clone(&self.state),
         }
@@ -1662,7 +1821,7 @@ impl LighterExecutionGateway {
 
     fn handle_ws_frame(
         state: &Mutex<LighterSharedState>,
-        nonce_manager: &NonceManager,
+        lanes: &KeyLanes,
         rate_limiter: &SendTxRateLimiter,
         now_mono_ns: u64,
         quota_cooldown_ns: u64,
@@ -1688,7 +1847,7 @@ impl LighterExecutionGateway {
                     return;
                 }
                 if is_lighter_nonce_error(err_msg) {
-                    nonce_manager.mark_needs_refresh();
+                    meta.nonce.mark_needs_refresh();
                     let _ = meta.reply.send(Err(GatewayError::Rejected(format!(
                         "Lighter nonce error: {err_msg}"
                     ))));
@@ -1725,13 +1884,14 @@ impl LighterExecutionGateway {
                             kind: LighterTxKind::CancelOrder,
                             cid,
                             ..
-                        }) = mapped
+                        }) = &mapped
                         {
                             // The terminal `canceled` status arrives on `account_orders`.
                             debug!(venue = "lighter", client_order_id = %cid, tx_hash = %tx_hash, "Lighter cancel tx executed");
                             continue;
                         }
                         let cid = mapped
+                            .as_ref()
                             .map(|p| p.cid)
                             .or_else(|| client_order_index.map(|u| ClientOrderId(u as u64)));
                         if let (Some(c), Some(oi)) = (cid, exchange_order_index) {
@@ -1762,11 +1922,16 @@ impl LighterExecutionGateway {
                         }
                     }
                     LighterTxOutcome::AppError { tx_hash, error } => {
-                        nonce_manager.mark_needs_refresh();
                         if is_lighter_quota_error(None, &error) {
                             rate_limiter.penalize_quota(quota_cooldown_ns, now_mono_ns);
                         }
                         let mapped = st.pending_tx_hashes.remove(&tx_hash);
+                        // A failed tx leaves its key's nonce state unknown; a tx this gateway
+                        // cannot attribute (sent before a reconnect) may belong to either key.
+                        match &mapped {
+                            Some(pending) => pending.nonce.mark_needs_refresh(),
+                            None => lanes.mark_all_needs_refresh(),
+                        }
                         if let Some(PendingTx {
                             kind: LighterTxKind::CancelOrder,
                             cid,
@@ -1824,6 +1989,7 @@ impl LighterExecutionGateway {
 
     async fn send_tx_batch_ws(
         &self,
+        lane: &KeyLane,
         batch_id: String,
         msg: &LighterSendTxBatchMsg,
         tx_tracking: &[(String, PendingTx)],
@@ -1839,11 +2005,16 @@ impl LighterExecutionGateway {
                     "Lighter WS is not connected".to_string(),
                 ));
             };
-            st.pending_batches
-                .insert(batch_id.clone(), PendingBatchMeta { reply: reply_tx });
+            st.pending_batches.insert(
+                batch_id.clone(),
+                PendingBatchMeta {
+                    reply: reply_tx,
+                    nonce: Arc::clone(&lane.nonce),
+                },
+            );
             for (hash, pending) in tx_tracking {
                 if !hash.is_empty() {
-                    st.pending_tx_hashes.insert(hash.clone(), *pending);
+                    st.pending_tx_hashes.insert(hash.clone(), pending.clone());
                 }
             }
             tx
@@ -1884,7 +2055,7 @@ impl LighterExecutionGateway {
                         }
                     }
                 }
-                self.nonce_manager.mark_needs_refresh();
+                lane.nonce.mark_needs_refresh();
                 Err(GatewayError::Connection(format!(
                     "Lighter WS closed awaiting batch {batch_id}"
                 )))
@@ -1899,7 +2070,7 @@ impl LighterExecutionGateway {
                         }
                     }
                 }
-                self.nonce_manager.mark_needs_refresh();
+                lane.nonce.mark_needs_refresh();
                 Err(GatewayError::Timeout(format!(
                     "Lighter sendtxbatch {batch_id} timed out after {:?}",
                     self.config.ws_request_timeout
@@ -1912,30 +2083,55 @@ impl LighterExecutionGateway {
     // REST Nonce, Market & Position Reconciliation (Bounded Jittered Retry)
     // ========================================================================
 
-    /// Queries `/api/v1/nextNonce` with bounded jittered retries.
+    /// Queries `/api/v1/nextNonce` for the maker key with bounded jittered retries.
     pub async fn fetch_next_nonce(&self) -> Result<i64, GatewayError> {
+        self.fetch_next_nonce_for(self.lanes.maker.api_key_index)
+            .await
+    }
+
+    async fn fetch_next_nonce_for(&self, api_key_index: i32) -> Result<i64, GatewayError> {
         let path = format!(
-            "/api/v1/nextNonce?account_index={}&api_key_index={}",
-            self.config.account_index, self.config.api_key_index
+            "/api/v1/nextNonce?account_index={}&api_key_index={api_key_index}",
+            self.config.account_index
         );
         let resp: LighterNextNonceResp = self.rest_get_idempotent(&path, None).await?;
         Ok(resp.nonce)
     }
 
-    /// Fetches `/api/v1/nextNonce` and synchronizes the internal [`NonceManager`].
+    /// Fetches the maker key's `/api/v1/nextNonce` and synchronizes its [`NonceManager`].
     pub async fn reconcile_nonce(&self) -> Result<i64, GatewayError> {
         let nonce = self.fetch_next_nonce().await?;
-        self.nonce_manager.sync_from_remote(nonce);
+        self.lanes.maker.nonce.sync_from_remote(nonce);
         Ok(nonce)
+    }
+
+    /// Re-syncs every key whose nonce is uninitialized or stale (startup, after a WS reconnect,
+    /// a timed-out batch or a failed tx) from `/api/v1/nextNonce`. Returns how many keys it
+    /// re-synced; until then their submits are rejected.
+    pub async fn reconcile_stale_nonces(&self) -> Result<usize, GatewayError> {
+        let mut resynced = 0;
+        for lane in self.lanes.iter() {
+            if lane.nonce.needs_refresh() {
+                let nonce = self.fetch_next_nonce_for(lane.api_key_index).await?;
+                lane.nonce.sync_from_remote(nonce);
+                info!(
+                    venue = "lighter",
+                    api_key_index = lane.api_key_index,
+                    nonce,
+                    "re-synced Lighter API key nonce"
+                );
+                resynced += 1;
+            }
+        }
+        Ok(resynced)
     }
 
     /// Fetches active orders via `/api/v1/accountActiveOrders` (authenticated via `CreateAuthToken`).
     pub async fn reconcile_active_orders(
         &self,
-        market_id: u8,
+        market_id: u16,
     ) -> Result<Vec<LighterActiveOrder>, GatewayError> {
-        let deadline = unix_timestamp_secs() as i64 + LIGHTER_AUTH_TOKEN_TTL_SECS;
-        let auth = self.signer.create_auth_token(deadline).await?;
+        let auth = self.rest_auth_token().await?;
         let path = format!(
             "/api/v1/accountActiveOrders?account_index={}&market_id={market_id}",
             self.config.account_index
@@ -1958,18 +2154,56 @@ impl LighterExecutionGateway {
 
     /// Reconciles open positions via `/api/v1/account?by=index&value={account_index}`.
     pub async fn reconcile_positions(&self) -> Result<Vec<LighterAccountPosition>, GatewayError> {
-        let deadline = unix_timestamp_secs() as i64 + LIGHTER_AUTH_TOKEN_TTL_SECS;
-        let auth = self.signer.create_auth_token(deadline).await?;
+        Ok(self
+            .fetch_account()
+            .await?
+            .into_iter()
+            .flat_map(|a| a.positions)
+            .collect())
+    }
+
+    /// Exchange-authoritative account equity in USDC `1e-8` units: Lighter's
+    /// `total_asset_value` (collateral + unrealized PnL) from `/api/v1/account`. Fails loudly
+    /// when the venue does not return exactly one account with a valid value.
+    pub async fn fetch_account_equity_e8(&self) -> Result<i128, GatewayError> {
+        let accounts = self.fetch_account().await?;
+        let [account] = accounts.as_slice() else {
+            return Err(GatewayError::Internal(format!(
+                "Lighter /api/v1/account returned {} accounts for account_index {}; expected exactly 1",
+                accounts.len(),
+                self.config.account_index
+            )));
+        };
+        let raw = account.total_asset_value.as_deref().ok_or_else(|| {
+            GatewayError::Internal(format!(
+                "Lighter account {} has no total_asset_value",
+                self.config.account_index
+            ))
+        })?;
+        parse_fixed_e8(raw.as_bytes())
+            .map(i128::from)
+            .ok_or_else(|| {
+                GatewayError::Internal(format!(
+                    "Lighter account {} total_asset_value {raw:?} is not a decimal",
+                    self.config.account_index
+                ))
+            })
+    }
+
+    async fn fetch_account(&self) -> Result<Vec<LighterAccountEntry>, GatewayError> {
+        let auth = self.rest_auth_token().await?;
         let path = format!(
             "/api/v1/account?by=index&value={}",
             self.config.account_index
         );
         let resp: LighterAccountResp = self.rest_get_idempotent(&path, Some(&auth)).await?;
-        Ok(resp
-            .accounts
-            .into_iter()
-            .flat_map(|a| a.positions)
-            .collect())
+        Ok(resp.accounts)
+    }
+
+    /// Auth token for private REST reads, signed with the maker key (`now + 600s`).
+    async fn rest_auth_token(&self) -> Result<String, GatewayError> {
+        let deadline = unix_timestamp_secs() as i64 + LIGHTER_AUTH_TOKEN_TTL_SECS;
+        self.lanes.maker.signer.create_auth_token(deadline).await
     }
 
     /// Fetches `/api/v1/orderBookDetails` returning `(symbol_name, LighterMarketMeta)` pairs.
@@ -2074,7 +2308,7 @@ impl LighterExecutionGateway {
     /// Confirms on the venue that `market_id` has no active orders left. An accepted
     /// `sendtxbatch` only means the cancels were queued (they can still fail on-chain), so the
     /// kill-switch must not treat the market as clear before this passes; it keeps retrying.
-    async fn verify_no_active_orders(&self, market_id: u8) -> Result<(), GatewayError> {
+    async fn verify_no_active_orders(&self, market_id: u16) -> Result<(), GatewayError> {
         let mut remaining = 0usize;
         for attempt in 0..LIGHTER_CANCEL_ALL_VERIFY_ATTEMPTS {
             if attempt > 0 {
@@ -2097,21 +2331,53 @@ impl LighterExecutionGateway {
         )))
     }
 
-    /// Signs and dispatches resolved cancel tuples in exchange-safe chunks of at most
-    /// [`LIGHTER_MAX_CANCEL_BATCH_SIZE`], committing nonces per confirmed chunk.
+    /// Picks the API key for an order batch: `Ioc` orders go to the dedicated taker key when one
+    /// is configured, everything else to the maker key. A batch must use one key (one nonce
+    /// sequence), so mixing taker and maker orders is refused when a taker key exists.
+    fn lane_for_batch(&self, intents: &[OrderIntent]) -> Result<&KeyLane, GatewayError> {
+        let takers = intents.iter().filter(|i| i.tif == TimeInForce::Ioc).count();
+        let Some(taker) = self.lanes.taker.as_ref() else {
+            if takers > 0 {
+                let total = self
+                    .single_key_taker_orders
+                    .fetch_add(takers as u64, Ordering::Relaxed)
+                    + takers as u64;
+                warn!(
+                    venue = "lighter",
+                    api_key_index = self.lanes.maker.api_key_index,
+                    ioc_orders = takers,
+                    single_key_taker_orders = total,
+                    "IOC order signed with the maker/cancel API key: Lighter queues it (~140 ms) ahead of later cancels on this key; configure a dedicated taker key"
+                );
+            }
+            return Ok(&self.lanes.maker);
+        };
+        match takers {
+            0 => Ok(&self.lanes.maker),
+            n if n == intents.len() => Ok(taker),
+            n => Err(GatewayError::InvalidRequest(format!(
+                "Lighter batch mixes {n} IOC taker order(s) with {} maker order(s); they sign with different API keys, submit them in separate batches",
+                intents.len() - n
+            ))),
+        }
+    }
+
+    /// Signs (with the maker key) and dispatches resolved cancel tuples in exchange-safe chunks
+    /// of at most [`LIGHTER_MAX_CANCEL_BATCH_SIZE`], committing nonces per confirmed chunk.
     async fn send_resolved_cancels(
         &self,
-        resolved: &[(u8, i64, ClientOrderId, SymbolId)],
+        resolved: &[(u16, i64, ClientOrderId, SymbolId)],
     ) -> Result<(), GatewayError> {
+        let lane = &self.lanes.maker;
         for chunk in resolved.chunks(LIGHTER_MAX_CANCEL_BATCH_SIZE) {
-            let lease = self.nonce_manager.acquire_batch(chunk.len()).await?;
+            let lease = lane.nonce.acquire_batch(chunk.len()).await?;
             let mut signed_txs = Vec::with_capacity(chunk.len());
             let mut tracking = Vec::with_capacity(chunk.len());
 
             for (&(market_index, cancel_index, cid, sym), &nonce) in
                 chunk.iter().zip(lease.nonces().iter())
             {
-                let signed = self
+                let signed = lane
                     .signer
                     .sign_cancel_order(LighterCancelOrderSignReq {
                         market_index,
@@ -2125,6 +2391,7 @@ impl LighterExecutionGateway {
                         cid,
                         symbol: sym,
                         kind: LighterTxKind::CancelOrder,
+                        nonce: Arc::clone(&lane.nonce),
                     },
                 ));
                 signed_txs.push(signed);
@@ -2132,7 +2399,8 @@ impl LighterExecutionGateway {
 
             let batch_id = self.next_batch_id();
             let msg = build_sendtxbatch_msg(batch_id.clone(), &signed_txs)?;
-            self.send_tx_batch_ws(batch_id, &msg, &tracking).await?;
+            self.send_tx_batch_ws(lane, batch_id, &msg, &tracking)
+                .await?;
             lease.commit();
         }
         Ok(())
@@ -2163,6 +2431,7 @@ impl ExecutionGateway for LighterExecutionGateway {
                 ))
             })?;
         }
+        let lane = self.lane_for_batch(intents)?;
 
         // Enforce token-bucket `sendtx` quota BEFORE reserving nonces or signing.
         let now_mono = self.clock.now_mono_ns();
@@ -2191,7 +2460,7 @@ impl ExecutionGateway for LighterExecutionGateway {
                 .collect::<Result<_, _>>()?
         };
 
-        let lease = self.nonce_manager.acquire_batch(intents.len()).await?;
+        let lease = lane.nonce.acquire_batch(intents.len()).await?;
         let mut signed_txs = Vec::with_capacity(intents.len());
         let mut tracking = Vec::with_capacity(intents.len());
 
@@ -2212,13 +2481,14 @@ impl ExecutionGateway for LighterExecutionGateway {
                 reduce_only: intent.reduce_only,
                 nonce,
             };
-            let signed = self.signer.sign_create_order(sign_req).await?;
+            let signed = lane.signer.sign_create_order(sign_req).await?;
             tracking.push((
                 signed.tx_hash.clone(),
                 PendingTx {
                     cid: intent.client_order_id,
                     symbol: intent.symbol,
                     kind: LighterTxKind::CreateOrder,
+                    nonce: Arc::clone(&lane.nonce),
                 },
             ));
             signed_txs.push(signed);
@@ -2226,7 +2496,8 @@ impl ExecutionGateway for LighterExecutionGateway {
 
         let batch_id = self.next_batch_id();
         let msg = build_sendtxbatch_msg(batch_id.clone(), &signed_txs)?;
-        self.send_tx_batch_ws(batch_id, &msg, &tracking).await?;
+        self.send_tx_batch_ws(lane, batch_id, &msg, &tracking)
+            .await?;
 
         // Commit local nonces ONLY after confirmed batch send.
         lease.commit();
@@ -2256,7 +2527,7 @@ impl ExecutionGateway for LighterExecutionGateway {
         // Resolve every exchange order index first: Lighter cancels by `order_index`, which is
         // only known once `account_tx` / `account_orders` confirmed the order. Never substitute
         // the client order id (it would cancel a different order or nothing).
-        let resolved: Vec<(u8, i64, ClientOrderId, SymbolId)> = {
+        let resolved: Vec<(u16, i64, ClientOrderId, SymbolId)> = {
             let st = self.state.lock();
             cancels
                 .iter()
@@ -2313,7 +2584,7 @@ impl ExecutionGateway for LighterExecutionGateway {
         }
         // A dropped connection or timed-out batch leaves the nonce unknown; the kill-switch path
         // re-syncs it from REST instead of failing until someone else reconciles.
-        if self.nonce_manager.needs_refresh() {
+        if self.lanes.maker.nonce.needs_refresh() {
             warn!(
                 venue = "lighter",
                 market_id,
@@ -2324,7 +2595,7 @@ impl ExecutionGateway for LighterExecutionGateway {
         // Emergency kill-switch cancel_all intentionally bypasses SendTxRateLimiter and chunks
         // into exchange-safe batches so risk halts always clear resting orders. Success is only
         // reported once the venue shows the market clear (see `verify_no_active_orders`).
-        let resolved: Vec<(u8, i64, ClientOrderId, SymbolId)> = active
+        let resolved: Vec<(u16, i64, ClientOrderId, SymbolId)> = active
             .into_iter()
             .map(|o| {
                 let cid = ClientOrderId(if o.client_order_index > 0 {
@@ -2531,7 +2802,7 @@ impl LighterWsSession {
 
         // Reader task handling server pings, batch responses, account_tx and account_orders.
         let reader_state = Arc::clone(&self.state);
-        let reader_nonce = Arc::clone(&self.nonce_manager);
+        let reader_lanes = self.lanes.clone();
         let reader_limiter = Arc::clone(&self.rate_limiter);
         let reader_clock = self.clock;
         let quota_cooldown_ns = self.config.quota_penalty_cooldown.as_nanos() as u64;
@@ -2557,7 +2828,7 @@ impl LighterWsSession {
                             }
                             Ok(frame) => LighterExecutionGateway::handle_ws_frame(
                                 &reader_state,
-                                &reader_nonce,
+                                &reader_lanes,
                                 &reader_limiter,
                                 reader_clock.now_mono_ns(),
                                 quota_cooldown_ns,
@@ -2602,8 +2873,8 @@ impl LighterWsSession {
     /// signed auth token (`now + 600s`).
     async fn subscribe_private(&self, tx: &mpsc::Sender<String>) -> Result<(), GatewayError> {
         let deadline = unix_timestamp_secs() as i64 + LIGHTER_AUTH_TOKEN_TTL_SECS;
-        let auth_token = self.signer.create_auth_token(deadline).await?;
-        let market_indices: Vec<u8> = self
+        let auth_token = self.lanes.maker.signer.create_auth_token(deadline).await?;
+        let market_indices: Vec<u16> = self
             .state
             .lock()
             .markets
@@ -2639,7 +2910,7 @@ impl LighterWsSession {
             st.pending_batches.clear();
             st.pending_tx_hashes.clear();
         }
-        self.nonce_manager.mark_needs_refresh();
+        self.lanes.mark_all_needs_refresh();
     }
 }
 

@@ -485,7 +485,8 @@ async fn lighter_gateway_ws_submit_commits_nonces_and_enforces_sendtx_bucket() {
     let signer = Arc::new(MockLighterSigner {
         calls: AtomicUsize::new(0),
     });
-    let gw = LighterExecutionGateway::new(cfg, signer.clone(), MonotonicClock::new()).unwrap();
+    let gw =
+        LighterExecutionGateway::new(cfg, signer.clone(), None, MonotonicClock::new()).unwrap();
     let btc = SymbolId(0);
     gw.register_market(
         btc,
@@ -658,7 +659,7 @@ async fn lighter_rest_nonce_and_position_reconciliation() {
     let signer = Arc::new(MockLighterSigner {
         calls: AtomicUsize::new(0),
     });
-    let gw = LighterExecutionGateway::new(cfg, signer, MonotonicClock::new()).unwrap();
+    let gw = LighterExecutionGateway::new(cfg, signer, None, MonotonicClock::new()).unwrap();
 
     let nonce = gw.reconcile_nonce().await.unwrap();
     assert_eq!(nonce, 77);
@@ -767,7 +768,7 @@ async fn lighter_cancel_all_bypasses_depleted_rate_limiter_and_chunks_over_burst
         calls: AtomicUsize::new(0),
     });
     let clock = MonotonicClock::new();
-    let gw = LighterExecutionGateway::new(cfg, signer.clone(), clock).unwrap();
+    let gw = LighterExecutionGateway::new(cfg, signer.clone(), None, clock).unwrap();
     let btc = SymbolId(0);
     gw.register_market(
         btc,
@@ -859,7 +860,7 @@ async fn lighter_ws_timeout_marks_nonce_refresh_cleans_hashes_and_terminal_prune
     let signer = Arc::new(MockLighterSigner {
         calls: AtomicUsize::new(0),
     });
-    let gw = LighterExecutionGateway::new(cfg, signer, MonotonicClock::new()).unwrap();
+    let gw = LighterExecutionGateway::new(cfg, signer, None, MonotonicClock::new()).unwrap();
     let btc = SymbolId(0);
     gw.register_market(
         btc,

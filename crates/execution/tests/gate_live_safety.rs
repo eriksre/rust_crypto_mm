@@ -8,7 +8,8 @@
 //! - orders the venue finishes (IOC remainder killed in the placement reply, venue-side cancel on
 //!   `futures.orders`) get terminal reports, so the risk guard releases their exposure;
 //! - a cancel only succeeds when the venue confirms every order;
-//! - no order is sent on a socket before its login and subscriptions completed.
+//! - no order is sent on a socket before its login and subscriptions completed;
+//! - account equity is the signed futures account's `total + unrealised_pnl`, never a silent `0`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,7 @@ use mm_execution::{
 };
 use mm_risk::{HaltPolicy, HardRiskGuard, RiskLimits};
 use parking_lot::Mutex;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{WebSocketStream, accept_async};
@@ -492,4 +494,56 @@ async fn no_order_is_sent_before_login_and_subscriptions_complete() {
         .unwrap()
         .unwrap();
     assert_eq!(orders_before_login, 0);
+}
+
+/// One-request HTTP/1.1 server: returns the request text and answers with `body`.
+async fn serve_one_rest_reply(listener: TcpListener, body: &'static str) -> String {
+    let (mut sock, _) = listener.accept().await.unwrap();
+    let mut buf = vec![0u8; 8192];
+    let n = sock.read(&mut buf).await.unwrap();
+    let resp = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    sock.write_all(resp.as_bytes()).await.unwrap();
+    String::from_utf8_lossy(&buf[..n]).to_string()
+}
+
+fn rest_gateway(addr: std::net::SocketAddr) -> GateExecutionGateway {
+    let cfg = GateConfig {
+        rest_base_url: format!("http://{addr}"),
+        max_idempotent_retries: 0,
+        ..GateConfig::default()
+    };
+    let creds = GateCredentials::new("k".into(), "s".into(), None).unwrap();
+    GateExecutionGateway::new(cfg, creds, SymbolRegistry::with_defaults(), MonotonicClock::new())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn account_equity_is_total_plus_unrealised_pnl_and_bad_values_fail_loudly() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(serve_one_rest_reply(
+        listener,
+        r#"{"total":"100.5","unrealised_pnl":"-3.25","position_margin":"10","order_margin":"0","available":"90.5","currency":"USDT"}"#,
+    ));
+    let equity = rest_gateway(addr).fetch_account_equity_e8().await.unwrap();
+    assert_eq!(equity, 9_725_000_000, "100.5 - 3.25 USDT at 1e-8");
+    let request = server.await.unwrap();
+    assert!(request.starts_with("GET /api/v4/futures/usdt/accounts"), "{request}");
+    assert!(request.to_ascii_lowercase().contains("\r\nsign: "), "request must be signed");
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(serve_one_rest_reply(
+        listener,
+        r#"{"total":"100.5","unrealised_pnl":"","currency":"USDT"}"#,
+    ));
+    let bad = rest_gateway(addr).fetch_account_equity_e8().await;
+    assert!(
+        matches!(&bad, Err(GatewayError::Internal(msg)) if msg.contains("unrealised_pnl")),
+        "{bad:?}"
+    );
+    server.await.unwrap();
 }

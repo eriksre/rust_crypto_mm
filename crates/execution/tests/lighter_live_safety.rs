@@ -8,7 +8,10 @@
 //!   success once the venue shows the market clear;
 //! - client order ids outside Lighter's positive-i64 range are refused before signing;
 //! - a venue that closes instead of greeting fails the connect;
-//! - a cancel tx that fails on-chain never reports its (still resting) order as terminal.
+//! - a cancel tx that fails on-chain never reports its (still resting) order as terminal;
+//! - with a dedicated taker key, IOC orders sign with it while maker orders and cancels keep the
+//!   maker key, each key with its own nonce sequence (re-synced per key from the venue);
+//! - account equity is the venue's `total_asset_value`, and market ids above `u8` decode.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,6 +39,7 @@ const BTC: SymbolId = SymbolId(0);
 struct RecordingSigner {
     sign_calls: AtomicUsize,
     tokens_issued: AtomicUsize,
+    creates: Mutex<Vec<LighterCreateOrderSignReq>>,
     cancels: Mutex<Vec<LighterCancelOrderSignReq>>,
 }
 
@@ -46,6 +50,7 @@ impl LighterSigner for RecordingSigner {
         req: LighterCreateOrderSignReq,
     ) -> Result<SignedLighterTx, GatewayError> {
         self.sign_calls.fetch_add(1, Ordering::SeqCst);
+        self.creates.lock().push(req);
         Ok(SignedLighterTx {
             tx_type: 14,
             tx_info: format!("order-{}", req.nonce),
@@ -84,6 +89,7 @@ fn gateway(
             ..cfg
         },
         signer,
+        None,
         MonotonicClock::new(),
     )
     .unwrap();
@@ -641,4 +647,327 @@ async fn a_cancel_tx_failing_on_chain_keeps_the_order_live_and_cancellable() {
 
     drop(gw);
     server.abort();
+}
+
+/// Gateway with maker key 3 and a dedicated taker key 4 on account 7.
+fn two_key_gateway(
+    ws_url: String,
+    rest_base_url: String,
+    maker: Arc<RecordingSigner>,
+    taker: Arc<RecordingSigner>,
+) -> LighterExecutionGateway {
+    let gw = LighterExecutionGateway::new(
+        LighterConfig {
+            ws_url,
+            rest_base_url,
+            account_index: 7,
+            api_key_index: 3,
+            taker_api_key_index: Some(4),
+            ..LighterConfig::default()
+        },
+        maker,
+        Some(taker),
+        MonotonicClock::new(),
+    )
+    .unwrap();
+    gw.register_market(
+        BTC,
+        LighterMarketMeta {
+            market_index: 1,
+            price_decimals: 2,
+            size_decimals: 4,
+        },
+    );
+    gw
+}
+
+fn signed_creates(signer: &RecordingSigner) -> Vec<(i64, TimeInForce, i64)> {
+    signer
+        .creates
+        .lock()
+        .iter()
+        .map(|r| (r.client_order_index, r.tif, r.nonce))
+        .collect()
+}
+
+#[tokio::test]
+async fn ioc_orders_sign_with_the_taker_key_while_maker_orders_and_cancels_keep_their_own_nonces()
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.send(Message::Text(r#"{"type":"connected"}"#.into()))
+            .await
+            .unwrap();
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("account_orders/1/7") {
+                push_orders(
+                    &mut ws,
+                    "subscribed/account_orders",
+                    &[order_json(90, 555, "open", "0", "0")],
+                )
+                .await;
+            } else if txt.contains("jsonapi/sendtxbatch") {
+                let id = extract_json_str_field(&txt, "id").unwrap();
+                ws.send(Message::Text(
+                    format!(r#"{{"id":"{id}","code":200}}"#).into(),
+                ))
+                .await
+                .unwrap();
+            }
+        }
+    });
+
+    let maker = Arc::new(RecordingSigner::default());
+    let taker = Arc::new(RecordingSigner::default());
+    let gw = two_key_gateway(
+        format!("ws://{addr}"),
+        "http://127.0.0.1:9".into(),
+        Arc::clone(&maker),
+        Arc::clone(&taker),
+    );
+    gw.nonce_manager().sync_from_remote(100);
+    let taker_nonce = gw.taker_nonce_manager().expect("taker key configured");
+    taker_nonce.sync_from_remote(500);
+    gw.connect().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    gw.submit(&[intent(1, TimeInForce::PostOnly)]).await.unwrap();
+    gw.submit(&[intent(2, TimeInForce::Ioc)]).await.unwrap();
+    gw.submit(&[intent(3, TimeInForce::Ioc)]).await.unwrap();
+    gw.cancel(&[CancelRequest {
+        client_order_id: ClientOrderId(90),
+        venue: VenueId::Lighter,
+        symbol: BTC,
+    }])
+    .await
+    .unwrap();
+
+    assert_eq!(signed_creates(&maker), vec![(1, TimeInForce::PostOnly, 100)]);
+    assert_eq!(
+        signed_creates(&taker),
+        vec![(2, TimeInForce::Ioc, 500), (3, TimeInForce::Ioc, 501)]
+    );
+    let maker_cancels: Vec<(i64, i64)> = maker
+        .cancels
+        .lock()
+        .iter()
+        .map(|c| (c.cancel_index, c.nonce))
+        .collect();
+    assert_eq!(maker_cancels, vec![(555, 101)], "cancels use the maker key");
+    assert!(taker.cancels.lock().is_empty());
+    assert_eq!(gw.nonce_manager().current(), Some(102));
+    assert_eq!(taker_nonce.current(), Some(502));
+    assert_eq!(gw.single_key_taker_orders(), 0);
+
+    drop(gw);
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_batch_mixing_taker_and_maker_orders_is_refused_before_signing() {
+    let maker = Arc::new(RecordingSigner::default());
+    let taker = Arc::new(RecordingSigner::default());
+    let gw = two_key_gateway(
+        "ws://127.0.0.1:9".into(),
+        "http://127.0.0.1:9".into(),
+        Arc::clone(&maker),
+        Arc::clone(&taker),
+    );
+    gw.nonce_manager().sync_from_remote(100);
+    gw.taker_nonce_manager().unwrap().sync_from_remote(500);
+
+    let res = gw
+        .submit(&[intent(1, TimeInForce::PostOnly), intent(2, TimeInForce::Ioc)])
+        .await;
+    assert!(
+        matches!(&res, Err(GatewayError::InvalidRequest(msg)) if msg.contains("separate batches")),
+        "{res:?}"
+    );
+    assert_eq!(maker.sign_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(taker.sign_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(gw.nonce_manager().current(), Some(100));
+    assert_eq!(gw.taker_nonce_manager().unwrap().current(), Some(500));
+}
+
+#[tokio::test]
+async fn without_a_taker_key_ioc_orders_use_the_maker_key_and_are_counted() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(accepting_ws_venue(listener));
+    let signer = Arc::new(RecordingSigner::default());
+    let gw = gateway(
+        format!("ws://{addr}"),
+        Arc::clone(&signer),
+        LighterConfig::default(),
+    );
+    assert!(gw.taker_nonce_manager().is_none());
+    gw.connect().await.unwrap();
+
+    gw.submit(&[intent(5, TimeInForce::Ioc)]).await.unwrap();
+    assert_eq!(signed_creates(&signer), vec![(5, TimeInForce::Ioc, 100)]);
+    assert_eq!(gw.single_key_taker_orders(), 1);
+
+    drop(gw);
+    server.abort();
+}
+
+#[test]
+fn a_taker_key_must_differ_from_the_maker_key_and_come_with_its_signer() {
+    let signer = || -> Arc<dyn LighterSigner> { Arc::new(RecordingSigner::default()) };
+    let cfg = |taker_api_key_index| LighterConfig {
+        api_key_index: 3,
+        taker_api_key_index,
+        ..LighterConfig::default()
+    };
+    let shared = LighterExecutionGateway::new(
+        cfg(Some(3)),
+        signer(),
+        Some(signer()),
+        MonotonicClock::new(),
+    );
+    assert!(matches!(shared, Err(GatewayError::InvalidRequest(_))));
+    let unsigned = LighterExecutionGateway::new(cfg(Some(4)), signer(), None, MonotonicClock::new());
+    assert!(matches!(unsigned, Err(GatewayError::InvalidRequest(_))));
+    let unindexed =
+        LighterExecutionGateway::new(cfg(None), signer(), Some(signer()), MonotonicClock::new());
+    assert!(matches!(unindexed, Err(GatewayError::InvalidRequest(_))));
+}
+
+/// Keep-alive HTTP/1.1 server answering every request with `respond(request_text)` and
+/// recording each request line.
+async fn serve_rest_with(
+    listener: TcpListener,
+    requests: Arc<Mutex<Vec<String>>>,
+    respond: fn(&str) -> String,
+) {
+    loop {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let requests = Arc::clone(&requests);
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 8192];
+            loop {
+                let n = match sock.read(&mut buf).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => n,
+                };
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                requests
+                    .lock()
+                    .push(req.lines().next().unwrap_or_default().to_string());
+                let body = respond(&req);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                if sock.write_all(resp.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+#[tokio::test]
+async fn stale_nonces_resync_per_api_key_from_the_venue() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let rest = tokio::spawn(serve_rest_with(listener, Arc::clone(&requests), |req| {
+        if req.contains("api_key_index=4") {
+            r#"{"code":200,"nonce":500}"#.to_string()
+        } else {
+            r#"{"code":200,"nonce":100}"#.to_string()
+        }
+    }));
+    let gw = two_key_gateway(
+        "ws://127.0.0.1:9".into(),
+        format!("http://{addr}"),
+        Arc::new(RecordingSigner::default()),
+        Arc::new(RecordingSigner::default()),
+    );
+    let taker_nonce = gw.taker_nonce_manager().unwrap();
+    assert!(gw.nonce_manager().needs_refresh() && taker_nonce.needs_refresh());
+
+    assert_eq!(gw.reconcile_stale_nonces().await.unwrap(), 2);
+    assert_eq!(gw.nonce_manager().current(), Some(100));
+    assert_eq!(taker_nonce.current(), Some(500));
+
+    // Only the key whose nonce went stale is re-synced.
+    taker_nonce.mark_needs_refresh();
+    assert_eq!(gw.reconcile_stale_nonces().await.unwrap(), 1);
+    assert!(!taker_nonce.needs_refresh());
+    let reqs = requests.lock().clone();
+    let count = |key: &str| reqs.iter().filter(|r| r.contains(key)).count();
+    assert_eq!(count("api_key_index=3"), 1, "{reqs:?}");
+    assert_eq!(count("api_key_index=4"), 2, "{reqs:?}");
+
+    rest.abort();
+}
+
+#[tokio::test]
+async fn account_equity_is_the_venues_total_asset_value_and_a_missing_value_fails_loudly() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let rest = tokio::spawn(serve_rest_with(listener, Arc::clone(&requests), |req| {
+        if req.contains("value=7") {
+            r#"{"code":200,"total":1,"accounts":[{"index":7,"collateral":"560.000000","total_asset_value":"571.887716","positions":[]}]}"#.to_string()
+        } else {
+            r#"{"code":200,"total":1,"accounts":[{"index":8,"collateral":"10.0","positions":[]}]}"#.to_string()
+        }
+    }));
+    let equity_of = |account_index| {
+        LighterExecutionGateway::new(
+            LighterConfig {
+                rest_base_url: format!("http://{addr}"),
+                account_index,
+                ..LighterConfig::default()
+            },
+            Arc::new(RecordingSigner::default()),
+            None,
+            MonotonicClock::new(),
+        )
+        .unwrap()
+    };
+
+    let equity = equity_of(7).fetch_account_equity_e8().await.unwrap();
+    assert_eq!(equity, 57_188_771_600, "571.887716 USDC at 1e-8");
+    let missing = equity_of(8).fetch_account_equity_e8().await;
+    assert!(
+        matches!(&missing, Err(GatewayError::Internal(msg)) if msg.contains("total_asset_value")),
+        "{missing:?}"
+    );
+
+    rest.abort();
+}
+
+#[tokio::test]
+async fn market_ids_above_u8_decode_from_the_live_catalog_shape() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let rest = tokio::spawn(serve_rest_with(listener, Arc::new(Mutex::new(Vec::new())), |_| {
+        r#"{"code":200,"order_book_details":[{"symbol":"ETH","market_id":0,"market_type":"perp","price_decimals":2,"size_decimals":4},{"symbol":"NET","market_id":14793,"market_type":"perp","price_decimals":2,"size_decimals":4}],"spot_order_book_details":[{"symbol":"ETH/USDC","market_id":2048,"market_type":"spot","price_decimals":2,"size_decimals":4}]}"#.to_string()
+    }));
+    let gw = gateway(
+        "ws://127.0.0.1:9".into(),
+        Arc::new(RecordingSigner::default()),
+        LighterConfig {
+            rest_base_url: format!("http://{addr}"),
+            ..LighterConfig::default()
+        },
+    );
+
+    let markets = gw.fetch_market_details().await.unwrap();
+    let net = markets
+        .iter()
+        .find(|(symbol, _)| symbol == "NET")
+        .map(|(_, meta)| meta.market_index);
+    assert_eq!(net, Some(14_793));
+
+    rest.abort();
 }
