@@ -11,6 +11,8 @@ aws/override.tf
 aws/override.tf.json
 
 # Cloudflare local config, state & build caches
+cloudflare/cloudflare.config.ts
+cloudflare/.cloudflare/
 cloudflare/wrangler.toml
 cloudflare/wrangler.jsonc
 cloudflare/.wrangler/
