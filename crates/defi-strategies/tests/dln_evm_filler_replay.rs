@@ -27,7 +27,7 @@ use mm_core::{EventTimings, MarketEvent, MonotonicClock, NormalizedEvent, SCALE,
 use mm_defi_core::{
     BroadcastMode, ChainId, DefiEvent, DefiExecutor, DefiIntent, DefiPayload, DefiRiskGuard,
     DefiRiskLimits, DefiStrategy, ExecutionVenue, GuardedDefiExecutor, HyperliquidActionKind,
-    RawAmount, StateUpdate, TxOutcome, TxStatus, UsdE8, Wei,
+    KNOWN_DEV_CHAIN_ADDRESSES, RawAmount, StateUpdate, TxOutcome, TxStatus, UsdE8, Wei,
 };
 use mm_defi_evm::protocols::dln::{
     DLN_DESTINATION_ADDRESS, DLN_PHASE1_CHAINS, DLN_SOURCE_ADDRESS, DlnOrder, IDlnDestination,
@@ -49,6 +49,16 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const MAKER_ADDR: Address = address!("0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc");
 const RECEIVER_ADDR: Address = address!("0x90f79bf6eb2c4f870365e785982e1f101e93b906");
+const TEST_FILLER_WALLET: Address = address!("0xab12cd34ef567890ab12cd34ef567890ab12cd34");
+
+fn test_dln_config() -> DlnEvmFillerConfig {
+    DlnEvmFillerConfig {
+        filler_wallet: TEST_FILLER_WALLET,
+        unlock_authority: TEST_FILLER_WALLET,
+        unlock_beneficiary: TEST_FILLER_WALLET,
+        ..DlnEvmFillerConfig::default()
+    }
+}
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -296,42 +306,88 @@ fn config_example_yaml_and_risk_yaml_load_validate_and_reject_placeholders() {
         assert_eq!(specs.len(), 1, "expected gate fee read spec on {chain}");
     }
 
-    // Verify per-strategy risk config enforces AGENTS.md $35 loss cap, $15k notional, $10 gas
+    // Verify per-strategy risk config enforces AGENTS.md $35 loss cap, $5k starting pool, $10 gas (M8)
     let risk_path = workspace_root().join("config/defi_risk_dln_evm_filler.example.yaml");
     let risk_limits = DefiRiskLimits::from_yaml_file(&risk_path)
         .expect("config/defi_risk_dln_evm_filler.example.yaml must parse and validate");
     assert_eq!(risk_limits.max_daily_loss_e8, 3_500_000_000);
-    assert_eq!(risk_limits.max_tx_notional_usd_e8, 1_500_000_000_000);
+    assert_eq!(risk_limits.max_tx_notional_usd_e8, 500_000_000_000);
+    assert_eq!(risk_limits.max_strategy_inventory_usd_e8, 500_000_000_000);
     assert_eq!(risk_limits.max_gas_usd_per_tx_e8, 1_000_000_000);
 
+    // C-C: Default config (unset wallets) defaults to Address::ZERO and MUST fail loudly!
+    let default_cfg = DlnEvmFillerConfig::default();
+    assert_eq!(default_cfg.filler_wallet, Address::ZERO);
+    assert_eq!(default_cfg.unlock_authority, Address::ZERO);
+    assert_eq!(default_cfg.unlock_beneficiary, Address::ZERO);
+    assert!(default_cfg.validate().is_err());
+    assert!(default_cfg.validate_for_live().is_err());
+
+    // C-C: YAML omitting unlock_beneficiary defaults to Address::ZERO and fails loudly!
+    let partial_yaml = format!(
+        "filler_wallet: \"{TEST_FILLER_WALLET}\"\nunlock_authority: \"{TEST_FILLER_WALLET}\"\n"
+    );
+    let partial_cfg: DlnEvmFillerConfig = serde_yaml::from_str(&partial_yaml).unwrap();
+    assert_eq!(partial_cfg.unlock_beneficiary, Address::ZERO);
+    assert!(partial_cfg.validate().is_err());
+    assert!(partial_cfg.validate_for_live().is_err());
+
     // Reject placeholder addresses (`0x0000...`, `0x1111...`, `0x2222...`, `0x0000...d1a0`)
-    for bad in [
+    // AND ALL 10 well-known public-key Hardhat/Anvil dev addresses (C-C)!
+    let mut bad_addrs = vec![
         Address::ZERO,
         address!("0x1111111111111111111111111111111111111111"),
         address!("0x2222222222222222222222222222222222222222"),
         address!("0x000000000000000000000000000000000000d1a0"),
-    ] {
+    ];
+    bad_addrs.extend_from_slice(&KNOWN_DEV_CHAIN_ADDRESSES);
+    for bad in bad_addrs {
         let bad_cfg = DlnEvmFillerConfig {
             filler_wallet: bad,
             unlock_authority: bad,
             unlock_beneficiary: bad,
-            ..DlnEvmFillerConfig::default()
+            ..test_dln_config()
         };
         assert!(
-            DlnEvmFiller::new(bad_cfg).is_err(),
-            "placeholder address {bad} must be rejected"
+            DlnEvmFiller::new(bad_cfg.clone()).is_err(),
+            "placeholder/dev-chain address {bad} must be rejected by validate()"
+        );
+        assert!(
+            bad_cfg.validate_for_live().is_err(),
+            "placeholder/dev-chain address {bad} must be rejected by validate_for_live()"
         );
     }
 
+    // C-C: Example sequential placeholder (0x1000...0001) passes offline replay validate(),
+    //      but MUST be rejected by validate_for_live()!
+    let example_cfg: DlnEvmFillerConfig =
+        serde_yaml::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    assert!(example_cfg.validate().is_ok());
+    assert!(
+        example_cfg.validate_for_live().is_err(),
+        "example placeholder wallet must be rejected in live pre-flight"
+    );
+
+    // C-C: unlock_beneficiary != filler_wallet MUST be rejected by validate_for_live()!
+    let diverted_beneficiary = DlnEvmFillerConfig {
+        unlock_beneficiary: address!("0xde34ef56ab12cd34ef567890ab12cd34ef567890"),
+        ..test_dln_config()
+    };
+    assert!(
+        diverted_beneficiary.validate_for_live().is_err(),
+        "unlock_beneficiary != filler_wallet must be rejected in live mode"
+    );
+    assert!(test_dln_config().validate_for_live().is_ok());
+
     // Reject unlock_authority != filler_wallet (would revert Unauthorized() in sendBatchEvmUnlock)
     let mismatch_auth = DlnEvmFillerConfig {
-        unlock_authority: MAKER_ADDR,
-        ..DlnEvmFillerConfig::default()
+        unlock_authority: address!("0xde34ef56ab12cd34ef567890ab12cd34ef567890"),
+        ..test_dln_config()
     };
     assert!(DlnEvmFiller::new(mismatch_auth).is_err());
 
     // Reject unlock_execution_fee_wei == 0 (H7)
-    let mut zero_exec_fee = DlnEvmFillerConfig::default();
+    let mut zero_exec_fee = test_dln_config();
     zero_exec_fee
         .chain_configs
         .get_mut(&ChainId::Base)
@@ -379,7 +435,7 @@ fn fixture_events_round_trip_and_carry_cryptographically_verified_order_ids() {
 fn profitable_fills_emit_only_fulfill_until_confirmed_then_emit_bid_and_ask_hedges_and_reject_all_traps()
 {
     let events = read_fixture_events(&fixture_path()).unwrap();
-    let cfg = DlnEvmFillerConfig::default();
+    let cfg = test_dln_config();
     let expected_wallet = cfg.filler_wallet;
     let mut strat = DlnEvmFiller::new(cfg).unwrap();
     let mut pre_confirm_intents = Vec::new();
@@ -560,7 +616,7 @@ fn profitable_fills_emit_only_fulfill_until_confirmed_then_emit_bid_and_ask_hedg
 
 #[test]
 fn c6_outcome_matching_is_strictly_by_intent_id_and_never_loses_unlock_order_ids() {
-    let mut strat = DlnEvmFiller::new(DlnEvmFillerConfig::default()).unwrap();
+    let mut strat = DlnEvmFiller::new(test_dln_config()).unwrap();
     let mut out = Vec::new();
     let ts = 1_796_820_000u64;
     let mut mono = 1_000_000_000u64;
@@ -690,10 +746,21 @@ fn c6_outcome_matching_is_strictly_by_intent_id_and_never_loses_unlock_order_ids
     assert_eq!(strat.corridor_unclaimed_count(ChainId::Arbitrum, ChainId::Base), 1);
     assert_eq!(strat.stats().batch_unlocks_failed_requeued, 1);
 
-    // Next Base head retries sendBatchEvmUnlock with a new intent_id
+    // H-F: Backoff is monotonic time (`min_unlock_retry_interval_ns = 15s`), NOT block height!
+    // Within 100ms (even on a newer block 1_002), retry stays backed off to prevent spam.
     mono += 100_000_000;
     strat.on_event(&make_head_event(ChainId::Base, 1_002, ts + 3, mono), &mut out);
-    assert_eq!(out.len(), 1);
+    assert!(
+        out.is_empty(),
+        "unlock retry must remain backed off before min_unlock_retry_interval_ns elapses"
+    );
+
+    // After >= 15s monotonic time, retry fires EVEN WHEN destination block height is UNCHANGED (1_002)!
+    mono += 15_100_000_000;
+    seed_all_live_gate_fees_and_cex(&mut strat, 1_002, ts + 18, mono);
+    mono += 100_000;
+    strat.on_event(&make_head_event(ChainId::Base, 1_002, ts + 18, mono), &mut out);
+    assert_eq!(out.len(), 1, "H-F: monotonic retry must fire even on unchanged block height");
     let unlock_id_2 = out[0].intent_id();
     assert_ne!(unlock_id_2, unlock_id_1);
     out.clear();
@@ -709,9 +776,11 @@ fn c6_outcome_matching_is_strictly_by_intent_id_and_never_loses_unlock_order_ids
     assert_eq!(strat.corridor_unclaimed_count(ChainId::Arbitrum, ChainId::Base), 1);
     assert_eq!(strat.stats().batch_unlocks_failed_requeued, 2);
 
-    // Retry #3 succeeds -> ONLY NOW is Order B permanently removed from unlock tracking!
-    mono += 100_000_000;
-    strat.on_event(&make_head_event(ChainId::Base, 1_003, ts + 4, mono), &mut out);
+    // Retry #3 after another 15s succeeds -> ONLY NOW is Order B permanently removed from unlock tracking!
+    mono += 15_100_000_000;
+    seed_all_live_gate_fees_and_cex(&mut strat, 1_002, ts + 33, mono);
+    mono += 100_000;
+    strat.on_event(&make_head_event(ChainId::Base, 1_002, ts + 33, mono), &mut out);
     assert_eq!(out.len(), 1);
     let unlock_id_3 = out[0].intent_id();
     strat.on_tx_outcome(&make_outcome(
@@ -727,7 +796,7 @@ fn c6_outcome_matching_is_strictly_by_intent_id_and_never_loses_unlock_order_ids
 
 #[test]
 fn missing_dst_head_missing_gate_fee_and_stale_native_price_fail_closed() {
-    let mut strat = DlnEvmFiller::new(DlnEvmFillerConfig::default()).unwrap();
+    let mut strat = DlnEvmFiller::new(test_dln_config()).unwrap();
     let mut out = Vec::new();
     let ts = 1_796_820_000u64;
     let mono = 1_000_000_000u64;
@@ -842,7 +911,7 @@ fn missing_dst_head_missing_gate_fee_and_stale_native_price_fail_closed() {
 fn reorg_shield_cancels_reorged_orders_enforces_confirmations_and_caps_unfinalized_exposure() {
     let cfg = DlnEvmFillerConfig {
         max_unfinalized_exposure_usd_e8: UsdE8::from_dollars(10_000).0,
-        ..DlnEvmFillerConfig::default()
+        ..test_dln_config()
     };
     let mut strat = DlnEvmFiller::new(cfg).unwrap();
     let mut out = Vec::new();
@@ -1057,7 +1126,7 @@ fn reorg_shield_cancels_reorged_orders_enforces_confirmations_and_caps_unfinaliz
 fn batch_unlock_scheduler_fires_on_count_capital_age_and_enforces_50_order_cap() {
     let cfg = DlnEvmFillerConfig {
         default_corridor_budget_usd_e8: UsdE8::from_dollars(10_000).0, // 20% trigger = $2,000
-        ..DlnEvmFillerConfig::default()
+        ..test_dln_config()
     };
     let mut strat = DlnEvmFiller::new(cfg.clone()).unwrap();
     let mut out = Vec::new();
@@ -1192,7 +1261,7 @@ fn batch_unlock_scheduler_fires_on_count_capital_age_and_enforces_50_order_cap()
 
 #[test]
 fn created_order_log_event_path_verifies_get_order_id_and_hedges_only_after_confirm() {
-    let mut strat = DlnEvmFiller::new(DlnEvmFillerConfig::default()).unwrap();
+    let mut strat = DlnEvmFiller::new(test_dln_config()).unwrap();
     let mut out = Vec::new();
     let ts = 1_796_820_500u64;
     let mut mono = 1_000_000_000u64;
@@ -1344,16 +1413,19 @@ async fn shipped_strategy_and_risk_yaml_replay_cleanly_across_delays_and_guarded
         );
     }
 
-    // At delay 0: ALL emitted fills, post-confirm hedges, and risk-reducing batch unlocks pass risk guard!
+    // At delay 0: shipped $5k starting-pool risk YAML (M8) accepts all fills <= $5k notional/inventory,
+    // all post-confirm hedges, and all risk-reducing batch unlocks; any rejections are strictly
+    // Gate 6 notional/inventory caps (zero profit/gas/head/halt rejections!).
     assert_eq!(report.runs[0].events_processed, events.len() as u64);
-    assert_eq!(
-        report.runs[0].risk_rejected, 0,
-        "shipped strategy + risk YAML must have 0 risk rejections at delay 0, got {:?}",
-        report.runs[0].reject_breakdown
-    );
     assert!(report.runs[0].intents_emitted >= 11);
-    assert_eq!(report.runs[0].risk_accepted, report.runs[0].intents_emitted);
-    assert!(report.runs[0].net_profit_usd_e8 > UsdE8::from_dollars(40));
+    assert!(report.runs[0].risk_accepted >= 8);
+    for (reason, &cnt) in &report.runs[0].reject_breakdown {
+        assert!(
+            reason == "gate6_notional" || reason == "gate6_inventory",
+            "unexpected non-Gate-6 rejection under shipped $5k risk YAML: {reason}={cnt}"
+        );
+    }
+    assert!(report.runs[0].net_profit_usd_e8 > UsdE8::from_dollars(20));
 
     for run in &report.runs {
         assert_eq!(run.events_processed, events.len() as u64);
@@ -1382,6 +1454,7 @@ async fn shipped_strategy_and_risk_yaml_replay_cleanly_across_delays_and_guarded
     let mut bid_hedges = 0u64;
     let mut ask_hedges = 0u64;
 
+    let mut rejected_by_cap = 0u64;
     for ev in &events {
         let now_ns = clock.now_mono_ns();
         if matches!(ev.payload, DefiPayload::CexRef(_)) {
@@ -1397,39 +1470,63 @@ async fn shipped_strategy_and_risk_yaml_replay_cleanly_across_delays_and_guarded
         emitted.clear();
         live_strat.on_event(ev, &mut emitted);
         for intent in &emitted {
-            if let DefiIntent::HyperliquidAction(act) = intent
-                && let HyperliquidActionKind::PlaceOrder { is_buy, .. } = &act.action
-            {
-                if *is_buy {
-                    bid_hedges += 1;
-                } else {
-                    ask_hedges += 1;
-                }
-            }
-            let ack = guarded
-                .submit(intent)
-                .await
-                .expect("shipped YAML intent must pass GuardedDefiExecutor");
-            assert_eq!(ack.provider_name, "paper-shadow");
-            submitted_ok += 1;
+            match guarded.submit(intent).await {
+                Ok(ack) => {
+                    if let DefiIntent::HyperliquidAction(act) = intent
+                        && let HyperliquidActionKind::PlaceOrder { is_buy, .. } = &act.action
+                    {
+                        if *is_buy {
+                            bid_hedges += 1;
+                        } else {
+                            ask_hedges += 1;
+                        }
+                    }
+                    assert_eq!(ack.provider_name, "paper-shadow");
+                    submitted_ok += 1;
 
-            let outcomes = guarded.poll_outcomes().await.unwrap();
-            for outcome in &outcomes {
-                assert_eq!(outcome.status, TxStatus::Confirmed);
-                confirmed_count += 1;
-                live_strat.on_tx_outcome(outcome);
+                    let outcomes = guarded.poll_outcomes().await.unwrap();
+                    for outcome in &outcomes {
+                        assert_eq!(outcome.status, TxStatus::Confirmed);
+                        confirmed_count += 1;
+                        live_strat.on_tx_outcome(outcome);
+                    }
+                }
+                Err(mm_defi_core::DefiExecError::RiskRejected(v))
+                    if matches!(
+                        v,
+                        mm_defi_core::DefiRiskViolation::TxNotionalExceeded { .. }
+                            | mm_defi_core::DefiRiskViolation::InventoryExceeded { .. }
+                    ) =>
+                {
+                    rejected_by_cap += 1;
+                    live_strat.on_tx_outcome(&TxOutcome {
+                        intent_id: intent.intent_id(),
+                        strategy_id: intent.strategy_id().to_string(),
+                        venue: intent.venue(),
+                        tx_hash: B256::ZERO,
+                        status: TxStatus::Rejected {
+                            reason: v.to_string(),
+                        },
+                        block_number: None,
+                        gas_used: 0,
+                        realized_gas_cost_usd_e8: UsdE8::ZERO,
+                        realized_pnl_usd_e8: UsdE8::ZERO,
+                        inventory_delta_usd_e8: UsdE8::ZERO,
+                        reason: Some(v.to_string()),
+                    });
+                }
+                Err(err) => panic!("unexpected GuardedDefiExecutor error on shipped YAML: {err}"),
             }
         }
     }
 
     assert_eq!(submitted_ok, confirmed_count);
-    assert_eq!(live_strat.stats().orders_filled, 7);
-    assert_eq!(live_strat.stats().fills_confirmed, 7);
-    assert_eq!(live_strat.stats().cex_hedges_emitted, 3);
-    assert_eq!(live_strat.stats().cex_hedges_confirmed, 3);
-    assert_eq!(bid_hedges, 2, "expected 2 Bid hedges (ETH + AVAX)");
-    assert_eq!(ask_hedges, 1, "expected 1 Ask hedge (Arbitrum WETH -> Base USDC)");
-    assert!(live_strat.stats().batch_unlocks_confirmed >= 3);
+    assert!(rejected_by_cap >= 1, "shipped $5k cap must reject over-cap fills cleanly");
+    assert!(live_strat.stats().fills_confirmed >= 4);
+    assert!(live_strat.stats().cex_hedges_confirmed >= 2);
+    assert!(bid_hedges >= 1);
+    assert!(ask_hedges >= 1);
+    assert!(live_strat.stats().batch_unlocks_confirmed >= 1);
     assert_eq!(live_strat.pending_fills_len(), 0);
     assert_eq!(live_strat.pending_unlock_orders_len(), 0);
 
@@ -1729,7 +1826,7 @@ async fn live_collector_filters_created_states_rejects_incomplete_placeholders_a
     assert_eq!(cstats.gate_fees_fetched, 1);
 
     // Feed collected events (+ HYPE price for HyperEVM source claim gas) into DlnEvmFiller!
-    let mut strat = DlnEvmFiller::new(DlnEvmFillerConfig::default()).unwrap();
+    let mut strat = DlnEvmFiller::new(test_dln_config()).unwrap();
     let mut intents = Vec::new();
     let mut scratch = Vec::new();
     let base_mono = events[0].timings.wire_recv_mono_ns;

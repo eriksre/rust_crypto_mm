@@ -92,12 +92,18 @@ pub struct Hip3CrossDexConfig {
     /// Require `growth_mode == true` on BOTH legs (fail-closed, default: `true`).
     #[serde(default = "default_true")]
     pub require_growth_mode: bool,
-    /// Growth-mode taker fee at `1.0x` deployer scale in ppm (`90 = 0.90 bps`).
-    /// `[ASSUMPTION]` pending a $10 live fill check against Hyperliquid `userFees`.
+    /// Enable passive ALO maker-taker mode (`false` by default = taker-taker IOC-only until full
+    /// resting-order/cancel/fill-stream lifecycle is live-verified, C-A).
+    #[serde(default)]
+    pub allow_maker_taker: bool,
+    /// Conservative measured base taker fee at `1.0x` deployer scale in ppm (`450 = 4.50 bps`).
+    /// Note: `90 ppm` (`0.90 bps`) growth-mode fee is `[ASSUMPTION]` until verified on a single
+    /// `$10` live test fill against Hyperliquid `userFees` (M9).
     #[serde(default = "default_growth_taker_fee_ppm")]
     pub growth_taker_fee_ppm: u32,
-    /// Growth-mode maker fee at `1.0x` deployer scale in ppm (`30 = 0.30 bps`).
-    /// `[ASSUMPTION]` pending a $10 live fill check against Hyperliquid `userFees`.
+    /// Conservative measured base maker fee at `1.0x` deployer scale in ppm (`150 = 1.50 bps`).
+    /// Note: `30 ppm` (`0.30 bps`) growth-mode fee is `[ASSUMPTION]` until verified on a single
+    /// `$10` live test fill against Hyperliquid `userFees` (M9).
     #[serde(default = "default_growth_maker_fee_ppm")]
     pub growth_maker_fee_ppm: u32,
     /// Minimum net basis edge in ppm ABOVE full round-trip taker fees (`2 * (taker_A + taker_B)`).
@@ -227,11 +233,11 @@ const fn default_true() -> bool {
 }
 
 const fn default_growth_taker_fee_ppm() -> u32 {
-    90
+    450 // Conservative measured Tier-0 base fee (4.50 bps); 90 ppm is [ASSUMPTION] until verified (M9)
 }
 
 const fn default_growth_maker_fee_ppm() -> u32 {
-    30
+    150 // Conservative measured Tier-0 base fee (1.50 bps); 30 ppm is [ASSUMPTION] until verified (M9)
 }
 
 const fn default_min_taker_edge_ppm() -> i64 {
@@ -342,6 +348,7 @@ impl Default for Hip3CrossDexConfig {
             max_oracle_diff_bps: default_max_oracle_diff_bps(),
             max_deployer_fee_scale_bps: default_max_deployer_fee_scale_bps(),
             require_growth_mode: true,
+            allow_maker_taker: false,
             growth_taker_fee_ppm: default_growth_taker_fee_ppm(),
             growth_maker_fee_ppm: default_growth_maker_fee_ppm(),
             min_taker_edge_ppm: default_min_taker_edge_ppm(),
@@ -2012,6 +2019,11 @@ impl Hip3CrossDexStrategy {
             }
 
             // Mode 2: Maker-taker passive making (ALO on thinner wide-spread DEX + deferred IOC hedge on deeper DEX).
+            // Disabled by default (`allow_maker_taker = false`) until full resting-order/cancel/fill-stream
+            // lifecycle is live-verified (C-A).
+            if !self.cfg.allow_maker_taker {
+                continue;
+            }
             let long_spread = long_q.spread_ppm();
             let short_spread = short_q.spread_ppm();
 

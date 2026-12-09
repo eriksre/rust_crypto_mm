@@ -4,14 +4,14 @@
 #
 # Paired with `config/defi_dln_evm_filler.example.yaml`:
 #   - Hard daily loss kill-switch: $35.00 (AGENTS.md $30-$40 cap; realized + unrealized MTM)
-#   - Max single-tx notional: $15,000.00 (matches per-corridor ticket sizing)
+#   - Max single-tx notional & open inventory: $5,000.00 (AGENTS.md $500-$5,000 starting pool)
 #   - Max estimated gas per tx: $10.00 (accommodates 50-order `sendBatchEvmUnlock` during fee spikes)
 #   - Risk-reducing unlocks (`sendBatchEvmUnlock`) and post-fill delta hedges set
-#     `is_risk_reducing = true` so capital recovery and hedging are never blocked by Gate 4 / Gate 6.
+#     `is_risk_reducing = true` so capital recovery and hedging are never blocked by Gate 4 / Gate 6 / halt.
 
-max_tx_notional_usd_e8: 1500000000000        # $15,000.00 max single tx notional
+max_tx_notional_usd_e8: 500000000000         # $5,000.00 max single tx notional (AGENTS.md $500-$5,000 starting pool)
 max_tx_value_wei: 1000000000000000000000     # 1,000 native tokens hard wei ceiling per tx
-max_strategy_inventory_usd_e8: 5000000000000 # $50,000.00 max open cross-chain working inventory
+max_strategy_inventory_usd_e8: 500000000000  # $5,000.00 max open cross-chain working inventory (AGENTS.md $500-$5,000 starting pool)
 max_daily_loss_e8: 3500000000                # $35.00 hard daily loss kill-switch (AGENTS.md $30-$40 cap)
 max_daily_gas_burn_usd_e8: 2500000000        # $25.00 max daily gas burned across txs/reverts
 max_gas_usd_per_tx_e8: 1000000000            # $10.00 max estimated gas cost per tx

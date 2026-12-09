@@ -154,11 +154,12 @@ fn registry_loads_shipped_strategy_and_risk_configs_and_rejects_invalid_invarian
     );
     assert!(strat.state_read_specs(ChainId::HyperEvm).is_empty());
 
-    // Shipped per-strategy risk config must validate and enforce exact AGENTS.md & Ethereum caps!
+    // Shipped per-strategy risk config must validate and enforce exact AGENTS.md $5k starting pool & Ethereum caps (M8)!
     let risk = DefiRiskLimits::from_yaml_file(&example_risk_config_path())
         .expect("per-strategy risk YAML must parse and validate cleanly");
     assert_eq!(risk.max_daily_loss_e8, 3_500_000_000); // $35.00
-    assert_eq!(risk.max_tx_notional_usd_e8, 2_000_000_000_000); // $20,000.00
+    assert_eq!(risk.max_tx_notional_usd_e8, 500_000_000_000); // $5,000.00
+    assert_eq!(risk.max_strategy_inventory_usd_e8, 500_000_000_000); // $5,000.00
     assert_eq!(risk.max_gas_usd_per_tx_e8, 2_500_000_000); // $25.00
     assert!(risk.require_min_out_guard);
 
@@ -1234,12 +1235,16 @@ async fn shipped_configs_and_fixture_replay_guarded_executor_and_latency_bench()
         assert_eq!(run.intents_emitted, 5);
         assert_eq!(run.risk_accepted + run.risk_rejected, 5);
         if run.delay_steps <= 1 {
+            // Under the shipped $5,000 starting-pool risk cap (M8), the first two $2,500 entries
+            // plus both risk-reducing Morpho deleverage legs pass (4/5), and the 3rd $2,500 entry
+            // ($7,500 > $5,000) is cleanly enforced by `gate6_inventory`!
             assert_eq!(
-                run.risk_accepted, 5,
-                "delay +{} blocks must pass shipped risk YAML cleanly (breakdown={:?})",
+                run.risk_accepted, 4,
+                "delay +{} blocks must accept 4/5 intents under $5k inventory cap (breakdown={:?})",
                 run.delay_steps, run.reject_breakdown
             );
-            assert_eq!(run.risk_rejected, 0);
+            assert_eq!(run.risk_rejected, 1);
+            assert_eq!(run.reject_breakdown.get("gate6_inventory"), Some(&1));
         } else {
             assert!(run.risk_accepted >= 2);
         }
@@ -1256,6 +1261,7 @@ async fn shipped_configs_and_fixture_replay_guarded_executor_and_latency_bench()
     let mut shadow_strat = build_strategy("erc4626_yield_arb", Some(&example_config_path())).unwrap();
     let mut step_out = Vec::new();
     let mut shadow_confirmed = 0u64;
+    let mut shadow_inv_rejected = 0u64;
     for ev in &events {
         let now_ns = clock.now_mono_ns();
         guard.lock().record_head_observation(
@@ -1267,23 +1273,46 @@ async fn shipped_configs_and_fixture_replay_guarded_executor_and_latency_bench()
         step_out.clear();
         shadow_strat.on_event(ev, &mut step_out);
         for intent in &step_out {
-            let ack = guarded
-                .submit(intent)
-                .await
-                .expect("GuardedDefiExecutor<PaperShadowExecutor> must accept valid MEV-protected intent");
-            assert_eq!(ack.provider_name, "paper-shadow");
-            let outcomes = guarded.poll_outcomes().await.unwrap();
-            for outcome in &outcomes {
-                assert_eq!(outcome.status, TxStatus::Confirmed);
-                shadow_strat.on_tx_outcome(outcome);
-                shadow_confirmed += 1;
+            match guarded.submit(intent).await {
+                Ok(ack) => {
+                    assert_eq!(ack.provider_name, "paper-shadow");
+                    let outcomes = guarded.poll_outcomes().await.unwrap();
+                    for outcome in &outcomes {
+                        assert_eq!(outcome.status, TxStatus::Confirmed);
+                        shadow_strat.on_tx_outcome(outcome);
+                        shadow_confirmed += 1;
+                    }
+                }
+                Err(mm_defi_core::DefiExecError::RiskRejected(
+                    mm_defi_core::DefiRiskViolation::InventoryExceeded { .. },
+                )) => {
+                    shadow_inv_rejected += 1;
+                    shadow_strat.on_tx_outcome(&TxOutcome {
+                        intent_id: intent.intent_id(),
+                        strategy_id: intent.strategy_id().to_string(),
+                        venue: intent.venue(),
+                        tx_hash: B256::ZERO,
+                        status: TxStatus::Rejected {
+                            reason: "inventory_exceeded".into(),
+                        },
+                        block_number: None,
+                        gas_used: 0,
+                        realized_gas_cost_usd_e8: UsdE8::ZERO,
+                        realized_pnl_usd_e8: UsdE8::ZERO,
+                        inventory_delta_usd_e8: UsdE8::ZERO,
+                        reason: Some("inventory_exceeded".into()),
+                    });
+                }
+                Err(err) => panic!("unexpected GuardedDefiExecutor error on shipped YAML: {err}"),
             }
         }
     }
-    // Event 0 emits SwappingIn (confirmed -> PendingCooldown) + PT-fxSAVE entry (confirmed),
-    // Event 1 emits cooldownShares for slot 5 + PT-reUSD entry,
-    // Event 3 emits repay + withdrawCollateral -> 6 confirmed txs total!
-    assert_eq!(shadow_confirmed, 6);
+    // Under the shipped $5,000 starting-pool risk cap (M8):
+    // Event 0: SwappingIn ($2,500, confirmed) + PT-fxSAVE ($2,500, confirmed) = $5,000 inventory
+    // Event 1: cooldownShares (risk-reducing, confirmed) + PT-reUSD ($2,500 -> rejected by $5k cap!)
+    // Event 3: repay + withdrawCollateral (risk-reducing, confirmed) -> 5 confirmed + 1 cap-rejected!
+    assert_eq!(shadow_confirmed, 5);
+    assert_eq!(shadow_inv_rejected, 1);
     assert_eq!(guard.lock().pending_nonces(ChainId::Ethereum), 0);
 
     // 4. Hot-path decision latency microbenchmark (< 1ms/event)
@@ -1304,17 +1333,17 @@ async fn shipped_configs_and_fixture_replay_guarded_executor_and_latency_bench()
 
 /// Helper building an encoded `IMulticall3::aggregate3` return payload for the exact `Erc4626YieldArb`
 /// Ethereum spec list, optionally failing a specific subcall index.
-fn build_mock_multicall3_return(fail_idx: Option<usize>) -> String {
+fn build_mock_multicall3_return_at_ts(fail_idx: Option<usize>, ts_s: u64) -> String {
     let mut results = Vec::new();
     // 0: getBasefee = 2 gwei
     results.push(IMulticall3::Result {
         success: true,
         returnData: Bytes::from(U256::from(2_000_000_000u64).abi_encode()),
     });
-    // 1: getCurrentBlockTimestamp = BASE_TS_S
+    // 1: getCurrentBlockTimestamp = ts_s
     results.push(IMulticall3::Result {
         success: true,
-        returnData: Bytes::from(U256::from(BASE_TS_S).abi_encode()),
+        returnData: Bytes::from(U256::from(ts_s).abi_encode()),
     });
     // 2: convertToAssets(1e18)
     let rate = U256::from(1_046_248_475_280_435_906u128);
@@ -1409,6 +1438,10 @@ fn build_mock_multicall3_return(fail_idx: Option<usize>) -> String {
 
     let encoded = IMulticall3::aggregate3Call::abi_encode_returns(&results);
     format!("0x{}", alloy_primitives::hex::encode(encoded))
+}
+
+fn build_mock_multicall3_return(fail_idx: Option<usize>) -> String {
+    build_mock_multicall3_return_at_ts(fail_idx, BASE_TS_S)
 }
 
 async fn mount_happy_external_mocks(server: &MockServer) {
@@ -1804,4 +1837,160 @@ async fn live_collector_pins_multicall3_block_uses_real_quotes_and_fails_loudly_
         address!("0x280839980a7ed0d7717f64125fe241012e5f5815"),
         Address::ZERO
     );
+}
+
+#[tokio::test]
+async fn live_collector_skips_expired_missing_and_404_pendle_markets_without_blocking_strusd_h_j() {
+    let clock = MonotonicClock::new();
+    let strat_cfg = Erc4626YieldArbConfig::default();
+
+    // Case A: Block timestamp past PT-siUSD-7JAN2027 expiry (1_799_280_000) AND Pendle active
+    // markets API omits the expired market -> collector MUST skip ONLY the expired market and
+    // still return a valid snapshot containing strUSD + the 2 remaining active Pendle markets!
+    {
+        let server = MockServer::start().await;
+        let expired_ts_s = 1_799_280_060u64; // 60s past PT-siUSD-7JAN2027 expiry!
+        let expired_mkt = VERIFIED_CLEAN_PENDLE_MARKETS
+            .iter()
+            .find(|m| m.expiry_ts_s <= expired_ts_s)
+            .expect("PT-siUSD-7JAN2027 must be expired at expired_ts_s");
+
+        Mock::given(method("POST"))
+            .and(path("/rpc"))
+            .and(body_string_contains("eth_blockNumber"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": format!("0x{BASE_BLOCK:x}")
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/rpc"))
+            .and(body_string_contains("eth_call"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": build_mock_multicall3_return_at_ts(None, expired_ts_s)
+            })))
+            .mount(&server)
+            .await;
+
+        // Mount Pendle active markets API WITHOUT the expired market (exact real-world post-expiry behavior)
+        let active_only_json: Vec<_> = VERIFIED_CLEAN_PENDLE_MARKETS
+            .iter()
+            .filter(|m| m.pendle_market != expired_mkt.pendle_market)
+            .map(|m| {
+                serde_json::json!({
+                    "address": format!("{:#x}", m.pendle_market),
+                    "details": {
+                        "impliedApy": 0.08079,
+                        "underlyingPrice": 1.1195
+                    }
+                })
+            })
+            .collect();
+        Mock::given(method("GET"))
+            .and(path("/pendle/markets/active"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "markets": active_only_json
+            })))
+            .mount(&server)
+            .await;
+
+        // Also return 404 if anything mistakenly tries to quote the expired market SDK endpoint
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/pendle/sdk/markets/{:#x}/swap",
+                expired_mkt.pendle_market
+            )))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        // Mount remaining happy mocks (KyberSwap, Morpho, active Pendle SDK quotes)
+        mount_happy_external_mocks(&server).await;
+
+        let rpc = rpc_client_for_server(&server, clock);
+        let events = fetch_live_yield_events(
+            &rpc,
+            &strat_cfg,
+            &collector_cfg_for_server(&server),
+            clock,
+        )
+        .await
+        .expect("H-J: expired Pendle market MUST be skipped cleanly without failing strUSD poll!");
+        assert_eq!(events.len(), 1);
+        let DefiPayload::StateBatch { updates } = &events[0].payload else {
+            panic!("expected StateBatch");
+        };
+        // 1 strUSD snapshot + (N - 1) active Pendle markets!
+        assert_eq!(updates.len(), VERIFIED_CLEAN_PENDLE_MARKETS.len());
+        let StateUpdate::CustomJson { kind, .. } = &updates[0] else {
+            panic!("expected strUSD CustomJson");
+        };
+        assert_eq!(kind, "erc4626_strusd_snapshot");
+        for upd in &updates[1..] {
+            let StateUpdate::CustomJson { data_json, .. } = upd else {
+                panic!("expected Pendle CustomJson");
+            };
+            let snap: PendleMorphoMarketSnapshot = serde_json::from_str(data_json).unwrap();
+            assert_ne!(
+                snap.pendle_market, expired_mkt.pendle_market,
+                "expired market must not be emitted"
+            );
+        }
+    }
+
+    // Case B: One unexpired Pendle market returns HTTP 404 from Pendle SDK swap endpoint ->
+    // skip ONLY that market and still emit strUSD + remaining active markets!
+    {
+        let server = MockServer::start().await;
+        let missing_mkt = &VERIFIED_CLEAN_PENDLE_MARKETS[0];
+
+        Mock::given(method("POST"))
+            .and(path("/rpc"))
+            .and(body_string_contains("eth_blockNumber"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": format!("0x{BASE_BLOCK:x}")
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/rpc"))
+            .and(body_string_contains("eth_call"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": build_mock_multicall3_return(None)
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/pendle/sdk/markets/{:#x}/swap",
+                missing_mkt.pendle_market
+            )))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        mount_happy_external_mocks(&server).await;
+
+        let rpc = rpc_client_for_server(&server, clock);
+        let events = fetch_live_yield_events(
+            &rpc,
+            &strat_cfg,
+            &collector_cfg_for_server(&server),
+            clock,
+        )
+        .await
+        .expect("H-J: single 404 Pendle SDK market MUST be skipped cleanly!");
+        assert_eq!(events.len(), 1);
+        let DefiPayload::StateBatch { updates } = &events[0].payload else {
+            panic!("expected StateBatch");
+        };
+        assert_eq!(updates.len(), VERIFIED_CLEAN_PENDLE_MARKETS.len());
+    }
 }

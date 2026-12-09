@@ -17,5 +17,6 @@ pub use events::{
 };
 pub use risk::{
     ChainHealthSnapshot, DefiRiskGuard, DefiRiskLimits, DefiRiskViolation, GuardedDefiExecutor,
+    KNOWN_DEV_CHAIN_ADDRESSES, is_known_dev_chain_address,
 };
 pub use traits::{DefiExecError, DefiExecutor, DefiStrategy};

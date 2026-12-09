@@ -3,9 +3,9 @@
 # Sized for atomic zero-inventory flash-loan liquidations while strictly enforcing the
 # AGENTS.md $30-$40 hard daily loss cap ($35.00).
 
-max_tx_notional_usd_e8: 25000000000000       # $250,000.00 atomic flash-loan notional ceiling
+max_tx_notional_usd_e8: 25000000000000       # $250,000.00 atomic flash-loan notional ceiling ($0 principal at risk — flash-loaned within 1 tx)
 max_tx_value_wei: 0                          # FlashLiquidator calls send zero native msg.value
-max_strategy_inventory_usd_e8: 50000000000   # $500.00 ceiling (liquidations are strictly atomic, 0 inventory)
+max_strategy_inventory_usd_e8: 50000000000   # $500.00 ceiling ($0 principal held — liquidations are strictly atomic)
 max_daily_loss_e8: 3500000000                # $35.00 hard daily loss kill-switch (AGENTS.md $30-$40 cap)
 max_daily_gas_burn_usd_e8: 2500000000        # $25.00 max daily gas burned on reverts/txs
 max_gas_usd_per_tx_e8: 1500000000            # $15.00 max estimated gas cost per single liquidation tx

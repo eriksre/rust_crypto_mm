@@ -4,9 +4,9 @@
 #
 # Pair with: config/defi_hip3_cross_dex.example.yaml
 
-max_tx_notional_usd_e8: 1000000000000        # $10,000.00 max single order notional
+max_tx_notional_usd_e8: 500000000000         # $5,000.00 max single order notional (AGENTS.md $500-$5,000 starting pool)
 max_tx_value_wei: 1000000000000000000000     # 1,000 native tokens hard wei ceiling per EVM tx
-max_strategy_inventory_usd_e8: 2000000000000 # $20,000.00 max open cross-DEX inventory
+max_strategy_inventory_usd_e8: 500000000000  # $5,000.00 max open cross-DEX inventory (AGENTS.md $500-$5,000 starting pool)
 max_daily_loss_e8: 3500000000                # $35.00 hard daily loss cap (AGENTS.md $30-$40 cap; realized + unrealized)
 max_daily_gas_burn_usd_e8: 2500000000        # $25.00 max daily gas/fee burn
 max_gas_usd_per_tx_e8: 200000000             # $2.00 max estimated gas cost per tx

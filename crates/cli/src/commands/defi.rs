@@ -9,11 +9,11 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use clap::{Args, Subcommand};
 use futures_util::future::join_all;
-use mm_core::{MarketEvent, MonotonicClock, VenueId};
+use mm_core::{MarketEvent, MonotonicClock};
 use mm_defi_core::{
     ChainId, DefiEvent, DefiExecError, DefiExecutor, DefiIntent, DefiPayload, DefiRiskGuard,
     DefiRiskLimits, DefiStrategy, ExecutionVenue, GuardedDefiExecutor, RpcStatusKind, SimOutcome,
-    TxOutcome, TxSubmissionAck, UsdE8,
+    TxOutcome, TxSubmissionAck, UsdE8, is_known_dev_chain_address,
 };
 use mm_defi_evm::LocalEvmSigner;
 use mm_defi_evm::protocols::hyperliquid::hip3_asset_id;
@@ -21,14 +21,13 @@ use mm_defi_replay::{
     PaperShadowExecutor, ReplayStressConfig, read_fixture_events, run_replay_with_delays,
 };
 use mm_defi_rpc::{
-    BroadcastConfig, ChainExecutionEndpoints, DefiWsRacer, HYPERLIQUID_MAINNET_EXCHANGE_URL,
-    HedgedRpcClient, HedgedRpcConfig, HttpProviderConfig, LiveEvmExecutor, LiveHyperliquidConfig,
-    LiveHyperliquidExecutor, NonceManager, RpcProbeConfig, TxBroadcaster, WsProviderConfig,
-    WsRacerConfig, WsRacerHandle, format_reqwest_error, probe_rpc, redact_url, scrub_url_secrets,
+    BlockTag, BroadcastConfig, ChainExecutionEndpoints, DefiWsRacer,
+    HYPERLIQUID_MAINNET_EXCHANGE_URL, HedgedRpcClient, HedgedRpcConfig, HttpProviderConfig,
+    LiveEvmExecutor, LiveHyperliquidConfig, LiveHyperliquidExecutor, NonceManager, RpcProbeConfig,
+    TxBroadcaster, WsProviderConfig, WsRacerConfig, WsRacerHandle, format_reqwest_error,
+    probe_rpc, redact_url, scrub_url_secrets,
 };
-use mm_defi_strategies::dln_evm_filler::{
-    DlnEvmFillerConfig, LiveDlnCollectorConfig, fetch_live_dln_events,
-};
+use mm_defi_strategies::dln_evm_filler::{LiveDlnCollectorConfig, fetch_live_dln_events};
 use mm_defi_strategies::erc4626_yield_arb::{
     Erc4626YieldArbConfig, LiveYieldCollectorConfig, fetch_live_yield_events,
 };
@@ -1181,9 +1180,40 @@ async fn prepare_live_wiring(
     match strategy_id {
         StrategyId::IsolatedLiquidator => {
             let cfg = load_liquidator_config(Some(&args.config))?;
-            // Reject placeholder executors/senders/pools and `allow_placeholder_executor: true` BEFORE loading keys/RPCs!
+            // Reject placeholder executors/senders/pools, dev-chain accounts, and
+            // `allow_placeholder_executor: true` BEFORE loading keys/RPCs!
             cfg.validate_for_live()
                 .map_err(|e| anyhow::anyhow!("isolated_liquidator live pre-flight rejected: {e}"))?;
+            if let Some(sender) = cfg.sender_wallet
+                && is_placeholder_evm_address(sender)
+            {
+                bail!(
+                    "REFUSING live isolated_liquidator: sender_wallet {sender} is a placeholder or well-known Hardhat/Anvil dev address"
+                );
+            }
+            for c in &cfg.chains {
+                if is_placeholder_evm_address(c.executor_contract) {
+                    bail!(
+                        "REFUSING live isolated_liquidator on {}: executor_contract {} is a placeholder or well-known Hardhat/Anvil dev address",
+                        c.chain,
+                        c.executor_contract
+                    );
+                }
+                if let Some(sender) = c.sender_wallet
+                    && is_placeholder_evm_address(sender)
+                {
+                    bail!(
+                        "REFUSING live isolated_liquidator on {}: sender_wallet {sender} is a placeholder or well-known Hardhat/Anvil dev address",
+                        c.chain
+                    );
+                }
+            }
+            // M6 / M16 safety gate: refuse live liquidator with zero watched borrowers.
+            if cfg.watched_borrowers.is_empty() {
+                bail!(
+                    "REFUSING live isolated_liquidator: watched_borrowers is empty (zero positions would be monitored; configure explicit watched_borrowers or wire a borrower indexer before live runs)"
+                );
+            }
 
             let signer = Arc::new(
                 LocalEvmSigner::from_env(&args.signer_key_env, expected_addr).with_context(|| {
@@ -1194,6 +1224,12 @@ async fn prepare_live_wiring(
                 })?,
             );
             let wallet = signer.address();
+            if is_placeholder_evm_address(wallet) {
+                bail!(
+                    "REFUSING live isolated_liquidator: signer wallet {wallet} from env '{}' is a placeholder or well-known Hardhat/Anvil dev address",
+                    args.signer_key_env
+                );
+            }
             for c in &cfg.chains {
                 let configured_sender = c.sender_wallet.or(cfg.sender_wallet);
                 if let Some(expected_sender) = configured_sender
@@ -1226,16 +1262,35 @@ async fn prepare_live_wiring(
                     default_public_http_rpcs(c.chain)
                 };
                 let mev_urls = env_chain_mev_protect_urls(c.chain).unwrap_or_default();
-                chains.insert(
+                let endpoints = build_chain_endpoints(
                     c.chain,
-                    build_chain_endpoints(
+                    &http_urls,
+                    &mev_urls,
+                    Some(c.native_token_price_usd_e8),
+                    clock,
+                )?;
+                // M6 safety gate: verify deployed bytecode exists on-chain at `executor_contract`
+                // so an EOA or undeployed address can NEVER silently accept simulation & book fake profit!
+                let code = endpoints
+                    .rpc_client
+                    .get_code(c.executor_contract, BlockTag::Latest)
+                    .await
+                    .map_err(|e| {
+                        anyhow::anyhow!(
+                            "REFUSING live isolated_liquidator on {}: eth_getCode({}) failed: {}",
+                            c.chain,
+                            c.executor_contract,
+                            scrub_url_secrets(&e.to_string(), "")
+                        )
+                    })?;
+                if code.is_empty() {
+                    bail!(
+                        "REFUSING live isolated_liquidator on {}: executor_contract {} has empty on-chain bytecode (EOA or undeployed contract — deploy FlashLiquidator.sol first!)",
                         c.chain,
-                        &http_urls,
-                        &mev_urls,
-                        Some(c.native_token_price_usd_e8),
-                        clock,
-                    )?,
-                );
+                        c.executor_contract
+                    );
+                }
+                chains.insert(c.chain, endpoints);
             }
 
             let nonce_mgr = Arc::new(NonceManager::new(risk_limits.max_pending_nonces.max(1)));
@@ -1335,90 +1390,14 @@ async fn prepare_live_wiring(
             })
         }
         StrategyId::DlnEvmFiller => {
-            let cfg = load_dln_config(Some(&args.config))?;
-            cfg.validate()
-                .map_err(|e| anyhow::anyhow!("dln_evm_filler config validation failed: {e}"))?;
-
-            if is_placeholder_evm_address(cfg.filler_wallet)
-                || is_placeholder_evm_address(cfg.unlock_authority)
-                || is_placeholder_evm_address(cfg.unlock_beneficiary)
-            {
-                bail!(
-                    "REFUSING live dln_evm_filler: filler_wallet/unlock_authority/unlock_beneficiary contains a placeholder address"
-                );
-            }
-
-            let expected_filler = expected_addr.unwrap_or(cfg.filler_wallet);
-            if expected_filler != cfg.filler_wallet {
-                bail!(
-                    "--expected-wallet ({expected_filler}) does not match configured filler_wallet ({})",
-                    cfg.filler_wallet
-                );
-            }
-            let signer = Arc::new(
-                LocalEvmSigner::from_env(&args.signer_key_env, Some(cfg.filler_wallet))
-                    .with_context(|| {
-                        format!(
-                            "failed to initialize DLN filler signer from env '{}' (expected {})",
-                            args.signer_key_env, cfg.filler_wallet
-                        )
-                    })?,
+            // C-B hard safety gate: live DLN currently relies on the stats-API poller which
+            // fabricates block numbers, hashes, and static base fees. Refuse live execution
+            // unconditionally until real per-chain finalized/safe WS+HTTP block head &
+            // `CreatedOrder` log feeds replace the stats-API poller. Offline `mm defi replay`
+            // and read-only `mm defi shadow` remain available.
+            bail!(
+                "REFUSING live execution for strategy 'dln_evm_filler' (C-B safety gate): live DLN execution is gated until real per-chain finalized/safe WS+HTTP block head and on-chain `CreatedOrder` log feeds replace the stats-API poller (use `mm defi replay` or `mm defi shadow` for read-only evaluation)."
             );
-            let wallet = signer.address();
-            let mut signers = HashMap::new();
-            signers.insert(wallet, signer);
-
-            let mut chains = HashMap::new();
-            for &chain in &mm_defi_evm::protocols::dln::DLN_PHASE1_CHAINS {
-                let http_urls = env_chain_http_urls(chain)
-                    .unwrap_or_else(|| default_public_http_rpcs(chain));
-                let mev_urls = env_chain_mev_protect_urls(chain).unwrap_or_default();
-                chains.insert(
-                    chain,
-                    build_chain_endpoints(chain, &http_urls, &mev_urls, None, clock)?,
-                );
-            }
-            let nonce_mgr = Arc::new(NonceManager::new(risk_limits.max_pending_nonces.max(1)));
-            let evm_exec = Arc::new(
-                LiveEvmExecutor::new(signers, Some(wallet), chains, nonce_mgr, clock)
-                    .map_err(|e| anyhow::anyhow!("LiveEvmExecutor init failed: {e}"))?,
-            );
-
-            // If DLN hedges on Hyperliquid, require Hyperliquid agent key env & discover core perp asset IDs.
-            let hl_executor = if cfg.hedge_venue == VenueId::Hyperliquid {
-                let hl_env = args
-                    .hl_agent_key_env
-                    .as_deref()
-                    .unwrap_or("DEFI_HIP3_AGENT_KEY");
-                let hl_signer = Arc::new(LocalEvmSigner::from_env(hl_env, None).with_context(
-                    || {
-                        format!(
-                            "dln_evm_filler hedge_venue=Hyperliquid requires Hyperliquid agent key in env '{hl_env}' (or pass --hl-agent-key-env)"
-                        )
-                    },
-                )?);
-                let asset_ids =
-                    discover_hyperliquid_asset_ids(DEFAULT_HYPERLIQUID_INFO_URL, &[], true).await?;
-                let hl_cfg = LiveHyperliquidConfig {
-                    exchange_url: HYPERLIQUID_MAINNET_EXCHANGE_URL.to_string(),
-                    is_mainnet: true,
-                    asset_ids,
-                    ..LiveHyperliquidConfig::default()
-                };
-                Some(Arc::new(
-                    LiveHyperliquidExecutor::new(hl_cfg, hl_signer, clock)
-                        .map_err(|e| anyhow::anyhow!("LiveHyperliquidExecutor init failed: {e}"))?,
-                ))
-            } else {
-                None
-            };
-
-            Ok(LiveWiring {
-                evm_executor: Some(evm_exec),
-                hl_executor,
-                loaded_wallets: vec![wallet],
-                default_ws_urls: Vec::new(),
-            })
         }
         StrategyId::Hip3CrossDex => {
             let cfg = load_hip3_config(Some(&args.config))?;
@@ -1686,10 +1665,11 @@ async fn shutdown_signal() {
     }
 }
 
-/// Detects zero, repeated-byte (`0x1111...`), low-numeric/precompile (`0x0000...XXXX`), and
-/// sequential example placeholder addresses (`0x1000...0001`, `0x1000...0010..0016`).
+/// Detects zero, repeated-byte (`0x1111...`), low-numeric/precompile (`0x0000...XXXX`),
+/// sequential example placeholder addresses (`0x1000...0001`, `0x1000...0010..0016`), and all
+/// 10 well-known public-key Hardhat/Anvil dev-chain addresses (C-C).
 fn is_placeholder_evm_address(addr: Address) -> bool {
-    if addr == Address::ZERO {
+    if addr == Address::ZERO || is_known_dev_chain_address(addr) {
         return true;
     }
     let bytes = addr.as_slice();
@@ -1807,17 +1787,6 @@ fn load_erc4626_config(path: Option<&Path>) -> Result<Erc4626YieldArbConfig> {
             serde_yaml::from_str(&raw).with_context(|| format!("failed to parse '{}'", p.display()))
         }
         None => Ok(Erc4626YieldArbConfig::default()),
-    }
-}
-
-fn load_dln_config(path: Option<&Path>) -> Result<DlnEvmFillerConfig> {
-    match path {
-        Some(p) => {
-            let raw = std::fs::read_to_string(p)
-                .with_context(|| format!("failed to read '{}'", p.display()))?;
-            serde_yaml::from_str(&raw).with_context(|| format!("failed to parse '{}'", p.display()))
-        }
-        None => Ok(DlnEvmFillerConfig::default()),
     }
 }
 
@@ -2020,7 +1989,7 @@ fn truncate_str(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use alloy_primitives::{Bytes, address};
-    use mm_core::{ClientOrderId, OrderIntent, Price, Qty, Side, SymbolId, TimeInForce};
+    use mm_core::{ClientOrderId, OrderIntent, Price, Qty, Side, SymbolId, TimeInForce, VenueId};
     use mm_defi_core::{BroadcastMode, DefiTxIntent, HyperliquidActionKind, HyperliquidOrderAction, Wei};
     use wiremock::matchers::{body_string_contains, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -2136,7 +2105,7 @@ mod tests {
             request_timeout: Duration::from_secs(2),
             ..LiveHyperliquidConfig::default()
         }
-        .with_asset("xyz", "NVDA", 110_002);
+        .with_asset("xyz", "NVDA", 110_002, 2);
         let hl_exec = Arc::new(LiveHyperliquidExecutor::new(hl_cfg, s0, clock).unwrap());
 
         let composite = LiveCompositeExecutor::new(Some(evm_exec), Some(hl_exec)).unwrap();

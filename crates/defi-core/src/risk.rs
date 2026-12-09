@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, U256, address};
 use async_trait::async_trait;
 use mm_core::MonotonicClock;
 use parking_lot::Mutex;
@@ -22,6 +22,30 @@ const ERC20_APPROVE_SELECTOR: [u8; 4] = [0x09, 0x5e, 0xa7, 0xb3];
 
 /// Seconds per UTC day for deterministic daily counter rollover.
 const SECS_PER_UTC_DAY: u64 = 86_400;
+
+/// Well-known Hardhat / Anvil default dev-chain account addresses (#0..#9 from the public
+/// `"test test test test test test test test test test test junk"` mnemonic).
+///
+/// Their private keys are publicly known and continuously swept by bots on every mainnet;
+/// live pre-flight checks and custody configs MUST unconditionally reject them (C-C).
+pub const KNOWN_DEV_CHAIN_ADDRESSES: [Address; 10] = [
+    address!("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"), // #0
+    address!("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"), // #1
+    address!("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"), // #2
+    address!("0x90F79bf6EB2c4f870365E785982E1f101E93b906"), // #3
+    address!("0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"), // #4
+    address!("0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"), // #5
+    address!("0x976EA74026E726554dB657fA54763abd0C3a0aa9"), // #6
+    address!("0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"), // #7
+    address!("0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f"), // #8
+    address!("0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"), // #9
+];
+
+/// Returns `true` if `addr` is one of the 10 well-known public-key Hardhat/Anvil dev accounts.
+#[inline]
+pub fn is_known_dev_chain_address(addr: Address) -> bool {
+    KNOWN_DEV_CHAIN_ADDRESSES.contains(&addr)
+}
 
 /// Integer-checked risk configuration matching `config/defi_risk.example.yaml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -684,8 +708,12 @@ impl DefiRiskGuard {
         now_mono_ns: u64,
         reserve: bool,
     ) -> Result<Option<PendingReservation>, DefiRiskViolation> {
-        // Gate 1a: Halt latch
-        if self.halted {
+        let is_risk_reducing = intent.is_risk_reducing();
+
+        // Gate 1a: Halt latch.
+        // Risk-reducing exits (flattens, unstakes, unlocks, deleverages, cancels) bypass the
+        // halt latch so an open position can ALWAYS exit cleanly after a circuit-breaker halt (H-A).
+        if !is_risk_reducing && self.halted {
             return Err(DefiRiskViolation::Halted {
                 reason: self
                     .halt_reason
@@ -694,8 +722,12 @@ impl DefiRiskGuard {
             });
         }
 
-        // Gate 8: Daily loss, daily gas burn, consecutive reverts circuit breaker
-        self.check_gate8_circuit_breakers()?;
+        // Gate 8: Daily loss, daily gas burn, consecutive reverts circuit breaker.
+        // Bypassed for `is_risk_reducing == true` so capital recovery / position exits are never
+        // stranded by hitting the daily loss or daily gas burn cap (H-A).
+        if !is_risk_reducing {
+            self.check_gate8_circuit_breakers()?;
+        }
 
         // Gate 9a: Sliding-window rate limit
         self.prune_rate_window(now_mono_ns);
@@ -2153,5 +2185,137 @@ mod tests {
         g.record_venue_heartbeat(ExecutionVenue::Cex, 1_000_000_050);
         g.check_and_reserve(&cex_ord, 1_000_000_100).unwrap();
         assert_eq!(g.open_inventory_usd_e8(), UsdE8::from_dollars(1_000));
+    }
+
+    #[tokio::test]
+    async fn halted_guard_blocks_new_entries_while_still_allowing_risk_reducing_exits_and_blocking_reverts()
+    {
+        let clock = MonotonicClock::new();
+        let now = clock.now_mono_ns();
+
+        let limits = DefiRiskLimits {
+            max_daily_loss_e8: 3_500_000_000,         // $35.00
+            max_daily_gas_burn_usd_e8: 2_500_000_000, // $25.00
+            ..DefiRiskLimits::default()
+        };
+        let mut g = DefiRiskGuard::new(limits.clone());
+        g.record_provider_head_observation(ChainId::HyperEvm, 0, 100, now);
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, now);
+        g.record_venue_heartbeat(ExecutionVenue::Cex, now);
+
+        // Breach BOTH daily loss ($40 > $35) AND daily gas burn ($30 > $25) -> latches HALT!
+        g.record_tx_outcome(&TxOutcome {
+            intent_id: 1,
+            strategy_id: "hip3_cross_dex".into(),
+            venue: ExecutionVenue::HyperliquidL1,
+            tx_hash: alloy_primitives::B256::ZERO,
+            status: TxStatus::Confirmed,
+            block_number: None,
+            gas_used: 0,
+            realized_gas_cost_usd_e8: UsdE8::from_dollars(30),
+            realized_pnl_usd_e8: UsdE8::from_dollars(-40),
+            inventory_delta_usd_e8: UsdE8::ZERO,
+            reason: None,
+        });
+        assert!(g.is_halted(), "daily loss + gas breach must latch halt");
+
+        // 1. Non-risk-reducing entries MUST be blocked by Halted!
+        let new_evm_entry = DefiIntent::EvmTx(sample_tx());
+        assert!(matches!(
+            g.check_intent(&new_evm_entry, now),
+            Err(DefiRiskViolation::Halted { .. })
+        ));
+        let new_hl_entry = DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 2,
+            strategy_id: "hip3_cross_dex".into(),
+            action: HyperliquidActionKind::PlaceOrder {
+                dex: "xyz".into(),
+                coin: "NVDA".into(),
+                is_buy: true,
+                price_e8: 100 * 100_000_000,
+                size_e8: 2 * 100_000_000,
+                post_only: false,
+                reduce_only: false,
+            },
+            expected_gross_profit_usd_e8: UsdE8::from_dollars(5),
+            estimated_fee_usd_e8: UsdE8::from_cents(20),
+            notional_usd_e8: UsdE8::from_dollars(200),
+            slippage_bps: Some(10),
+            max_valid_mono_ns: 0,
+            is_inventory_expanding: true,
+            is_risk_reducing: false,
+        });
+        assert!(matches!(
+            g.check_intent(&new_hl_entry, now),
+            Err(DefiRiskViolation::Halted { .. })
+        ));
+
+        // 2. Risk-reducing exits (EVM unlock/unstake, HL reduce-only flatten, CEX reduce-only)
+        //    MUST pass through even when halted AND over daily loss / gas burn!
+        let mut evm_exit = sample_tx();
+        evm_exit.is_risk_reducing = true;
+        evm_exit.expected_gross_profit_usd_e8 = UsdE8::ZERO;
+        g.check_intent(&DefiIntent::EvmTx(evm_exit.clone()), now)
+            .expect("is_risk_reducing EVM exit must bypass halt & Gate 8");
+
+        let hl_flatten = DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: 3,
+            strategy_id: "hip3_cross_dex".into(),
+            action: HyperliquidActionKind::PlaceOrder {
+                dex: "xyz".into(),
+                coin: "NVDA".into(),
+                is_buy: false,
+                price_e8: 100 * 100_000_000,
+                size_e8: 2 * 100_000_000,
+                post_only: false,
+                reduce_only: true,
+            },
+            expected_gross_profit_usd_e8: UsdE8::ZERO,
+            estimated_fee_usd_e8: UsdE8::from_cents(20),
+            notional_usd_e8: UsdE8::from_dollars(200),
+            slippage_bps: Some(10),
+            max_valid_mono_ns: 0,
+            is_inventory_expanding: false,
+            is_risk_reducing: true,
+        });
+        g.check_intent(&hl_flatten, now)
+            .expect("is_risk_reducing HL flatten must bypass halt & Gate 8");
+
+        let cex_exit = DefiIntent::CexOrder(mm_core::OrderIntent {
+            client_order_id: mm_core::ClientOrderId(4),
+            venue: mm_core::VenueId::Hyperliquid,
+            symbol: mm_core::SymbolId(1),
+            side: mm_core::Side::Ask,
+            price: mm_core::Price::from_raw(2_000 * 100_000_000),
+            qty: mm_core::Qty::from_raw(25_000_000),
+            tif: mm_core::TimeInForce::Ioc,
+            reduce_only: true,
+            created_mono_ns: now,
+        });
+        g.check_intent(&cex_exit, now)
+            .expect("reduce_only CEX exit must bypass halt & Gate 8");
+
+        // 3. Even for `is_risk_reducing == true`, invalid structure (priority > max_fee)
+        //    and reverting simulations MUST STILL be refused!
+        let mut bad_gas_exit = evm_exit.clone();
+        bad_gas_exit.max_priority_fee_per_gas = Wei(bad_gas_exit.max_fee_per_gas.0 + 1);
+        assert!(matches!(
+            g.check_intent(&DefiIntent::EvmTx(bad_gas_exit), now),
+            Err(DefiRiskViolation::PriorityExceedsMaxFee { .. })
+        ));
+
+        let guard_arc = Arc::new(Mutex::new(g));
+        let reverting_exec = MockExecutor::new_passing();
+        reverting_exec.sim_outcome.lock().success = false;
+        reverting_exec.sim_outcome.lock().revert_reason = Some("execution reverted".into());
+        let guarded = GuardedDefiExecutor::new(reverting_exec, guard_arc, clock);
+        let sim_err = guarded
+            .submit(&DefiIntent::EvmTx(evm_exit))
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            sim_err,
+            DefiExecError::RiskRejected(DefiRiskViolation::SimulationFailed { .. })
+        ));
     }
 }

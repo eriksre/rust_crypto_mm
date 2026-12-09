@@ -3471,10 +3471,43 @@ pub async fn fetch_live_yield_events(
         })?,
     });
 
-    // 6. Fetch REAL Pendle v2 SDK tradable swap quotes for all verified clean markets concurrently!
-    let pendle_sdk_futs: Vec<_> = VERIFIED_CLEAN_PENDLE_MARKETS
+    // 6. Filter out expired or API-missing Pendle markets individually (H-J) so one matured
+    //    market NEVER fails the entire poll or strands Leg A `strUSD` unstakes, then fetch REAL
+    //    Pendle v2 SDK tradable swap quotes concurrently for remaining active markets!
+    let mut active_markets = Vec::with_capacity(VERIFIED_CLEAN_PENDLE_MARKETS.len());
+    for mkt in VERIFIED_CLEAN_PENDLE_MARKETS {
+        if mkt.expiry_ts_s <= block_timestamp_s {
+            warn!(
+                market = mkt.label,
+                pendle_market = %mkt.pendle_market,
+                expiry_ts_s = mkt.expiry_ts_s,
+                block_timestamp_s,
+                "erc4626_yield_arb live collector skipping expired Pendle market (H-J)"
+            );
+            continue;
+        }
+        let Some(p_info) = pendle_map.get(&mkt.pendle_market) else {
+            warn!(
+                market = mkt.label,
+                pendle_market = %mkt.pendle_market,
+                "erc4626_yield_arb live collector skipping Pendle market absent from active markets API (H-J)"
+            );
+            continue;
+        };
+        let Some(m_info) = morpho_map.get(&mkt.morpho_market_id) else {
+            warn!(
+                market = mkt.label,
+                morpho_market_id = %mkt.morpho_market_id,
+                "erc4626_yield_arb live collector skipping Pendle market missing from Morpho GraphQL"
+            );
+            continue;
+        };
+        active_markets.push((mkt, p_info, m_info));
+    }
+
+    let pendle_sdk_futs: Vec<_> = active_markets
         .iter()
-        .map(|mkt| {
+        .map(|(mkt, _, _)| {
             fetch_pendle_sdk_swap_quote(
                 &http,
                 &collector_cfg.pendle_sdk_base_url,
@@ -3489,25 +3522,23 @@ pub async fn fetch_live_yield_events(
         .collect();
     let pendle_sdk_results = futures_util::future::join_all(pendle_sdk_futs).await;
 
-    for (mkt, sdk_res) in VERIFIED_CLEAN_PENDLE_MARKETS
-        .iter()
-        .zip(pendle_sdk_results)
-    {
-        let p_info =
-            pendle_map
-                .get(&mkt.pendle_market)
-                .ok_or_else(|| LiveYieldFetchError::Decode {
-                    context: "pendle_active_markets",
-                    reason: format!("missing required Pendle market {}", mkt.label),
-                })?;
-        let m_info =
-            morpho_map
-                .get(&mkt.morpho_market_id)
-                .ok_or_else(|| LiveYieldFetchError::Decode {
-                    context: "morpho_blue_graphql",
-                    reason: format!("missing required Morpho market {}", mkt.label),
-                })?;
-        let sdk_quote = sdk_res?;
+    for ((mkt, p_info, m_info), sdk_res) in active_markets.into_iter().zip(pendle_sdk_results) {
+        let sdk_quote = match sdk_res {
+            Ok(q) => q,
+            Err(LiveYieldFetchError::HttpStatus { status, endpoint })
+                if status == 400 || status == 404 || status == 410 =>
+            {
+                warn!(
+                    market = mkt.label,
+                    pendle_market = %mkt.pendle_market,
+                    status,
+                    endpoint = %endpoint,
+                    "erc4626_yield_arb live collector skipping unavailable/expired Pendle SDK market (H-J)"
+                );
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
         let mc_mkt = mc_morpho_markets
             .get(&mkt.morpho_market_id)
             .ok_or(LiveYieldFetchError::MulticallSubcallFailed {

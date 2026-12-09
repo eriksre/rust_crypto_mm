@@ -376,6 +376,19 @@ impl HedgedRpcClient {
         })
     }
 
+    /// Queries `eth_getCode` for `addr` at `block`, returning raw deployed bytecode (`Bytes::new()` for EOAs).
+    pub async fn get_code(&self, addr: Address, block: BlockTag) -> Result<Bytes, RpcError> {
+        let (id, body) = self.build_rpc_body(
+            "eth_getCode",
+            serde_json::json!([format!("{addr:#x}"), block.to_rpc_string()]),
+        );
+        let (res_str, pid, _) = self.hedged_json_rpc_string(id, &body).await?;
+        parse_hex_bytes(&res_str).map_err(|reason| RpcError::Decode {
+            provider: format!("provider-{pid}"),
+            reason,
+        })
+    }
+
     /// Queries `eth_getTransactionReceipt`, returning `Ok(None)` cleanly when `"result": null`
     /// (transaction still pending or not yet indexed).
     pub async fn get_transaction_receipt(

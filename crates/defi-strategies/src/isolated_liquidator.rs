@@ -34,16 +34,17 @@ use mm_defi_evm::protocols::lending::{
     HYPERLEND_FLASHLOAN_PREMIUM_BPS, HyperLendLiqParams, IEulerVault, IHyperLendOracle,
     IHyperLendPool, IMorphoBlue, IMorphoOracle, LendingMathError, LendingProtocol,
     MONAD_EULER_EVC, MONAD_MORPHO_BLUE, MORPHO_FLASH_BUFFER_BPS, MORPHO_FLASH_MIN_BUFFER_WEI,
-    MORPHO_FLASHLOAN_FEE_BPS, MarketParams, MorphoLiqParams, UnwindHopSpec, UnwindPlanParams,
-    UnwindPoolKind, compute_morpho_market_id, encode_euler_check_liquidation_call,
+    MORPHO_FLASHLOAN_FEE_BPS, MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI,
+    MORPHO_MIN_SEIZED_TOLERANCE_BPS, MarketParams, MorphoLiqParams, UnwindHopSpec,
+    UnwindPlanParams, UnwindPoolKind, compute_morpho_market_id, encode_euler_check_liquidation_call,
     encode_euler_convert_to_shares_call, encode_euler_max_liquidation_discount_call,
     encode_flash_euler_liquidation, encode_flash_hyperlend_liquidation,
     encode_flash_morpho_liquidation, encode_hyperlend_oracle_price_call,
     encode_hyperlend_user_account_data_call, encode_morpho_market_call,
     encode_morpho_oracle_price_call, encode_morpho_position_call,
     euler_convert_assets_to_shares_down, euler_liquidation_quote, hyperlend_liquidation_quote,
-    morpho_assets_to_borrow_shares_down, morpho_borrow_shares_to_assets_up,
-    morpho_flash_borrow_with_buffer, morpho_liquidation_quote, plan_liquidation_unwind, wad_u256,
+    morpho_borrow_shares_to_assets_up, morpho_flash_borrow_with_buffer, morpho_liquidation_quote,
+    morpho_min_seized_collateral_down, plan_liquidation_unwind, wad_u256,
 };
 use mm_defi_evm::{IAlgebraPool, IUniswapV2Pair, IUniswapV3Pool, PoolHop};
 use mm_defi_rpc::{BlockTag, HedgedRpcClient, RpcError, format_reqwest_error, redact_url};
@@ -246,7 +247,8 @@ pub struct IsolatedLiquidatorConfig {
     #[serde(default = "default_slippage_buffer_bps")]
     pub slippage_buffer_bps: u32,
     /// Safety buffer in bps added to Morpho Blue flash-loan borrow above `toAssetsUp(borrowShares)`
-    /// (`1` bp with minimum `+2` wei) so upward rounding / 1-block accrual never reverts.
+    /// (`25` bps = 0.25% with minimum `+2` wei; Morpho flash loans cost `0 bps`, covering >9 days
+    /// of unaccrued interest at 10% APR, H-H).
     #[serde(default = "default_morpho_flash_buffer_bps")]
     pub morpho_flash_buffer_bps: u32,
     /// Hard capacity bound on tracked in-flight liquidations (`1..=4_096`).
@@ -281,20 +283,20 @@ const fn default_slippage_buffer_bps() -> u32 {
 }
 
 const fn default_morpho_flash_buffer_bps() -> u32 {
-    MORPHO_FLASH_BUFFER_BPS // 1 bp (+ min 2 wei)
+    MORPHO_FLASH_BUFFER_BPS // 25 bps (+ min 2 wei), H-H
 }
 
 const fn default_max_in_flight_entries() -> usize {
     MAX_IN_FLIGHT_ENTRIES
 }
 
-/// Returns `true` if `addr` is zero, a uniform repeated-byte placeholder (`0x1111...`,
-/// `0x2222...`, ..., `0xffff...`), or a low-integer sentinel/precompile (`0x0000...0001`,
-/// `0x0000...dead`).
+/// Returns `true` if `addr` is zero, a well-known public-key Hardhat/Anvil dev address (#0..#9),
+/// a uniform repeated-byte placeholder (`0x1111...`, `0x2222...`, ..., `0xffff...`), or a
+/// low-integer sentinel/precompile (`0x0000...0001`, `0x0000...dead`).
 #[inline]
 pub fn is_placeholder_address(addr: Address) -> bool {
     let bytes = addr.as_slice();
-    if addr == Address::ZERO {
+    if addr == Address::ZERO || mm_defi_core::is_known_dev_chain_address(addr) {
         return true;
     }
     let first = bytes[0];
@@ -970,6 +972,7 @@ pub struct IsolatedLiquidatorStats {
     pub rejected_dust_below_floor: u64,
     pub rejected_gas_limit_cap: u64,
     pub rejected_bad_debt_or_unprofitable: u64,
+    pub rejected_collateral_capped: u64,
     pub rejected_gas_share_exceeded: u64,
     pub rejected_missing_route_or_state: u64,
     pub rejected_in_flight: u64,
@@ -1352,7 +1355,7 @@ impl IsolatedLiquidatorStrategy {
         let native_price_e8 = self.state.effective_native_price_e8(chain_cfg);
 
         // Gate 4: Protocol-specific liquidation sizing & health-factor check.
-        let mut morpho_exec_plan: Option<(U256, U256)> = None; // (flash_borrow_assets, repaid_shares)
+        let mut morpho_exec_plan: Option<(U256, U256, U256)> = None; // (flash_borrow_assets, repaid_shares, min_seized_collateral)
         let mut euler_shares_per_unit: Option<U256> = None;
         let (
             debt_to_repay_raw,
@@ -1427,44 +1430,53 @@ impl IsolatedLiquidatorStrategy {
                     lltv_wad,
                 ) {
                     Ok(q) => {
-                        let (repaid_shares, repay_assets_up) =
-                            if q.collateral_capped && !q.is_insolvent_bad_debt {
-                                let Ok(scaled_shares) = morpho_assets_to_borrow_shares_down(
-                                    q.repay_assets_raw,
-                                    total_borrow_assets,
-                                    total_borrow_shares,
-                                ) else {
-                                    self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                                    return;
-                                };
-                                let capped_shares = scaled_shares.min(borrow_shares);
-                                if capped_shares.is_zero() {
-                                    self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                                    return;
-                                }
-                                let Ok(capped_assets_up) = morpho_borrow_shares_to_assets_up(
-                                    capped_shares,
-                                    total_borrow_assets,
-                                    total_borrow_shares,
-                                ) else {
-                                    self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                                    return;
-                                };
-                                (capped_shares, capped_assets_up)
-                            } else {
-                                (borrow_shares, debt_assets_up)
-                            };
+                        if q.is_insolvent_bad_debt {
+                            self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                            return;
+                        }
+                        // H-H: Reject collateral-capped Morpho positions (`collateral < theoretical_seize`)
+                        // explicitly rather than emitting a guaranteed-reverting `repaidShares` tx!
+                        if q.collateral_capped {
+                            self.state.stats.rejected_collateral_capped += 1;
+                            warn!(
+                                strategy = self.id(),
+                                chain = %event.chain,
+                                market_id = %snap.market_id,
+                                borrower = %snap.borrower,
+                                collateral_raw = %snap.collateral_raw,
+                                repay_assets_up = %debt_assets_up,
+                                "Morpho liquidation skipped: collateral < theoretical seize (collateral-capped position)"
+                            );
+                            return;
+                        }
                         let Ok(flash_borrow_assets) = morpho_flash_borrow_with_buffer(
-                            repay_assets_up,
+                            debt_assets_up,
                             self.cfg.morpho_flash_buffer_bps,
                             U256::from(MORPHO_FLASH_MIN_BUFFER_WEI),
                         ) else {
                             self.state.stats.rejected_bad_debt_or_unprofitable += 1;
                             return;
                         };
-                        morpho_exec_plan = Some((flash_borrow_assets, repaid_shares));
+                        let Ok(min_seized_collateral) = morpho_min_seized_collateral_down(
+                            borrow_shares,
+                            total_borrow_assets,
+                            total_borrow_shares,
+                            oracle_e36,
+                            lltv_wad,
+                            MORPHO_MIN_SEIZED_TOLERANCE_BPS,
+                            U256::from(MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI),
+                        ) else {
+                            self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                            return;
+                        };
+                        if min_seized_collateral.is_zero() {
+                            self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                            return;
+                        }
+                        morpho_exec_plan =
+                            Some((flash_borrow_assets, borrow_shares, min_seized_collateral));
                         (
-                            repay_assets_up,
+                            debt_assets_up,
                             q.seized_collateral_raw,
                             q.is_insolvent_bad_debt,
                             MORPHO_FLASHLOAN_FEE_BPS,
@@ -1878,7 +1890,13 @@ impl IsolatedLiquidatorStrategy {
         };
         let calldata = match snap.protocol {
             LendingProtocol::MorphoBlue => {
-                let (Some(morpho), Some(oracle), Some(irm), Some(lltv), Some((flash_borrow_assets, repaid_shares))) = (
+                let (
+                    Some(morpho),
+                    Some(oracle),
+                    Some(irm),
+                    Some(lltv),
+                    Some((flash_borrow_assets, repaid_shares, min_seized_collateral)),
+                ) = (
                     chain_cfg.morpho_blue,
                     market_cfg.morpho_oracle,
                     market_cfg.morpho_irm,
@@ -1900,7 +1918,7 @@ impl IsolatedLiquidatorStrategy {
                     borrower: snap.borrower,
                     flashBorrowAssets: flash_borrow_assets,
                     repaidShares: repaid_shares,
-                    minSeizedCollateral: plan.seized_collateral_raw,
+                    minSeizedCollateral: min_seized_collateral,
                     minProfitLoanToken: plan.min_profit_debt_raw,
                     swapPath: sol_hops,
                 })
