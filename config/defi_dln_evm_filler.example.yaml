@@ -12,11 +12,14 @@
 #   - deBridgeGate:    0xc1656b63d9eeba6d114f6be19565177893e5bcbf (Base)
 #   - DLN HyperEVM ID: 100000022 (standard EVM chainId 999)
 
-# Public filler EOA receiving unlocked giveAmount on origin chains (replace with address derived
-# from DEFI_DLN_FILLER_PRIVATE_KEY — NEVER put a private key here).
-unlock_beneficiary: "0x000000000000000000000000000000000000d1a0"
+# Public filler hot-wallet EOA (`from` & `_unlockAuthority`) and origin-chain beneficiary.
+# Placeholder/zero addresses (`0x0000...`, `0x1111...`, `0x2222...`, `0x...d1a0`) are REJECTED!
+# Replace with the address derived from DEFI_DLN_FILLER_PRIVATE_KEY (NEVER put a private key here).
+filler_wallet: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+unlock_authority: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+unlock_beneficiary: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
-# CEX perp delta-hedge venue for non-stablecoin cross-asset fills.
+# CEX perp delta-hedge venue for non-stablecoin cross-asset fills (emitted ONLY after on-chain fill confirm).
 hedge_venue: Hyperliquid
 
 # All-in profit & dust thresholds (integer fixed-point 1e-8 USD; $1.00 = 100_000_000).
@@ -27,19 +30,23 @@ cex_hedge_cost_bps: 5                        # 5 bps perp taker + slip reserve
 cex_hedge_collar_bps: 25                     # 25 bps protective IOC limit collar
 rebalance_reserve_bps: 3                     # 3 bps periodic CCTP / CEX rebalance reserve
 
-# Stale CEX reference price guard (monotonic nanoseconds): halt non-stablecoin fills if > 2,000 ms.
-max_cex_price_age_ns: 2000000000
+# Stale CEX reference price & stablecoin depeg guards (fail-closed, zero static native fallbacks).
+max_cex_price_age_ns: 2000000000             # 2,000 ms monotonic max age for volatile & native gas prices
+max_stable_depeg_bps: 50                     # 50 bps ($0.995..$1.005) stablecoin oracle depeg breaker
 
-# Origin-chain finality / reorg shield.
+# Origin-chain finality / reorg shield & unfinalized exposure cap.
 reorg_shield_notional_usd_e8: 500000000000   # $5,000.00 threshold for BSC & Polygon
 fast_chain_confirmations: 1                  # >= 1 conf on Arb / Base / HyperEVM / Avax (and <= $5k)
 reorg_chain_large_ticket_confirmations: 3    # >= 3 confs on BSC / Polygon for tickets > $5,000
+max_unfinalized_exposure_usd_e8: 2000000000000 # $20,000 max open exposure on unfinalized source blocks
+require_finalized_block: false               # Set true to strictly wait for finalized source block
 
 # Batched `sendBatchEvmUnlock` scheduler (hard-capped at 50 orders/batch on-chain).
-unlock_batch_target: 10                      # Amortize gate fee across 10 fills in profit math
+unlock_batch_target: 1                       # Conservative divisor = 1 (worst-case single-order unlock viability!)
 unlock_batch_count_trigger: 10               # Fire batch unlock when queue >= 10 fills
 unlock_locked_capital_pct: 20                # Or when locked capital >= 20% of corridor budget
 unlock_max_age_s: 900                        # Or when oldest unclaimed fill >= 15 min (900s)
+max_hedge_retries: 3                         # Bounded retries if a post-fill hedge fails/rejects
 
 # Working capital budgets per `(src_chain -> dst_chain)` corridor (`UsdE8`).
 default_corridor_budget_usd_e8: 1000000000000   # $10,000 default corridor budget
@@ -60,44 +67,52 @@ max_pending_finality_orders: 256
 max_tracked_orders: 4096
 max_pending_order_age_s: 60
 
-# Verified per-chain gas & `deBridgeGate.globalFixedNativeFee()` defaults (refreshed via Multicall3).
+# Per-chain gas, non-zero relayer execution fee (`_executionFee`), and broadcast mode.
+# Live `deBridgeGate.globalFixedNativeFee()` and native token USD prices are fetched live via
+# Multicall3 & fresh CEX feeds (fail-closed if missing or stale; zero static fallbacks!).
 chain_configs:
   Arbitrum:
-    gate_fix_fee_wei: 1000000000000000       # 0.001 ETH
-    default_base_fee_wei: 100000000          # 0.1 gwei
-    max_priority_fee_wei: 10000000           # 0.01 gwei
-    l1_data_fee_wei: 20000000000000          # 0.00002 ETH
-    fallback_native_price_usd_e8: 150000000000
+    unlock_execution_fee_wei: 200000000000000     # 0.0002 ETH keeper claim relayer fee
+    claim_gas_limit: 180000
+    default_base_fee_wei: 100000000               # 0.1 gwei
+    max_priority_fee_wei: 10000000                # 0.01 gwei
+    l1_data_fee_wei: 20000000000000               # 0.00002 ETH
+    broadcast_mode: PublicFanout
   Base:
-    gate_fix_fee_wei: 1000000000000000       # 0.001 ETH
-    default_base_fee_wei: 50000000           # 0.05 gwei
-    max_priority_fee_wei: 10000000           # 0.01 gwei
-    l1_data_fee_wei: 10000000000000          # 0.00001 ETH
-    fallback_native_price_usd_e8: 150000000000
+    unlock_execution_fee_wei: 200000000000000     # 0.0002 ETH keeper claim relayer fee
+    claim_gas_limit: 180000
+    default_base_fee_wei: 50000000                # 0.05 gwei
+    max_priority_fee_wei: 10000000                # 0.01 gwei
+    l1_data_fee_wei: 10000000000000               # 0.00001 ETH
+    broadcast_mode: PublicFanout
   Bsc:
-    gate_fix_fee_wei: 5000000000000000       # 0.005 BNB
-    default_base_fee_wei: 1000000000         # 1 gwei
-    max_priority_fee_wei: 100000000          # 0.1 gwei
+    unlock_execution_fee_wei: 1000000000000000    # 0.001 BNB keeper claim relayer fee
+    claim_gas_limit: 180000
+    default_base_fee_wei: 1000000000              # 1 gwei
+    max_priority_fee_wei: 100000000               # 0.1 gwei
     l1_data_fee_wei: 0
-    fallback_native_price_usd_e8: 46000000000
+    broadcast_mode: MevProtectOnly
   Polygon:
-    gate_fix_fee_wei: 500000000000000000     # 0.5 POL
-    default_base_fee_wei: 40000000000        # 40 gwei
-    max_priority_fee_wei: 30000000000        # 30 gwei
+    unlock_execution_fee_wei: 100000000000000000  # 0.1 POL keeper claim relayer fee
+    claim_gas_limit: 180000
+    default_base_fee_wei: 40000000000             # 40 gwei
+    max_priority_fee_wei: 30000000000             # 30 gwei
     l1_data_fee_wei: 0
-    fallback_native_price_usd_e8: 10000000
+    broadcast_mode: MevProtectOnly
   Avalanche:
-    gate_fix_fee_wei: 50000000000000000      # 0.05 AVAX
-    default_base_fee_wei: 25000000000        # 25 gwei
-    max_priority_fee_wei: 2000000000         # 2 gwei
+    unlock_execution_fee_wei: 20000000000000000   # 0.02 AVAX keeper claim relayer fee
+    claim_gas_limit: 180000
+    default_base_fee_wei: 25000000000             # 25 gwei
+    max_priority_fee_wei: 2000000000              # 2 gwei
     l1_data_fee_wei: 0
-    fallback_native_price_usd_e8: 600000000
+    broadcast_mode: MevProtectOnly
   HyperEvm:
-    gate_fix_fee_wei: 50000000000000000      # 0.05 HYPE
-    default_base_fee_wei: 1000000000         # 1 gwei
-    max_priority_fee_wei: 100000000          # 0.1 gwei
+    unlock_execution_fee_wei: 10000000000000000   # 0.01 HYPE keeper claim relayer fee
+    claim_gas_limit: 180000
+    default_base_fee_wei: 1000000000              # 1 gwei
+    max_priority_fee_wei: 100000000               # 0.1 gwei
     l1_data_fee_wei: 0
-    fallback_native_price_usd_e8: 6200000000
+    broadcast_mode: PublicFanout
 
 # Canonical per-chain token allowlist (USDC, USDT, USD₮0, WETH/ETH, WBTC, HYPE, AVAX, BNB).
 # Unlisted, fee-on-transfer, and rebasing tokens are strictly rejected.

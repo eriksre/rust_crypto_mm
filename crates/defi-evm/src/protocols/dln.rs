@@ -4,7 +4,7 @@
 //! All contract addresses, selectors, and `maxOrderCountPerBatchEvmUnlock = 50` were verified
 //! against deployed mainnet bytecode across Arbitrum, Base, BSC, Polygon, Avalanche, and HyperEVM.
 
-use alloy_primitives::{Address, B256, Bytes, U256, address};
+use alloy_primitives::{Address, B256, Bytes, U256, address, keccak256};
 use alloy_sol_types::{SolCall, SolEvent, SolValue, sol};
 use mm_defi_core::{Bps, ChainId, MathError, RawAmount, UsdE8, Wei, mul_div_ceil};
 use thiserror::Error;
@@ -26,6 +26,13 @@ pub const DEBRIDGE_GATE_BASE_ADDRESS: Address =
 
 /// deBridge protocol custom chain ID for HyperEVM (standard EVM chainId = `999`).
 pub const DLN_HYPEREVM_CHAIN_ID: u64 = 100_000_022;
+
+/// On-chain `DlnOrderLib.MAX_ADDRESS_LENGTH` hard cap (`uint8` length prefix in `encodeOrder`).
+pub const MAX_DLN_ADDRESS_LENGTH: usize = 255;
+
+/// Exact byte length of verified `DlnDestination.takeOrders(bytes32)` return tuple:
+/// `(uint8 status, address takerAddress, uint32 giveChainId, uint256 bigGiveChainId)` = 4 × 32 bytes.
+pub const TAKE_ORDERS_RETURN_LEN: usize = 128;
 
 /// On-chain `DlnDestination.maxOrderCountPerBatchEvmUnlock()` hard cap verified on all 6 chains.
 pub const MAX_BATCH_EVM_UNLOCK_ORDERS: usize = 50;
@@ -81,7 +88,10 @@ pub const fn chain_to_dln_chain_id(chain: ChainId) -> Option<u64> {
     }
 }
 
-/// Converts a deBridge DLN chain ID (or native EVM chain ID) to a Phase-1 [`ChainId`].
+/// Converts a canonical deBridge DLN chain ID to a Phase-1 [`ChainId`].
+///
+/// Strictly requires HyperEVM's DLN chain ID (`100_000_022`) and rejects native EVM `999`
+/// so malformed/non-DLN chain IDs can never alias HyperEVM.
 #[inline]
 pub const fn dln_chain_id_to_chain(dln_chain_id: u64) -> Option<ChainId> {
     match dln_chain_id {
@@ -90,7 +100,7 @@ pub const fn dln_chain_id_to_chain(dln_chain_id: u64) -> Option<ChainId> {
         56 => Some(ChainId::Bsc),
         137 => Some(ChainId::Polygon),
         43_114 => Some(ChainId::Avalanche),
-        DLN_HYPEREVM_CHAIN_ID | 999 => Some(ChainId::HyperEvm),
+        DLN_HYPEREVM_CHAIN_ID => Some(ChainId::HyperEvm),
         _ => None,
     }
 }
@@ -178,6 +188,10 @@ pub enum DlnCodecError {
     AbiDecode(String),
     #[error("invalid EVM address length {len} in field '{field}' (expected 20 bytes)")]
     InvalidEvmAddressLen { field: &'static str, len: usize },
+    #[error("DLN address field '{field}' length {len} exceeds MAX_ADDRESS_LENGTH ({MAX_DLN_ADDRESS_LENGTH})")]
+    AddressTooLong { field: &'static str, len: usize },
+    #[error("computed DlnOrderLib.getOrderId mismatch: computed {expected}, event carried {actual}")]
+    OrderIdMismatch { expected: B256, actual: B256 },
     #[error("unsupported or out-of-range DLN chain ID {chain_id} in field '{field}'")]
     UnsupportedChainId { field: &'static str, chain_id: U256 },
     #[error("sendBatchEvmUnlock requires 1..={MAX_BATCH_EVM_UNLOCK_ORDERS} order IDs, got {count}")]
@@ -251,7 +265,86 @@ pub struct DecodedCreatedOrder {
     pub referral_code: u32,
 }
 
-/// Decodes a raw EVM log emitted by `DlnSource.CreatedOrder(...)`.
+/// Computes the exact on-chain `DlnOrderLib.getOrderId(_order)` hash locally without an RPC call.
+///
+/// Matches verified mainnet `DlnOrderLib.encodeOrder(_order, false)` byte-for-byte
+/// (`DlnDestination` impl `0xd9b4f9cacffb59f2b982ad3c45096e3aa4b4020e`).
+pub fn get_order_id(order: &DlnOrder) -> Result<B256, DlnCodecError> {
+    let encoded = encode_order_packed(order)?;
+    Ok(keccak256(&encoded))
+}
+
+fn push_len_prefixed(
+    buf: &mut Vec<u8>,
+    field: &'static str,
+    bytes: &[u8],
+) -> Result<(), DlnCodecError> {
+    if bytes.len() > MAX_DLN_ADDRESS_LENGTH {
+        return Err(DlnCodecError::AddressTooLong {
+            field,
+            len: bytes.len(),
+        });
+    }
+    buf.push(bytes.len() as u8);
+    buf.extend_from_slice(bytes);
+    Ok(())
+}
+
+/// Canonical packed serialization matching `DlnOrderLib.encodeOrder(_order, false)`.
+fn encode_order_packed(order: &DlnOrder) -> Result<Vec<u8>, DlnCodecError> {
+    let cap = 8
+        + 128
+        + 9
+        + order.makerSrc.len()
+        + order.giveTokenAddress.len()
+        + order.takeTokenAddress.len()
+        + order.receiverDst.len()
+        + order.givePatchAuthoritySrc.len()
+        + order.orderAuthorityAddressDst.len()
+        + order.allowedTakerDst.len()
+        + order.allowedCancelBeneficiarySrc.len()
+        + if order.externalCall.is_empty() { 0 } else { 32 };
+    let mut buf = Vec::with_capacity(cap);
+
+    buf.extend_from_slice(&order.makerOrderNonce.to_be_bytes());
+    push_len_prefixed(&mut buf, "makerSrc", &order.makerSrc)?;
+    buf.extend_from_slice(&order.giveChainId.to_be_bytes::<32>());
+    push_len_prefixed(&mut buf, "giveTokenAddress", &order.giveTokenAddress)?;
+    buf.extend_from_slice(&order.giveAmount.to_be_bytes::<32>());
+    buf.extend_from_slice(&order.takeChainId.to_be_bytes::<32>());
+    push_len_prefixed(&mut buf, "takeTokenAddress", &order.takeTokenAddress)?;
+    buf.extend_from_slice(&order.takeAmount.to_be_bytes::<32>());
+    push_len_prefixed(&mut buf, "receiverDst", &order.receiverDst)?;
+    push_len_prefixed(
+        &mut buf,
+        "givePatchAuthoritySrc",
+        &order.givePatchAuthoritySrc,
+    )?;
+    push_len_prefixed(
+        &mut buf,
+        "orderAuthorityAddressDst",
+        &order.orderAuthorityAddressDst,
+    )?;
+    push_len_prefixed(&mut buf, "allowedTakerDst", &order.allowedTakerDst)?;
+    push_len_prefixed(
+        &mut buf,
+        "allowedCancelBeneficiarySrc",
+        &order.allowedCancelBeneficiarySrc,
+    )?;
+
+    if order.externalCall.is_empty() {
+        buf.push(0u8);
+    } else {
+        buf.push(1u8);
+        let ext_hash = keccak256(&order.externalCall);
+        buf.extend_from_slice(ext_hash.as_slice());
+    }
+
+    Ok(buf)
+}
+
+/// Decodes a raw EVM log emitted by `DlnSource.CreatedOrder(...)` and verifies local
+/// `get_order_id(&order) == event.orderId`.
 pub fn decode_created_order_log(
     topics: &[B256],
     data: &[u8],
@@ -266,6 +359,14 @@ pub fn decode_created_order_log(
 
     let decoded = IDlnSource::CreatedOrder::decode_raw_log(topics.iter().copied(), data)
         .map_err(|e| DlnCodecError::AbiDecode(e.to_string()))?;
+
+    let computed_id = get_order_id(&decoded.order)?;
+    if computed_id != decoded.orderId {
+        return Err(DlnCodecError::OrderIdMismatch {
+            expected: computed_id,
+            actual: decoded.orderId,
+        });
+    }
 
     let src_chain = u256_to_dln_chain("giveChainId", decoded.order.giveChainId)?;
     let dst_chain = u256_to_dln_chain("takeChainId", decoded.order.takeChainId)?;
@@ -373,8 +474,18 @@ pub fn encode_take_orders_calldata(order_id: B256) -> Bytes {
 }
 
 /// Decodes `DlnDestination.takeOrders(bytes32)` return data.
+///
+/// Verified against deployed mainnet `0xd9b4f9cacffb59f2b982ad3c45096e3aa4b4020e` and HyperEVM
+/// `0xaab4fbbe7a268d832cb225d13d9e65699f031b52`: returns exact 128-byte 4-word tuple
+/// `(uint8 status, address takerAddress, uint32 giveChainId, uint256 bigGiveChainId)`.
 pub fn decode_take_orders_return(data: &[u8]) -> Result<TakeOrderState, DlnCodecError> {
-    let ret = IDlnDestination::takeOrdersCall::abi_decode_returns(data)
+    if data.len() != TAKE_ORDERS_RETURN_LEN {
+        return Err(DlnCodecError::AbiDecode(format!(
+            "takeOrders return must be exactly {TAKE_ORDERS_RETURN_LEN} bytes (4 ABI words), got {}",
+            data.len()
+        )));
+    }
+    let ret = IDlnDestination::takeOrdersCall::abi_decode_returns_validate(data)
         .map_err(|e| DlnCodecError::AbiDecode(e.to_string()))?;
     let status = OrderTakeStatus::try_from(ret.status)?;
     let give_chain_id = if ret.giveChainId != 0 {
@@ -436,11 +547,19 @@ pub struct DlnOrderEvalInput {
     pub dst_gas_cost_usd_e8: UsdE8,
     /// All-in CEX perp hedge fee + slippage cost in basis points (`0` for same-asset/stable fills).
     pub cex_hedge_bps: u32,
-    /// `deBridgeGate.globalFixedNativeFee()` in wei on `dst_chain`.
+    /// Live `deBridgeGate.globalFixedNativeFee()` in wei on `dst_chain`.
     pub gate_fix_fee_wei: Wei,
-    /// Reference USD price of `dst_chain` native gas token in `1e-8`.
+    /// Non-zero relayer execution fee (`_executionFee`) paid in `dst_chain` native token on
+    /// `sendBatchEvmUnlock` so deBridge keepers execute `claimBatchUnlock` on `src_chain`.
+    pub unlock_execution_fee_wei: Wei,
+    /// Fresh USD price of `dst_chain` native gas token in `1e-8`.
     pub dst_native_price_usd_e8: i64,
-    /// Target number of orders amortized per `sendBatchEvmUnlock` tx (`1..=50`).
+    /// Destination-chain gas cost for `sendBatchEvmUnlock` in `UsdE8` (conservatively rounded UP).
+    pub unlock_gas_cost_usd_e8: UsdE8,
+    /// Source-chain gas cost allowance for `claimBatchUnlock` in `UsdE8` (conservatively rounded UP).
+    pub claim_gas_cost_usd_e8: UsdE8,
+    /// Conservative amortization divisor for unlock costs (`1..=50`; use `1` for worst-case
+    /// single-order age-triggered unlock viability).
     pub unlock_batch_target: u32,
     /// Periodic CCTP / CEX inventory rebalancing reserve in basis points.
     pub rebalance_reserve_bps: u32,
@@ -458,7 +577,9 @@ pub struct DlnOrderEvalOutput {
     pub dst_gas_cost_usd_e8: UsdE8,
     /// `ceil(take_value * cex_hedge_bps / 10_000)`.
     pub cex_hedge_cost_usd_e8: UsdE8,
-    /// `ceil(ceil_usd(gate_fix_fee_wei) / unlock_batch_target)`.
+    /// Unamortized total unlock bundle cost (`ceil_usd(gate_fee + exec_fee) + unlock_gas + claim_gas`).
+    pub full_unlock_cost_usd_e8: UsdE8,
+    /// `ceil(full_unlock_cost_usd_e8 / unlock_batch_target)`.
     pub amortized_unlock_fee_usd_e8: UsdE8,
     /// `ceil(take_value * rebalance_reserve_bps / 10_000)`.
     pub rebalance_reserve_usd_e8: UsdE8,
@@ -477,14 +598,18 @@ pub struct DlnOrderEvalOutput {
 /// - `net_edge_bps` rounded **DOWN** toward `-inf`
 ///
 /// Formula:
-/// `net_profit_e8 = value_floor(giveAmount) - value_ceil(takeAmount) - dst_gas - cex_hedge_cost - ceil(gate_fix_fee / batch_target) - rebalance_reserve`
+/// `full_unlock_cost = ceil_usd(gate_fix_fee + unlock_execution_fee) + unlock_gas + claim_gas`
+/// `net_profit_e8 = value_floor(giveAmount) - value_ceil(takeAmount) - dst_gas - cex_hedge_cost - ceil(full_unlock_cost / batch_divisor) - rebalance_reserve`
 pub fn evaluate_dln_order(input: &DlnOrderEvalInput) -> Result<DlnOrderEvalOutput, MathError> {
     if input.unlock_batch_target == 0
         || (input.unlock_batch_target as usize) > MAX_BATCH_EVM_UNLOCK_ORDERS
     {
         return Err(MathError::DivisionByZero);
     }
-    if input.dst_gas_cost_usd_e8.0 < 0 {
+    if input.dst_gas_cost_usd_e8.0 < 0
+        || input.unlock_gas_cost_usd_e8.0 < 0
+        || input.claim_gas_cost_usd_e8.0 < 0
+    {
         return Err(MathError::NegativeAmount);
     }
 
@@ -501,11 +626,19 @@ pub fn evaluate_dln_order(input: &DlnOrderEvalInput) -> Result<DlnOrderEvalOutpu
     let gross_spread_usd_e8 = give_value_usd_e8.checked_sub(take_value_usd_e8)?;
     let cex_hedge_cost_usd_e8 = take_value_usd_e8.scale_bps_ceil(input.cex_hedge_bps)?;
 
-    let full_gate_fee_usd_e8 = input
+    let combined_native_fee_wei = input
         .gate_fix_fee_wei
-        .to_usd_e8_ceil(input.dst_native_price_usd_e8)?;
+        .0
+        .checked_add(input.unlock_execution_fee_wei.0)
+        .ok_or(MathError::Overflow)?;
+    let gate_and_exec_fee_usd_e8 =
+        Wei(combined_native_fee_wei).to_usd_e8_ceil(input.dst_native_price_usd_e8)?;
+    let full_unlock_cost_usd_e8 = gate_and_exec_fee_usd_e8
+        .checked_add(input.unlock_gas_cost_usd_e8)?
+        .checked_add(input.claim_gas_cost_usd_e8)?;
+
     let amortized_u256 = mul_div_ceil(
-        U256::from(full_gate_fee_usd_e8.0 as u128),
+        U256::from(full_unlock_cost_usd_e8.0 as u128),
         U256::from(1u64),
         U256::from(input.unlock_batch_target as u64),
     )?;
@@ -533,6 +666,7 @@ pub fn evaluate_dln_order(input: &DlnOrderEvalInput) -> Result<DlnOrderEvalOutpu
         gross_spread_usd_e8,
         dst_gas_cost_usd_e8: input.dst_gas_cost_usd_e8,
         cex_hedge_cost_usd_e8,
+        full_unlock_cost_usd_e8,
         amortized_unlock_fee_usd_e8,
         rebalance_reserve_usd_e8,
         total_cost_usd_e8,
@@ -612,16 +746,58 @@ mod tests {
         );
     }
 
+    use alloy_primitives::b256;
+
+    #[test]
+    fn get_order_id_matches_verified_live_mainnet_dln_order_vector() {
+        // Real Polygon (137) -> Base (8453) order fetched from stats-api.dln.trade/api/Orders/0x1debc15e...
+        let maker = address!("0x3188e2480b0c15a4c0f0bb043aa424e5e5edcba6");
+        let order = DlnOrder {
+            makerOrderNonce: 1_796_455_851_171,
+            makerSrc: Bytes::copy_from_slice(maker.as_slice()),
+            giveChainId: U256::from(137u64),
+            giveTokenAddress: Bytes::copy_from_slice(
+                address!("0xecae5e66d7f2bae250dff839216a01c2702adffd").as_slice(),
+            ),
+            giveAmount: U256::from_str_radix("128837333299046724576000000000000000000000", 10)
+                .unwrap(),
+            takeChainId: U256::from(8_453u64),
+            takeTokenAddress: Bytes::copy_from_slice(
+                address!("0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d").as_slice(),
+            ),
+            takeAmount: U256::from(1_000_000_000_000_000_000u128),
+            receiverDst: Bytes::copy_from_slice(maker.as_slice()),
+            givePatchAuthoritySrc: Bytes::copy_from_slice(maker.as_slice()),
+            orderAuthorityAddressDst: Bytes::copy_from_slice(maker.as_slice()),
+            allowedTakerDst: Bytes::new(),
+            allowedCancelBeneficiarySrc: Bytes::new(),
+            externalCall: Bytes::new(),
+        };
+
+        let expected = b256!("1debc15eace5eb834ca4d4aa7955bf335ce0ab58b13a9871b3f9d97a7e79c614");
+        assert_eq!(get_order_id(&order).unwrap(), expected);
+
+        // Mutating any single field changes the order ID
+        let mut mutated = order.clone();
+        mutated.makerOrderNonce += 1;
+        assert_ne!(get_order_id(&mutated).unwrap(), expected);
+
+        // Non-empty externalCall hashes keccak256(externalCall)
+        let mut with_ext = order;
+        with_ext.externalCall = Bytes::from_static(&[0x01, 0x02, 0x03]);
+        assert_ne!(get_order_id(&with_ext).unwrap(), expected);
+    }
+
     #[test]
     fn created_order_log_and_calldata_round_trip_and_enforce_batch_cap() {
         let order = sample_order(ChainId::HyperEvm, ChainId::Base);
-        let order_id = B256::repeat_byte(0x58);
+        let order_id = get_order_id(&order).unwrap();
 
         // Encode & decode DlnOrder tuple
         let encoded_order = encode_dln_order(&order);
         assert_eq!(decode_dln_order(&encoded_order).unwrap(), order);
 
-        // Encode & decode CreatedOrder log
+        // Encode & decode CreatedOrder log (verified against local get_order_id)
         let ev = IDlnSource::CreatedOrder {
             order: order.clone(),
             orderId: order_id,
@@ -639,6 +815,25 @@ mod tests {
         assert_eq!(decoded_log.take_token, Address::ZERO);
         assert_eq!(decoded_log.allowed_taker_dst, None);
         assert!(!decoded_log.has_external_call);
+
+        // Forged orderId in CreatedOrder log MUST fail loudly with OrderIdMismatch
+        let forged_ev = IDlnSource::CreatedOrder {
+            order: order.clone(),
+            orderId: B256::repeat_byte(0x58),
+            affiliateFee: Bytes::new(),
+            nativeFixFee: U256::from(50_000_000_000_000_000u128),
+            percentFee: U256::from(681_401u64),
+            referralCode: 0,
+            metadata: Bytes::new(),
+        };
+        let forged_log = forged_ev.encode_log_data();
+        assert_eq!(
+            decode_created_order_log(forged_log.topics(), &forged_log.data),
+            Err(DlnCodecError::OrderIdMismatch {
+                expected: order_id,
+                actual: B256::repeat_byte(0x58),
+            })
+        );
 
         // fulfillOrder calldata round-trip
         let unlock_auth = address!("0x3333333333333333333333333333333333333333");
@@ -666,14 +861,15 @@ mod tests {
         );
 
         let fifty = (0u8..50).map(B256::repeat_byte).collect::<Vec<_>>();
+        let exec_fee = U256::from(200_000_000_000_000u128);
         let batch_cd =
-            encode_send_batch_evm_unlock_calldata(fifty.clone(), unlock_auth, U256::ZERO).unwrap();
+            encode_send_batch_evm_unlock_calldata(fifty.clone(), unlock_auth, exec_fee).unwrap();
         let batch_dec = decode_send_batch_evm_unlock_calldata(&batch_cd).unwrap();
         assert_eq!(batch_dec._orderIds, fifty);
         assert_eq!(batch_dec._beneficiary, unlock_auth);
-        assert_eq!(batch_dec._executionFee, U256::ZERO);
+        assert_eq!(batch_dec._executionFee, exec_fee);
 
-        // takeOrders return decoding
+        // takeOrders return decoding (exact 128-byte 4-word verified tuple)
         let ret_bytes = IDlnDestination::takeOrdersCall::abi_encode_returns(
             &IDlnDestination::takeOrdersReturn {
                 status: 1,
@@ -682,11 +878,24 @@ mod tests {
                 bigGiveChainId: U256::ZERO,
             },
         );
+        assert_eq!(ret_bytes.len(), TAKE_ORDERS_RETURN_LEN);
         let take_state = decode_take_orders_return(&ret_bytes).unwrap();
         assert_eq!(take_state.status, OrderTakeStatus::Fulfilled);
         assert!(take_state.is_already_taken());
         assert_eq!(take_state.taker_address, unlock_auth);
         assert_eq!(take_state.give_chain_id, U256::from(DLN_HYPEREVM_CHAIN_ID));
+
+        // Truncated (3-word) or oversized takeOrders return data MUST fail loudly
+        assert!(matches!(
+            decode_take_orders_return(&ret_bytes[..96]),
+            Err(DlnCodecError::AbiDecode(_))
+        ));
+        let mut oversized = ret_bytes.clone();
+        oversized.extend_from_slice(&[0u8; 32]);
+        assert!(matches!(
+            decode_take_orders_return(&oversized),
+            Err(DlnCodecError::AbiDecode(_))
+        ));
 
         // globalFixedNativeFee return decoding
         let fee_bytes = U256::from(1_000_000_000_000_000u128).abi_encode();
@@ -701,6 +910,7 @@ mod tests {
         // Real Wave-2 order 0x58a5d7d953d90b61:
         // HyperEVM:USDC (1,703.504097 USDC, 6 dec) -> Base:ETH (1.170583666150557570 ETH, 18 dec)
         // ETH @ $1,447.13 => take_value ~= $1,693.9867... -> gross spread ~= $9.51 (~56 bps)
+        // Evaluated with worst-case single-order unlock (divisor = 1) + non-zero execution fee + unlock/claim gas!
         let eval = evaluate_dln_order(&DlnOrderEvalInput {
             give_amount: RawAmount::from_u128(1_703_504_097),
             give_decimals: 6,
@@ -709,10 +919,13 @@ mod tests {
             take_decimals: 18,
             take_price_usd_e8: 144_713_000_000, // $1,447.13
             dst_gas_cost_usd_e8: UsdE8::from_cents(10), // $0.10 Base gas
-            cex_hedge_bps: 5,                   // 5 bps Hyperliquid/Binance taker + slip
+            cex_hedge_bps: 5,                   // 5 bps Hyperliquid taker + slip
             gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::Base).unwrap(), // 0.001 ETH
+            unlock_execution_fee_wei: Wei(200_000_000_000_000), // 0.0002 ETH relayer fee
             dst_native_price_usd_e8: 144_713_000_000,
-            unlock_batch_target: 10,
+            unlock_gas_cost_usd_e8: UsdE8::from_cents(5),
+            claim_gas_cost_usd_e8: UsdE8::from_cents(5),
+            unlock_batch_target: 1, // conservative worst-case single-order unlock
             rebalance_reserve_bps: 3,
         })
         .unwrap();
@@ -721,11 +934,12 @@ mod tests {
         assert_eq!(eval.give_value_usd_e8, UsdE8(170_350_409_700));
         // Gross spread > $9.50
         assert!(eval.gross_spread_usd_e8 > UsdE8::from_cents(950));
-        // Amortized unlock fee: ceil($1.44713 / 10) = $0.144713 -> 14_471_300 e8
-        assert_eq!(eval.amortized_unlock_fee_usd_e8, UsdE8(14_471_300));
-        // Net profit > $7.80 (~46 bps)
-        assert!(eval.net_profit_usd_e8 > UsdE8::from_cents(780));
-        assert!(eval.net_edge_bps.0 >= 45);
+        // Full unlock cost = ceil(0.0012 ETH * $1,447.13) + $0.05 + $0.05 = $1.736556 + $0.10 = $1.836556
+        assert_eq!(eval.full_unlock_cost_usd_e8, UsdE8(183_655_600));
+        assert_eq!(eval.amortized_unlock_fee_usd_e8, eval.full_unlock_cost_usd_e8);
+        // Net profit > $6.00 even under worst-case single-order unlock!
+        assert!(eval.net_profit_usd_e8 > UsdE8::from_cents(600));
+        assert!(eval.net_edge_bps.0 >= 35);
         // Accounting identity holds exactly
         assert_eq!(
             eval.gross_spread_usd_e8.checked_sub(eval.total_cost_usd_e8).unwrap(),
@@ -743,7 +957,10 @@ mod tests {
             dst_gas_cost_usd_e8: UsdE8::ZERO,
             cex_hedge_bps: 0,
             gate_fix_fee_wei: Wei(1),
+            unlock_execution_fee_wei: Wei::ZERO,
             dst_native_price_usd_e8: 150_000_000_000,
+            unlock_gas_cost_usd_e8: UsdE8::ZERO,
+            claim_gas_cost_usd_e8: UsdE8::ZERO,
             unlock_batch_target: 10,
             rebalance_reserve_bps: 0,
         })
@@ -763,7 +980,10 @@ mod tests {
                 dst_gas_cost_usd_e8: UsdE8::ZERO,
                 cex_hedge_bps: 0,
                 gate_fix_fee_wei: Wei::ZERO,
+                unlock_execution_fee_wei: Wei::ZERO,
                 dst_native_price_usd_e8: 100_000_000,
+                unlock_gas_cost_usd_e8: UsdE8::ZERO,
+                claim_gas_cost_usd_e8: UsdE8::ZERO,
                 unlock_batch_target: 0,
                 rebalance_reserve_bps: 0,
             }),
@@ -791,7 +1011,8 @@ mod tests {
             chain_to_dln_chain_id(ChainId::HyperEvm),
             Some(DLN_HYPEREVM_CHAIN_ID)
         );
-        assert_eq!(dln_chain_id_to_chain(999), Some(ChainId::HyperEvm));
+        // Native EVM chain ID 999 MUST NOT alias DLN HyperEVM ID 100_000_022!
+        assert_eq!(dln_chain_id_to_chain(999), None);
         assert_eq!(dln_chain_id_to_chain(7565164), None); // Solana rejected in pure-EVM Phase 1
     }
 }

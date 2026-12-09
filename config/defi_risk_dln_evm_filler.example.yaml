@@ -1,0 +1,35 @@
+# Per-Strategy DeFi Risk Guard Configuration for Strategy 4 (`dln_evm_filler`)
+# Exact fixed-point 1e-8 USD units ($1.00 = 100_000_000), wei, and monotonic nanoseconds.
+# Never put private keys or RPC API keys in YAML configs — use environment variables only.
+#
+# Paired with `config/defi_dln_evm_filler.example.yaml`:
+#   - Hard daily loss kill-switch: $35.00 (AGENTS.md $30-$40 cap; realized + unrealized MTM)
+#   - Max single-tx notional: $15,000.00 (matches per-corridor ticket sizing)
+#   - Max estimated gas per tx: $10.00 (accommodates 50-order `sendBatchEvmUnlock` during fee spikes)
+#   - Risk-reducing unlocks (`sendBatchEvmUnlock`) and post-fill delta hedges set
+#     `is_risk_reducing = true` so capital recovery and hedging are never blocked by Gate 4 / Gate 6.
+
+max_tx_notional_usd_e8: 1500000000000        # $15,000.00 max single tx notional
+max_tx_value_wei: 1000000000000000000000     # 1,000 native tokens hard wei ceiling per tx
+max_strategy_inventory_usd_e8: 5000000000000 # $50,000.00 max open cross-chain working inventory
+max_daily_loss_e8: 3500000000                # $35.00 hard daily loss kill-switch (AGENTS.md $30-$40 cap)
+max_daily_gas_burn_usd_e8: 2500000000        # $25.00 max daily gas burned across txs/reverts
+max_gas_usd_per_tx_e8: 1000000000            # $10.00 max estimated gas cost per tx
+max_gas_price_wei: 500000000000              # 500 gwei max fee per gas
+max_gas_limit: 1800000                       # 1.8M gas ceiling (fits HyperEVM 2M small block)
+min_net_profit_usd_e8: 150000000             # $1.50 minimum net profit after ALL fees
+min_net_profit_bps: 12                       # 12 bps minimum net edge relative to notional
+max_slippage_bps: 30                         # 30 bps hard slippage collar (>= 25 bps hedge collar)
+require_min_out_guard: false                 # Native-asset fills guard outlay via exact msg.value; ERC-20 fills set min_out_guard
+max_consecutive_reverts: 3                   # Latch permanent HALT after 3 consecutive reverts
+max_pending_nonces: 1                        # Strict 1 in-flight nonce per hot wallet/chain
+max_txs_per_window: 50                       # Max 50 tx submissions per 60s window across 6 chains
+rate_window_ns: 60000000000                  # 60s sliding rate-limit window
+max_state_age_ns: 10000000000                # Reject if head snapshot > 10s old
+heartbeat_timeout_ns: 30000000000            # Dead-man's switch at 30s silence
+min_healthy_ws_providers: 1                  # Require >= 1 healthy WS provider (raise to 2 for multi-RPC)
+max_head_skew_blocks: 2                      # Reject if racing RPCs diverge > 2 blocks
+require_eth_call_sim: true                   # Mandatory pre-broadcast eth_call simulation gate
+allow_sim_waiver: false                      # Do not waive eth_call sim unless explicitly enabled
+allowed_fee_on_transfer_tokens: []           # Fee-on-transfer tokens hard-rejected by default
+allowed_rebasing_tokens: []                  # Rebasing tokens hard-rejected by default
