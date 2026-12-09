@@ -8,14 +8,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{MockReq, MockResp, now_ns, spawn_http};
+use common::{MockReq, MockResp, now_ns, refused_addr, spawn_http};
 use futures_util::{SinkExt, StreamExt};
 use mm_probe::catalog::{Candidate, EndpointRole};
+use mm_probe::endpoints::MAX_CONSECUTIVE_FAILURES;
 use mm_probe::endpoints::{EndpointProbeConfig, PinnedAddr, ProbeContext, probe_endpoints};
 use mm_probe::exec::{PathVerdict, WsPing, probe_path, surface_target, ws_app_ping};
 use mm_probe::fingerprint::RateLimitField;
 use mm_probe::servertime::{TimeSpec, TimeUnit};
+use mm_probe::stage::{FailureKind, Stage};
 use mm_probe::target::Target;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -57,6 +60,8 @@ async fn reject_probes_classify_paths_parse_rate_limits_and_stay_unsigned() {
                     .header("X-Gate-RateLimit-Limit", "100")
             }
             ("POST", "/limited") => MockResp::new(429, "slow down").header("Retry-After", "7"),
+            ("PATCH", "/fapi/v1/order") => MockResp::new(401, "{}"),
+            ("GET", "/moved") => MockResp::new(301, "").header("Location", "https://elsewhere/"),
             _ => MockResp::new(404, "not found"),
         }
     })
@@ -138,9 +143,34 @@ async fn reject_probes_classify_paths_parse_rate_limits_and_stay_unsigned() {
         (RateLimitField::RetryAfter, Some(7))
     );
 
-    // Read-only promise: no credentials or signatures ever sent; bodies are empty JSON.
+    let amend = probe_path(
+        &ctx,
+        "PATCH",
+        &Target::parse("http://exec.mock/fapi/v1/order").unwrap(),
+        addr,
+        1,
+    )
+    .await;
+    assert_eq!(amend.verdict, PathVerdict::Exists);
+
+    let moved = probe_path(
+        &ctx,
+        "GET",
+        &Target::parse("http://exec.mock/moved").unwrap(),
+        addr,
+        1,
+    )
+    .await;
+    assert_eq!(
+        moved.verdict,
+        PathVerdict::Redirect,
+        "a redirect does not prove the path exists"
+    );
+
+    // Read-only promise: no credentials or signatures ever sent; bodies are empty JSON, and
+    // only requests with a body declare a content type.
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.len(), 2 + 2 + 1 + 1);
+    assert_eq!(seen.len(), 2 + 2 + 1 + 1 + 1 + 1);
     for (method, _, headers, body) in seen.iter() {
         for (k, _) in headers {
             let k = k.to_ascii_lowercase();
@@ -152,9 +182,12 @@ async fn reject_probes_classify_paths_parse_rate_limits_and_stay_unsigned() {
                 "credential-like header sent: {k}"
             );
         }
+        let content_type = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
         match method.as_str() {
-            "POST" | "PUT" => assert_eq!(body, b"{}"),
-            _ => assert!(body.is_empty()),
+            "POST" | "PUT" | "PATCH" => assert!(body == b"{}" && content_type, "{method}"),
+            _ => assert!(body.is_empty() && !content_type, "{method}"),
         }
     }
 }
@@ -244,11 +277,90 @@ async fn ws_api_app_round_trip_is_timed() {
         request: "ping",
         expect: "pong",
     };
-    let report = ws_app_ping(&ctx(5, HashMap::new()), &ping, Some(addr), 5).await;
+    let report = ws_app_ping(&ctx(5, HashMap::new()), &ping, addr, 5).await;
     assert!(report.failures.is_empty(), "{:?}", report.failures);
     assert!(report.handshake_us.is_some());
     let rtt = report.app_rtt.unwrap();
     assert_eq!(rtt.n, 5);
     assert!(rtt.min_ns >= 5_000_000, "min {} ns", rtt.min_ns);
     assert!(rtt.p50_ns < 500_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reject_probe_gives_up_on_a_dead_address() {
+    let dead = refused_addr().await;
+    let obs = probe_path(
+        &ctx(1, HashMap::new()),
+        "POST",
+        &Target::parse("http://exec.mock/fapi/v1/order").unwrap(),
+        dead,
+        10,
+    )
+    .await;
+    assert_eq!(obs.verdict, PathVerdict::NoResponse);
+    assert_eq!(obs.failures.len(), MAX_CONSECUTIVE_FAILURES as usize);
+    assert!(
+        obs.failures
+            .iter()
+            .all(|f| f.error.stage == Stage::TcpConnect && f.error.kind == FailureKind::Refused)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_reply_to_a_timed_out_ping_is_not_timed_as_the_next_one() {
+    // First connection: the reply to ping 0 comes after the 1 s stage timeout and every later
+    // reply after 400 ms. Reused, the late "pong" would be credited to ping 1 (~200 ms).
+    // Fresh connections answer in 5 ms.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let conns = Arc::new(AtomicUsize::new(0));
+    let accepted = conns.clone();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = listener.accept().await {
+            let conn_idx = accepted.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+                let (sink, mut stream) = ws.split();
+                let sink = Arc::new(tokio::sync::Mutex::new(sink));
+                let mut pings = 0u32;
+                while let Some(Ok(msg)) = stream.next().await {
+                    if !matches!(&msg, Message::Text(t) if t.as_str() == "ping") {
+                        continue;
+                    }
+                    let delay = match (conn_idx, pings) {
+                        (0, 0) => Duration::from_millis(1200),
+                        (0, _) => Duration::from_millis(400),
+                        _ => Duration::from_millis(5),
+                    };
+                    pings += 1;
+                    let sink = sink.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(delay).await;
+                        let _ = sink.lock().await.send(Message::Text("pong".into())).await;
+                    });
+                }
+            });
+        }
+    });
+    let ping = WsPing {
+        url: "ws://wsapi.mock/ws",
+        request: "ping",
+        expect: "pong",
+    };
+    let report = ws_app_ping(&ctx(5, HashMap::new()), &ping, addr, 4).await;
+    assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
+    assert_eq!(report.failures[0].sample, Some(0));
+    assert_eq!(report.failures[0].error.kind, FailureKind::Timeout);
+    let rtt = report.app_rtt.unwrap();
+    assert_eq!(rtt.n, 3);
+    assert!(
+        rtt.max_ns < 100_000_000,
+        "a late reply was credited to a later ping: max {} ns",
+        rtt.max_ns
+    );
+    assert_eq!(
+        conns.load(Ordering::SeqCst),
+        2,
+        "timed-out connection replaced once"
+    );
 }

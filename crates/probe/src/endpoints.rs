@@ -53,7 +53,8 @@ pub struct EndpointProbeConfig {
     pub stage_timeout: Duration,
     pub max_ips_per_host: usize,
     pub ws_upgrade: bool,
-    /// Host -> addresses to probe instead of DNS (`--resolve host=ip[:port],...`).
+    /// Host (lowercase, IPv6 without brackets) -> addresses to probe instead of DNS
+    /// (`--resolve host=ip[:port][;ip...]`).
     pub pinned: HashMap<String, Vec<PinnedAddr>>,
 }
 
@@ -330,13 +331,19 @@ pub async fn probe_addr(
     let mut report = IpReport::new(addr);
     report.aws = ctx.aws.as_ref().and_then(|a| a.lookup(ip));
 
-    // 1. Fresh connections: TCP + TLS timings. Keep the last one for keep-alive requests.
+    // 1. Fresh connections: TCP + TLS timings. Keep the last one for keep-alive requests, but
+    //    only if it is the newest attempt: after a later failure it is stale, not fresh.
     let mut tcp = Vec::new();
     let mut tls = Vec::new();
     let mut conn: Option<HttpConn<WsTransport>> = None;
+    let mut consecutive_failures = 0u32;
     for i in 0..samples {
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+            break;
+        }
         match open_conn(target, addr, &socket, &ctx.tls, &ctx.clock).await {
             Ok(c) => {
+                consecutive_failures = 0;
                 tcp.push(c.tcp_connect_ns);
                 if let Some(t) = c.tls_handshake_ns {
                     tls.push(t);
@@ -349,12 +356,14 @@ pub async fn probe_addr(
                     sample: Some(i),
                     error,
                 });
+                consecutive_failures += 1;
+                conn = None;
             }
         }
     }
     report.tcp_connect = NsSummary::from_samples(&tcp);
     report.tls_handshake = NsSummary::from_samples(&tls);
-    if conn.is_none() {
+    if tcp.is_empty() {
         return report;
     }
 
@@ -487,14 +496,16 @@ pub async fn probe_addr(
             }
             match ws_upgrade_once(ctx, target, addr, &host_header).await {
                 Ok((status, ttfb, headers)) => {
-                    consecutive_failures = 0;
                     report.ws_upgrade_status = Some(status);
                     if report.fingerprint.is_none() {
                         report.fingerprint = Some(fingerprint(&headers));
                     }
                     if status == 101 {
+                        consecutive_failures = 0;
                         upgrades.push(ttfb);
                     } else {
+                        // A refused upgrade will be refused again; stop like any other failure.
+                        consecutive_failures += 1;
                         report.failures.push(SampleFailure {
                             sample: Some(i),
                             error: StageError::new(

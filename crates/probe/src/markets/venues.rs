@@ -4,9 +4,10 @@
 //! venue) plus tickers / books / funding (optional: failure becomes a warning and the affected
 //! fields stay `None`). Only USD-quoted (USDT/USDC/USD) perpetuals are returned.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -15,7 +16,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
-use super::dec::{Dec, OptDec, Rows, truncate};
+use super::dec::{Dec, OptDec, OptWholeUsd, Rows, truncate};
 use super::model::{MarketRow, hyperliquid_tick_e8, is_usd_quote, normalize_base};
 
 const E8: i128 = 100_000_000;
@@ -192,6 +193,7 @@ impl ScanCtx {
     }
 
     /// Fetches best bid/ask for up to `book_limit` symbols (caller orders them by priority).
+    /// The first `429`/`418` stops every request not yet sent; skipped symbols are reported.
     async fn books<F, Fut>(
         &self,
         what: &str,
@@ -211,12 +213,23 @@ impl ScanCtx {
                 take.len()
             ));
         }
+        let throttled = AtomicBool::new(false);
+        let not_sent = AtomicUsize::new(0);
+        let (fetch, throttled_ref, not_sent_ref) = (&fetch, &throttled, &not_sent);
         let results: Vec<(String, Result<Bbo, FetchError>)> = futures_util::stream::iter(take)
-            .map(|s| {
-                let fut = fetch(s.clone());
-                async move { (s, fut.await) }
+            .map(|s| async move {
+                if throttled_ref.load(Ordering::Relaxed) {
+                    not_sent_ref.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+                let r = fetch(s.clone()).await;
+                if matches!(&r, Err(e) if e.kind == FetchErrorKind::Throttled) {
+                    throttled_ref.store(true, Ordering::Relaxed);
+                }
+                Some((s, r))
             })
             .buffer_unordered(self.book_concurrency.max(1))
+            .filter_map(std::future::ready)
             .collect()
             .await;
         let mut out = HashMap::with_capacity(results.len());
@@ -237,6 +250,12 @@ impl ScanCtx {
             warnings.push(format!(
                 "{what}: {failed} book requests failed (first: {})",
                 first.unwrap_or_default()
+            ));
+        }
+        let not_sent = not_sent.into_inner();
+        if not_sent > 0 {
+            warnings.push(format!(
+                "{what}: throttled; {not_sent} book requests not sent"
             ));
         }
         out
@@ -272,27 +291,53 @@ fn api_err(url: &str, detail: String) -> FetchError {
     }
 }
 
-fn whole_usd(v_e8: Option<i64>) -> Option<i64> {
-    v_e8.map(|v| (v as i128 / E8) as i64)
-}
-
 fn contracts_notional_usd(
     contracts_e8: Option<i64>,
     ct_val_e8: Option<i64>,
     px_e8: Option<i64>,
 ) -> Option<i64> {
-    match (contracts_e8, ct_val_e8, px_e8) {
-        (Some(c), Some(v), Some(p)) => {
-            i64::try_from(c as i128 * v as i128 / E8 * p as i128 / E8 / E8).ok()
-        }
-        _ => None,
-    }
+    let (c, v, p) = (contracts_e8?, ct_val_e8?, px_e8?);
+    let base_e8 = (c as i128).checked_mul(v as i128)? / E8;
+    i64::try_from(base_e8.checked_mul(p as i128)? / E8 / E8).ok()
 }
 
-/// `10^exp` in `1e-8` fixed point; `None` below the fixed-point resolution.
+/// `10^exp` in `1e-8` fixed point; `None` outside the fixed-point range.
 fn pow10_e8(exp: i32) -> Option<i64> {
-    let e = exp + 8;
+    let e = exp.checked_add(8)?;
     (0..=18).contains(&e).then(|| 10i64.pow(e as u32))
+}
+
+/// Tick for a venue that states `decimals` price decimals (`10^-decimals`).
+fn tick_from_decimals_e8(decimals: i32) -> Option<i64> {
+    pow10_e8(decimals.checked_neg()?)
+}
+
+/// `base` + `path`, with a validated base URL.
+fn venue_url(base: &str, path: &str) -> Result<url::Url, FetchError> {
+    let raw = format!("{base}{path}");
+    url::Url::parse(&raw).map_err(|e| api_err(&raw, format!("invalid URL: {e}")))
+}
+
+/// Hyperliquid `l2Book` request body; the coin name is JSON-escaped.
+fn hyperliquid_book_body(coin: &str) -> String {
+    serde_json::json!({ "type": "l2Book", "coin": coin }).to_string()
+}
+
+/// Backpack depth URL; the symbol is query-encoded.
+fn backpack_depth_url(base: &str, symbol: &str) -> Result<String, FetchError> {
+    let mut u = venue_url(base, "/api/v1/depth")?;
+    u.query_pairs_mut().append_pair("symbol", symbol);
+    Ok(u.to_string())
+}
+
+/// dYdX order book URL; the ticker is one percent-encoded path segment.
+fn dydx_book_url(base: &str, ticker: &str) -> Result<String, FetchError> {
+    let mut u = venue_url(base, "/v4/orderbooks/perpetualMarket")?;
+    let raw = u.to_string();
+    u.path_segments_mut()
+        .map_err(|()| api_err(&raw, "URL cannot take path segments".to_string()))?
+        .push(ticker);
+    Ok(u.to_string())
 }
 
 fn best_bid_ask(
@@ -302,7 +347,7 @@ fn best_bid_ask(
     (bids.max(), asks.min())
 }
 
-/// Collects rows whose tick is representable; sub-`1e-8` ticks are counted in a warning.
+/// Collects rows whose tick is representable and positive; the rest are counted in a warning.
 struct RowSink {
     venue: VenueId,
     rows: Vec<MarketRow>,
@@ -354,7 +399,7 @@ impl RowSink {
     fn finish(self, mut warnings: Vec<String>) -> VenueOutput {
         if self.sub_resolution > 0 {
             warnings.push(format!(
-                "skipped {} markets whose tick is below 1e-8 fixed-point resolution",
+                "skipped {} markets whose tick is non-positive or outside the 1e-8 fixed-point range",
                 self.sub_resolution
             ));
         }
@@ -436,7 +481,7 @@ struct Bn24h {
     #[serde(default)]
     last_price: OptDec,
     #[serde(default)]
-    quote_volume: OptDec,
+    quote_volume: OptWholeUsd,
 }
 
 #[derive(Deserialize)]
@@ -515,7 +560,7 @@ async fn binance_futures(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, Fetch
                 book.and_then(|b| b.ask_price.0),
             ),
             t.and_then(|t| t.last_price.0),
-            whole_usd(t.and_then(|t| t.quote_volume.0)),
+            t.and_then(|t| t.quote_volume.0),
             (
                 prem.get(&s.symbol).and_then(|p| p.last_funding_rate.0),
                 funding_h
@@ -577,7 +622,7 @@ struct BybitTicker {
     #[serde(rename = "lastPrice", default)]
     last: OptDec,
     #[serde(rename = "turnover24h", default)]
-    turnover: OptDec,
+    turnover: OptWholeUsd,
     #[serde(rename = "fundingRate", default)]
     funding: OptDec,
 }
@@ -597,6 +642,7 @@ async fn bybit(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
     let mut w = Vec::new();
     let mut instruments = Vec::new();
     let mut cursor = String::new();
+    let mut seen_cursors: HashSet<String> = HashSet::new();
     for page in 0..10 {
         let mut u = url::Url::parse(&format!("{base}/v5/market/instruments-info"))
             .map_err(|e| api_err(base, e.to_string()))?;
@@ -611,6 +657,13 @@ async fn bybit(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
         instruments.extend(list.list.take("instruments-info", &mut w));
         cursor = list.next_page_cursor;
         if cursor.is_empty() {
+            break;
+        }
+        if !seen_cursors.insert(cursor.clone()) {
+            w.push(format!(
+                "instruments-info: cursor '{}' repeated; stopped paginating",
+                truncate(&cursor, 40)
+            ));
             break;
         }
         if page == 9 {
@@ -652,7 +705,7 @@ async fn bybit(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             Some(i.price_filter.tick_size.0),
             (t.and_then(|t| t.bid.0), t.and_then(|t| t.ask.0)),
             t.and_then(|t| t.last.0),
-            whole_usd(t.and_then(|t| t.turnover.0)),
+            t.and_then(|t| t.turnover.0),
             (t.and_then(|t| t.funding.0), interval_h),
         );
     }
@@ -765,8 +818,11 @@ async fn okx(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
         let interval_h = f.and_then(|f| {
             let a: i64 = f.funding_time.parse().ok()?;
             let b: i64 = f.next_funding_time.parse().ok()?;
-            let ms = b - a;
-            (ms > 0 && ms % 3_600_000 == 0).then_some((ms / 3_600_000) as u32)
+            let ms = b.checked_sub(a)?;
+            if ms <= 0 || ms % 3_600_000 != 0 {
+                return None;
+            }
+            u32::try_from(ms / 3_600_000).ok()
         });
         sink.push(
             &i.inst_id,
@@ -807,7 +863,7 @@ struct GateTicker {
     #[serde(default)]
     lowest_ask: OptDec,
     #[serde(default)]
-    volume_24h_quote: OptDec,
+    volume_24h_quote: OptWholeUsd,
 }
 
 async fn gate(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
@@ -835,7 +891,7 @@ async fn gate(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
         let interval_h = c
             .funding_interval
             .filter(|s| *s > 0 && s % 3600 == 0)
-            .map(|s| (s / 3600) as u32);
+            .and_then(|s| u32::try_from(s / 3600).ok());
         sink.push(
             &c.name,
             b,
@@ -846,7 +902,7 @@ async fn gate(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
                 t.and_then(|t| t.lowest_ask.0),
             ),
             t.and_then(|t| t.last.0),
-            whole_usd(t.and_then(|t| t.volume_24h_quote.0)),
+            t.and_then(|t| t.volume_24h_quote.0),
             (c.funding_rate.0, interval_h),
         );
     }
@@ -888,7 +944,7 @@ struct BitgetTicker {
     #[serde(default)]
     ask_pr: OptDec,
     #[serde(default)]
-    usdt_volume: OptDec,
+    usdt_volume: OptWholeUsd,
     #[serde(default)]
     funding_rate: OptDec,
 }
@@ -926,7 +982,7 @@ async fn bitget(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             c.price_place.parse::<i32>(),
             c.price_end_step.parse::<i64>(),
         ) {
-            (Ok(place), Ok(step)) => pow10_e8(-place).map(|p| p * step),
+            (Ok(place), Ok(step)) => tick_from_decimals_e8(place).and_then(|p| p.checked_mul(step)),
             _ => {
                 w.push(format!(
                     "{}: invalid pricePlace/priceEndStep '{}'/'{}'",
@@ -947,7 +1003,7 @@ async fn bitget(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             tick,
             (t.and_then(|t| t.bid_pr.0), t.and_then(|t| t.ask_pr.0)),
             t.and_then(|t| t.last_pr.0),
-            whole_usd(t.and_then(|t| t.usdt_volume.0)),
+            t.and_then(|t| t.usdt_volume.0),
             (t.and_then(|t| t.funding_rate.0), interval_h),
         );
     }
@@ -987,7 +1043,7 @@ struct MexcTicker {
     #[serde(default)]
     ask1: OptDec,
     #[serde(default)]
-    amount24: OptDec,
+    amount24: OptWholeUsd,
     #[serde(default)]
     funding_rate: OptDec,
 }
@@ -1027,7 +1083,7 @@ async fn mexc(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             Some(c.price_unit.0),
             (t.and_then(|t| t.bid1.0), t.and_then(|t| t.ask1.0)),
             t.and_then(|t| t.last_price.0),
-            whole_usd(t.and_then(|t| t.amount24.0)),
+            t.and_then(|t| t.amount24.0),
             // The ticker does not state the funding interval.
             (t.and_then(|t| t.funding_rate.0), None),
         );
@@ -1060,7 +1116,7 @@ struct KucoinContract {
     #[serde(default)]
     is_inverse: bool,
     #[serde(default)]
-    turnover_of24h: OptDec,
+    turnover_of24h: OptWholeUsd,
     #[serde(default)]
     last_trade_price: OptDec,
     #[serde(default)]
@@ -1123,7 +1179,7 @@ async fn kucoin(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
         let interval_h = c
             .funding_rate_granularity
             .filter(|ms| *ms > 0 && ms % 3_600_000 == 0)
-            .map(|ms| (ms / 3_600_000) as u32);
+            .and_then(|ms| u32::try_from(ms / 3_600_000).ok());
         sink.push(
             &c.symbol,
             &c.base_currency,
@@ -1134,7 +1190,7 @@ async fn kucoin(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
                 t.and_then(|t| t.best_ask_price.0),
             ),
             c.last_trade_price.0,
-            whole_usd(c.turnover_of24h.0),
+            c.turnover_of24h.0,
             (c.funding_fee_rate.0, interval_h),
         );
     }
@@ -1178,7 +1234,7 @@ struct HtxTick {
     #[serde(default)]
     ask: Option<Vec<Dec>>,
     #[serde(default)]
-    trade_turnover: OptDec,
+    trade_turnover: OptWholeUsd,
 }
 
 #[derive(Deserialize)]
@@ -1256,7 +1312,7 @@ async fn htx(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
                 first(t.and_then(|t| t.ask.as_ref())),
             ),
             t.and_then(|t| t.close.0),
-            whole_usd(t.and_then(|t| t.trade_turnover.0)),
+            t.and_then(|t| t.trade_turnover.0),
             (funding.get(&c.contract_code).copied().flatten(), None),
         );
     }
@@ -1294,7 +1350,7 @@ struct BingxTicker {
     #[serde(default)]
     ask_price: OptDec,
     #[serde(default)]
-    quote_volume: OptDec,
+    quote_volume: OptWholeUsd,
 }
 
 #[derive(Deserialize)]
@@ -1356,10 +1412,10 @@ async fn bingx(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             &c.symbol,
             b,
             q,
-            pow10_e8(-c.price_precision),
+            tick_from_decimals_e8(c.price_precision),
             (t.and_then(|t| t.bid_price.0), t.and_then(|t| t.ask_price.0)),
             t.and_then(|t| t.last_price.0),
-            whole_usd(t.and_then(|t| t.quote_volume.0)),
+            t.and_then(|t| t.quote_volume.0),
             (prem.get(&c.symbol).copied().flatten(), None),
         );
     }
@@ -1387,7 +1443,7 @@ struct HlCtx {
     #[serde(default)]
     funding: OptDec,
     #[serde(rename = "dayNtlVlm", default)]
-    day_ntl_vlm: OptDec,
+    day_ntl_vlm: OptWholeUsd,
     #[serde(rename = "markPx", default)]
     mark_px: OptDec,
     #[serde(rename = "midPx", default)]
@@ -1433,8 +1489,7 @@ async fn hyperliquid(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchErro
         .books("l2Book", names, &mut w, |coin| {
             let url = url.clone();
             async move {
-                let body = format!(r#"{{"type":"l2Book","coin":"{coin}"}}"#);
-                let b: HlBook = ctx.post(&url, body).await?;
+                let b: HlBook = ctx.post(&url, hyperliquid_book_body(&coin)).await?;
                 let side = |i: usize| b.levels.get(i).into_iter().flatten().map(|l| l.px.0);
                 Ok(best_bid_ask(side(0), side(1)))
             }
@@ -1450,7 +1505,7 @@ async fn hyperliquid(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchErro
             ref_px.and_then(|p| hyperliquid_tick_e8(p, a.sz_decimals)),
             books.get(&a.name).copied().unwrap_or((None, None)),
             c.mark_px.0,
-            whole_usd(c.day_ntl_vlm.0),
+            c.day_ntl_vlm.0,
             (c.funding.0, Some(1)),
         );
     }
@@ -1489,7 +1544,7 @@ struct BpTicker {
     #[serde(default)]
     last_price: OptDec,
     #[serde(default)]
-    quote_volume: OptDec,
+    quote_volume: OptWholeUsd,
 }
 
 #[derive(Deserialize)]
@@ -1546,7 +1601,7 @@ async fn backpack(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> 
             perps.iter().map(|m| m.symbol.clone()).collect(),
             &mut w,
             |sym| async move {
-                let d: BpDepth = ctx.get(format!("{base}/api/v1/depth?symbol={sym}")).await?;
+                let d: BpDepth = ctx.get(backpack_depth_url(base, &sym)?).await?;
                 Ok(best_bid_ask(
                     d.bids.iter().map(|l| l.0.0),
                     d.asks.iter().map(|l| l.0.0),
@@ -1564,7 +1619,7 @@ async fn backpack(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> 
             Some(m.filters.price.tick_size.0),
             books.get(&m.symbol).copied().unwrap_or((None, None)),
             t.and_then(|t| t.last_price.0),
-            whole_usd(t.and_then(|t| t.quote_volume.0)),
+            t.and_then(|t| t.quote_volume.0),
             (marks.get(&m.symbol).copied().flatten(), None),
         );
     }
@@ -1600,7 +1655,7 @@ struct PdxSummary {
     #[serde(default)]
     last_traded_price: OptDec,
     #[serde(default)]
-    volume_24h: OptDec,
+    volume_24h: OptWholeUsd,
     #[serde(default)]
     funding_rate: OptDec,
 }
@@ -1628,7 +1683,7 @@ async fn paradex(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             .funding_period_hours
             .0
             .filter(|h| *h > 0 && h % 100_000_000 == 0)
-            .map(|h| (h / 100_000_000) as u32);
+            .and_then(|h| u32::try_from(h / 100_000_000).ok());
         sink.push(
             &m.symbol,
             &m.base_currency,
@@ -1636,7 +1691,7 @@ async fn paradex(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             Some(m.price_tick_size.0),
             (s.and_then(|s| s.bid.0), s.and_then(|s| s.ask.0)),
             s.and_then(|s| s.last_traded_price.0),
-            whole_usd(s.and_then(|s| s.volume_24h.0)),
+            s.and_then(|s| s.volume_24h.0),
             (s.and_then(|s| s.funding_rate.0), interval_h),
         );
     }
@@ -1661,7 +1716,7 @@ struct LtMarket {
     #[serde(default)]
     last_trade_price: OptDec,
     #[serde(default)]
-    daily_quote_token_volume: OptDec,
+    daily_quote_token_volume: OptWholeUsd,
 }
 
 #[derive(Deserialize)]
@@ -1718,10 +1773,10 @@ async fn lighter(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             &m.symbol,
             &m.symbol,
             "USD",
-            pow10_e8(-m.supported_price_decimals),
+            tick_from_decimals_e8(m.supported_price_decimals),
             books.get(&m.symbol).copied().unwrap_or((None, None)),
             m.last_trade_price.0,
-            whole_usd(m.daily_quote_token_volume.0),
+            m.daily_quote_token_volume.0,
             // Funding is not part of orderBookDetails.
             (None, None),
         );
@@ -1745,7 +1800,7 @@ struct DydxMarket {
     #[serde(default)]
     oracle_price: OptDec,
     #[serde(rename = "volume24H", default)]
-    volume_24h: OptDec,
+    volume_24h: OptWholeUsd,
     #[serde(default)]
     next_funding_rate: OptDec,
 }
@@ -1786,7 +1841,12 @@ async fn dydx(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             first_err.unwrap_or_default()
         ));
     }
-    markets.retain(|m| m.status == "ACTIVE");
+    markets.retain(|m| {
+        m.status == "ACTIVE"
+            && m.ticker
+                .split_once('-')
+                .is_some_and(|(_, q)| is_usd_quote(q))
+    });
     markets.sort_by_key(|m| std::cmp::Reverse(m.volume_24h.0.unwrap_or(0)));
     let books = ctx
         .books(
@@ -1794,9 +1854,7 @@ async fn dydx(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             markets.iter().map(|m| m.ticker.clone()).collect(),
             &mut w,
             |t| async move {
-                let b: DydxBook = ctx
-                    .get(format!("{base}/v4/orderbooks/perpetualMarket/{t}"))
-                    .await?;
+                let b: DydxBook = ctx.get(dydx_book_url(base, &t)?).await?;
                 Ok(best_bid_ask(
                     b.bids.iter().map(|l| l.price.0),
                     b.asks.iter().map(|l| l.price.0),
@@ -1816,7 +1874,7 @@ async fn dydx(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             Some(m.tick_size.0),
             books.get(&m.ticker).copied().unwrap_or((None, None)),
             m.oracle_price.0,
-            whole_usd(m.volume_24h.0),
+            m.volume_24h.0,
             // dYdX funding is paid hourly.
             (m.next_funding_rate.0, Some(1)),
         );
@@ -1862,7 +1920,7 @@ struct KrTicker {
     #[serde(default)]
     last: OptDec,
     #[serde(default)]
-    volume_quote: OptDec,
+    volume_quote: OptWholeUsd,
     #[serde(default)]
     suspended: bool,
 }
@@ -1913,7 +1971,7 @@ async fn kraken(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             Some(ins.tick_size.0),
             (t.and_then(|t| t.bid.0), t.and_then(|t| t.ask.0)),
             t.and_then(|t| t.last.0),
-            whole_usd(t.and_then(|t| t.volume_quote.0)),
+            t.and_then(|t| t.volume_quote.0),
             // Ticker `fundingRate` is an absolute (per-contract) rate, not comparable to the
             // relative rates other venues report.
             (None, None),
@@ -1958,7 +2016,7 @@ struct DrSummary {
     #[serde(default)]
     last: OptDec,
     #[serde(default)]
-    volume_usd: OptDec,
+    volume_usd: OptWholeUsd,
     #[serde(default)]
     funding_8h: OptDec,
 }
@@ -1992,7 +2050,7 @@ async fn deribit(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
         let s = summaries.get(&i.instrument_name);
         let (bid, ask) = (s.and_then(|s| s.bid_price.0), s.and_then(|s| s.ask_price.0));
         let ref_px = match (bid, ask) {
-            (Some(b), Some(a)) => Some((b + a) / 2),
+            (Some(b), Some(a)) => Some(((b as i128 + a as i128) / 2) as i64),
             _ => s.and_then(|s| s.last.0),
         };
         // Price-dependent tick: the step with the highest `above_price` below the price.
@@ -2012,9 +2070,55 @@ async fn deribit(ctx: &ScanCtx, base: &str) -> Result<VenueOutput, FetchError> {
             Some(tick),
             (bid, ask),
             s.and_then(|s| s.last.0),
-            whole_usd(s.and_then(|s| s.volume_usd.0)),
+            s.and_then(|s| s.volume_usd.0),
             (s.and_then(|s| s.funding_8h.0), Some(8)),
         );
     }
     Ok(sink.finish(w))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn per_symbol_requests_encode_hostile_symbol_names() {
+        let nasty = r#"A"B\C&d=1#x?y/z"#;
+        let body: serde_json::Value = serde_json::from_str(&hyperliquid_book_body(nasty)).unwrap();
+        assert_eq!(body["type"], "l2Book");
+        assert_eq!(body["coin"], nasty);
+
+        let u = url::Url::parse(&backpack_depth_url("https://bp.example", nasty).unwrap()).unwrap();
+        assert_eq!(u.path(), "/api/v1/depth");
+        let pairs: Vec<(String, String)> = u.query_pairs().into_owned().collect();
+        assert_eq!(pairs, vec![("symbol".to_string(), nasty.to_string())]);
+        assert!(u.fragment().is_none());
+
+        let u = url::Url::parse(&dydx_book_url("https://dydx.example", nasty).unwrap()).unwrap();
+        let segs: Vec<&str> = u.path_segments().unwrap().collect();
+        assert_eq!(segs.len(), 4, "{segs:?}");
+        assert_eq!(segs[..3], ["v4", "orderbooks", "perpetualMarket"]);
+        assert!(u.query().is_none() && u.fragment().is_none());
+    }
+
+    #[test]
+    fn remote_tick_and_notional_inputs_never_overflow() {
+        assert_eq!(tick_from_decimals_e8(i32::MIN), None);
+        assert_eq!(tick_from_decimals_e8(i32::MAX), None);
+        assert_eq!(pow10_e8(i32::MAX), None);
+        assert_eq!(tick_from_decimals_e8(2), Some(1_000_000));
+        assert_eq!(
+            contracts_notional_usd(Some(i64::MAX), Some(i64::MAX), Some(i64::MAX)),
+            None
+        );
+        // 1,000 contracts x 0.01 BTC x $97,000 = $970,000.
+        assert_eq!(
+            contracts_notional_usd(
+                Some(1_000 * 100_000_000),
+                Some(1_000_000),
+                Some(97_000 * 100_000_000)
+            ),
+            Some(970_000)
+        );
+    }
 }

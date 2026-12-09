@@ -93,9 +93,13 @@ pub fn parse_stamp(text: &str, unit: TimeUnit) -> Result<ServerStamp, String> {
     if unit == TimeUnit::Iso {
         let utc_ns =
             parse_iso8601_utc_ns(text).ok_or_else(|| format!("invalid ISO-8601 UTC '{text}'"))?;
+        // Trailing zeros carry no resolution: `.123000Z` ticks in milliseconds.
         let frac_digits = text
             .split_once('.')
-            .map(|(_, f)| f.bytes().take_while(u8::is_ascii_digit).count())
+            .map(|(_, f)| {
+                let digits = &f[..f.bytes().take_while(u8::is_ascii_digit).count()];
+                digits.trim_end_matches('0').len()
+            })
             .unwrap_or(0);
         let resolution_ns = 10u64.pow(9u32.saturating_sub(frac_digits as u32));
         return Ok(ServerStamp {
@@ -165,17 +169,27 @@ pub struct ClockEstimate {
 /// NTP-style offset from the minimum-RTT sample.
 ///
 /// Venue clocks truncate to their resolution, so the true server instant lies in
-/// `[stamp, stamp + resolution)`; we center it before differencing.
+/// `[stamp, stamp + resolution)`; we center it before differencing. Samples whose receive time
+/// precedes their send time are discarded; `None` if no usable sample remains or the
+/// arithmetic would overflow.
 pub fn estimate_offset(samples: &[ClockSample]) -> Option<ClockEstimate> {
     let effective_resolution_ns = samples.iter().map(|s| s.server.resolution_ns).min()?;
-    let best = samples
+    let (best, rtt) = samples
         .iter()
-        .min_by_key(|s| s.recv_wall_ns.saturating_sub(s.sent_wall_ns))?;
-    let rtt = best.recv_wall_ns.saturating_sub(best.sent_wall_ns).max(0) as u64;
-    let local_mid = best.sent_wall_ns + (rtt / 2) as i64;
-    let server_mid = best.server.utc_ns + (effective_resolution_ns / 2) as i64;
+        .filter_map(|s| {
+            let rtt = s.recv_wall_ns.checked_sub(s.sent_wall_ns)?;
+            u64::try_from(rtt).ok().map(|rtt| (s, rtt))
+        })
+        .min_by_key(|(_, rtt)| *rtt)?;
+    let local_mid = best
+        .sent_wall_ns
+        .checked_add(i64::try_from(rtt / 2).ok()?)?;
+    let server_mid = best
+        .server
+        .utc_ns
+        .checked_add(i64::try_from(effective_resolution_ns / 2).ok()?)?;
     Some(ClockEstimate {
-        offset_ns: server_mid - local_mid,
+        offset_ns: server_mid.checked_sub(local_mid)?,
         uncertainty_ns: rtt / 2 + effective_resolution_ns / 2,
         best_rtt_ns: rtt,
         effective_resolution_ns,
@@ -222,6 +236,47 @@ mod tests {
         )
         .unwrap();
         assert_eq!(iso.resolution_ns, 1_000_000);
+
+        // Padding zeros do not make the clock finer.
+        let padded = parse_stamp("2024-12-08T23:20:00.123000Z", TimeUnit::Iso).unwrap();
+        assert_eq!(padded.resolution_ns, 1_000_000);
+        let whole = parse_stamp("2024-12-08T23:20:00.000Z", TimeUnit::Iso).unwrap();
+        assert_eq!(whole.resolution_ns, 1_000_000_000);
+    }
+
+    #[test]
+    fn negative_rtt_samples_are_discarded_not_clamped_to_zero() {
+        let stamp = ServerStamp {
+            utc_ns: 1_000_000_000_000,
+            resolution_ns: 1_000_000,
+        };
+        let backwards = ClockSample {
+            sent_wall_ns: 1_000_000_500_000,
+            recv_wall_ns: 1_000_000_000_000,
+            server: stamp,
+        };
+        let good = ClockSample {
+            sent_wall_ns: 1_000_000_000_000,
+            recv_wall_ns: 1_000_000_400_000,
+            server: stamp,
+        };
+        let est = estimate_offset(&[backwards, good]).unwrap();
+        assert_eq!(est.best_rtt_ns, 400_000);
+        assert_eq!(est.samples, 2);
+        assert!(estimate_offset(&[backwards]).is_none());
+    }
+
+    #[test]
+    fn extreme_server_stamp_does_not_overflow() {
+        let s = ClockSample {
+            sent_wall_ns: 0,
+            recv_wall_ns: 1_000,
+            server: ServerStamp {
+                utc_ns: i64::MAX,
+                resolution_ns: 1_000_000,
+            },
+        };
+        assert!(estimate_offset(&[s]).is_none());
     }
 
     #[test]

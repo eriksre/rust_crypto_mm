@@ -3,13 +3,15 @@
 //!
 //! Only DNS is queried here. Names that resolve are returned so `mm probe endpoints --search`
 //! can probe them like any other candidate. Domains with wildcard DNS answer every name, so we
-//! resolve a random label first and flag hits that return only the wildcard addresses.
+//! resolve a random label first (several rounds, to collect round-robin wildcard pools) and flag
+//! hits that return only the wildcard addresses.
 
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use mm_core::{MonotonicClock, VenueId};
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -131,6 +133,7 @@ pub struct WildcardDomain {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchReport {
+    /// Distinct names looked up.
     pub queried: usize,
     pub misses: usize,
     pub timeouts: usize,
@@ -138,7 +141,12 @@ pub struct SearchReport {
     pub hits: Vec<SearchHit>,
 }
 
-/// Looks up `word.domain` for every venue domain and word.
+/// DNS rounds for the wildcard probe: a round-robin wildcard pool returns a different subset
+/// per answer, and hits are only flagged when all their addresses fall inside the pool.
+const WILDCARD_ROUNDS: u32 = 3;
+
+/// Looks up `word.domain` for every venue domain and word (each distinct name once), at most
+/// `cfg.concurrency` lookups in flight.
 pub async fn dns_search(
     venues: &[VenueId],
     known_hosts: &HashSet<String>,
@@ -164,7 +172,7 @@ pub async fn dns_search(
         wildcard_tasks.spawn(async move {
             let _p = sem.acquire_owned().await.expect("semaphore never closed");
             let name = format!("mmprobe-nx-{nonce:016x}.{domain}");
-            let ips = resolve_all(&name, 443, 1, timeout, family)
+            let ips = resolve_all(&name, 443, WILDCARD_ROUNDS, timeout, family)
                 .await
                 .map(|r| r.ips)
                 .ok();
@@ -182,27 +190,22 @@ pub async fn dns_search(
         }
     }
 
-    let mut tasks = JoinSet::new();
-    let mut queried = 0usize;
-    for &(venue, domain) in &domains {
-        for word in &cfg.words {
-            let fqdn = format!("{word}.{domain}");
-            queried += 1;
-            let sem = sem.clone();
-            let (timeout, family) = (cfg.timeout, cfg.family);
-            tasks.spawn(async move {
-                let _p = sem.acquire_owned().await.expect("semaphore never closed");
-                let res = resolve_all(&fqdn, 443, 1, timeout, family).await;
-                (venue, domain, fqdn, res)
-            });
-        }
-    }
+    let names = search_names(&domains, &cfg.words);
+    let queried = names.len();
+    let (timeout, family) = (cfg.timeout, cfg.family);
+    let results: Vec<_> = futures_util::stream::iter(names)
+        .map(|(venue, domain, fqdn)| async move {
+            let res = resolve_all(&fqdn, 443, 1, timeout, family).await;
+            (venue, domain, fqdn, res)
+        })
+        .buffer_unordered(cfg.concurrency.max(1))
+        .collect()
+        .await;
 
     let mut hits = Vec::new();
     let mut misses = 0usize;
     let mut timeouts = 0usize;
-    while let Some(j) = tasks.join_next().await {
-        let (venue, domain, fqdn, res) = j.expect("search task panicked");
+    for (venue, domain, fqdn, res) in results {
         match res {
             Ok(r) => {
                 let wildcard = wildcard_domains
@@ -231,9 +234,30 @@ pub async fn dns_search(
     }
 }
 
-/// Parses a wordlist file: one label per line, `#` comments, validated as DNS labels.
+/// Every `word.domain` name, each distinct name once (first venue/domain wins). Words may
+/// contain dots, so different (word, domain) pairs can name the same host.
+fn search_names(
+    domains: &[(VenueId, &'static str)],
+    words: &[String],
+) -> Vec<(VenueId, &'static str, String)> {
+    let mut seen = HashSet::new();
+    let mut names = Vec::new();
+    for &(venue, domain) in domains {
+        for word in words {
+            let fqdn = format!("{word}.{domain}");
+            if seen.insert(fqdn.clone()) {
+                names.push((venue, domain, fqdn));
+            }
+        }
+    }
+    names
+}
+
+/// Parses a wordlist file: one label per line, `#` comments, validated as DNS labels;
+/// duplicates (case-insensitive) are kept once, in first-seen order.
 pub fn parse_wordlist(text: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     for (idx, raw) in text.lines().enumerate() {
         let w = raw
             .split('#')
@@ -256,7 +280,9 @@ pub fn parse_wordlist(text: &str) -> Result<Vec<String>, String> {
         if !valid {
             return Err(format!("line {}: '{w}' is not a valid DNS label", idx + 1));
         }
-        out.push(w);
+        if seen.insert(w.clone()) {
+            out.push(w);
+        }
     }
     if out.is_empty() {
         return Err("wordlist is empty".to_string());
@@ -277,5 +303,30 @@ mod tests {
         assert!(parse_wordlist("bad_label\n").is_err());
         assert!(parse_wordlist("-x\n").is_err());
         assert!(parse_wordlist("# only comments\n").is_err());
+        assert_eq!(
+            parse_wordlist("api\nAPI\nws\napi # again\n").unwrap(),
+            vec!["api", "ws"]
+        );
+    }
+
+    #[test]
+    fn each_distinct_name_is_queried_once() {
+        let domains = [
+            (VenueId::BinanceFutures, "binance.com"),
+            (VenueId::BinanceSpot, "x.binance.com"),
+        ];
+        let words = vec!["api".to_string(), "api".to_string(), "api.x".to_string()];
+        let names: Vec<String> = search_names(&domains, &words)
+            .into_iter()
+            .map(|(_, _, n)| n)
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "api.binance.com",
+                "api.x.binance.com",
+                "api.x.x.binance.com"
+            ]
+        );
     }
 }

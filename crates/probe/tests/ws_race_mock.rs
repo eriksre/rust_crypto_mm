@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use mm_core::SymbolRegistry;
+use mm_core::{EventTimings, NormalizedEvent, SymbolRegistry, VenueId};
 use mm_ingest::venues::BinanceFuturesAdapter;
+use mm_ingest::{ParseOutcome, VenueAdapter};
 use mm_probe::race::{ContenderEndpoint, ContenderSpec, RaceConfig, run_race};
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
@@ -132,4 +133,119 @@ async fn race_attributes_winner_and_measures_lead() {
         "lag p50 {} us",
         lag.p50_us
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unpinned_contenders_report_the_peer_they_connected_to() {
+    // Without `--fanout-ips` contenders resolve their URL host themselves; the report must still
+    // say which IP each one raced from.
+    let (tx, _) = broadcast::channel::<(Instant, String)>(16);
+    let connected = Arc::new(AtomicUsize::new(0));
+    let a = spawn_ws(tx.clone(), Duration::ZERO, connected.clone()).await;
+    let b = spawn_ws(tx.clone(), Duration::ZERO, connected.clone()).await;
+    let url = |addr: SocketAddr| ContenderEndpoint::Url {
+        url: format!(
+            "ws://127.0.0.1:{}/public/stream?streams=btcusdt@bookTicker",
+            addr.port()
+        ),
+    };
+    let specs = vec![
+        ContenderSpec {
+            label: "a".into(),
+            endpoint: url(a),
+            addr: None,
+        },
+        ContenderSpec {
+            label: "b".into(),
+            endpoint: url(b),
+            addr: None,
+        },
+    ];
+    let symbols = vec!["BTC-USDT".to_string()];
+    let registry = Arc::new(SymbolRegistry::from_symbols(&symbols).unwrap());
+    let report = run_race(
+        Arc::new(BinanceFuturesAdapter),
+        registry,
+        specs,
+        RaceConfig::new(symbols, Duration::from_millis(500)),
+        std::future::pending::<()>(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(connected.load(Ordering::SeqCst), 2);
+    assert_eq!(report.contenders[0].addr, Some(a));
+    assert_eq!(report.contenders[1].addr, Some(b));
+    assert_eq!(report.contenders[0].conn.peer_addrs, vec![a]);
+    assert!(!report.contenders[0].conn.peer_addrs_truncated);
+}
+
+/// Adapter that, like KuCoin, waits for a server welcome frame before subscribing.
+struct WelcomeFirst;
+
+#[async_trait::async_trait]
+impl VenueAdapter for WelcomeFirst {
+    fn venue_id(&self) -> VenueId {
+        VenueId::KucoinFutures
+    }
+    fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
+        vec!["ws://welcome.mock/ws".to_string()]
+    }
+    fn subscribe_messages(&self, _symbols: &[String]) -> Vec<String> {
+        vec!["{}".to_string()]
+    }
+    fn wait_for_welcome_before_subscribe(&self) -> bool {
+        true
+    }
+    fn parse_frame(
+        &self,
+        _bytes: &[u8],
+        _registry: &SymbolRegistry,
+        _timings: EventTimings,
+        _out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        ParseOutcome::Control
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shutdown_does_not_wait_for_a_silent_welcome() {
+    // Server completes the WS handshake and then says nothing: the contender is stuck waiting
+    // for a welcome (up to the 5 s handshake timeout). Ending the race must not wait for it.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await else {
+                    return;
+                };
+                while ws.next().await.is_some() {}
+            });
+        }
+    });
+    let symbols = vec!["BTC-USDT".to_string()];
+    let registry = Arc::new(SymbolRegistry::from_symbols(&symbols).unwrap());
+    let cfg = RaceConfig::new(symbols, Duration::from_millis(300));
+    assert_eq!(cfg.socket.handshake_timeout, Duration::from_secs(5));
+    let started = std::time::Instant::now();
+    let report = run_race(
+        Arc::new(WelcomeFirst),
+        registry,
+        vec![ContenderSpec {
+            label: "silent".into(),
+            endpoint: ContenderEndpoint::Adapter {
+                url_idx: 0,
+                host: None,
+            },
+            addr: Some(addr),
+        }],
+        cfg,
+        std::future::pending::<()>(),
+    )
+    .await
+    .unwrap();
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(2), "race took {elapsed:?}");
+    assert_eq!(report.contenders[0].conn.connects, 1);
+    assert_eq!(report.contenders[0].addr, Some(addr));
 }

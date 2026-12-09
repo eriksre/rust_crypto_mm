@@ -8,7 +8,7 @@ use socket2::{Domain, Protocol, Socket, TcpKeepalive, Type};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpStream, lookup_host};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::pki_types::ServerName;
@@ -133,7 +133,22 @@ impl AsyncWrite for WsTransport {
     }
 }
 
+impl WsTransport {
+    /// Remote address of the underlying TCP connection.
+    pub fn peer_addr(&self) -> std::io::Result<SocketAddr> {
+        match self {
+            Self::Plain(s) => s.peer_addr(),
+            Self::Tls(s) => s.get_ref().0.peer_addr(),
+        }
+    }
+}
+
 pub type WsStream = WebSocketStream<WsTransport>;
+
+/// Total time [`connect_ws`] spends on TCP connects across all resolved addresses, in units of
+/// `connect_timeout`. Refused addresses fail fast; blackholed ones each cost up to a full
+/// `connect_timeout`, so without a total cap a long DNS answer multiplies the wait.
+const CONNECT_BUDGET_TIMEOUTS: u32 = 2;
 
 /// Builds a shared `rustls` client configuration using `webpki-roots` and the `ring` crypto provider.
 /// Zero OpenSSL dependency; identical builds on macOS arm64 and AWS Linux x86_64/Graviton.
@@ -157,6 +172,8 @@ pub fn default_tls_config() -> Arc<ClientConfig> {
 /// - Cleanly supports text, binary, gzip-compressed binary frames, and RFC6455 Ping/Pong.
 /// - `conn_index` selects among resolved DNS IPs round-robin so multi-connection racers
 ///   naturally spread across distinct exchange edge IPs when available.
+/// - IPv4 addresses are tried first, then IPv6 as a fallback, all within
+///   `CONNECT_BUDGET_TIMEOUTS * connect_timeout`.
 pub async fn connect_ws(
     url_str: &str,
     cfg: &SocketConfig,
@@ -181,39 +198,27 @@ pub async fn connect_ws(
         return Err(WsError::NoAddresses { host, port });
     }
 
-    // Prefer IPv4 first when available (lower jitter on most AWS VPCs), then rotate by conn_index
-    // so N connections hit distinct edge IPs when the exchange advertises multiple A records.
-    let mut ipv4: Vec<SocketAddr> = addrs.iter().copied().filter(SocketAddr::is_ipv4).collect();
-    let candidates = if !ipv4.is_empty() {
-        let rot = conn_index % ipv4.len();
-        ipv4.rotate_left(rot);
-        ipv4
-    } else {
-        let mut all = addrs;
-        let rot = conn_index % all.len();
-        all.rotate_left(rot);
-        all
-    };
-
+    let budget = cfg.connect_timeout.saturating_mul(CONNECT_BUDGET_TIMEOUTS);
+    let deadline = Instant::now() + budget;
     let mut last_err: Option<WsError> = None;
     let mut connected_tcp: Option<TcpStream> = None;
-    for addr in candidates {
-        match connect_tuned_tcp(addr, cfg).await {
-            Ok(stream) => {
+    for addr in connect_order(&addrs, conn_index) {
+        match timeout_at(deadline, connect_tuned_tcp(addr, cfg)).await {
+            Ok(Ok(stream)) => {
                 connected_tcp = Some(stream);
                 break;
             }
-            Err(err) => {
-                last_err = Some(err);
+            Ok(Err(err)) => last_err = Some(err),
+            Err(_) => {
+                last_err = Some(WsError::ConnectTimeout(budget));
+                break;
             }
         }
     }
 
     let tcp = match connected_tcp {
         Some(s) => s,
-        None => {
-            return Err(last_err.unwrap_or(WsError::NoAddresses { host, port }));
-        }
+        None => return Err(last_err.expect("addrs is non-empty, so at least one connect ran")),
     };
 
     finish_ws_handshake(url_str, &target, tcp, cfg, tls_config).await
@@ -233,6 +238,23 @@ pub async fn connect_ws_at(
     let target = parse_ws_url(url_str)?;
     let tcp = connect_tuned_tcp(addr, cfg).await?;
     finish_ws_handshake(url_str, &target, tcp, cfg, tls_config).await
+}
+
+/// IPv4 first (lower jitter on most AWS VPCs), then IPv6 as a fallback; each family rotated by
+/// `conn_index` so N connections hit distinct edge IPs when the exchange advertises several.
+fn connect_order(addrs: &[SocketAddr], conn_index: usize) -> Vec<SocketAddr> {
+    let rotated = |mut family: Vec<SocketAddr>| {
+        if !family.is_empty() {
+            let rot = conn_index % family.len();
+            family.rotate_left(rot);
+        }
+        family
+    };
+    let mut out = rotated(addrs.iter().copied().filter(SocketAddr::is_ipv4).collect());
+    out.extend(rotated(
+        addrs.iter().copied().filter(SocketAddr::is_ipv6).collect(),
+    ));
+    out
 }
 
 struct WsTarget {
@@ -258,12 +280,15 @@ fn parse_ws_url(url_str: &str) -> Result<WsTarget, WsError> {
         }
     };
 
-    let host = url
-        .host_str()
-        .ok_or_else(|| WsError::InvalidUrl {
-            url: url_str.to_string(),
-            reason: "missing host".to_string(),
-        })?
+    // `host_str` keeps IPv6 literals bracketed (`[::1]`); DNS lookup and SNI need the bare address.
+    let host = url.host_str().ok_or_else(|| WsError::InvalidUrl {
+        url: url_str.to_string(),
+        reason: "missing host".to_string(),
+    })?;
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host)
         .to_string();
     let port = url
         .port_or_known_default()
@@ -407,5 +432,69 @@ fn apply_linux_busy_poll(socket: &Socket, busy_poll_us: u32, addr: SocketAddr) {
             error = %err,
             "SO_BUSY_POLL setsockopt failed (requires CAP_NET_ADMIN or net.core.busy_poll)"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::StreamExt;
+
+    #[test]
+    fn ipv6_literal_host_is_unbracketed_for_dns_and_sni() {
+        let t = parse_ws_url("wss://[2001:db8::1]:9443/ws").unwrap();
+        assert_eq!(
+            (t.host.as_str(), t.port, t.is_tls),
+            ("2001:db8::1", 9443, true)
+        );
+        assert!(ServerName::try_from(t.host).is_ok());
+        assert_eq!(parse_ws_url("ws://a.example/x").unwrap().host, "a.example");
+    }
+
+    #[test]
+    fn connect_order_tries_rotated_ipv4_then_rotated_ipv6() {
+        let a: Vec<SocketAddr> = [
+            "[2001:db8::1]:443",
+            "10.0.0.1:443",
+            "[2001:db8::2]:443",
+            "10.0.0.2:443",
+            "10.0.0.3:443",
+        ]
+        .iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+        let order = connect_order(&a, 1);
+        let s: Vec<String> = order.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            s,
+            [
+                "10.0.0.2:443",
+                "10.0.0.3:443",
+                "10.0.0.1:443",
+                "[2001:db8::2]:443",
+                "[2001:db8::1]:443"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn connects_to_ipv6_literal_url_and_reports_peer() {
+        // Hosts without IPv6 loopback cannot run this end to end; the parsing test above still
+        // covers the bracket handling.
+        let Ok(listener) = tokio::net::TcpListener::bind("[::1]:0").await else {
+            eprintln!("skipping: no IPv6 loopback");
+            return;
+        };
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+            while ws.next().await.is_some() {}
+        });
+        let url = format!("ws://[::1]:{}/stream", addr.port());
+        let ws = connect_ws(&url, &SocketConfig::default(), default_tls_config(), 0)
+            .await
+            .unwrap();
+        assert_eq!(ws.get_ref().peer_addr().unwrap(), addr);
     }
 }

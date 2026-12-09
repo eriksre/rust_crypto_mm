@@ -16,18 +16,20 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use mm_core::VenueId;
-use mm_ingest::{SocketConfig, WsTransport, connect_ws, connect_ws_at};
+use mm_ingest::{WsStream, WsTransport, connect_ws_at};
 use serde::Serialize;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::catalog::{EndpointRole, builtin_candidates};
-use crate::conn::{open_conn, probe_socket_config};
-use crate::endpoints::{EndpointReport, ProbeContext, probe_endpoints};
+use crate::conn::{map_ws_connect_error, open_conn, probe_socket_config};
+use crate::endpoints::{EndpointReport, MAX_CONSECUTIVE_FAILURES, ProbeContext, probe_endpoints};
 use crate::fingerprint::{Edge, RateLimitHeader, fingerprint};
 use crate::http1::{HttpConn, HttpLimits, HttpRequest};
 use crate::resolve::resolve_all;
@@ -90,7 +92,8 @@ struct StaticSurface(
 );
 
 /// Unauthenticated WS-API request used to time the application round trip.
-/// `{n}` in `request` / `expect` is replaced by the sample index.
+/// `{n}` in `request` / `expect` is replaced by the sample index; an `expect` containing `{n}`
+/// matches only the reply to that sample.
 #[derive(Debug, Clone, Copy)]
 pub struct WsPing {
     pub url: &'static str,
@@ -305,7 +308,7 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                 Some(WsPing {
                     url: "wss://ws-fapi.binance.com/ws-fapi/v1",
                     request: r#"{"id":"mmprobe-{n}","method":"time"}"#,
-                    expect: "mmprobe-{n}",
+                    expect: r#""mmprobe-{n}""#,
                 }),
                 BINANCE_FUTURES,
                 "fapi-mm.binance.com is the MM-program REST host; compare with `mm probe endpoints --venues binance-futures`",
@@ -314,7 +317,7 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                 Some(WsPing {
                     url: "wss://ws-api.binance.com:443/ws-api/v3",
                     request: r#"{"id":"mmprobe-{n}","method":"ping"}"#,
-                    expect: "mmprobe-{n}",
+                    expect: r#""mmprobe-{n}""#,
                 }),
                 BINANCE_SPOT,
                 "",
@@ -323,7 +326,7 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                 Some(WsPing {
                     url: "wss://stream.bybit.com/v5/trade",
                     request: r#"{"op":"ping","req_id":"mmprobe-{n}"}"#,
-                    expect: "pong",
+                    expect: r#""mmprobe-{n}""#,
                 }),
                 BYBIT,
                 "",
@@ -413,6 +416,8 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
 pub enum PathVerdict {
     /// Non-404 response: the path is routed (auth/validation rejected it).
     Exists,
+    /// `3xx`: the gateway sends the request elsewhere; says nothing about the path itself.
+    Redirect,
     NotFound,
     MethodNotAllowed,
     Throttled,
@@ -430,6 +435,7 @@ impl PathVerdict {
             405 => Self::MethodNotAllowed,
             418 | 429 => Self::Throttled,
             200..=299 => Self::UnexpectedSuccess,
+            300..=399 => Self::Redirect,
             500..=599 => Self::ServerError,
             _ => Self::Exists,
         }
@@ -455,8 +461,9 @@ pub fn surface_target(url: &str) -> Result<Target, crate::target::TargetError> {
     Target::parse(&url.replace("{id}", "0"))
 }
 
-/// Sends `samples` unsigned requests (no API key, `{}` body for POST/PUT) to `target` pinned at
-/// `addr` over one keep-alive connection and records the rejection.
+/// Sends `samples` unsigned requests (no API key, `{}` body for POST/PUT/PATCH) to `target`
+/// pinned at `addr` over one keep-alive connection and records the rejection. Stops after
+/// [`MAX_CONSECUTIVE_FAILURES`] failures in a row or the first throttle response.
 pub async fn probe_path(
     ctx: &ProbeContext,
     method: &str,
@@ -477,15 +484,18 @@ pub async fn probe_path(
     let socket = probe_socket_config(ctx.cfg.stage_timeout);
     let path = target.path_and_query.as_str();
     let host_header = target.host_header();
-    let body: &[u8] = if matches!(method, "POST" | "PUT") {
-        b"{}"
+    let (body, headers): (&[u8], &[(&str, &str)]) = if matches!(method, "POST" | "PUT" | "PATCH") {
+        (b"{}", &[("Content-Type", "application/json")])
     } else {
-        b""
+        (b"", &[])
     };
-    let headers = [("Content-Type", "application/json")];
     let mut conn: Option<HttpConn<WsTransport>> = None;
     let mut rtts = Vec::new();
+    let mut consecutive_failures = 0u32;
     for i in 0..samples.max(1) {
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+            break;
+        }
         if conn.is_none() {
             match open_conn(target, addr, &socket, &ctx.tls, &ctx.clock).await {
                 Ok(c) => conn = Some(HttpConn::new(c.stream)),
@@ -494,6 +504,7 @@ pub async fn probe_path(
                         sample: Some(i),
                         error,
                     });
+                    consecutive_failures += 1;
                     continue;
                 }
             }
@@ -503,7 +514,7 @@ pub async fn probe_path(
             method,
             path,
             host_header: &host_header,
-            extra_headers: &headers,
+            extra_headers: headers,
             body,
         };
         match c
@@ -517,6 +528,7 @@ pub async fn probe_path(
             .await
         {
             Ok((resp, timing)) => {
+                consecutive_failures = 0;
                 rtts.push(timing.ttfb_ns());
                 let fp = fingerprint(&resp.headers);
                 obs.status = Some(resp.status);
@@ -536,6 +548,7 @@ pub async fn probe_path(
                     sample: Some(i),
                     error,
                 });
+                consecutive_failures += 1;
                 conn = None;
             }
         }
@@ -555,124 +568,143 @@ pub struct WsApiReport {
     pub failures: Vec<SampleFailure>,
 }
 
-/// Connects to a WS-API and times `samples` sequential unauthenticated requests.
+/// Bound on a WebSocket `Close` when abandoning or finishing a WS-API connection.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+
+type WsSink = SplitSink<WsStream, Message>;
+type WsRead = SplitStream<WsStream>;
+
+/// Connects to a WS-API at `addr` and times `samples` sequential unauthenticated requests.
+///
+/// A failed or timed-out sample replaces the connection, so a late reply to one request can
+/// never be matched to the next one. Stops after [`MAX_CONSECUTIVE_FAILURES`] in a row.
 pub async fn ws_app_ping(
     ctx: &ProbeContext,
     ping: &WsPing,
-    addr: Option<SocketAddr>,
+    addr: SocketAddr,
     samples: u32,
 ) -> WsApiReport {
     let mut report = WsApiReport {
         url: ping.url.to_string(),
-        addr,
+        addr: Some(addr),
         handshake_us: None,
         app_rtt: None,
         failures: Vec::new(),
     };
-    let socket = SocketConfig {
-        connect_timeout: ctx.cfg.stage_timeout,
-        handshake_timeout: ctx.cfg.stage_timeout,
-        ..SocketConfig::default()
-    };
-    let t0 = ctx.clock.now_mono_ns();
-    let ws = match addr {
-        Some(a) => connect_ws_at(ping.url, a, &socket, ctx.tls.clone()).await,
-        None => connect_ws(ping.url, &socket, ctx.tls.clone(), 0).await,
-    };
-    let ws = match ws {
-        Ok(ws) => ws,
-        Err(e) => {
-            report.failures.push(SampleFailure {
-                sample: None,
-                error: StageError::new(Stage::WsUpgrade, FailureKind::Io, e.to_string()),
-            });
-            return report;
-        }
-    };
-    report.handshake_us = Some(ctx.clock.now_mono_ns().saturating_sub(t0) as f64 / 1_000.0);
-    let (mut sink, mut stream) = ws.split();
+    let socket = probe_socket_config(ctx.cfg.stage_timeout);
+    let mut conn: Option<(WsSink, WsRead)> = None;
     let mut rtts = Vec::new();
-    'samples: for i in 0..samples.max(1) {
-        let n = i.to_string();
-        let request = ping.request.replace("{n}", &n);
-        let expect = ping.expect.replace("{n}", &n);
-        let deadline = Instant::now() + ctx.cfg.stage_timeout;
-        let sent = ctx.clock.now_mono_ns();
-        let send_error = match timeout_at(deadline, sink.send(Message::Text(request.into()))).await
-        {
-            Ok(Ok(())) => None,
-            Ok(Err(e)) => Some(StageError::new(
-                Stage::WsAppPing,
-                FailureKind::Reset,
-                e.to_string(),
-            )),
-            Err(_) => Some(StageError::timeout(
-                Stage::WsAppPing,
-                ctx.cfg.stage_timeout.as_millis(),
-            )),
-        };
-        if let Some(error) = send_error {
-            report.failures.push(SampleFailure {
-                sample: Some(i),
-                error,
-            });
+    let mut consecutive_failures = 0u32;
+    for i in 0..samples {
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
             break;
         }
-        loop {
-            match timeout_at(deadline, stream.next()).await {
-                Err(_) => {
+        if conn.is_none() {
+            let t0 = ctx.clock.now_mono_ns();
+            match connect_ws_at(ping.url, addr, &socket, ctx.tls.clone()).await {
+                Ok(ws) => {
+                    report
+                        .handshake_us
+                        .get_or_insert(ctx.clock.now_mono_ns().saturating_sub(t0) as f64 / 1_000.0);
+                    conn = Some(ws.split());
+                }
+                Err(e) => {
                     report.failures.push(SampleFailure {
                         sample: Some(i),
-                        error: StageError::timeout(
-                            Stage::WsAppPing,
-                            ctx.cfg.stage_timeout.as_millis(),
-                        ),
+                        error: map_ws_connect_error(&e),
                     });
-                    continue 'samples;
+                    consecutive_failures += 1;
+                    continue;
                 }
-                Ok(Some(Ok(Message::Text(t)))) if t.as_str().contains(&expect) => {
-                    rtts.push(ctx.clock.now_mono_ns().saturating_sub(sent));
-                    continue 'samples;
-                }
-                Ok(Some(Ok(Message::Ping(p)))) => {
-                    let _ = sink.send(Message::Pong(p)).await;
-                }
-                Ok(Some(Ok(Message::Close(f)))) => {
-                    report.failures.push(SampleFailure {
-                        sample: Some(i),
-                        error: StageError::new(
-                            Stage::WsAppPing,
-                            FailureKind::Reset,
-                            format!("closed: {f:?}"),
-                        ),
-                    });
-                    break 'samples;
-                }
-                Ok(Some(Ok(_))) => {}
-                Ok(Some(Err(e))) => {
-                    report.failures.push(SampleFailure {
-                        sample: Some(i),
-                        error: StageError::new(Stage::WsAppPing, FailureKind::Reset, e.to_string()),
-                    });
-                    break 'samples;
-                }
-                Ok(None) => {
-                    report.failures.push(SampleFailure {
-                        sample: Some(i),
-                        error: StageError::new(
-                            Stage::WsAppPing,
-                            FailureKind::Reset,
-                            "stream ended",
-                        ),
-                    });
-                    break 'samples;
+            }
+        }
+        let (sink, stream) = conn.as_mut().expect("connected above");
+        match ws_ping_once(ctx, ping, i, sink, stream).await {
+            Ok(rtt_ns) => {
+                consecutive_failures = 0;
+                rtts.push(rtt_ns);
+            }
+            Err(error) => {
+                report.failures.push(SampleFailure {
+                    sample: Some(i),
+                    error,
+                });
+                consecutive_failures += 1;
+                if let Some((mut sink, _)) = conn.take() {
+                    close_bounded(&mut sink).await;
                 }
             }
         }
     }
-    let _ = sink.send(Message::Close(None)).await;
+    if let Some((mut sink, _)) = conn {
+        close_bounded(&mut sink).await;
+    }
     report.app_rtt = NsSummary::from_samples(&rtts);
     report
+}
+
+/// Sends sample `i` and waits for its reply, all within one `stage_timeout`.
+async fn ws_ping_once(
+    ctx: &ProbeContext,
+    ping: &WsPing,
+    i: u32,
+    sink: &mut WsSink,
+    stream: &mut WsRead,
+) -> Result<u64, StageError> {
+    let n = i.to_string();
+    let request = ping.request.replace("{n}", &n);
+    let expect = ping.expect.replace("{n}", &n);
+    let budget = ctx.cfg.stage_timeout;
+    let deadline = Instant::now() + budget;
+    let timed_out = || StageError::timeout(Stage::WsAppPing, budget.as_millis());
+    let reset = |detail: String| StageError::new(Stage::WsAppPing, FailureKind::Reset, detail);
+    let sent = ctx.clock.now_mono_ns();
+    match timeout_at(deadline, sink.send(Message::Text(request.into()))).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(reset(format!("request send failed: {e}"))),
+        Err(_) => return Err(timed_out()),
+    }
+    loop {
+        match timeout_at(deadline, stream.next()).await {
+            Err(_) => return Err(timed_out()),
+            Ok(Some(Ok(Message::Text(t)))) if t.as_str().contains(&expect) => {
+                return Ok(ctx.clock.now_mono_ns().saturating_sub(sent));
+            }
+            Ok(Some(Ok(Message::Ping(p)))) => {
+                match timeout_at(deadline, sink.send(Message::Pong(p))).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => return Err(reset(format!("pong send failed: {e}"))),
+                    Err(_) => return Err(timed_out()),
+                }
+            }
+            Ok(Some(Ok(Message::Close(f)))) => return Err(reset(format!("closed: {f:?}"))),
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(e))) => return Err(reset(e.to_string())),
+            Ok(None) => return Err(reset("stream ended".to_string())),
+        }
+    }
+}
+
+/// Best-effort `Close`; the connection is dropped either way.
+async fn close_bounded(sink: &mut WsSink) {
+    match timeout(CLOSE_TIMEOUT, sink.send(Message::Close(None))).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => debug!(error = %e, "WS-API close not delivered"),
+        Err(_) => debug!("WS-API close timed out"),
+    }
+}
+
+/// First address of `target`'s host in the configured address family.
+async fn resolve_first(ctx: &ProbeContext, target: &Target) -> Result<SocketAddr, StageError> {
+    let res = resolve_all(
+        &target.host,
+        target.port,
+        1,
+        ctx.cfg.stage_timeout,
+        ctx.cfg.family,
+    )
+    .await?;
+    Ok(SocketAddr::new(res.ips[0], target.port))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -736,7 +768,13 @@ pub fn parse_paths_file(text: &str) -> Result<Vec<(VenueId, String, String)>, St
         if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "PATCH") {
             return Err(format!("line {}: unsupported method '{method}'", idx + 1));
         }
-        Target::parse(url).map_err(|e| format!("line {}: {e}", idx + 1))?;
+        let target = Target::parse(url).map_err(|e| format!("line {}: {e}", idx + 1))?;
+        if target.scheme.is_ws() {
+            return Err(format!(
+                "line {}: '{url}' is a WebSocket URL; reject probes are REST-only",
+                idx + 1
+            ));
+        }
         out.push((venue, method, url.to_string()));
     }
     Ok(out)
@@ -786,7 +824,29 @@ async fn model_venue(
     };
 
     let ws_api = match &spec.ws_ping {
-        Some(p) => Some(ws_app_ping(&ctx, p, None, ctx.cfg.samples).await),
+        Some(p) => {
+            let addr = match Target::parse(p.url) {
+                Ok(t) => resolve_first(&ctx, &t).await,
+                Err(e) => Err(StageError::new(
+                    Stage::WsUpgrade,
+                    FailureKind::Protocol,
+                    e.to_string(),
+                )),
+            };
+            Some(match addr {
+                Ok(addr) => ws_app_ping(&ctx, p, addr, ctx.cfg.samples).await,
+                Err(error) => WsApiReport {
+                    url: p.url.to_string(),
+                    addr: None,
+                    handshake_us: None,
+                    app_rtt: None,
+                    failures: vec![SampleFailure {
+                        sample: None,
+                        error,
+                    }],
+                },
+            })
+        }
         None => None,
     };
     let rest_minus_ws_us = match (
@@ -809,7 +869,7 @@ async fn model_venue(
         .collect();
     let mut throttled = false;
     if cfg.reject_probes {
-        let mut addr_cache: HashMap<(String, u16), Option<SocketAddr>> = HashMap::new();
+        let mut addr_cache: HashMap<(String, u16), Result<SocketAddr, StageError>> = HashMap::new();
         for r in reports
             .iter_mut()
             .filter(|r| r.surface.transport == Transport::Rest)
@@ -823,37 +883,27 @@ async fn model_venue(
             };
             let key = (target.host.clone(), target.port);
             if !addr_cache.contains_key(&key) {
-                let addr = resolve_all(
-                    &target.host,
-                    target.port,
-                    1,
-                    ctx.cfg.stage_timeout,
-                    ctx.cfg.family,
-                )
-                .await
-                .ok()
-                .and_then(|res| res.ips.first().map(|ip| SocketAddr::new(*ip, target.port)));
+                let addr = resolve_first(&ctx, &target).await;
                 addr_cache.insert(key.clone(), addr);
             }
-            let Some(addr) = addr_cache[&key] else {
-                r.observed = Some(PathObservation {
-                    addr: None,
-                    status: None,
-                    verdict: PathVerdict::NoResponse,
-                    rtt: None,
-                    edge: None,
-                    rate_limits: Vec::new(),
-                    body_snippet: String::new(),
-                    failures: vec![SampleFailure {
-                        sample: None,
-                        error: StageError::new(
-                            Stage::Dns,
-                            FailureKind::NotFound,
-                            format!("could not resolve {}", target.host),
-                        ),
-                    }],
-                });
-                continue;
+            let addr = match &addr_cache[&key] {
+                Ok(addr) => *addr,
+                Err(error) => {
+                    r.observed = Some(PathObservation {
+                        addr: None,
+                        status: None,
+                        verdict: PathVerdict::NoResponse,
+                        rtt: None,
+                        edge: None,
+                        rate_limits: Vec::new(),
+                        body_snippet: String::new(),
+                        failures: vec![SampleFailure {
+                            sample: None,
+                            error: error.clone(),
+                        }],
+                    });
+                    continue;
+                }
             };
             let obs = probe_path(&ctx, &r.surface.method, &target, addr, cfg.reject_samples).await;
             let hit_limit = obs.verdict == PathVerdict::Throttled;
@@ -937,6 +987,8 @@ mod tests {
         assert_eq!(PathVerdict::from_status(429), PathVerdict::Throttled);
         assert_eq!(PathVerdict::from_status(418), PathVerdict::Throttled);
         assert_eq!(PathVerdict::from_status(503), PathVerdict::ServerError);
+        assert_eq!(PathVerdict::from_status(301), PathVerdict::Redirect);
+        assert_eq!(PathVerdict::from_status(308), PathVerdict::Redirect);
         assert_eq!(
             PathVerdict::from_status(200),
             PathVerdict::UnexpectedSuccess
@@ -958,6 +1010,11 @@ mod tests {
             )]
         );
         assert!(parse_paths_file("binance-futures FETCH https://x.com/\n").is_err());
+        assert!(parse_paths_file("binance-futures GET wss://x.com/ws\n").is_err());
+        assert_eq!(
+            parse_paths_file("bybit-linear patch https://x.com/o\n").unwrap()[0].1,
+            "PATCH"
+        );
         assert!(parse_paths_file("https://x.com/\n").is_err());
     }
 }

@@ -12,7 +12,8 @@ use common::{MockReq, MockResp, now_ms, refused_addr, spawn_blackhole, spawn_htt
 use mm_core::VenueId;
 use mm_probe::catalog::{Candidate, EndpointRole};
 use mm_probe::endpoints::{
-    EndpointProbeConfig, IpSource, PinnedAddr, ProbeContext, probe_endpoints,
+    EndpointProbeConfig, IpSource, MAX_CONSECUTIVE_FAILURES, PinnedAddr, ProbeContext,
+    probe_endpoints,
 };
 use mm_probe::fingerprint::{Edge, RateLimitField};
 use mm_probe::resolve::AddrFamily;
@@ -150,10 +151,11 @@ async fn per_ip_fanout_ranks_attributes_and_fingerprints() {
             .all(|x| x.error.stage == Stage::HttpRequest && x.error.kind == FailureKind::Timeout)
     );
 
-    // Refused: every connect sample attributed to the TCP stage.
+    // Refused: connect attempts stop after the consecutive-failure limit, each attributed to
+    // the TCP stage.
     let r = &rest.per_ip[3];
     assert!(r.tcp_connect.is_none());
-    assert_eq!(r.failures.len(), samples as usize);
+    assert_eq!(r.failures.len(), MAX_CONSECUTIVE_FAILURES as usize);
     assert!(
         r.failures
             .iter()
@@ -190,4 +192,57 @@ async fn dns_failure_is_reported_not_dropped() {
     let err = reports[0].dns_error.as_ref().expect("DNS error recorded");
     assert_eq!(err.stage, Stage::Dns);
     assert!(reports[0].per_ip.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refused_ws_upgrades_stop_after_consecutive_failures() {
+    // The origin answers HTTP but rejects every upgrade with 403.
+    let addr = spawn_http(|req: &MockReq| {
+        if req.is_upgrade() {
+            MockResp::new(403, "forbidden")
+        } else {
+            MockResp::new(200, "{}")
+        }
+    })
+    .await;
+    let mut pinned = HashMap::new();
+    pinned.insert(
+        "ws.mock".to_string(),
+        vec![PinnedAddr {
+            ip: addr.ip(),
+            port: Some(addr.port()),
+        }],
+    );
+    let cfg = EndpointProbeConfig {
+        samples: 6,
+        dns_rounds: 1,
+        stage_timeout: Duration::from_millis(1000),
+        pinned,
+        ..EndpointProbeConfig::default()
+    };
+    let reports = probe_endpoints(
+        Arc::new(ProbeContext::new(cfg, None)),
+        vec![Candidate {
+            venue: None,
+            target: Target::parse("ws://ws.mock/stream").unwrap(),
+            role: EndpointRole::WsApi,
+            note: String::new(),
+            time: None,
+        }],
+    )
+    .await;
+    let ip = &reports[0].per_ip[0];
+    assert_eq!(ip.ws_upgrade_status, Some(403));
+    assert!(ip.ws_upgrade.is_none());
+    let upgrade_failures: Vec<_> = ip
+        .failures
+        .iter()
+        .filter(|f| f.error.stage == Stage::WsUpgrade)
+        .collect();
+    assert_eq!(upgrade_failures.len(), MAX_CONSECUTIVE_FAILURES as usize);
+    assert!(
+        upgrade_failures
+            .iter()
+            .all(|f| f.error.kind == FailureKind::HttpStatus)
+    );
 }
