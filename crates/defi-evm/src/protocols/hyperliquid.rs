@@ -25,6 +25,15 @@ pub const HIP3_ASSET_ID_BASE: u32 = 100_000;
 /// Per-DEX asset ID stride for Hyperliquid HIP-3 perp DEXs.
 pub const HIP3_DEX_ASSET_STRIDE: u32 = 10_000;
 
+/// Maximum fractional decimal places allowed by Hyperliquid L1 perp wire format (`6 - szDecimals`).
+pub const HYPERLIQUID_PERP_MAX_DECIMALS: u8 = 6;
+
+/// Maximum significant figures allowed by Hyperliquid L1 price wire format.
+pub const HYPERLIQUID_MAX_PRICE_SIG_FIGS: u32 = 5;
+
+/// Fixed-point decimal scale exponent (`1e-8` = `8` decimal places).
+const FIXED_E8_DECIMALS: u32 = 8;
+
 sol! {
     /// Hyperliquid L1 phantom agent EIP-712 struct signed under domain `"Exchange"` v1 (`chainId = 1337`).
     #[derive(Debug, PartialEq, Eq)]
@@ -40,6 +49,10 @@ pub enum HyperliquidCodecError {
     NonPositivePrice(i64),
     #[error("order size_e8 must be strictly positive, got {0}")]
     NonPositiveSize(i64),
+    #[error("invalid sz_decimals={0}: must be <= 8 for 1e-8 fixed-point encoding")]
+    InvalidSzDecimals(u8),
+    #[error("rounded order price overflows i64 (input={0})")]
+    PriceOverflow(i64),
     #[error("leverage must be in 1..=100, got {0}")]
     InvalidLeverage(u32),
     #[error("action batch must contain at least one item")]
@@ -87,6 +100,109 @@ pub fn hip3_asset_id(
             perp_dex_index,
             asset_index: asset_index_in_universe,
         })
+}
+
+/// Computes `10^exp` as `u128` (zero `f64`).
+#[inline]
+const fn pow10_u128(exp: u32) -> u128 {
+    10u128.pow(exp)
+}
+
+/// Counts decimal digits of a strictly positive `u128` (`v >= 1`).
+#[inline]
+const fn decimal_digit_count(mut v: u128) -> u32 {
+    let mut digits = 0u32;
+    while v > 0 {
+        digits += 1;
+        v /= 10;
+    }
+    digits
+}
+
+/// Rounds a strictly positive `1e-8` perp order price conservatively to Hyperliquid L1 perp
+/// wire precision (zero `f64`):
+/// - At most **5 significant figures** (`HYPERLIQUID_MAX_PRICE_SIG_FIGS`), AND
+/// - At most `max(0, 6 - sz_decimals)` decimal places.
+/// - Conservative direction: rounds **down** (`floor`) for bids/buys (`is_buy == true`),
+///   and **up** (`ceil`) for asks/sells (`is_buy == false`).
+///
+/// Examples (`sz_decimals = 2`, max 4 decimals, max 5 sig figs):
+/// - `128.795` (`128_79500000`) buy  -> `128.79` (`128_79000000`)
+/// - `128.795` (`128_79500000`) sell -> `128.80` (`128_80000000`, wire `"128.8"`)
+pub fn round_perp_price_e8(
+    price_e8: i64,
+    sz_decimals: u8,
+    is_buy: bool,
+) -> Result<i64, HyperliquidCodecError> {
+    if price_e8 <= 0 {
+        return Err(HyperliquidCodecError::NonPositivePrice(price_e8));
+    }
+    if sz_decimals > FIXED_E8_DECIMALS as u8 {
+        return Err(HyperliquidCodecError::InvalidSzDecimals(sz_decimals));
+    }
+
+    let v = price_e8 as u128;
+    let max_price_decimals = HYPERLIQUID_PERP_MAX_DECIMALS.saturating_sub(sz_decimals) as u32;
+    let dec_step_exp = FIXED_E8_DECIMALS.saturating_sub(max_price_decimals);
+
+    // Position of most significant digit in 1e-8 units: 10^msd_pos <= v < 10^(msd_pos + 1).
+    let msd_pos = decimal_digit_count(v) - 1;
+    let sig_step_exp = msd_pos.saturating_sub(HYPERLIQUID_MAX_PRICE_SIG_FIGS - 1);
+
+    let step_exp = sig_step_exp.max(dec_step_exp);
+    let step = pow10_u128(step_exp);
+
+    let rounded = if is_buy {
+        (v / step) * step
+    } else {
+        v.div_ceil(step)
+            .checked_mul(step)
+            .ok_or(HyperliquidCodecError::PriceOverflow(price_e8))?
+    };
+
+    if rounded == 0 {
+        return Err(HyperliquidCodecError::NonPositivePrice(0));
+    }
+    i64::try_from(rounded).map_err(|_| HyperliquidCodecError::PriceOverflow(price_e8))
+}
+
+/// Rounds a strictly positive `1e-8` perp order size **down** (`floor`) to `sz_decimals`
+/// fractional decimal places (zero `f64`). Fails loudly if rounding truncates size to zero.
+pub fn round_perp_size_e8(size_e8: i64, sz_decimals: u8) -> Result<i64, HyperliquidCodecError> {
+    if size_e8 <= 0 {
+        return Err(HyperliquidCodecError::NonPositiveSize(size_e8));
+    }
+    if sz_decimals > FIXED_E8_DECIMALS as u8 {
+        return Err(HyperliquidCodecError::InvalidSzDecimals(sz_decimals));
+    }
+
+    let step_exp = FIXED_E8_DECIMALS.saturating_sub(sz_decimals as u32);
+    let step = pow10_u128(step_exp);
+    let rounded = ((size_e8 as u128) / step) * step;
+    if rounded == 0 {
+        return Err(HyperliquidCodecError::NonPositiveSize(0));
+    }
+    Ok(rounded as i64)
+}
+
+/// Formats a `1e-8` perp order price for Hyperliquid wire submission after applying exact
+/// 5-significant-figure and `max(0, 6 - sz_decimals)` conservative rounding (down for buy, up for sell).
+pub fn format_perp_price_wire(
+    price_e8: i64,
+    sz_decimals: u8,
+    is_buy: bool,
+) -> Result<String, HyperliquidCodecError> {
+    let rounded = round_perp_price_e8(price_e8, sz_decimals, is_buy)?;
+    format_fixed_e8_wire(rounded)
+}
+
+/// Formats a `1e-8` perp order size for Hyperliquid wire submission after flooring to `sz_decimals`.
+pub fn format_perp_size_wire(
+    size_e8: i64,
+    sz_decimals: u8,
+) -> Result<String, HyperliquidCodecError> {
+    let rounded = round_perp_size_e8(size_e8, sz_decimals)?;
+    format_fixed_e8_wire(rounded).map_err(|_| HyperliquidCodecError::NonPositiveSize(rounded))
 }
 
 /// Formats a strictly positive `1e-8` fixed-point integer as a normalized Hyperliquid wire
@@ -218,7 +334,41 @@ pub struct HlOrderWire {
 }
 
 impl HlOrderWire {
+    /// Constructs a canonical order wire struct from integer `1e-8` price & size (zero `f64`),
+    /// enforcing Hyperliquid's exact 5-significant-figure and `max(0, 6 - sz_decimals)` price
+    /// rules (rounding down for buy, up for sell) and flooring size to `sz_decimals`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_fixed_e8_with_sz_decimals(
+        asset: u32,
+        is_buy: bool,
+        price_e8: i64,
+        size_e8: i64,
+        sz_decimals: u8,
+        reduce_only: bool,
+        tif: TimeInForce,
+        cloid: Option<[u8; 16]>,
+    ) -> Result<Self, HyperliquidCodecError> {
+        let p = format_perp_price_wire(price_e8, sz_decimals, is_buy)?;
+        let s = format_perp_size_wire(size_e8, sz_decimals)?;
+        let c = cloid.map(|bytes| format!("0x{}", hex::encode(bytes)));
+        Ok(Self {
+            a: asset,
+            b: is_buy,
+            p,
+            s,
+            r: reduce_only,
+            t: HlOrderTypeWire {
+                limit: HlLimitTifWire { tif },
+            },
+            c,
+        })
+    }
+
     /// Constructs a canonical order wire struct from integer `1e-8` price & size (zero `f64`).
+    ///
+    /// Enforces Hyperliquid's 5-significant-figure and 6-decimal perp price ceiling (rounding down
+    /// for buys, up for sells) and caps size precision at `HYPERLIQUID_PERP_MAX_DECIMALS` (6).
+    /// Prefer [`Self::from_fixed_e8_with_sz_decimals`] whenever per-asset `szDecimals` is known.
     pub fn from_fixed_e8(
         asset: u32,
         is_buy: bool,
@@ -228,15 +378,8 @@ impl HlOrderWire {
         tif: TimeInForce,
         cloid: Option<[u8; 16]>,
     ) -> Result<Self, HyperliquidCodecError> {
-        if price_e8 <= 0 {
-            return Err(HyperliquidCodecError::NonPositivePrice(price_e8));
-        }
-        if size_e8 <= 0 {
-            return Err(HyperliquidCodecError::NonPositiveSize(size_e8));
-        }
-        let p = format_fixed_e8_wire(price_e8)?;
-        let s = format_fixed_e8_wire(size_e8)
-            .map_err(|_| HyperliquidCodecError::NonPositiveSize(size_e8))?;
+        let p = format_perp_price_wire(price_e8, 0, is_buy)?;
+        let s = format_perp_size_wire(size_e8, HYPERLIQUID_PERP_MAX_DECIMALS)?;
         let c = cloid.map(|bytes| format!("0x{}", hex::encode(bytes)));
         Ok(Self {
             a: asset,
@@ -287,7 +430,53 @@ pub enum HlExchangeAction {
 }
 
 impl HlExchangeAction {
+    /// Converts a strategy-emitted [`HyperliquidActionKind`] into its canonical wire payload,
+    /// rounding order price to 5 significant figures + `max(0, 6 - sz_decimals)` decimals
+    /// (down for buys, up for sells) and flooring order size to `sz_decimals`.
+    pub fn from_core_action_with_sz_decimals(
+        action: &HyperliquidActionKind,
+        asset_id: u32,
+        sz_decimals: u8,
+        is_long_position: bool,
+    ) -> Result<Self, HyperliquidCodecError> {
+        match action {
+            HyperliquidActionKind::PlaceOrder {
+                is_buy,
+                price_e8,
+                size_e8,
+                post_only,
+                reduce_only,
+                ..
+            } => {
+                let tif = if *post_only {
+                    TimeInForce::Alo
+                } else {
+                    TimeInForce::Ioc
+                };
+                let order = HlOrderWire::from_fixed_e8_with_sz_decimals(
+                    asset_id,
+                    *is_buy,
+                    *price_e8,
+                    *size_e8,
+                    sz_decimals,
+                    *reduce_only,
+                    tif,
+                    None,
+                )?;
+                Ok(Self::Order {
+                    orders: vec![order],
+                    grouping: OrderGrouping::Na,
+                })
+            }
+            _ => Self::from_core_action(action, asset_id, is_long_position),
+        }
+    }
+
     /// Converts a strategy-emitted [`HyperliquidActionKind`] into its canonical wire payload.
+    ///
+    /// Note: enforces 5 significant figures + <= 6 decimals on order prices and <= 6 decimals on
+    /// sizes. Use [`Self::from_core_action_with_sz_decimals`] when per-asset `szDecimals` is known
+    /// (strategies should also pre-round `price_e8` and `size_e8` using per-asset `szDecimals`).
     pub fn from_core_action(
         action: &HyperliquidActionKind,
         asset_id: u32,
@@ -709,6 +898,117 @@ mod tests {
             format_fixed_e8_wire(-500),
             Err(HyperliquidCodecError::NonPositivePrice(-500))
         ));
+    }
+
+    #[test]
+    fn perp_price_rounding_enforces_5_sig_figs_and_max_6_minus_sz_decimals_conservatively() {
+        // Explicit review vector: 128.795 has 6 sig figs -> must round to 5 sig figs:
+        // buy rounds DOWN to "128.79", sell rounds UP to "128.8" (no trailing zero).
+        assert_eq!(round_perp_price_e8(128_79500000, 2, true).unwrap(), 128_79000000);
+        assert_eq!(round_perp_price_e8(128_79500000, 2, false).unwrap(), 128_80000000);
+        assert_eq!(format_perp_price_wire(128_79500000, 2, true).unwrap(), "128.79");
+        assert_eq!(format_perp_price_wire(128_79500000, 2, false).unwrap(), "128.8");
+
+        // Tighter decimal cap from sz_decimals = 5 => max_decimals = 6 - 5 = 1
+        assert_eq!(format_perp_price_wire(128_79500000, 5, true).unwrap(), "128.7");
+        assert_eq!(format_perp_price_wire(128_79500000, 5, false).unwrap(), "128.8");
+
+        // sz_decimals = 6 => max_decimals = 0 (integer prices only)
+        assert_eq!(format_perp_price_wire(128_79500000, 6, true).unwrap(), "128");
+        assert_eq!(format_perp_price_wire(128_79500000, 6, false).unwrap(), "129");
+
+        // sz_decimals = 7 => max(0, 6 - 7) = 0 decimal places
+        assert_eq!(format_perp_price_wire(128_79500000, 7, true).unwrap(), "128");
+        assert_eq!(format_perp_price_wire(128_79500000, 7, false).unwrap(), "129");
+
+        // Sub-dollar prices: 0.123456 with sz_decimals = 0 (max 6 dec, 5 sig figs -> 5 dec)
+        assert_eq!(format_perp_price_wire(12_345_600, 0, true).unwrap(), "0.12345");
+        assert_eq!(format_perp_price_wire(12_345_600, 0, false).unwrap(), "0.12346");
+
+        // Very small price: 0.00123456 with sz_decimals = 0 (max 6 dec wins over 5 sig figs)
+        assert_eq!(format_perp_price_wire(123_456, 0, true).unwrap(), "0.001234");
+        assert_eq!(format_perp_price_wire(123_456, 0, false).unwrap(), "0.001235");
+
+        // Power-of-10 boundary carry on sell: 999.999 -> buy 999.99, sell 1000
+        assert_eq!(format_perp_price_wire(999_99900000, 2, true).unwrap(), "999.99");
+        assert_eq!(format_perp_price_wire(999_99900000, 2, false).unwrap(), "1000");
+
+        // Exact 5-sig-fig price stays unchanged on both sides
+        assert_eq!(format_perp_price_wire(89_89800000, 2, true).unwrap(), "89.898");
+        assert_eq!(format_perp_price_wire(89_89800000, 2, false).unwrap(), "89.898");
+
+        // Buy price that floors to zero must fail loudly
+        assert!(matches!(
+            round_perp_price_e8(50, 0, true), // 0.00000050 -> floors to 0 at 6 dec
+            Err(HyperliquidCodecError::NonPositivePrice(0))
+        ));
+        assert!(matches!(
+            round_perp_price_e8(128_79500000, 9, true),
+            Err(HyperliquidCodecError::InvalidSzDecimals(9))
+        ));
+    }
+
+    #[test]
+    fn perp_size_rounding_floors_strictly_to_sz_decimals_and_rejects_zero() {
+        assert_eq!(round_perp_size_e8(7_770_904_569, 2).unwrap(), 7_770_000_000);
+        assert_eq!(format_perp_size_wire(7_770_904_569, 2).unwrap(), "77.7");
+        assert_eq!(round_perp_size_e8(7_779_999_999, 2).unwrap(), 7_779_000_000);
+        assert_eq!(format_perp_size_wire(7_779_999_999, 2).unwrap(), "77.79");
+        assert_eq!(format_perp_size_wire(77_799_999_999, 2).unwrap(), "777.99");
+        assert_eq!(format_perp_size_wire(4_99999999, 0).unwrap(), "4");
+        assert_eq!(format_perp_size_wire(1_23456789, 3).unwrap(), "1.234");
+        assert!(matches!(
+            round_perp_size_e8(99_999_999, 0), // 0.99999999 floors to 0 at sz_decimals = 0
+            Err(HyperliquidCodecError::NonPositiveSize(0))
+        ));
+        assert!(matches!(
+            round_perp_size_e8(0, 2),
+            Err(HyperliquidCodecError::NonPositiveSize(0))
+        ));
+    }
+
+    #[test]
+    fn order_wire_from_fixed_e8_with_sz_decimals_rounds_price_and_size_for_api_acceptance() {
+        let buy_wire = HlOrderWire::from_fixed_e8_with_sz_decimals(
+            200_014,
+            true,
+            128_79500000,
+            7_77999999,
+            2,
+            false,
+            TimeInForce::Ioc,
+            None,
+        )
+        .unwrap();
+        assert_eq!(buy_wire.p, "128.79");
+        assert_eq!(buy_wire.s, "7.77");
+
+        let sell_wire = HlOrderWire::from_fixed_e8_with_sz_decimals(
+            200_014,
+            false,
+            128_79500000,
+            7_77999999,
+            2,
+            false,
+            TimeInForce::Alo,
+            None,
+        )
+        .unwrap();
+        assert_eq!(sell_wire.p, "128.8");
+        assert_eq!(sell_wire.s, "7.77");
+
+        // Even default from_fixed_e8 rounds 128.795 to 5 sig figs ("128.8" sell / "128.79" buy)
+        let default_sell = HlOrderWire::from_fixed_e8(
+            200_014,
+            false,
+            128_79500000,
+            4_00000000,
+            false,
+            TimeInForce::Alo,
+            None,
+        )
+        .unwrap();
+        assert_eq!(default_sell.p, "128.8");
     }
 
     #[test]
