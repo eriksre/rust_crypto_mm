@@ -215,3 +215,26 @@
     - On the **exact same IP (`57.182.107.41`)**, `#0` won **27.9% (3,608 wins, 147 µs lag p50)** while `#1` won **0.7% (91 wins, 274 µs lag p50)** — a **40× win-rate gap** from backend LB routing alone.
     - Across all 16 contenders, win rates spanned **27.9% (`147 µs` lag p50)** down to **0.6% (`296 µs` lag p50)**.
 - **Implication:** Static 2-connection racing is vulnerable to landing on slow backend LB shards; `MultiConnRacer` should add **adaptive slow-shard churn** (periodically reconnecting the lowest-win-rate loser while pinning proven winners) and allow explicit alternate-host/IP pools per venue.
+
+### M-012: Live Tokyo 17-Venue Recorder Telemetry & 50-Venue Long-Tail Direct Colo Probe
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09
+- **Git SHA:** `ec6f350`
+- **Command / Probe:**
+  - Enabled `mm-recorder.service` (`MM_VENUES=all`, `BTC/ETH/SOL/DOGE/XRP/SUI`, `--conns 2`, isolated core 1, live Cloudflare telemetry every 10s) and queried `GET /api/overview`.
+  - Probed 100 primary WS + REST URLs from `config/long_tail_candidates.yaml` on isolated core 2 (`mm probe endpoints --candidates ... --samples 3 --timeout-ms 2500 --concurrency 24 --aws-ranges download --json`), artifact `experiments/probes/tokyo-long-tail-50.json`.
+- **Dataset / Vantage:** Live Tokyo `c7a.xlarge` (`ap-northeast-1a` / `apne1-az4`), PTP `/dev/ptp0` locked.
+- **Sample Size (N):** >1.1M accepted events across 17 live venues in initial ~2 min capture (0 parse errors); 178 endpoints (100 long-tail + built-in) × 3 samples/stage/IP.
+- **Finding:**
+  - **Live Tokyo Recorder Telemetry (`17/18` venues active, `0` parse errors; `dydx-v4` returned `426 Upgrade Required` on `wss://indexer.dydx.trade/v4/ws` from Tokyo AWS):**
+    - Parse p50: `0.4 µs` (Binance Futures, Paradex SBE), `0.6 µs` (Binance Spot), `0.8 µs` (OKX, Kraken), `1.0 µs` (Gate, Backpack).
+    - One-way exchange-to-wire lag p50 (vs PTP): Binance Futures `1.7 ms`, Binance Spot `1.7 ms`, Backpack `2.4 ms`, KuCoin `3.1 ms`, HTX `5.2 ms`, Bybit `5.5 ms`, OKX `6.1 ms`, Bitget `10.0 ms`, Lighter `16.1 ms`.
+    - 2-way WS connection racing p95 savings: Binance Futures `0.61 ms`, Bybit/OKX/KuCoin/Backpack `3.2–9.6 ms`, HTX/Bitget/Paradex `40–60 ms`, Lighter/BingX/Hyperliquid/Gate/MEXC `95–972 ms`.
+  - **Same-AZ (`apne1-az4`) & Tokyo-metro long-tail venues confirmed live from Tokyo:**
+    - **Aevo** (`ws.aevo.xyz` / `api.aevo.xyz`, `ap-northeast-1`): **0.28 ms TCP / 1.27 ms warm TTFB / 1.30 ms WS upgrade** (same AZ!).
+    - **Ethereal** (`ws.ethereal.trade` / `api.ethereal.trade`, `ap-northeast-1`): **0.30–0.66 ms TCP / 1.38 ms warm TTFB** (same AZ!).
+    - **Extended / x10** (`api.starknet.extended.exchange`, `ap-northeast-1`): **0.41–0.54 ms TCP / 1.65–2.41 ms warm TTFB / 3.37 ms WS upgrade** (same AZ!).
+    - **Pacifica** (`ws.pacifica.fi` / `api.pacifica.fi`): **1.46–1.64 ms TCP / 2.55–3.13 ms warm TTFB / 3.99 ms WS upgrade** (Tokyo origin).
+    - **bitFlyer** (`ws.lightstream.bitflyer.com`): **2.99 ms TCP / 7.55 ms WS upgrade**; **WOO X** (`api.woox.io` HTTP 200): **2.28 ms TCP / 9.02 ms warm TTFB**; **Orderly** (`api-evm.orderly.org` HTTP 200): **2.84 ms TCP / 9.45 ms warm TTFB**; **GRVT** (`market-data.grvt.io`): **10.0 ms warm TTFB**; **CoinEx** (`socket.coinex.com` HTTP 200): **8.76 ms / 13.6 ms WS**; **Poloniex** (`ws.poloniex.com` 101): **14.6 ms WS**.
+    - *(Note: `vapi.phemex.com`, `api.exchange.bullish.com`, `gateway.prod.nado.xyz`, `dapi.api.sui-prod.bluefin.io` returned HTTP 403 at `NRT` CDN WAF edge — origin RTT unmeasured.)*
+- **Implication:** **Aevo, Ethereal, Extended/x10, and Pacifica** sit in our exact Tokyo AZ/metro (`0.28–3.99 ms`) right beside Binance Spot/Futures (`1.7 ms` one-way lag), making them the highest-leverage next long-tail adapters; fix `dydx-v4`'s `426` WS handshake header/path in `crates/ingest/src/venues/dydx_v4.rs`.

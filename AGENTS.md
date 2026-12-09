@@ -50,7 +50,14 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Host isolation idempotency:** Re-running scripts under `isolcpus` sees `nproc=1`; always use `nproc --all` (`M-010`).
 - **Basis de-meaning required:** Cross-venue mids carry persistent basis offsets; always de-mean per feed, never raw mids (`M-007`).
 - **Multi-conn out-of-order writes:** Recordings arrive slightly out of `wire_recv_ns` order across tasks; reorder/clamp, never drop deltas (`M-010`, `signal_miner.rs`).
-- **Direct-Tokyo long-tail DEXs:** Extended/x10, Ethereal, Aevo, and Coincheck resolve directly to AWS `ap-northeast-1` (`long_tail_venues.md`).
+- **Direct-Tokyo long-tail DEXs:** Aevo (0.28 ms), Ethereal (0.30 ms), Extended/x10 (0.41 ms), Pacifica (3.99 ms WS) live in Tokyo (`M-012`).
+- **2-way WS race savings:** Live Tokyo racing saves 0.6 ms (Binance) to 95–972 ms p95 (Lighter/Gate/MEXC); `dydx-v4` hits 426 from Tokyo AWS (`M-012`).
+
+## Operator & Trading Constraints (Hard Rules)
+
+- **Australian Resident / Passport Only:** The operator is an Australian resident with an Australian passport only. Every venue proposed for live execution must be legal under Australian law and physically accessible/KYC-able with an Australian passport. Venues unreachable for AU execution (for example, resident-only KRW/JPY fiat rails or US-only venues) may still be used as `SIGNAL_ONLY` public data feeds — never build execution gateways for them.
+- **No Artificial Region or Cloud Lock-In:** Do not restrict research or hosting to Tokyo or AWS. Colocate in whichever region or provider (AWS or non-AWS datacenter/VPS) offers the best edge, subject to `<= $300/mo` compute budget, **zero long-term lock-in** (On-Demand / cancel-anytime only; no Savings Plans or Reserved Instances), and minimal egress spend (Cloudflare R2 for free read egress; compress before upload).
+- **Live Trading Sign-Off & Loss Cap:** Explicit operator (Eriks) sign-off is required before any live trading runs. Early live experiments use small test size (`$500–$5,000` starting capital pool) with a hard **$30–$40 max loss cap** per experiment in `HardRiskGuard`; size up only after live proof.
 
 ## Non-Negotiable Engineering Rules
 
