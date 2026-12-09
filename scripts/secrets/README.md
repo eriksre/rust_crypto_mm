@@ -10,11 +10,13 @@ with. It never prints a secret: output shows names, lengths and public addresses
 | `AGENT_EVM_PRIVATE_KEY` / `AGENT_EVM_ADDRESS` | Any EVM chain, and its own Hyperliquid account | yes | **yes** (it is the wallet) | whatever is sent to this address |
 | `HL_API_WALLET_PRIVATE_KEY` / `HL_API_WALLET_ADDRESS`, `HL_ACCOUNT_ADDRESS` | Hyperliquid (account = the hot wallet) | yes | no | margin in the hot wallet's HL account |
 | `BYBIT_API_KEY` / `BYBIT_API_SECRET`, `BYBIT_SUB_UID` | Bybit **AI sub-account** (OAuth, HMAC key) | yes | no (Bybit-enforced) | funds moved into the AI sub-account (Bybit asset cap) |
+| `LIGHTER_API_PRIVATE_KEY`, `LIGHTER_ACCOUNT_INDEX`, `LIGHTER_API_KEY_INDEX`, `LIGHTER_L1_ADDRESS` | Lighter **sub-account** `mm-agents` (Schnorr key, slot 5) | yes | only back to the owner's MetaMask (`LIGHTER_L1_ADDRESS`); transfers to other owners need the wallet | funds moved into the sub-account |
 | `BYBIT_OAUTH_*` | Bybit OAuth tokens | — | — | Keychain only, never exported |
 
-The owner's MetaMask wallet, main Hyperliquid account and main Bybit account are **not** here and
-must never be. Capital at risk is set by how much the owner funds the hot wallet and the Bybit AI
-sub-account, plus Bybit's per-sub-account asset cap and leverage limit.
+The owner's MetaMask wallet, main Hyperliquid, Bybit and Lighter accounts are **not** here and
+must never be. Capital at risk is set by how much the owner funds the hot wallet, the Bybit AI
+sub-account and the Lighter `mm-agents` sub-account, plus Bybit's per-sub-account asset cap and
+leverage limit.
 
 ## Where values live
 
@@ -22,7 +24,7 @@ sub-account, plus Bybit's per-sub-account asset cap and leverage limit.
 macOS Keychain (service rust_crypto_mm)        source of truth
   ├─ <repo>/.env.local (0600, gitignored)       mmkeys.py write-env
   └─ AWS Secrets Manager <host>/trading-keys-*  infra/aws/sync_trading_secrets.sh
-       └─ /etc/mm/trading.env (0640 root:mm)    rendered on the host by its instance role;
+       └─ /etc/mm/trading.env (0600 root:root)  rendered on the host by its instance role;
                                                 mm-engine.service loads it
 ```
 
@@ -56,6 +58,17 @@ infra/aws/sync_trading_secrets.sh --profile personal --default   # push to AWS +
   path). The AI sub-account key has no IP allowlist, so Bybit expires it after 90 days (current
   key: 2027-03-09). Bybit issued no refresh token, so renewing means another `bybit-oauth` with
   2FA, then `bybit-fetch --sub-member-id <uid>` while the 24 h access token is valid.
+- **Lighter**: the owner's account has a sub-account `mm-agents`; its key is made on Lighter's
+  API Keys page (Tools → API Keys, while that sub-account is selected) with the owner's MetaMask
+  signing. The page shows the private key only once and only behind a copy button, so a browser
+  script intercepts the copy and pipes it into `lighter-capture --account-index <n> --api-key-index
+  <k>`, which stores whichever copied value the signer accepts for that slot. Expiry is set on the
+  key's page (current key: 2027-06-08, the 180-day maximum; another MetaMask signature to extend).
+  The key is ECgFp5 Schnorr because the bundled `libs/lighter` signer predates ECDSA keys; Lighter
+  is deprecating Schnorr, so before its announced cutoff update the signer to lighter-go >= 1.0.16
+  and register an ECDSA key in the same slot. Funds move into the sub-account with the Transfer
+  button on Tools → Sub-Accounts.
 - **Rotate anywhere**: update the Keychain, then `write-env` and `sync_trading_secrets.sh`.
 - **Revoke**: delete the Bybit AI sub-account, revoke the HL API wallet in the Hyperliquid UI,
-  and sweep the hot wallet back to MetaMask.
+  revoke Lighter key 5 on the sub-account's API Keys page, and sweep the hot wallet back to
+  MetaMask.

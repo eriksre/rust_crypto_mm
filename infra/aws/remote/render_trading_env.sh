@@ -65,5 +65,19 @@ if env.get("HL_API_WALLET_ADDRESS") and env.get("HL_ACCOUNT_ADDRESS"):
 else:
     print("SKIP hyperliquid API wallet: not in trading.env")
 
+# The host has no Lighter signer here, so this proves the slot is registered and reachable from this
+# IP; `mmkeys.py verify` on the operator's Mac proves the stored private key matches it.
+if env.get("LIGHTER_API_PRIVATE_KEY") and env.get("LIGHTER_ACCOUNT_INDEX") and env.get("LIGHTER_API_KEY_INDEX"):
+    acct, idx = env["LIGHTER_ACCOUNT_INDEX"], env["LIGHTER_API_KEY_INDEX"]
+    r = call(f"https://mainnet.zklighter.elliot.ai/api/v1/apikeys?account_index={acct}&api_key_index={idx}")
+    keys = [k for k in r.get("api_keys") or [] if str(k.get("api_key_index")) == idx]
+    if r.get("code") == 200 and keys:
+        print(f"PASS lighter from host: key slot {idx} registered on account {acct}")
+    else:
+        ok = False
+        print(f"FAIL lighter from host: no key at account {acct} index {idx}: code={r.get('code')}")
+else:
+    print("SKIP lighter: not in trading.env")
+
 sys.exit(0 if ok else 1)
 PY

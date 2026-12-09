@@ -5,7 +5,7 @@ Source of truth is the macOS Keychain (service "rust_crypto_mm", account = env v
 Everything else is a derived copy written by this tool:
   * <repo>/.env.local                      (0600, gitignored)  via `write-env`
   * AWS Secrets Manager <host>/trading-keys (per host)          via `push-aws`
-  * /etc/mm/trading.env on the host        (0640 root:mm)      via infra/aws/sync_trading_secrets.sh
+  * /etc/mm/trading.env on the host        (0600 root:root)    via infra/aws/sync_trading_secrets.sh
 
 Rules this file keeps:
   * Never print, log or pass a secret value in argv. Secrets reach `security` on stdin and the
@@ -13,7 +13,7 @@ Rules this file keeps:
   * Never overwrite a wallet key: a funded key that gets replaced is money lost.
   * Every network call has an explicit timeout; failures exit non-zero with context.
 
-Run with the venv that has eth-account + hyperliquid-python-sdk (see requirements.txt):
+Run with the venv that has eth-account, hyperliquid-python-sdk and lighter-sdk (see requirements.txt):
   ~/.local/share/rust_crypto_mm/venv/bin/python scripts/secrets/mmkeys.py status
 """
 
@@ -54,6 +54,9 @@ BYBIT_OAUTH = {
     "client_id": "ai-agent",
     "scope": "ai-account",
 }
+LIGHTER_API = "https://mainnet.zklighter.elliot.ai"
+LIGHTER_CHAIN_ID = 304
+LIGHTER_CANDIDATES_TAG = "@@LIGHTER_CANDIDATES@@"
 ARBITRUM_RPC = "https://arb1.arbitrum.io/rpc"
 ARBITRUM_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
 
@@ -75,6 +78,10 @@ ENTRIES: tuple[Entry, ...] = (
     Entry("BYBIT_SUB_UID", False, True, "Bybit AI sub-account UID the API key belongs to."),
     Entry("BYBIT_API_KEY", True, True, "Bybit AI sub-account API key (HMAC)."),
     Entry("BYBIT_API_SECRET", True, True, "Bybit AI sub-account API secret (HMAC)."),
+    Entry("LIGHTER_L1_ADDRESS", False, True, "Owner wallet of the Lighter account. Lighter withdrawals can only go here."),
+    Entry("LIGHTER_ACCOUNT_INDEX", False, True, "Lighter sub-account index the API key belongs to."),
+    Entry("LIGHTER_API_KEY_INDEX", False, True, "Lighter API key slot (5-254) on LIGHTER_ACCOUNT_INDEX."),
+    Entry("LIGHTER_API_PRIVATE_KEY", True, True, "Lighter API key: trades LIGHTER_ACCOUNT_INDEX; can withdraw only to LIGHTER_L1_ADDRESS."),
     Entry("BYBIT_OAUTH_REFRESH_TOKEN", True, False, "Local only. Bybit OAuth refresh token (~30d) to re-fetch AI sub-account keys."),
     Entry("BYBIT_OAUTH_ACCESS_TOKEN", True, False, "Local only. Short-lived Bybit OAuth access token."),
 )
@@ -179,6 +186,40 @@ def bybit_signed_get(path: str, params: dict, key: str, secret: str) -> dict:
     if resp.get("retCode") != 0:
         raise Fail(f"Bybit {path} retCode={resp.get('retCode')} retMsg={resp.get('retMsg')}")
     return resp["result"]
+
+
+def lighter_get(path: str, params: dict) -> dict:
+    resp = http_json("GET", f"{LIGHTER_API}{path}?{urllib.parse.urlencode(params)}", attempts=3)
+    if not isinstance(resp, dict) or resp.get("code", 200) != 200:
+        raise Fail(f"Lighter {path} returned {str(resp)[:300]}")
+    return resp
+
+
+def lighter_key_matches(private_key: str, account_index: int, api_key_index: int) -> str | None:
+    """None if `private_key` is the key Lighter has registered at (account, index), else the reason.
+    Runs in-process through the SDK's signer; the key never leaves this process."""
+    import asyncio
+
+    import lighter  # lighter-sdk; imported lazily so other commands work without it
+
+    async def check() -> str | None:
+        # SignerClient builds an aiohttp session, so it needs a running loop.
+        try:
+            client = lighter.SignerClient(url=LIGHTER_API, account_index=account_index,
+                                          api_private_keys={api_key_index: private_key},
+                                          chain_id=LIGHTER_CHAIN_ID)
+        except Exception as e:  # noqa: BLE001 - malformed candidates are expected while matching
+            return f"signer rejected it ({type(e).__name__}: {HEX_RUN.sub('[hex]', str(e))[:120]})"
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(client.check_client), HTTP_TIMEOUT_S)
+        finally:
+            await client.close()
+
+    return asyncio.run(check())
+
+
+HEX_RUN = re.compile(r"(?:0x)?[0-9a-fA-F]{40,}")
+ECHO_HEX_RUN = re.compile(r"(?:0x)?[0-9a-fA-F]{24,}")
 
 
 def rpc_call(url: str, method: str, params: list) -> str:
@@ -415,6 +456,71 @@ def cmd_hl_approve_agent(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lighter_capture(args: argparse.Namespace) -> int:
+    """Store a Lighter API key that a browser page displayed, without the key reaching a terminal.
+
+    stdin is the output of a browser automation run. Lines starting with LIGHTER_CANDIDATES_TAG
+    carry a JSON list of {"label", "value"} strings read from the page; every other line is echoed
+    with long hex runs redacted. The candidate whose value the signer accepts for
+    (account_index, api_key_index) is stored; nothing secret is printed.
+    """
+    if kc_get("LIGHTER_API_PRIVATE_KEY") is not None and not args.replace:
+        raise Fail("LIGHTER_API_PRIVATE_KEY already exists; pass --replace to store a new one")
+    candidates: list[dict] = []
+    for line in sys.stdin:
+        if line.startswith(LIGHTER_CANDIDATES_TAG):
+            try:
+                found = json.loads(line[len(LIGHTER_CANDIDATES_TAG):])
+            except json.JSONDecodeError:
+                raise Fail("candidate line is not valid JSON") from None
+            candidates += [c for c in found if isinstance(c, dict) and isinstance(c.get("value"), str)]
+            continue
+        # Truncated page text can carry key fragments, so redact shorter runs than HEX_RUN does.
+        sys.stdout.write(ECHO_HEX_RUN.sub(lambda m: f"[hex redacted, {len(m.group())} chars]", line))
+        sys.stdout.flush()
+    if not candidates:
+        raise Fail("no candidates on stdin; nothing stored")
+    keys, reasons = [], []
+    for c in candidates:
+        value = c["value"].strip().removeprefix("0x")
+        label = ECHO_HEX_RUN.sub("[hex]", str(c.get("label", "?")))[:60]
+        if re.fullmatch(r"[0-9a-fA-F]{64}|[0-9a-fA-F]{80}", value):
+            keys.append((label, value))
+        else:
+            reasons.append(f"{label!r}: not a 32/40-byte hex key ({len(value)} chars)")
+    # The page may show the key before the owner's wallet signature registers it; poll until then.
+    match, deadline = None, time.monotonic() + args.wait_seconds
+    while match is None and keys:
+        last = []
+        for label, value in keys:
+            why = lighter_key_matches(value, args.account_index, args.api_key_index)
+            if why is None:
+                match = (label, value)
+                break
+            last.append(f"{label!r}: {HEX_RUN.sub('[hex]', why)[:160]}")
+        if match is None:
+            if time.monotonic() >= deadline:
+                reasons += last
+                break
+            print(f"waiting for Lighter to register a key at index {args.api_key_index}…", file=sys.stderr, flush=True)
+            time.sleep(10)
+    if match is None:
+        raise Fail("no candidate matches the key registered at account "
+                   f"{args.account_index} index {args.api_key_index}: " + "; ".join(reasons))
+    owner = lighter_get("/api/v1/account", {"by": "index", "value": args.account_index})
+    accounts = owner.get("accounts") or []
+    l1 = accounts[0].get("l1_address") if accounts else None
+    if not l1:
+        raise Fail(f"account {args.account_index} has no l1_address in Lighter's response")
+    kc_set("LIGHTER_API_PRIVATE_KEY", match[1], overwrite=True)
+    kc_set("LIGHTER_ACCOUNT_INDEX", str(args.account_index), overwrite=True)
+    kc_set("LIGHTER_API_KEY_INDEX", str(args.api_key_index), overwrite=True)
+    kc_set("LIGHTER_L1_ADDRESS", l1, overwrite=True)
+    print(f"Stored the Lighter API key shown as {match[0]!r} ({len(match[1]) // 2}-byte key) for account "
+          f"{args.account_index}, index {args.api_key_index}, owner {l1}.")
+    return 0
+
+
 def _check(label: str, fn) -> bool:
     try:
         msg = fn()
@@ -502,10 +608,29 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 f"readOnly={info.get('readOnly')}, expires {info.get('expiredAt') or 'never'}, "
                 f"ips={info.get('ips')}, permissions={perms}, UTA equity {equity} USD")
 
+    def lighter_key():
+        pk, acct, idx = get("LIGHTER_API_PRIVATE_KEY"), get("LIGHTER_ACCOUNT_INDEX"), get("LIGHTER_API_KEY_INDEX")
+        if not pk or not acct or not idx:
+            return None
+        why = lighter_key_matches(pk, int(acct), int(idx))
+        if why is not None:
+            raise Fail(f"key at account {acct} index {idx} does not match: {HEX_RUN.sub('[hex]', why)[:200]}")
+        keys = lighter_get("/api/v1/apikeys", {"account_index": acct, "api_key_index": idx}).get("api_keys") or []
+        kind = {0: "Schnorr", 1: "ECDSA"}.get(keys[0].get("key_type"), "?") if keys else "?"
+        info = (lighter_get("/api/v1/account", {"by": "index", "value": acct}).get("accounts") or [{}])[0]
+        return (f"{kind} key matches account {acct} index {idx} (owner {info.get('l1_address')}, "
+                f"sub-account={info.get('account_type') == 1}), collateral {info.get('collateral')} USDC")
+
     ok &= _check("agent EVM hot wallet", evm)
     ok &= _check("Hyperliquid account", hl_account)
     ok &= _check("Hyperliquid API wallet", hl_agent)
     ok &= _check("Bybit AI sub-account key", bybit)
+    try:
+        import lighter  # noqa: F401
+    except ImportError:
+        print("SKIP  Lighter API key: lighter-sdk not installed in this Python")
+    else:
+        ok &= _check("Lighter API key", lighter_key)
     return 0 if ok else 1
 
 
@@ -593,6 +718,13 @@ def main(argv: list[str]) -> int:
     h.add_argument("--valid-days", type=int, default=180)
     h.add_argument("--replace", action="store_true")
 
+    lc = sub.add_parser("lighter-capture", help="store a Lighter API key read from a browser page (candidates on stdin)")
+    lc.add_argument("--account-index", type=int, required=True)
+    lc.add_argument("--api-key-index", type=int, required=True)
+    lc.add_argument("--replace", action="store_true")
+    lc.add_argument("--wait-seconds", type=int, default=180,
+                    help="how long to wait for the key to be registered on Lighter (default 180)")
+
     v = sub.add_parser("verify", help="check every stored credential against its venue (read-only)")
     v.add_argument("--env-file", help="read values from a dotenv file instead of the Keychain (hosts)")
 
@@ -608,7 +740,8 @@ def main(argv: list[str]) -> int:
     handlers = {
         "status": cmd_status, "new-evm-wallet": cmd_new_evm_wallet, "bybit-oauth": cmd_bybit_oauth,
         "bybit-oauth-redeem": cmd_bybit_oauth_redeem,
-        "bybit-fetch": cmd_bybit_fetch, "hl-approve-agent": cmd_hl_approve_agent, "verify": cmd_verify,
+        "bybit-fetch": cmd_bybit_fetch, "hl-approve-agent": cmd_hl_approve_agent,
+        "lighter-capture": cmd_lighter_capture, "verify": cmd_verify,
         "write-env": cmd_write_env, "push-aws": cmd_push_aws,
     }
     try:
