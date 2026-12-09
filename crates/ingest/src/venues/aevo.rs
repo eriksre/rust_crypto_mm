@@ -95,14 +95,18 @@ fn canonical_to_aevo_instrument(sym: &str) -> String {
     format!("{}-PERP", canonical_base(sym).to_ascii_uppercase())
 }
 
+/// Smallest 19-digit epoch-nanosecond value (2001-09-09 UTC).
+const MIN_EPOCH_NS: i64 = 1_000_000_000_000_000_000;
+
 /// Parses a 19-digit nanosecond epoch string. Shorter values mean Aevo changed units, which must
-/// surface as a parse error rather than a timestamp off by 10^3..10^9.
+/// surface as a parse error rather than a timestamp off by 10^3..10^9. Signs (`-`, `+`, which
+/// `str::parse` would accept) and zero-padded values are rejected as well.
 #[inline]
 fn parse_epoch_ns(s: &str) -> Option<i64> {
-    if s.len() != 19 {
+    if s.len() != 19 || !s.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    s.parse::<i64>().ok()
+    s.parse::<i64>().ok().filter(|&ts| ts >= MIN_EPOCH_NS)
 }
 
 impl AevoAdapter {
@@ -146,6 +150,13 @@ impl AevoAdapter {
                     t.instrument_name, t.bid.amount, t.bid.price, t.ask.amount, t.ask.price
                 ));
             };
+            if bid_px <= 0 || bid_qty <= 0 || ask_px <= 0 || ask_qty <= 0 {
+                out.truncate(start);
+                return ParseOutcome::Error(format!(
+                    "non-positive aevo book-ticker {} bid={}@{} ask={}@{}",
+                    t.instrument_name, t.bid.amount, t.bid.price, t.ask.amount, t.ask.price
+                ));
+            }
             let mut e_timings = timings;
             e_timings.exchange_ts_ns = exchange_ts_ns;
             out.push(NormalizedEvent {
@@ -194,6 +205,12 @@ impl AevoAdapter {
                 tr.price, tr.amount
             ));
         };
+        if price <= 0 || qty <= 0 {
+            return ParseOutcome::Error(format!(
+                "non-positive aevo trade price={} amount={}",
+                tr.price, tr.amount
+            ));
+        }
         let Some(exchange_ts_ns) = parse_epoch_ns(tr.created_timestamp) else {
             return ParseOutcome::Error(format!(
                 "aevo trade created_timestamp '{}' is not 19-digit epoch ns",
@@ -231,10 +248,18 @@ impl VenueAdapter for AevoAdapter {
     }
 
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {
-        symbols
+        // Several canonical symbols (`BTC-USDT`, `BTC-USDC`) map to one Aevo instrument; subscribe
+        // to it once.
+        let mut instruments: Vec<String> = Vec::with_capacity(symbols.len());
+        for sym in symbols {
+            let inst = canonical_to_aevo_instrument(sym);
+            if !instruments.contains(&inst) {
+                instruments.push(inst);
+            }
+        }
+        instruments
             .iter()
-            .map(|sym| {
-                let inst = canonical_to_aevo_instrument(sym);
+            .map(|inst| {
                 format!(r#"{{"op":"subscribe","data":["book-ticker:{inst}","trades:{inst}"]}}"#)
             })
             .collect()

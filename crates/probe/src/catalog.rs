@@ -187,7 +187,7 @@ const BUILTIN: &[Builtin] = &[
     // Extended (REST and WS reject requests without a User-Agent)
     e(V::Extended, "https://api.starknet.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Primary, "REST", None),
     e(V::Extended, "wss://api.starknet.extended.exchange/stream.extended.exchange/v1/orderbooks/BTC-USD?depth=1", R::Primary, "public stream WS (stream chosen by path)", None),
-    e(V::Extended, "https://api.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Alternate, "non-Starknet domain", None),
+    e(V::Extended, "https://api.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Speculative, "non-Starknet domain", None),
 ];
 
 /// Built-in candidates for `venues` (all venues when empty).
