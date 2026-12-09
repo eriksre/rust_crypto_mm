@@ -1,9 +1,9 @@
 mod commands;
 mod common;
+mod observability;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -12,6 +12,9 @@ use tracing_subscriber::EnvFilter;
     about = "Ultra-low-latency multi-venue crypto market data, recording, replay & shadow-trading CLI"
 )]
 struct Cli {
+    #[command(flatten)]
+    log: observability::LogArgs,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -46,18 +49,27 @@ enum Command {
     /// Zoom into a recording: nanosecond event tape around a moment, or `--anomalies` to rank
     /// latency spikes, stalls, cross-venue crossed books, and sharp moves with follower order.
     Zoom(commands::zoom::ZoomArgs),
+    /// Inspect, validate and sync the epistemic knowledge base (`knowledge/*.md`).
+    Kb(commands::kb::KbArgs),
+    /// Append-only experiment ledger (`experiments/ledger.jsonl`).
+    Ledger(commands::ledger::LedgerArgs),
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .init();
-
     let cli = Cli::parse();
-    match cli.command {
+    let _log_guard = observability::init_logging(&cli.log)?;
+    let result = run(cli.command).await;
+    if let Err(err) = &result
+        && cli.log.is_structured()
+    {
+        tracing::error!(error = format!("{err:#}"), "mm command failed");
+    }
+    result
+}
+
+async fn run(command: Command) -> Result<()> {
+    match command {
         Command::Venues(args) => commands::venues::run(args),
         Command::Ingest(args) => commands::ingest::run(args).await,
         Command::Record(args) => commands::record::run(args).await,
@@ -70,5 +82,7 @@ async fn main() -> Result<()> {
         Command::Shadow(args) => commands::shadow::run(args).await,
         Command::SignalMine(args) => commands::signal_mine::run(args),
         Command::Zoom(args) => commands::zoom::run(args),
+        Command::Kb(args) => commands::kb::run(args).await,
+        Command::Ledger(args) => commands::ledger::run(args),
     }
 }

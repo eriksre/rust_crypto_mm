@@ -10,6 +10,7 @@ use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use crate::common::{
     build_symbol_registry, fmt_bytes, resolve_venues_and_adapters, shutdown_signal, validate_conns,
 };
+use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct RecordArgs {
@@ -48,6 +49,9 @@ pub struct RecordArgs {
     /// Filename prefix for rotated segments (ASCII alphanumeric, `-`, `_`).
     #[arg(long, default_value = "ticks")]
     pub prefix: String,
+
+    #[command(flatten)]
+    pub telemetry: TelemetryArgs,
 }
 
 pub async fn run(args: RecordArgs) -> Result<()> {
@@ -64,6 +68,7 @@ pub async fn run(args: RecordArgs) -> Result<()> {
 
     let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
+    let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
 
     let mut rec_cfg = RecorderConfig::new(&args.out_dir);
     rec_cfg.file_prefix = args.prefix.clone();
@@ -152,19 +157,30 @@ pub async fn run(args: RecordArgs) -> Result<()> {
                     recorder.queue_len(),
                 );
             }
+            _ = observability::tick(&mut telemetry) => {
+                if let Some(t) = telemetry.as_mut() {
+                    t.publish_venue_stats(observability::wall_ms(&clock), &racer_handle.stats_snapshot());
+                }
+            }
             maybe_ev = rx.recv() => {
                 let Some(ev) = maybe_ev else {
                     break;
                 };
                 submitted_events += 1;
+                if let Some(t) = telemetry.as_mut() {
+                    t.observe(&ev);
+                }
                 let _ = recorder.try_record(ev);
             }
         }
     }
 
-    let _racer_stats = racer_handle.shutdown().await;
+    let racer_stats = racer_handle.shutdown().await;
     while let Ok(ev) = rx.try_recv() {
         submitted_events += 1;
+        if let Some(t) = telemetry.as_mut() {
+            t.observe(&ev);
+        }
         let _ = recorder.try_record(ev);
     }
 
@@ -225,6 +241,11 @@ pub async fn run(args: RecordArgs) -> Result<()> {
                 fmt_bytes(seg.uncompressed_bytes),
             );
         }
+    }
+
+    if let Some(mut t) = telemetry {
+        t.publish_venue_stats(observability::wall_ms(&clock), &racer_stats);
+        t.finish().await;
     }
 
     Ok(())

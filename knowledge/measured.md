@@ -162,6 +162,7 @@
   - Verified post-reboot kernel/clock/NIC via SSM: `chronyc tracking`, `ethtool -c/-g`, `/proc/interrupts`, `/sys/devices/system/cpu/{isolated,nohz_full}`.
   - Wakeup latency: `taskset -c 1-3 cyclictest -t 3 -p 80 -i 200 -d 0 -D 10s -a 1-3 -m -q` (50k samples/core) vs core 0 housekeeping.
   - Exchange RTT: 15-sample TCP+TLS connect sweep (`TCP_NODELAY=1`, pinned to isolated core 2) + 10-sample warm keep-alive HTTPS origin RTT sweep across 18 venues.
+- **Sample Size (N):** `cyclictest` 50,000 wakeups per isolated core (cores 1–3, 10 s @ 200 µs); exchange RTT 15 TCP+TLS connects + 10 warm HTTPS origin requests per venue × 18 venues (270 + 180 samples); single host, single session.
 - **Finding — Host Tuning & Kernel Wakeup Latency:**
   - **UTC Clock:** Nitro hardware PTP `/dev/ptp0` (`PHC0`, Stratum 1) locked at **15–76 ns** system offset (`RMS offset: 116–282 ns`, `Root dispersion: 1.24 µs`, `clocksource=tsc`).
   - **CPU Isolation & IRQs:** `isolated=1-3`, `nohz_full=1-3`, `rcu_nocbs=1-3`, `irqaffinity=0`; all 5 ENA MSI-X IRQs (`ena-mgmnt` + `enp39s0-Tx-Rx-0..3`) pinned strictly to CPU 0 (`0` interrupts on cores 1–3).

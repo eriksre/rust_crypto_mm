@@ -1,5 +1,7 @@
 pub mod analyze;
 pub mod ingest;
+pub mod kb;
+pub mod ledger;
 pub mod record;
 pub mod replay;
 pub mod shadow;
