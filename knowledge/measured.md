@@ -152,3 +152,43 @@
   | `mm-pricing` | `fair_value_8_venues/on_event_leader` | 174.69 | 135.60 | **1.29x** | -22.5% |
 
 - **Implication:** End-to-end hot-path compute per tick (JSON parse ~115 ns + O(1) dedup ~6 ns + 8-venue fair-value update ~136 ns) now executes in **~257 ns (~0.26 µs)** — over **3,800x below** the historical 1 ms p90 bottleneck (`M-008`), with SBE binary venues (Paradex) at **~20 ns** parse latency.
+
+### M-010: Live AWS Tokyo `c7a.xlarge` (`ap-northeast-1a` / `apne1-az4`) Perf Tuning, Clock Lock & 18-Venue RTT Sweep
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09
+- **Git SHA:** `b2a699d` + `infra/aws/` tuning updates
+- **Host:** `i-01c6e07671a8d4668` (`c7a.xlarge`, 4 physical AMD EPYC Genoa cores with no SMT, 8 GiB RAM, `ap-northeast-1a` / `apne1-az4`, Ubuntu 24.04 LTS kernel `7.0.0-1021-aws`, ENA `enp39s0`, 150 GiB `gp3` `/var/lib/mm`).
+- **Command / Probe:**
+  - Verified post-reboot kernel/clock/NIC via SSM: `chronyc tracking`, `ethtool -c/-g`, `/proc/interrupts`, `/sys/devices/system/cpu/{isolated,nohz_full}`.
+  - Wakeup latency: `taskset -c 1-3 cyclictest -t 3 -p 80 -i 200 -d 0 -D 10s -a 1-3 -m -q` (50k samples/core) vs core 0 housekeeping.
+  - Exchange RTT: 15-sample TCP+TLS connect sweep (`TCP_NODELAY=1`, pinned to isolated core 2) + 10-sample warm keep-alive HTTPS origin RTT sweep across 18 venues.
+- **Finding — Host Tuning & Kernel Wakeup Latency:**
+  - **UTC Clock:** Nitro hardware PTP `/dev/ptp0` (`PHC0`, Stratum 1) locked at **15–76 ns** system offset (`RMS offset: 116–282 ns`, `Root dispersion: 1.24 µs`, `clocksource=tsc`).
+  - **CPU Isolation & IRQs:** `isolated=1-3`, `nohz_full=1-3`, `rcu_nocbs=1-3`, `irqaffinity=0`; all 5 ENA MSI-X IRQs (`ena-mgmnt` + `enp39s0-Tx-Rx-0..3`) pinned strictly to CPU 0 (`0` interrupts on cores 1–3).
+  - **ENA Quirk Discovered:** Running `ethtool -G` (ring resize `rx 4096 tx 1024`) **after** `ethtool -C` resets the ENA interface and silently re-enables `Adaptive RX: on`. Fixed in `infra/aws/tune_linux.sh` to apply `-G` -> `-C` -> IRQ `smp_affinity`, verified live as `Adaptive RX: off`, `rx-usecs: 0`, `tx-usecs: 0`, `TX Push: on`.
+  - **Idempotency Quirk Discovered:** Re-running `tune_linux.sh` inside an isolated host returned `nproc=1` (shell affinity mask = core 0); fixed to `nproc --all`.
+  - **`cyclictest` (50,000 samples/core @ 200 µs interval):** Isolated cores 1–3 averaged **4–5 µs** (`Min 2–3 µs`, single Nitro hypervisor tail spikes `301–435 µs` under synchronized `-d 0` wakeups; staggered run saw `Max 10 µs` on core 2 and `Max 16 µs` on core 3). Housekeeping core 0 averaged **5 µs** (`Max 28 µs` while idle).
+- **Finding — Live Tokyo (`ap-northeast-1a` / `apne1-az4`) RTT Matrix:**
+
+  | Venue | WS TCP min | WS TCP p50 | WS TLS p50 | Warm Origin Min | Warm Origin p50 | Origin Notes |
+  |---|---:|---:|---:|---:|---:|---|
+  | **Binance Futures** | **0.29 ms** | **0.36 ms** | 2.24 ms | **1.68 ms** | **2.17 ms** | Same AZ (`apne1-az4`), `fapi.binance.com` HTTP 200 |
+  | **Binance Spot** | **0.20 ms** | **0.23 ms** | 2.17 ms | **2.97 ms** | **3.28 ms** | Same AZ (`apne1-az4`), `api.binance.com` HTTP 200 |
+  | **Paradex** | **0.21 ms** | **0.27 ms** | 6.26 ms | **3.60 ms** | **4.15 ms** | Tokyo origin/GA confirmed (`/v1/system/time` HTTP 200) |
+  | **Gate.io Futures** | 1.21 ms | 1.25 ms | 5.56 ms | **5.02 ms** | **5.72 ms** | Tokyo cross-AZ (`api.gateio.ws` HTTP 200; p95 31.7 ms) |
+  | **Bybit Linear** | **0.20 ms** | **0.24 ms** | 2.96 ms | **5.90 ms** | **7.33 ms** | Tokyo API origin (`api.bybit.com` HTTP 200 — refutes prior SG-only assumption) |
+  | **Backpack** | 1.29 ms | 1.38 ms | 4.26 ms | **6.16 ms** | **7.96 ms** | Tokyo cross-AZ (`api.backpack.exchange` HTTP 200) |
+  | **HTX Swap** | 1.35 ms | 1.77 ms | 6.24 ms | 9.83 ms | 12.02 ms | Tokyo/near-Tokyo (`api.hbdm.com` HTTP 200) |
+  | **KuCoin Futures** | 1.68 ms | 1.79 ms | 5.57 ms | 12.31 ms | 13.03 ms | Tokyo (`api-futures.kucoin.com` HTTP 200) |
+  | **Bitget** | 1.21 ms | 1.74 ms | 5.72 ms | 11.68 ms | 14.69 ms | Tokyo (`api.bitget.com` HTTP 200) |
+  | **dYdX v4 Indexer** | 1.43 ms | 1.91 ms | 7.62 ms | 13.29 ms | 15.09 ms | APAC/Tokyo indexer (`indexer.dydx.trade` HTTP 200) |
+  | **Hyperliquid** | 1.07 ms | 1.59 ms | 6.12 ms | 14.63 ms | 15.60 ms | Tokyo (`POST /info meta` HTTP 200) |
+  | **OKX** | 1.44 ms | 2.14 ms | 7.58 ms | 15.03 ms* | 17.37 ms* | `*` HTTP 429 burst throttle on `/api/v5/public/time` (CF NRT edge) |
+  | **MEXC** | 1.55 ms | 1.97 ms | 8.88 ms | 25.51 ms | 30.49 ms | `contract.mexc.com` HTTP 200 |
+  | **BingX** | 1.08 ms | 1.43 ms | 5.44 ms | 77.73 ms | 80.85 ms | Singapore origin (`open-api.bingx.com` HTTP 200) |
+  | **Coinbase** | 1.23 ms | 1.91 ms | 7.41 ms | 167.00 ms | 181.53 ms | US East origin (`api.exchange.coinbase.com` HTTP 200) |
+  | **Deribit** | 1.39 ms | 1.81 ms | 7.24 ms | 227.03 ms | 233.70 ms | London LD4 origin (`www.deribit.com` HTTP 200) |
+  | **Kraken Futures** | 1.41 ms | 1.96 ms | 8.07 ms | 261.83 ms | 316.29 ms | London origin (`futures.kraken.com` HTTP 200) |
+  | **Lighter** | 1.08 ms | 1.70 ms | 5.46 ms | *(edge 403)* | *(edge 403)* | CloudFront WAF returned HTTP 403 at 2.75 ms — measure origin via WS ping instead |
+
+- **Implication:** `ap-northeast-1a` (`apne1-az4`) puts us in the **same AWS AZ as Binance Spot & Futures (`0.20–0.36 ms` TCP)** and within **4–16 ms warm origin RTT of 12 of our 18 venues** (including Bybit at 5.9 ms and Paradex at 3.6 ms, both much closer to Tokyo than previously assumed from Sydney probes). Remaining work: measure Lighter's true origin RTT via live WS subscription/ping rather than REST.

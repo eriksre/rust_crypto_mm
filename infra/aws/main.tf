@@ -204,6 +204,15 @@ resource "aws_vpc_security_group_egress_rule" "ntp_udp" {
   to_port           = 123
 }
 
+resource "aws_vpc_security_group_egress_rule" "icmp_diag" {
+  security_group_id = aws_security_group.mm.id
+  description       = "Outbound ICMP for latency diagnostics (ping, mtr) and path MTU checks"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "icmp"
+  from_port         = -1
+  to_port           = -1
+}
+
 # ------------------------------------------------------------------------------
 # Least-Privilege IAM Role & Instance Profile (SSM Session Manager + optional S3/Secrets)
 # ------------------------------------------------------------------------------

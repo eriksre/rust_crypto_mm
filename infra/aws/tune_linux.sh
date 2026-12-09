@@ -91,6 +91,15 @@ configure_chrony() {
   log "Configuring chrony against AWS Time Sync (169.254.169.123 + /dev/ptp0 if present)"
   mkdir -p /etc/chrony/conf.d
 
+  # Persist kernel modules across reboots so /dev/ptp0 and BBR load before chrony & sysctl
+  mkdir -p /etc/modules-load.d
+  cat > /etc/modules-load.d/99-mm-low-latency.conf <<'EOF'
+# Managed by tune_linux.sh
+ptp_kvm
+tcp_bbr
+EOF
+  chmod 0644 /etc/modules-load.d/99-mm-low-latency.conf
+
   # Best-effort load of PTP KVM driver if not already active on Nitro
   if [[ ! -e /dev/ptp0 ]]; then
     modprobe ptp_kvm 2>/dev/null || true
@@ -152,7 +161,10 @@ net.core.wmem_default = 1048576
 net.ipv4.tcp_rmem = 4096 1048576 16777216
 net.ipv4.tcp_wmem = 4096 1048576 16777216
 net.core.netdev_max_backlog = 16384
+net.core.netdev_budget = 600
+net.core.netdev_budget_usecs = 8000
 net.core.optmem_max = 65536
+net.core.somaxconn = 4096
 
 # Low-latency TCP stack (leading '-' tells systemd-sysctl to skip cleanly if removed on newer kernels)
 -net.ipv4.tcp_low_latency = 1
@@ -160,11 +172,23 @@ net.ipv4.tcp_slow_start_after_idle = 0
 net.ipv4.tcp_sack = 1
 net.ipv4.tcp_timestamps = 1
 net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_tw_reuse = 1
+net.ipv4.tcp_fin_timeout = 15
+net.ipv4.tcp_keepalive_time = 15
+net.ipv4.tcp_keepalive_intvl = 5
+net.ipv4.tcp_keepalive_probes = 3
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 
-# Minimize swap stalls while allowing emergency reclaim instead of instant OOM kill
+# Scheduler, VM, and profiling hygiene (reduce background jitter; enable perf/eBPF profiling)
 vm.swappiness = 1
+vm.dirty_background_ratio = 3
+vm.dirty_ratio = 10
+vm.stat_interval = 10
+-kernel.numa_balancing = 0
+-kernel.sched_autogroup_enabled = 0
+kernel.perf_event_paranoid = -1
+kernel.kptr_restrict = 0
 EOF
 
   if ! cmp -s "${conf}.tmp" "$conf" 2>/dev/null; then
@@ -183,7 +207,9 @@ EOF
 
 configure_grub_cpu_isolation() {
   local nproc_count arch hk_end iso_start iso_range extra_x86_args grub_args
-  nproc_count="$(nproc)"
+  # Use `nproc --all` so re-running tune_linux.sh on an already-isolated host
+  # (where unpinned shells only see housekeeping core 0) still detects all physical CPUs.
+  nproc_count="$(nproc --all)"
   arch="$(uname -m)"
 
   if [[ "$nproc_count" -lt 2 ]]; then
@@ -219,7 +245,7 @@ configure_grub_cpu_isolation() {
     extra_x86_args=" intel_idle.max_cstate=1 processor.max_cstate=1"
   fi
 
-  grub_args="isolcpus=managed_irq,domain,${iso_range} nohz_full=${iso_range} rcu_nocbs=${iso_range} rcu_nocb_poll irqaffinity=${HOUSEKEEPING_CORES}${extra_x86_args}"
+  grub_args="isolcpus=managed_irq,domain,${iso_range} nohz_full=${iso_range} rcu_nocbs=${iso_range} rcu_nocb_poll irqaffinity=${HOUSEKEEPING_CORES} transparent_hugepage=madvise${extra_x86_args}"
 
   log "Computed CPU topology (arch=${arch}, nproc=${nproc_count}): housekeeping=${HOUSEKEEPING_CORES}, isolated=${iso_range}"
 
@@ -285,6 +311,41 @@ EOF
   chmod 0644 /etc/security/limits.d/99-mm.conf
 }
 
+disable_background_jitter_services() {
+  log "Disabling noisy background OS timers/services that cause CPU/IO jitter"
+  local units=(
+    apt-daily.timer
+    apt-daily-upgrade.timer
+    unattended-upgrades.service
+    man-db.timer
+    motd-news.timer
+    fwupd-refresh.timer
+    e2scrub_all.timer
+    fstrim.timer
+  )
+  local unit
+  for unit in "${units[@]}"; do
+    if systemctl list-unit-files "$unit" >/dev/null 2>&1; then
+      systemctl disable --now "$unit" 2>/dev/null || true
+    fi
+  done
+
+  # Set THP to madvise / defrag=never immediately and persist across reboots via systemd-tmpfiles
+  mkdir -p /etc/tmpfiles.d
+  cat > /etc/tmpfiles.d/99-mm-thp.conf <<'EOF'
+# Managed by tune_linux.sh — avoid synchronous khugepaged compaction stalls
+w /sys/kernel/mm/transparent_hugepage/enabled - - - - madvise
+w /sys/kernel/mm/transparent_hugepage/defrag  - - - - never
+EOF
+  chmod 0644 /etc/tmpfiles.d/99-mm-thp.conf
+  if [[ -w /sys/kernel/mm/transparent_hugepage/enabled ]]; then
+    echo madvise > /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null || true
+  fi
+  if [[ -w /sys/kernel/mm/transparent_hugepage/defrag ]]; then
+    echo never > /sys/kernel/mm/transparent_hugepage/defrag 2>/dev/null || true
+  fi
+}
+
 configure_nic_irqs_and_coalescing() {
   if systemctl list-unit-files irqbalance.service >/dev/null 2>&1; then
     log "Disabling irqbalance so OS never migrates NIC IRQs onto isolated trading cores"
@@ -296,6 +357,32 @@ configure_nic_irqs_and_coalescing() {
   if [[ -z "$nic" ]]; then
     warn "Could not detect primary default-route NIC; skipping IRQ pinning and ethtool tuning"
     return 0
+  fi
+
+  if command -v ethtool >/dev/null 2>&1; then
+    # IMPORTANT: Apply ring resize (-G) FIRST, then coalescing (-C), then IRQ affinity!
+    # On AWS ENA, `ethtool -G` resets the interface queues, which re-enables adaptive-rx
+    # and can re-allocate queue IRQs if run after `-C` or `smp_affinity`.
+    local ethtool_err=""
+    if ethtool_err="$(ethtool -G "$nic" rx 4096 tx 1024 2>&1)"; then
+      log "Applied ethtool -G ${nic} rx 4096 tx 1024"
+    else
+      warn "ethtool -G ring resize skipped on '${nic}' (${ethtool_err})"
+    fi
+
+    log "Disabling adaptive RX/TX interrupt coalescing on '${nic}' (best-effort)"
+    if ethtool_err="$(ethtool -C "$nic" adaptive-rx off rx-usecs 0 tx-usecs 0 2>&1)"; then
+      log "Applied ethtool -C ${nic} adaptive-rx off rx-usecs 0 tx-usecs 0"
+    else
+      warn "ethtool -C full disable unsupported on '${nic}' (${ethtool_err}); trying rx-usecs/tx-usecs only"
+      if ethtool_err="$(ethtool -C "$nic" rx-usecs 0 tx-usecs 0 2>&1)"; then
+        log "Applied ethtool -C ${nic} rx-usecs 0 tx-usecs 0"
+      else
+        warn "ethtool -C coalescing override unsupported by current ENA driver/instance (${ethtool_err})"
+      fi
+    fi
+  else
+    warn "ethtool not installed; skipping NIC coalescing and ring tuning"
   fi
 
   local mask
@@ -320,30 +407,6 @@ configure_nic_irqs_and_coalescing() {
   done < <(awk -v nic="$nic" '$0 ~ nic || $0 ~ /ena-mgmnt/ { gsub(":", "", $1); if ($1 ~ /^[0-9]+$/) print $1 }' /proc/interrupts)
 
   log "NIC '${nic}' IRQ pinning complete: pinned=${pinned}, skipped=${skipped}"
-
-  if command -v ethtool >/dev/null 2>&1; then
-    log "Disabling adaptive RX/TX interrupt coalescing on '${nic}' (best-effort)"
-    local ethtool_err=""
-    if ethtool_err="$(ethtool -C "$nic" adaptive-rx off rx-usecs 0 tx-usecs 0 2>&1)"; then
-      log "Applied ethtool -C ${nic} adaptive-rx off rx-usecs 0 tx-usecs 0"
-    else
-      warn "ethtool -C full disable unsupported on '${nic}' (${ethtool_err}); trying rx-usecs/tx-usecs only"
-      if ethtool_err="$(ethtool -C "$nic" rx-usecs 0 tx-usecs 0 2>&1)"; then
-        log "Applied ethtool -C ${nic} rx-usecs 0 tx-usecs 0"
-      else
-        warn "ethtool -C coalescing override unsupported by current ENA driver/instance (${ethtool_err})"
-      fi
-    fi
-
-    # Best-effort RX ring sizing to absorb bursty multi-venue snapshots without drops
-    if ethtool_err="$(ethtool -G "$nic" rx 4096 tx 1024 2>&1)"; then
-      log "Applied ethtool -G ${nic} rx 4096 tx 1024"
-    else
-      warn "ethtool -G ring resize skipped on '${nic}' (${ethtool_err})"
-    fi
-  else
-    warn "ethtool not installed; skipping NIC coalescing and ring tuning"
-  fi
 }
 
 main() {
@@ -357,6 +420,7 @@ main() {
   configure_sysctl
   configure_grub_cpu_isolation
   configure_systemd_and_ulimits
+  disable_background_jitter_services
   configure_nic_irqs_and_coalescing
 
   if [[ "$GRUB_CHANGED" == "true" ]]; then
