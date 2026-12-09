@@ -466,6 +466,14 @@ pub struct GateRestOpenOrder {
     pub status: String,
 }
 
+/// Futures account balances returned by `GET /api/v4/futures/{settle}/accounts` (decimal strings).
+#[derive(Debug, Deserialize)]
+struct GateFuturesAccountRaw {
+    /// `position_margin + order_margin + available`.
+    total: String,
+    unrealised_pnl: String,
+}
+
 /// Typed REST contract metadata returned by `GET /api/v4/futures/{settle}/contracts/{contract}`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GateContractMetaRaw {
@@ -1187,6 +1195,26 @@ impl GateExecutionGateway {
         };
         self.rest_idempotent_json(reqwest::Method::GET, &path, &query, true)
             .await
+    }
+
+    /// Exchange-authoritative futures account equity in settle-currency `1e-8` units:
+    /// `total + unrealised_pnl` from `GET /api/v4/futures/{settle}/accounts`. Fails loudly on a
+    /// missing or non-decimal field instead of treating it as `0`.
+    pub async fn fetch_account_equity_e8(&self) -> Result<i128, GatewayError> {
+        let path = format!("/api/v4/futures/{}/accounts", self.config.settle);
+        let account: GateFuturesAccountRaw = self
+            .rest_idempotent_json(reqwest::Method::GET, &path, "", true)
+            .await?;
+        let parse = |field: &str, raw: &str| {
+            parse_fixed_e8(raw.as_bytes())
+                .map(i128::from)
+                .ok_or_else(|| {
+                    GatewayError::Internal(format!(
+                        "Gate futures account {field} {raw:?} is not a decimal"
+                    ))
+                })
+        };
+        Ok(parse("total", &account.total)? + parse("unrealised_pnl", &account.unrealised_pnl)?)
     }
 
     async fn rest_idempotent_json<T: serde::de::DeserializeOwned>(

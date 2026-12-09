@@ -59,6 +59,9 @@ enum Command {
     Probe(commands::probe::ProbeArgs),
     /// Pure-Rust DeFi engine: strategy listing, multi-RPC probing, offline replay, shadow & live execution.
     Defi(commands::defi::DefiArgs),
+    /// `$30-$40`-capped live canary on Lighter or Gate (or `--dry-run` on paper fills). Live needs
+    /// `--i-accept-live-trading` AND `MM_LIVE_TRADING_APPROVED=1`; any risk halt exits 42.
+    Trade(commands::trade::TradeArgs),
 }
 
 #[tokio::main]
@@ -135,6 +138,7 @@ async fn run(command: Command) -> Result<()> {
         Command::Ledger(args) => commands::ledger::run(args),
         Command::Probe(args) => commands::probe::run(args).await,
         Command::Defi(args) => commands::defi::run(args).await,
+        Command::Trade(args) => commands::trade::run(args).await,
     }
 }
 

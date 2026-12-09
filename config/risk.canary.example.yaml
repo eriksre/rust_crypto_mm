@@ -1,0 +1,48 @@
+# Hard risk limits for a `$30–$40`-capped live canary (`mm trade`), `mm_risk::RiskLimits` schema.
+#
+# All monetary/notional caps are exact fixed-point integers at 1e-8 scale (SCALE = 100_000_000).
+#   $1.00 = 100_000_000
+# All durations are monotonic nanoseconds (1s = 1_000_000_000).
+#
+# `mm trade` refuses a config whose `max_daily_loss_e8` is looser than `--max-loss-usd`; the
+# cumulative cross-restart cap itself lives in the experiment latch
+# (`/var/lib/mm/state/exp_<id>.risk.json`), checked every 5s against venue equity.
+#
+# Usage (dry run first, then live only after the operator's explicit sign-off):
+#   mm trade --dry-run --venue lighter --symbol NET-USDC --feeds lighter \
+#     --experiment-id exp-20261215-lighter-net-01 --risk-config config/risk.canary.example.yaml \
+#     --state-dir /var/lib/mm/state --max-loss-usd 35
+#   MM_LIVE_TRADING_APPROVED=1 mm trade --i-accept-live-trading ... (same flags, no --dry-run)
+#
+# No secrets belong in config files; exchange credentials come strictly from env vars.
+
+# Maximum single-order notional ($100.00)
+max_order_notional_e8: 10000000000
+
+# Maximum absolute per-symbol net position notional ($250.00)
+max_symbol_position_notional_e8: 25000000000
+
+# Maximum portfolio-wide gross notional across all venues & symbols ($500.00)
+max_portfolio_gross_notional_e8: 50000000000
+
+# Maximum portfolio-wide net notional across all venues & symbols ($250.00)
+max_portfolio_net_notional_e8: 25000000000
+
+# Session loss kill-switch ($35.00); must not exceed `--max-loss-usd`
+max_daily_loss_e8: 3500000000
+
+# Sliding-window order submission rate cap (5 orders per 1 second)
+max_orders_per_window: 5
+rate_window_ns: 1000000000
+
+# Fat-finger collar: max order deviation from reference mid in integer basis points (1.50%)
+max_price_deviation_bps: 150
+
+# Reject orders if reference market data for the instrument is older than 5 seconds
+max_market_data_age_ns: 5000000000
+
+# Dead-man's switch: halt, cancel_all and exit 42 if no market activity for 10 seconds
+heartbeat_timeout_ns: 10000000000
+
+# Behavior while halted: reject every order (fail-closed)
+halt_policy: reject_all
