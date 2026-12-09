@@ -11,6 +11,8 @@ mm-defi-evm.workspace = true
 mm-defi-rpc.workspace = true
 alloy-primitives.workspace = true
 alloy-sol-types.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
@@ -18,6 +20,7 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+hdrhistogram.workspace = true
 mm-defi-replay.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
