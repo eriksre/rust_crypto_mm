@@ -6,17 +6,21 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use clap::Args;
 use mm_core::{
-    CancelRequest, ExecutionGateway, ExecutionReport, GatewayError, MonotonicClock, OrderAck,
+    CancelRequest, ExecutionGateway, ExecutionReport, Fill, GatewayError, MonotonicClock, OrderAck,
     OrderIntent, OrderStatus, Qty, RiskGuard, Side, SymbolId, VenueId,
 };
 use mm_execution::{PaperGateway, RiskGuardedGateway};
 use mm_ingest::{MultiConnRacer, RacerConfig};
 use mm_metrics::{MarkoutConfig, MarkoutEngine, MarkoutReport};
-use mm_replay::{build_strategy, is_cancel_intent};
+use mm_recorder::{AsyncTickRecorder, RecorderConfig};
+use mm_replay::{
+    InstrumentSpec, MAX_SHADOW_FILLS, SHADOW_CAPTURE_FORMAT_VERSION, ShadowCapture,
+    ShadowSessionManifest, build_strategy, is_cancel_intent, write_shadow_capture,
+};
 use mm_risk::{HardRiskGuard, RiskLimits};
 use parking_lot::Mutex;
 
-use crate::commands::replay::StrategyArg;
+use crate::commands::replay::{InstrumentArgs, StrategyArg};
 use crate::common::{
     adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
@@ -54,7 +58,82 @@ pub struct ShadowArgs {
     pub risk_config: Option<PathBuf>,
 
     #[command(flatten)]
+    pub instrument: InstrumentArgs,
+
+    /// Record the exact tick stream the strategy saw plus every shadow fill into this directory,
+    /// for `mm replay --input <dir> --calibrate-shadow <dir>` (shadow-vs-replay calibration).
+    #[arg(long)]
+    pub record_out: Option<PathBuf>,
+
+    #[command(flatten)]
     pub telemetry: TelemetryArgs,
+}
+
+/// Tick + fill capture for shadow-vs-replay calibration. Market events go to the bounded
+/// background [`AsyncTickRecorder`]; fills are kept in a bounded buffer and written once, off the
+/// async workers, at shutdown. Overflow is counted, never silent, and makes the capture fail
+/// calibration.
+struct ShadowRecording {
+    dir: PathBuf,
+    recorder: AsyncTickRecorder,
+    /// Market events delivered to the strategy (and offered to the recorder).
+    events_seen: u64,
+    fills: Vec<Fill>,
+    fills_dropped: u64,
+}
+
+impl ShadowRecording {
+    /// Records an event the strategy has just processed. Non-blocking: a full recorder queue is
+    /// counted in the recorder's `dropped_events`, which makes the capture fail calibration.
+    fn record_event(&mut self, ev: mm_core::NormalizedEvent) {
+        self.events_seen += 1;
+        let _ = self.recorder.try_record(ev);
+    }
+
+    fn record_fill(&mut self, fill: &Fill) {
+        if self.fills.len() < MAX_SHADOW_FILLS {
+            self.fills.push(fill.clone());
+        } else {
+            self.fills_dropped += 1;
+        }
+    }
+
+    async fn finish(
+        self,
+        strategy: &str,
+        target_venue: VenueId,
+        symbol: &str,
+        instrument: InstrumentSpec,
+        orders_submitted: u64,
+    ) -> Result<ShadowSessionManifest> {
+        let tick_stats = self
+            .recorder
+            .finish()
+            .await
+            .context("failed to finalize shadow tick recording")?;
+        let manifest = ShadowSessionManifest {
+            format_version: SHADOW_CAPTURE_FORMAT_VERSION,
+            strategy: strategy.to_string(),
+            target_venue,
+            symbol: symbol.to_string(),
+            instrument,
+            events_observed: self.events_seen,
+            tick_events_dropped: tick_stats.dropped_events,
+            orders_submitted,
+            fills_recorded: self.fills.len() as u64,
+            fills_dropped: self.fills_dropped,
+        };
+        let capture = ShadowCapture {
+            manifest: manifest.clone(),
+            fills: self.fills,
+        };
+        let dir = self.dir;
+        tokio::task::spawn_blocking(move || write_shadow_capture(&dir, &capture))
+            .await
+            .context("shadow capture writer task panicked")?
+            .context("failed to write shadow capture")?;
+        Ok(manifest)
+    }
 }
 
 /// Thin forwarding wrapper allowing the shadow loop to feed live market data into
@@ -107,6 +186,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         .next()
         .context("symbol registry unexpectedly empty")?;
     let canonical_symbol = canonical_symbols[0].clone();
+    let instrument = args.instrument.to_spec()?;
 
     let risk_limits = match &args.risk_config {
         Some(path) => RiskLimits::from_yaml_file(path)
@@ -128,7 +208,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     );
     guarded.register_instrument(target_venue, symbol_id);
 
-    let mut strategy = build_strategy(args.strategy.as_str(), target_venue, symbol_id)
+    let mut strategy = build_strategy(args.strategy.as_str(), target_venue, symbol_id, instrument)
         .context("failed to initialize shadow strategy")?;
     // Engine sorts + dedups horizons; telemetry needs the 1s/10s/60s markouts.
     let mut markout_cfg = MarkoutConfig::default();
@@ -155,6 +235,19 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
             format!("{}s", args.seconds)
         }
     );
+
+    // Started before the racer takes ownership of the symbol registry.
+    let mut recording = match &args.record_out {
+        Some(dir) => Some(ShadowRecording {
+            dir: dir.clone(),
+            recorder: AsyncTickRecorder::from_registry(RecorderConfig::new(dir), &registry)
+                .with_context(|| format!("failed to start tick recorder in {}", dir.display()))?,
+            events_seen: 0,
+            fills: Vec::new(),
+            fills_dropped: 0,
+        }),
+        None => None,
+    };
 
     let racer = MultiConnRacer::new(racer_cfg, clock, registry, canonical_symbols, adapters)
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -277,6 +370,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                     &mut markout,
                     &mut maker_fills,
                     &mut taker_fills,
+                    &mut recording,
                 )
                 .await;
 
@@ -353,8 +447,14 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                     &mut markout,
                     &mut maker_fills,
                     &mut taker_fills,
+                    &mut recording,
                 )
                 .await;
+
+                // 5. The strategy saw this event: it belongs to the replayable capture.
+                if let Some(rec) = recording.as_mut() {
+                    rec.record_event(ev);
+                }
             }
         }
     }
@@ -366,6 +466,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         if let Some(t) = telemetry.as_mut() {
             t.observe(&ev);
         }
+        // Not recorded: the strategy no longer sees post-shutdown events, so replay must not either.
         guarded.on_market_event(&ev);
         markout.on_event(&ev);
         let _ = paper.on_market_event(&ev);
@@ -377,6 +478,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
         &mut markout,
         &mut maker_fills,
         &mut taker_fills,
+        &mut recording,
     )
     .await;
 
@@ -433,6 +535,45 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     println!();
     print!("{report}");
 
+    if let Some(rec) = recording {
+        let dir = rec.dir.clone();
+        let manifest = rec
+            .finish(
+                strategy.name(),
+                target_venue,
+                &canonical_symbol,
+                instrument,
+                intents_submitted,
+            )
+            .await?;
+        println!();
+        println!(
+            "Shadow capture: {} (events={} ticks_dropped={} orders={} fills={} fills_dropped={})",
+            dir.display(),
+            manifest.events_observed,
+            manifest.tick_events_dropped,
+            manifest.orders_submitted,
+            manifest.fills_recorded,
+            manifest.fills_dropped,
+        );
+        if manifest.tick_events_dropped > 0 || manifest.fills_dropped > 0 {
+            tracing::error!(
+                dir = %dir.display(),
+                tick_events_dropped = manifest.tick_events_dropped,
+                fills_dropped = manifest.fills_dropped,
+                "shadow capture is incomplete and will be rejected by calibration"
+            );
+        } else {
+            println!(
+                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3}",
+                dir.display(),
+                target_venue.as_str(),
+                canonical_symbol,
+                args.strategy.as_str(),
+            );
+        }
+    }
+
     if let Some(mut t) = telemetry {
         publish_shadow_telemetry(
             &mut t,
@@ -477,12 +618,16 @@ async fn drain_fills_and_reports(
     markout: &mut MarkoutEngine,
     maker_fills: &mut u64,
     taker_fills: &mut u64,
+    recording: &mut Option<ShadowRecording>,
 ) {
     for fill in paper.poll_fills() {
         if fill.is_maker {
             *maker_fills += 1;
         } else {
             *taker_fills += 1;
+        }
+        if let Some(rec) = recording.as_mut() {
+            rec.record_fill(&fill);
         }
         guarded.on_fill(&fill);
         markout.record_fill(fill.clone());

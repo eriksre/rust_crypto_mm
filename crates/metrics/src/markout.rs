@@ -661,8 +661,10 @@ impl MarkoutEngine {
             .entry(fill.symbol)
             .or_insert_with(|| vec![HorizonAcc::default(); h_len]);
 
-        let horizons = self.config.horizons_ms.clone();
-        for (h_idx, h_ms) in horizons.into_iter().enumerate() {
+        // Index iteration: `record_resolved` / `evict_one_oldest` need `&mut self`, and cloning
+        // the horizon list per fill would heap-allocate on the fill hot path.
+        for h_idx in 0..h_len {
+            let h_ms = self.config.horizons_ms[h_idx];
             let item = PendingEval {
                 target_ts_ns: fill
                     .fill_wall_ns

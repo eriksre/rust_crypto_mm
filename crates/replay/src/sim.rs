@@ -9,6 +9,8 @@ use mm_risk::{DetailedRiskDecision, HardRiskGuard, RiskConfigError, RiskLimits};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
+use crate::instrument::{InstrumentConfig, InstrumentSpec};
+
 const SCALE_I128: i128 = SCALE as i128;
 /// Denominator for exact integer fee math: `1 bps = 1e-4`, `bps_e6 = bps * 1e6`,
 /// so `notional_e8 * bps_e6 / 1e10` yields exact quote `1e-8` fee units.
@@ -49,17 +51,21 @@ pub(crate) mod opt_fee_schedule_serde {
 }
 
 /// Passive maker fill model for resting limit orders.
+///
+/// Both models share the same liquidity accounting: a displayed opposite level can only be
+/// consumed once (repeated identical BBO ticks never re-fill), and a resting order only fills
+/// once the FIFO queue ahead of it at its price is known to be empty.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FillModel {
     /// Default conservative model: passive maker limit orders ONLY fill when market trades
     /// strictly through the quote price (`trade < bid` or `trade > ask`) or the opposite BBO
     /// crosses strictly through (`best_ask < bid` or `best_bid > ask`), scaled by
-    /// `queue_capture_ratio` in `(0.0, 1.0]`.
+    /// `queue_capture_ratio` in `(0.0, 1.0]`. Prints at the quote price only advance the queue.
     #[default]
     Pessimistic,
-    /// Optimistic upper bound: fills when market trades at/through or opposite BBO touches/crosses
-    /// the resting quote level.
+    /// Optimistic upper bound: also fills when the opposite BBO touches the quote, or when a
+    /// print at the quote price (aggressor on the opposite side) exceeds the FIFO queue ahead.
     Touch,
 }
 
@@ -264,6 +270,9 @@ pub struct SimConfig {
     pub fee_multiplier: f64,
     pub rate_limit: RateLimitConfig,
     pub risk_limits: RiskLimits,
+    /// Tick / lot / minimum-notional filters enforced on every submitted order.
+    #[serde(default)]
+    pub instruments: InstrumentConfig,
 }
 
 impl Default for SimConfig {
@@ -276,6 +285,7 @@ impl Default for SimConfig {
             fee_multiplier: 1.0,
             rate_limit: RateLimitConfig::default(),
             risk_limits: RiskLimits::default(),
+            instruments: InstrumentConfig::default(),
         }
     }
 }
@@ -306,6 +316,7 @@ impl SimConfig {
         }
         self.rate_limit.validate()?;
         self.risk_limits.validate()?;
+        self.instruments.validate()?;
         Ok(())
     }
 }
@@ -322,6 +333,9 @@ pub struct SimStats {
     pub orders_rejected_risk: u64,
     pub orders_rejected_rate_limit: u64,
     pub orders_rejected_post_only: u64,
+    /// Orders rejected for violating tick size, lot size, or minimum notional.
+    #[serde(default)]
+    pub orders_rejected_instrument: u64,
     pub cancels_submitted: u64,
     pub cancels_rejected_rate_limit: u64,
     pub total_fills: u64,
@@ -505,10 +519,49 @@ impl VenueBuckets {
     }
 }
 
+/// Market-reported book state for one `(venue, symbol)` plus the liquidity this simulator has
+/// already taken from it.
+///
+/// Recorded market data never reflects our own executions, so every quantity we take from a
+/// displayed level is remembered as a per-price "footprint" and subtracted from that level until
+/// the level leaves the displayed view (price moved away or level removed). Re-sent identical
+/// levels therefore stay depleted, while genuinely added size (a larger reported quantity) becomes
+/// available again only for the increment above our footprint.
 #[derive(Debug, Clone, Default)]
 struct VenueBook {
     l2: L2Book<10>,
     bbo: Option<(BookLevel, BookLevel)>,
+    /// Quantity consumed by our orders from displayed bid levels, keyed by price.
+    bid_footprint: BTreeMap<i64, i64>,
+    /// Quantity consumed by our orders from displayed ask levels, keyed by price.
+    ask_footprint: BTreeMap<i64, i64>,
+}
+
+/// Displayed levels on `side`: the full L2 side when its top agrees with the latest BBO,
+/// otherwise the BBO level alone (BBO-only venues, or L2 lagging a fresher BBO).
+fn displayed_levels<'a>(
+    l2: &'a L2Book<10>,
+    bbo: &'a Option<(BookLevel, BookLevel)>,
+    side: Side,
+) -> &'a [BookLevel] {
+    let l2_side = match side {
+        Side::Bid => l2.bids(),
+        Side::Ask => l2.asks(),
+    };
+    match bbo {
+        Some((bid, ask)) => {
+            let top = match side {
+                Side::Bid => bid,
+                Side::Ask => ask,
+            };
+            if l2_side.first().is_some_and(|l| l.price == top.price) {
+                l2_side
+            } else {
+                std::slice::from_ref(top)
+            }
+        }
+        None => l2_side,
+    }
 }
 
 impl VenueBook {
@@ -520,6 +573,7 @@ impl VenueBook {
             BookLevel::new(bid_px, bid_qty.max(0)),
             BookLevel::new(ask_px, ask_qty.max(0)),
         ));
+        self.forget_footprints_outside_view();
         true
     }
 
@@ -529,12 +583,22 @@ impl VenueBook {
             && b.price <= a.price
         {
             self.bbo = Some((b, a));
+            self.forget_footprints_outside_view();
             return true;
         }
         false
     }
 
-    fn apply_delta(&mut self, side: Side, price: i64, qty: i64, seq: u64) -> bool {
+    /// Applies one delta. The displayed view (and therefore footprint expiry) is only settled on
+    /// the last delta of a batch, so a level briefly removed and re-added mid-batch stays depleted.
+    fn apply_delta(
+        &mut self,
+        side: Side,
+        price: i64,
+        qty: i64,
+        seq: u64,
+        is_last_in_batch: bool,
+    ) -> bool {
         if price <= 0 {
             return false;
         }
@@ -543,9 +607,83 @@ impl VenueBook {
             && b.price <= a.price
         {
             self.bbo = Some((b, a));
+            if is_last_in_batch {
+                self.forget_footprints_outside_view();
+            }
             return true;
         }
         false
+    }
+
+    /// Drops footprints for prices the market no longer shows anywhere (neither in the L2 view
+    /// nor at the BBO): the level traded away or was pulled, so size later shown there is new
+    /// liquidity. A price still listed in a lagging L2 view keeps its footprint (conservative).
+    fn forget_footprints_outside_view(&mut self) {
+        for side in [Side::Bid, Side::Ask] {
+            let (l2_side, top) = match side {
+                Side::Bid => (self.l2.bids(), self.bbo.map(|(b, _)| b.price)),
+                Side::Ask => (self.l2.asks(), self.bbo.map(|(_, a)| a.price)),
+            };
+            let footprint = match side {
+                Side::Bid => &mut self.bid_footprint,
+                Side::Ask => &mut self.ask_footprint,
+            };
+            footprint
+                .retain(|price, _| top == Some(*price) || l2_side.iter().any(|l| l.price == *price));
+        }
+    }
+
+    #[inline]
+    fn displayed(&self, side: Side) -> &[BookLevel] {
+        displayed_levels(&self.l2, &self.bbo, side)
+    }
+
+    /// Quantity our orders already consumed from the displayed `side` level at `price`.
+    #[inline]
+    fn consumed_at(&self, side: Side, price: i64) -> i64 {
+        let footprint = match side {
+            Side::Bid => &self.bid_footprint,
+            Side::Ask => &self.ask_footprint,
+        };
+        footprint.get(&price).copied().unwrap_or(0)
+    }
+
+    fn record_consumption(&mut self, side: Side, price: i64, qty: i64) {
+        if qty <= 0 {
+            return;
+        }
+        let footprint = match side {
+            Side::Bid => &mut self.bid_footprint,
+            Side::Ask => &mut self.ask_footprint,
+        };
+        let consumed = footprint.entry(price).or_insert(0);
+        *consumed = consumed.saturating_add(qty);
+    }
+
+    /// Market-displayed quantity resting at `price` on `side`, when observable:
+    /// - `Some(0)` if `price` is better than the best displayed level or falls in a gap inside the
+    ///   displayed depth (nobody rests there);
+    /// - `Some(qty)` if a displayed level sits exactly at `price`;
+    /// - `None` if `price` is behind the deepest displayed level (size unknown).
+    fn observed_level_qty(&self, side: Side, price: i64) -> Option<i64> {
+        let levels = self.displayed(side);
+        let best = levels.first()?;
+        let worst = levels.last()?;
+        let better_than_best = match side {
+            Side::Bid => price > best.price,
+            Side::Ask => price < best.price,
+        };
+        if better_than_best {
+            return Some(0);
+        }
+        if let Some(lvl) = levels.iter().find(|l| l.price == price) {
+            return Some(lvl.qty.max(0));
+        }
+        let inside_view = match side {
+            Side::Bid => price > worst.price,
+            Side::Ask => price < worst.price,
+        };
+        inside_view.then_some(0)
     }
 
     #[inline]
@@ -564,38 +702,6 @@ impl VenueBook {
         let mid = ((bid.price as i128) + (ask.price as i128)) / 2;
         if mid > 0 { Some(Price(mid as i64)) } else { None }
     }
-
-    /// Returns price levels on the resting side that an incoming aggressive order can match against.
-    fn matchable_levels(&self, aggressive_side: Side) -> Vec<BookLevel> {
-        match aggressive_side {
-            Side::Bid => {
-                if let Some((_, bbo_ask)) = self.bbo {
-                    if let Some(l2_ask) = self.l2.best_ask()
-                        && l2_ask.price == bbo_ask.price
-                    {
-                        self.l2.asks().to_vec()
-                    } else {
-                        vec![bbo_ask]
-                    }
-                } else {
-                    self.l2.asks().to_vec()
-                }
-            }
-            Side::Ask => {
-                if let Some((bbo_bid, _)) = self.bbo {
-                    if let Some(l2_bid) = self.l2.best_bid()
-                        && l2_bid.price == bbo_bid.price
-                    {
-                        self.l2.bids().to_vec()
-                    } else {
-                        vec![bbo_bid]
-                    }
-                } else {
-                    self.l2.bids().to_vec()
-                }
-            }
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -611,6 +717,11 @@ struct RestingOrder {
     cum_notional_e16: i128,
     cum_fee_e8: i64,
     accepted_seq: u64,
+    /// Market size resting ahead of this order at its price (FIFO). `None` until the level is
+    /// observable; afterwards only ever decreases (prints at our price, or the displayed level
+    /// shrinking below it). Passive fills require it to be `Some(0)`, except for the part of a
+    /// print at our price that exceeds it.
+    queue_ahead_qty: Option<i64>,
 }
 
 impl RestingOrder {
@@ -811,7 +922,7 @@ impl SimExchange {
                 is_last_in_batch,
             } => {
                 let book = self.books.entry(key).or_default();
-                let updated = book.apply_delta(*side, *price, *qty, event.seq);
+                let updated = book.apply_delta(*side, *price, *qty, event.seq, *is_last_in_batch);
                 if updated && *is_last_in_batch {
                     if let Some(mid) = book.mid_price() {
                         self.risk_guard
@@ -820,7 +931,12 @@ impl SimExchange {
                     self.match_resting_against_book(event.venue, event.symbol, wall_ns, &mut out);
                 }
             }
-            MarketEvent::Trade { price, qty, .. } => {
+            MarketEvent::Trade {
+                price,
+                qty,
+                aggressor_side,
+                ..
+            } => {
                 if *price > 0 && *qty > 0 {
                     // Seed reference mid only if no book mid has been seen yet.
                     if self
@@ -840,6 +956,7 @@ impl SimExchange {
                         event.symbol,
                         *price,
                         *qty,
+                        *aggressor_side,
                         wall_ns,
                         &mut out,
                     );
@@ -873,6 +990,26 @@ impl SimExchange {
     ) -> SimOutputs {
         self.stats.orders_submitted += 1;
         let mut out = SimOutputs::default();
+
+        // 0. Venue instrument filters: off-tick prices, off-lot sizes and dust notional are
+        //    rejected exactly like a real matching engine would, never rounded silently.
+        let spec = self.instrument_spec(intent.venue, intent.symbol);
+        if let Err(violation) = spec.check_order(&intent) {
+            self.stats.orders_rejected_instrument += 1;
+            out.reports.push(ExecutionReport {
+                client_order_id: intent.client_order_id,
+                exchange_order_id: None,
+                venue: intent.venue,
+                symbol: intent.symbol,
+                status: OrderStatus::Rejected,
+                filled_qty: Qty::ZERO,
+                avg_fill_price: None,
+                fee_e8: 0,
+                reject_reason: Some(format!("instrument filter rejected: {violation}")),
+                ts_wall_ns: now_wall_ns,
+            });
+            return out;
+        }
 
         // 1. Pre-trade HardRiskGuard boundary (identical to live execution).
         let ctx = self
@@ -1022,6 +1159,11 @@ impl SimExchange {
         self.cfg.latency.cancel_latency_ns.saturating_add(jitter)
     }
 
+    #[inline]
+    fn instrument_spec(&self, venue: VenueId, symbol: SymbolId) -> InstrumentSpec {
+        self.cfg.instruments.for_instrument(venue, symbol)
+    }
+
     fn fee_schedule_for(&self, venue: VenueId) -> FeeSchedule {
         self.cfg
             .fee_schedule
@@ -1109,20 +1251,7 @@ impl SimExchange {
 
         // PostOnly rests passively on the book.
         if intent.tif == TimeInForce::PostOnly {
-            let resting = RestingOrder {
-                client_order_id: intent.client_order_id,
-                exchange_order_id: exch_id.clone(),
-                venue: intent.venue,
-                symbol: intent.symbol,
-                side: intent.side,
-                price: intent.price,
-                orig_qty: intent.qty,
-                filled_qty: Qty::ZERO,
-                cum_notional_e16: 0,
-                cum_fee_e8: 0,
-                accepted_seq,
-            };
-            self.active_orders.insert(intent.client_order_id, resting);
+            self.rest_order(&intent, exch_id.clone(), accepted_seq, 0, 0, 0);
             out.reports.push(ExecutionReport {
                 client_order_id: intent.client_order_id,
                 exchange_order_id: Some(exch_id),
@@ -1138,22 +1267,31 @@ impl SimExchange {
             return;
         }
 
-        // Aggressive matching for Ioc / Fok / Gtc against current resting book levels.
-        let levels = self
+        // Aggressive matching for Ioc / Fok / Gtc against displayed opposite levels, net of the
+        // liquidity our earlier orders already took from them. Every fill is a whole lot multiple.
+        let spec = self.instrument_spec(intent.venue, intent.symbol);
+        let level_side = intent.side.opposite();
+        // (price, takeable qty) per matchable level, best price first.
+        let takeable: Vec<(i64, i64)> = self
             .books
             .get(&key)
-            .map(|b| b.matchable_levels(intent.side))
+            .map(|book| {
+                book.displayed(level_side)
+                    .iter()
+                    .take_while(|lvl| level_matches(intent.side, intent.price.raw(), lvl.price))
+                    .map(|lvl| {
+                        let left = lvl
+                            .qty
+                            .saturating_sub(book.consumed_at(level_side, lvl.price));
+                        (lvl.price, spec.floor_qty(left))
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
 
         // Check full-fill availability for FOK before executing.
         if intent.tif == TimeInForce::Fok {
-            let mut avail: i128 = 0;
-            for lvl in &levels {
-                if !level_matches(intent.side, intent.price.raw(), lvl.price) {
-                    break;
-                }
-                avail = avail.saturating_add(lvl.qty.max(0) as i128);
-            }
+            let avail: i128 = takeable.iter().map(|&(_, q)| q as i128).sum();
             if avail < intent.qty.raw() as i128 {
                 self.stats.orders_expired += 1;
                 out.reports.push(ExecutionReport {
@@ -1178,16 +1316,15 @@ impl SimExchange {
         let mut cum_fee_e8: i64 = 0;
         let schedule = self.fee_schedule_for(intent.venue);
 
-        for lvl in &levels {
-            if remaining <= 0 || !level_matches(intent.side, intent.price.raw(), lvl.price) {
+        for &(level_px, level_takeable) in &takeable {
+            if remaining <= 0 {
                 break;
             }
-            let lvl_qty = lvl.qty.max(0);
-            if lvl_qty <= 0 {
+            let take_qty = remaining.min(level_takeable);
+            if take_qty <= 0 {
                 continue;
             }
-            let take_qty = remaining.min(lvl_qty);
-            let fill_price = Price(lvl.price);
+            let fill_price = Price(level_px);
             let fill_qty = Qty(take_qty);
             let fee_e8 = calculate_fee_e8(
                 fill_price,
@@ -1201,6 +1338,9 @@ impl SimExchange {
             total_filled += take_qty;
             cum_notional_e16 += (take_qty as i128) * (fill_price.raw() as i128);
             cum_fee_e8 = cum_fee_e8.saturating_add(fee_e8);
+            if let Some(book) = self.books.get_mut(&key) {
+                book.record_consumption(level_side, level_px, take_qty);
+            }
 
             let fill = Fill {
                 client_order_id: intent.client_order_id,
@@ -1261,20 +1401,14 @@ impl SimExchange {
             } else {
                 OrderStatus::New
             };
-            let resting = RestingOrder {
-                client_order_id: intent.client_order_id,
-                exchange_order_id: exch_id.clone(),
-                venue: intent.venue,
-                symbol: intent.symbol,
-                side: intent.side,
-                price: intent.price,
-                orig_qty: intent.qty,
-                filled_qty: Qty(total_filled),
+            self.rest_order(
+                &intent,
+                exch_id.clone(),
+                accepted_seq,
+                total_filled,
                 cum_notional_e16,
                 cum_fee_e8,
-                accepted_seq,
-            };
-            self.active_orders.insert(intent.client_order_id, resting);
+            );
             out.reports.push(ExecutionReport {
                 client_order_id: intent.client_order_id,
                 exchange_order_id: Some(exch_id),
@@ -1288,6 +1422,40 @@ impl SimExchange {
                 ts_wall_ns: effective_wall_ns,
             });
         }
+    }
+
+    /// Inserts a resting order, seeding its FIFO queue-ahead from the market size displayed at
+    /// its price on arrival (unknown when the price sits behind the visible depth).
+    fn rest_order(
+        &mut self,
+        intent: &OrderIntent,
+        exchange_order_id: ExchangeOrderId,
+        accepted_seq: u64,
+        filled_raw: i64,
+        cum_notional_e16: i128,
+        cum_fee_e8: i64,
+    ) {
+        let queue_ahead_qty = self
+            .books
+            .get(&(intent.venue, intent.symbol))
+            .and_then(|book| book.observed_level_qty(intent.side, intent.price.raw()));
+        self.active_orders.insert(
+            intent.client_order_id,
+            RestingOrder {
+                client_order_id: intent.client_order_id,
+                exchange_order_id,
+                venue: intent.venue,
+                symbol: intent.symbol,
+                side: intent.side,
+                price: intent.price,
+                orig_qty: intent.qty,
+                filled_qty: Qty(filled_raw),
+                cum_notional_e16,
+                cum_fee_e8,
+                accepted_seq,
+                queue_ahead_qty,
+            },
+        );
     }
 
     fn execute_arrived_cancel(
@@ -1348,38 +1516,62 @@ impl SimExchange {
     }
 
     /// Evaluates all resting orders on `(venue, symbol)` against a printed market trade.
+    ///
+    /// - A print strictly through an order's price means its whole price level traded away, so
+    ///   the queue ahead is cleared and the order fills (scaled by `queue_capture_ratio` under
+    ///   [`FillModel::Pessimistic`]).
+    /// - A print exactly at the order's price with the aggressor on the opposite side consumes
+    ///   FIFO queue ahead first; under [`FillModel::Touch`] only the part beyond the queue fills.
+    ///   Prints from the same side (a buyer lifting at our bid price) never touch our queue.
+    #[allow(clippy::too_many_arguments)]
     fn match_resting_against_trade(
         &mut self,
         venue: VenueId,
         symbol: SymbolId,
         trade_price: i64,
         trade_qty: i64,
+        aggressor_side: Side,
         wall_ns: i64,
         out: &mut SimOutputs,
     ) {
-        let avail_qty = self.available_passive_qty(trade_qty);
-        if avail_qty <= 0 {
-            return;
-        }
-
-        // Collect eligible resting orders sorted by price-time priority:
-        // Bids: highest price first, then earliest accepted_seq.
-        // Asks: lowest price first, then earliest accepted_seq.
-        let mut eligible: Vec<(ClientOrderId, Side, i64, u64)> = self
+        let touch_fills = self.cfg.fill_model == FillModel::Touch;
+        // (id, side, price, accepted_seq, max qty of this print that reaches the order).
+        let mut eligible: Vec<(ClientOrderId, Side, i64, u64, i64)> = Vec::new();
+        for o in self
             .active_orders
-            .values()
-            .filter(|o| {
-                o.venue == venue
-                    && o.symbol == symbol
-                    && passive_price_triggered(o.side, o.price.raw(), trade_price, self.cfg.fill_model)
-            })
-            .map(|o| (o.client_order_id, o.side, o.price.raw(), o.accepted_seq))
-            .collect();
+            .values_mut()
+            .filter(|o| o.venue == venue && o.symbol == symbol)
+        {
+            let px = o.price.raw();
+            let through = match o.side {
+                Side::Bid => trade_price < px,
+                Side::Ask => trade_price > px,
+            };
+            if through {
+                o.queue_ahead_qty = Some(0);
+                eligible.push((o.client_order_id, o.side, px, o.accepted_seq, trade_qty));
+                continue;
+            }
+            if trade_price != px || aggressor_side != o.side.opposite() {
+                continue;
+            }
+            // Unknown queue (level never observed): no progress can be attributed, no fill.
+            let Some(ahead) = o.queue_ahead_qty else {
+                continue;
+            };
+            let consumed_ahead = ahead.min(trade_qty);
+            o.queue_ahead_qty = Some(ahead - consumed_ahead);
+            let reaches_order = trade_qty - consumed_ahead;
+            if touch_fills && reaches_order > 0 {
+                eligible.push((o.client_order_id, o.side, px, o.accepted_seq, reaches_order));
+            }
+        }
 
         if eligible.is_empty() {
             return;
         }
 
+        // Price-time priority: bids highest price first, asks lowest first, then earliest accept.
         eligible.sort_by(|a, b| {
             a.1.as_u8().cmp(&b.1.as_u8()).then_with(|| match a.1 {
                 Side::Bid => b.2.cmp(&a.2).then_with(|| a.3.cmp(&b.3)),
@@ -1387,17 +1579,47 @@ impl SimExchange {
             })
         });
 
-        let mut remaining_vol = avail_qty;
-        for (id, _, _, _) in eligible {
+        let mut remaining_vol = self.available_passive_qty(trade_qty);
+        // Our own earlier orders at the same price share the part of the print that passed the
+        // market queue (they sit ahead of later ones in FIFO).
+        let mut same_px: Option<(Side, i64)> = None;
+        let mut filled_at_px: i64 = 0;
+        for (id, side, px, _, reaches_order) in eligible {
             if remaining_vol <= 0 {
                 break;
             }
-            let filled = self.apply_passive_fill(id, remaining_vol, wall_ns, out);
+            if same_px != Some((side, px)) {
+                same_px = Some((side, px));
+                filled_at_px = 0;
+            }
+            let cap = remaining_vol.min(reaches_order.saturating_sub(filled_at_px));
+            let filled = self.apply_passive_fill(id, cap, wall_ns, out);
             remaining_vol = remaining_vol.saturating_sub(filled);
+            filled_at_px = filled_at_px.saturating_add(filled);
+        }
+    }
+
+    /// Lowers each resting order's FIFO queue-ahead to the market size now displayed at its
+    /// price (cancels and fills ahead of us), seeding it on first observation.
+    fn refresh_queue_ahead(&mut self, venue: VenueId, symbol: SymbolId) {
+        let Some(book) = self.books.get(&(venue, symbol)) else {
+            return;
+        };
+        for o in self
+            .active_orders
+            .values_mut()
+            .filter(|o| o.venue == venue && o.symbol == symbol)
+        {
+            if let Some(observed) = book.observed_level_qty(o.side, o.price.raw()) {
+                o.queue_ahead_qty = Some(o.queue_ahead_qty.map_or(observed, |q| q.min(observed)));
+            }
         }
     }
 
     /// Evaluates all resting orders on `(venue, symbol)` against the updated opposite BBO.
+    ///
+    /// Each opposite level can only be consumed once: fills are recorded in the book footprint,
+    /// so a repeated identical BBO tick cannot re-fill a resting order.
     fn match_resting_against_book(
         &mut self,
         venue: VenueId,
@@ -1405,68 +1627,70 @@ impl SimExchange {
         wall_ns: i64,
         out: &mut SimOutputs,
     ) {
+        self.refresh_queue_ahead(venue, symbol);
         let Some((best_bid, best_ask)) = self.bbo(venue, symbol) else {
             return;
         };
+        // Resting Bids match the best ask; resting Asks match the best bid.
+        self.match_resting_side_against_level(venue, symbol, Side::Bid, best_ask, wall_ns, out);
+        self.match_resting_side_against_level(venue, symbol, Side::Ask, best_bid, wall_ns, out);
+    }
 
-        // Match resting Bids against best_ask.
-        let ask_avail = self.available_passive_qty(best_ask.qty);
-        if ask_avail > 0 {
-            let mut bid_ids: Vec<(ClientOrderId, i64, u64)> = self
-                .active_orders
-                .values()
-                .filter(|o| {
-                    o.venue == venue
-                        && o.symbol == symbol
-                        && o.side == Side::Bid
-                        && passive_price_triggered(
-                            Side::Bid,
-                            o.price.raw(),
-                            best_ask.price,
-                            self.cfg.fill_model,
-                        )
-                })
-                .map(|o| (o.client_order_id, o.price.raw(), o.accepted_seq))
-                .collect();
-            bid_ids.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
-            let mut rem = ask_avail;
-            for (id, _, _) in bid_ids {
-                if rem <= 0 {
-                    break;
-                }
-                let filled = self.apply_passive_fill(id, rem, wall_ns, out);
-                rem = rem.saturating_sub(filled);
-            }
+    fn match_resting_side_against_level(
+        &mut self,
+        venue: VenueId,
+        symbol: SymbolId,
+        order_side: Side,
+        level: BookLevel,
+        wall_ns: i64,
+        out: &mut SimOutputs,
+    ) {
+        let level_side = order_side.opposite();
+        let consumed = self
+            .books
+            .get(&(venue, symbol))
+            .map_or(0, |b| b.consumed_at(level_side, level.price));
+        let avail = self
+            .available_passive_qty(level.qty)
+            .saturating_sub(consumed);
+        if avail <= 0 {
+            return;
         }
 
-        // Match resting Asks against best_bid.
-        let bid_avail = self.available_passive_qty(best_bid.qty);
-        if bid_avail > 0 {
-            let mut ask_ids: Vec<(ClientOrderId, i64, u64)> = self
-                .active_orders
-                .values()
-                .filter(|o| {
-                    o.venue == venue
-                        && o.symbol == symbol
-                        && o.side == Side::Ask
-                        && passive_price_triggered(
-                            Side::Ask,
-                            o.price.raw(),
-                            best_bid.price,
-                            self.cfg.fill_model,
-                        )
-                })
-                .map(|o| (o.client_order_id, o.price.raw(), o.accepted_seq))
-                .collect();
-            ask_ids.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
-            let mut rem = bid_avail;
-            for (id, _, _) in ask_ids {
-                if rem <= 0 {
-                    break;
-                }
-                let filled = self.apply_passive_fill(id, rem, wall_ns, out);
-                rem = rem.saturating_sub(filled);
+        let mut ids: Vec<(ClientOrderId, i64, u64)> = self
+            .active_orders
+            .values()
+            .filter(|o| {
+                o.venue == venue
+                    && o.symbol == symbol
+                    && o.side == order_side
+                    && o.queue_ahead_qty == Some(0)
+                    && passive_price_triggered(
+                        order_side,
+                        o.price.raw(),
+                        level.price,
+                        self.cfg.fill_model,
+                    )
+            })
+            .map(|o| (o.client_order_id, o.price.raw(), o.accepted_seq))
+            .collect();
+        match order_side {
+            Side::Bid => ids.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2))),
+            Side::Ask => ids.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2))),
+        }
+
+        let mut rem = avail;
+        let mut taken: i64 = 0;
+        for (id, _, _) in ids {
+            if rem <= 0 {
+                break;
             }
+            let filled = self.apply_passive_fill(id, rem, wall_ns, out);
+            rem = rem.saturating_sub(filled);
+            taken = taken.saturating_add(filled);
+        }
+        if let Some(book) = self.books.get_mut(&(venue, symbol)) {
+            book.record_consumption(level_side, level.price, taken);
         }
     }
 
@@ -1484,8 +1708,8 @@ impl SimExchange {
         }
     }
 
-    /// Fills up to `max_qty` on resting order `id` as a passive maker fill at the resting limit price.
-    /// Returns the actual filled quantity (`1e-8` units).
+    /// Fills up to `max_qty` (rounded down to whole lots) on resting order `id` as a passive maker
+    /// fill at the resting limit price. Returns the actual filled quantity (`1e-8` units).
     fn apply_passive_fill(
         &mut self,
         id: ClientOrderId,
@@ -1496,7 +1720,8 @@ impl SimExchange {
         let Some(order) = self.active_orders.get(&id) else {
             return 0;
         };
-        let fill_raw = order.remaining_qty().min(max_qty);
+        let spec = self.instrument_spec(order.venue, order.symbol);
+        let fill_raw = spec.floor_qty(order.remaining_qty().min(max_qty));
         if fill_raw <= 0 {
             return 0;
         }
