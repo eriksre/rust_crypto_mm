@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Behavioral tests for scripts/*.sh. External boundaries (aws, mm) are test doubles on PATH;
+# jq, zstd, openssl, gzip and the scripts themselves are real.
+#
+#   scripts/tests/run_tests.sh
+#
+# Optional end-to-end publish checks against a running control plane (e.g. `wrangler dev`):
+#   MM_TEST_CONTROL_PLANE_URL=http://127.0.0.1:8791 MM_TEST_API_TOKEN=... scripts/tests/run_tests.sh
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS="$(cd "$HERE/.." && pwd)"
+T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mm-script-tests.XXXXXX")" && pwd)"
+trap 'rm -rf "$T"' EXIT
+
+export PATH="$HERE/fakes:$PATH"
+export FAKE_AWS_LOG="$T/aws.log" FAKE_STATE_DIR="$T/state" FAKE_MM_LOG="$T/mm.log"
+mkdir -p "$FAKE_STATE_DIR"
+unset MM_CONTROL_PLANE_URL MM_API_TOKEN
+
+passed=0
+failed=0
+ok() { passed=$((passed + 1)); printf 'ok     %s\n' "$1"; }
+not_ok() { failed=$((failed + 1)); printf 'NOT OK %s\n' "$1"; }
+check() { # check <description> <command...>
+  local desc="$1"; shift
+  if "$@"; then ok "$desc"; else not_ok "$desc"; fi
+}
+sha() { shasum -a 256 "$1" | awk '{print $1}'; }
+count_lines() { if [[ -f "$1" ]]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+count_aws() { grep -c "^ARGV: $1" "$FAKE_AWS_LOG" 2>/dev/null || true; }
+
+# A valid segment: MMTICK01 magic + zstd frame with content checksum (as TickWriter writes).
+make_segment() {
+  mkdir -p "$(dirname "$1")"
+  { printf 'MMTICK01'; head -c "${2:-40000}" /dev/urandom | zstd -q -c --check; } > "$1"
+}
+
+# ================================================================================================
+# sync_from_r2.sh
+# ================================================================================================
+export R2_BUCKET=mm-ticks R2_ENDPOINT_URL=https://example.r2.cloudflarestorage.com
+export R2_ACCESS_KEY_ID=test-access-key-id R2_SECRET_ACCESS_KEY=test-secret-NEVER-IN-ARGV
+export FAKE_R2_DIR="$T/r2"
+export AWS_PROFILE=sso-profile-that-must-not-be-used
+B="$FAKE_R2_DIR/mm-ticks"
+make_segment "$B/ticks/mm-tokyo-1/2026/12/09/seg_000001.mmtick.zst"
+make_segment "$B/ticks/mm-tokyo-1/2026/12/09/seg_000002.mmtick.zst"
+printf 'in-progress' > "$B/ticks/mm-tokyo-1/2026/12/09/seg_000003.mmtick.zst.tmp"
+DEST="$T/recordings/r2"
+S1="$DEST/ticks/mm-tokyo-1/2026/12/09/seg_000001.mmtick.zst"
+S2="$DEST/ticks/mm-tokyo-1/2026/12/09/seg_000002.mmtick.zst"
+sync() { "$SCRIPTS/sync_from_r2.sh" --dest "$DEST" "$@" > "$T/sync.out" 2>&1; }
+
+sync && rc=0 || rc=$?
+check "sync: first run exits 0" test "$rc" -eq 0
+check "sync: mirrors both finalized segments byte-for-byte" \
+  bash -c "[[ \$(shasum -a 256 < '$S1') == \$(shasum -a 256 < '$B/ticks/mm-tokyo-1/2026/12/09/seg_000001.mmtick.zst') && -f '$S2' ]]"
+check "sync: ignores in-progress .tmp objects" test ! -e "$DEST/ticks/mm-tokyo-1/2026/12/09/seg_000003.mmtick.zst.tmp"
+check "sync: manifest records size + zstd + md5 verification for each segment" \
+  test "$(jq -s '[.[] | select(.verified == ["size","zstd_frame","md5_etag"])] | length' "$DEST/.r2-sync-manifest.jsonl")" -eq 2
+check "sync: R2 secret never appears in aws argv" bash -c "! grep -q 'NEVER-IN-ARGV' '$FAKE_AWS_LOG'"
+check "sync: aws runs with the R2 key and without the ambient AWS_PROFILE" \
+  bash -c "grep -q 'ENV: key_id=test-access-key-id profile_set=$' '$FAKE_AWS_LOG' && ! grep -q 'profile_set=yes' '$FAKE_AWS_LOG'"
+
+cp_before="$(count_aws 's3 cp')"
+sync && rc=0 || rc=$?
+check "sync: second run is a no-op (exit 0, no downloads, manifest unchanged)" \
+  test "$rc" -eq 0 -a "$(count_aws 's3 cp')" -eq "$cp_before" -a "$(count_lines "$DEST/.r2-sync-manifest.jsonl")" -eq 2
+
+local_sha="$(sha "$S1")"
+make_segment "$B/ticks/mm-tokyo-1/2026/12/09/seg_000001.mmtick.zst" 41000
+sync && rc=0 || rc=$?
+check "sync: remote object changed after sync is a conflict (exit 1)" test "$rc" -eq 1
+check "sync: conflicting local copy is left untouched" test "$(sha "$S1")" = "$local_sha"
+check "sync: conflict is reported by key" grep -q "CONFLICT ticks/mm-tokyo-1/2026/12/09/seg_000001.mmtick.zst" "$T/sync.out"
+
+# Fresh bucket for verification failures.
+export R2_BUCKET=mm-ticks-verify
+B2="$FAKE_R2_DIR/mm-ticks-verify"
+DEST="$T/recordings-verify/r2"
+make_segment "$B2/ticks/good.mmtick.zst"
+{ printf 'MMTICK01'; head -c 30000 /dev/urandom | zstd -q -c --check | head -c 9000; } > "$B2/ticks/truncated.mmtick.zst"
+make_segment "$B2/ticks/meta_ok.mmtick.zst"
+jq -n --arg s "$(sha "$B2/ticks/meta_ok.mmtick.zst")" '{sha256: $s}' > "$B2/ticks/meta_ok.mmtick.zst.meta.json"
+make_segment "$B2/ticks/meta_bad.mmtick.zst"
+jq -n '{sha256: "0000000000000000000000000000000000000000000000000000000000000000"}' > "$B2/ticks/meta_bad.mmtick.zst.meta.json"
+make_segment "$B2/ticks/multipart.mmtick.zst"
+printf 'deadbeefdeadbeefdeadbeefdeadbeef-3' > "$B2/ticks/multipart.mmtick.zst.etag"
+jq -n '[{key: "ticks/../../escape.mmtick.zst", size: 10, etag: "\"x\""}]' > "$FAKE_R2_DIR/mm-ticks-verify.extra.json"
+
+sync && rc=0 || rc=$?
+check "sync: verification failures make the run exit 1" test "$rc" -eq 1
+check "sync: a truncated zstd segment is quarantined, never placed" \
+  bash -c "[[ ! -e '$DEST/ticks/truncated.mmtick.zst' ]] && ls '$DEST/.quarantine/ticks/' | grep -q '^truncated.mmtick.zst\.'"
+check "sync: x-amz-meta-sha256 is verified when present" \
+  test "$(jq -rs '[.[] | select(.key == "ticks/meta_ok.mmtick.zst")][0].verified | index("sha256_metadata") != null' "$DEST/.r2-sync-manifest.jsonl")" = true
+check "sync: a wrong x-amz-meta-sha256 quarantines the segment" test ! -e "$DEST/ticks/meta_bad.mmtick.zst"
+check "sync: multipart ETag skips md5 but still verifies size + zstd" \
+  test "$(jq -cs '[.[] | select(.key == "ticks/multipart.mmtick.zst")][0].verified' "$DEST/.r2-sync-manifest.jsonl")" = '["size","zstd_frame"]'
+check "sync: path-traversal keys are rejected and nothing escapes the mirror" \
+  bash -c "grep -q 'UNSAFE key rejected' '$T/sync.out' && [[ ! -e '$T/escape.mmtick.zst' && ! -e '$T/recordings-verify/escape.mmtick.zst' ]]"
+check "sync: R2 objects are never modified (read-only calls only)" \
+  bash -c "! grep -Eq 'ARGV: s3 (rm|mv|sync)|ARGV: s3api (delete|put|copy)' '$FAKE_AWS_LOG'"
+
+export R2_BUCKET=mm-ticks-sha
+B3="$FAKE_R2_DIR/mm-ticks-sha"
+DEST="$T/recordings-sha/r2"
+make_segment "$B3/ticks/no_sha.mmtick.zst"
+sync --require-sha256 && rc=0 || rc=$?
+check "sync: --require-sha256 refuses segments without a SHA-256 reference" \
+  bash -c "[[ $rc -eq 1 && ! -e '$DEST/ticks/no_sha.mmtick.zst' ]]"
+
+# ================================================================================================
+# run_research_cycle.sh
+# ================================================================================================
+export MM_EXPERIMENTS_DIR="$T/experiments"
+REC="$T/cycle-recordings"
+make_segment "$REC/ticks/mm-tokyo-1/2026/12/08/seg_a.mmtick.zst" 2000
+make_segment "$REC/ticks/mm-tokyo-1/2026/12/09/seg_b.mmtick.zst" 2000
+LEDGER="$MM_EXPERIMENTS_DIR/ledger.jsonl"
+cycle() {
+  "$SCRIPTS/run_research_cycle.sh" --mm-bin "$HERE/fakes/mm" --input "$REC" \
+    --venue gate-futures --symbol BTC-USDT "$@" > "$T/cycle.out" 2> "$T/cycle.err"
+}
+last_summary() { tail -n 1 "$T/cycle.out"; }
+
+FAKE_MM_VERDICT=reject cycle --notes "H-042 lead-lag maker on gate" && rc=0 || rc=$?
+S="$(last_summary)"
+check "cycle: REJECT run exits 0 (a refuted idea is a result, not a failure)" test "$rc" -eq 0
+check "cycle: summary carries REJECT with the PromotionVerdict reasons" \
+  test "$(jq -c '[.verdict, .verdict_reasons]' "$S")" = '["REJECT",["stressed net pnl <= 0","baseline t-stat 0.9 < 1.5"]]'
+check "cycle: every step wrote a JSON report" \
+  bash -c "for s in inspect profile zoom lead-lag signal-mine replay-stress; do jq -e . \"\$(dirname '$S')/\$s.json\" >/dev/null || exit 1; done"
+check "cycle: steps read a flat dataset view of all nested segments" \
+  bash -c "[[ \$(ls \"\$(dirname '$S')/dataset\" | wc -l | tr -d ' ') -eq 2 ]] && grep -q \"^inspect --input \$(dirname '$S')/dataset --json\" '$FAKE_MM_LOG'"
+check "cycle: exactly one ledger entry, verdict refuted, linked to the run" \
+  bash -c "[[ \$(wc -l < '$LEDGER' | tr -d ' ') -eq 1 ]] && [[ \$(jq -r .verdict '$LEDGER') == refuted ]] && [[ \$(jq -r .run_id '$LEDGER') == \$(jq -r .run_id '$S') ]]"
+check "cycle: ledger metrics carry the signal-mine OOS IC and cycle verdict" \
+  test "$(jq -c '[.metrics_json.cycle_verdict, .metrics_json.metrics.signal_mine.stacked_oos_ic]' "$LEDGER")" = '["REJECT",0.034]'
+
+first_line="$(head -n 1 "$LEDGER")"
+FAKE_MM_VERDICT=pass cycle --steps inspect,replay-stress && rc=0 || rc=$?
+S="$(last_summary)"
+check "cycle: PASS run maps to ledger verdict confirmed" \
+  bash -c "[[ $rc -eq 0 && \$(jq -r .verdict '$S') == PASS && \$(tail -n 1 '$LEDGER' | jq -r .verdict) == confirmed ]]"
+check "cycle: ledger is append-only (earlier entry byte-identical)" \
+  bash -c "[[ \$(wc -l < '$LEDGER' | tr -d ' ') -eq 2 && \"\$(head -n 1 '$LEDGER')\" == '$first_line' ]]"
+
+FAKE_MM_FAIL=signal-mine cycle && rc=0 || rc=$?
+S="$(last_summary)"
+check "cycle: a failed step makes the cycle ERROR and exit 1" \
+  bash -c "[[ $rc -eq 1 && \$(jq -r .verdict '$S') == ERROR ]]"
+check "cycle: ERROR reasons name the failing step and its stderr" \
+  bash -c "jq -r '.verdict_reasons[0]' '$S' | grep -q 'step signal-mine failed (exit 2): fake signal-mine: insufficient samples'"
+check "cycle: ERROR runs are still logged (ledger verdict invalid)" test "$(tail -n 1 "$LEDGER" | jq -r .verdict)" = invalid
+
+runs_before="$(ls "$MM_EXPERIMENTS_DIR/runs" | wc -l | tr -d ' ')"
+ledger_before="$(count_lines "$LEDGER")"
+FAKE_MM_MISSING=zoom cycle && rc=0 || rc=$?
+check "cycle: a build missing a subcommand fails before running anything" \
+  bash -c "[[ $rc -eq 1 && \$(ls '$MM_EXPERIMENTS_DIR/runs' | wc -l | tr -d ' ') -eq $runs_before && \$(wc -l < '$LEDGER' | tr -d ' ') -eq $ledger_before ]] && grep -q \"no 'zoom' subcommand\" '$T/cycle.err'"
+cycle --steps inspect,signal-mine,inspect && rc=0 || rc=$?
+check "cycle: duplicate steps are rejected" bash -c "[[ $rc -eq 1 ]] && grep -q 'listed twice' '$T/cycle.err'"
+cycle --post && rc=0 || rc=$?
+check "cycle: --post without control-plane env fails before running" \
+  bash -c "[[ $rc -eq 1 && \$(wc -l < '$LEDGER' | tr -d ' ') -eq $ledger_before ]] && grep -q 'MM_CONTROL_PLANE_URL and MM_API_TOKEN' '$T/cycle.err'"
+
+# ================================================================================================
+# run_tokyo_probe.sh + probe_to_api.jq
+# ================================================================================================
+# Artifact shaped like mm-probe's EndpointReport list, padded with incompressible notes so the
+# gzip spans several 16 KiB SSM chunks.
+PROBE_FIXTURE="$T/probe-fixture.json"
+jq -n --rawfile pad <(head -c 60000 /dev/urandom | od -An -tx1 | tr -d ' \n') '{
+  endpoints: [
+    {venue: "BinanceFutures", url: "wss://fstream.binance.com/ws", host: "fstream.binance.com", note: $pad[0:20000],
+     per_ip: [
+       {addr: "13.112.155.21:443", tcp_connect: {n: 20, min_ns: 380000, p50_ns: 412000, p95_ns: 500000, max_ns: 900000},
+        tls_handshake: {n: 20, min_ns: 1000000, p50_ns: 1204000, p95_ns: 1500000, max_ns: 2000000},
+        http_warm: {n: 20, min_ns: 800000, p50_ns: 911000, p95_ns: 1000000, max_ns: 1200000},
+        http_status: 200, fingerprint: {edge: {provider: "cloud_front", pop: "NRT57-P3"}}, failures: []},
+       {addr: "54.65.201.7:443", tcp_connect: null, tls_handshake: null, http_warm: null, http_status: null,
+        fingerprint: null, failures: [{sample: 0, stage: "tcp_connect", kind: "timeout", detail: "2000ms"}]}
+     ]},
+    {venue: "DydxV4", url: "https://indexer.dydx.trade", host: "indexer.dydx.trade", note: $pad[20000:40000],
+     per_ip: [{addr: "[2600:9000:2156:c00::1f]:443", tcp_connect: {n: 5, min_ns: 3000000, p50_ns: 3750000, p95_ns: 4000000, max_ns: 4100000},
+               fingerprint: {edge: {provider: "cloudflare", colo: "NRT"}}, failures: []}]},
+    {venue: null, url: "https://dead.example.com", host: "dead.example.com", note: $pad[40000:60000],
+     dns_error: {stage: "dns", kind: "not_found", detail: "NXDOMAIN"}, per_ip: []}
+  ]}' > "$PROBE_FIXTURE"
+export FAKE_PROBE_ARTIFACT="$PROBE_FIXTURE"
+PROBES_DIR="$MM_EXPERIMENTS_DIR/probes"
+probe() {
+  "$SCRIPTS/run_tokyo_probe.sh" "$@" > "$T/probe.out" 2> "$T/probe.err"
+}
+PROBE_ARGS=(endpoints --instance-id i-0123456789abcdef0 --profile personal --region ap-northeast-1)
+
+rm -f "$FAKE_STATE_DIR"/ssm_counter
+probe "${PROBE_ARGS[@]}" -- --venues binance-futures --samples 20 && rc=0 || rc=$?
+artifact="$(tail -n 1 "$T/probe.out")"
+check "probe: run exits 0 and saves the artifact under experiments/probes" \
+  bash -c "[[ $rc -eq 0 && '$artifact' == '$PROBES_DIR'/*-endpoints.json ]]"
+check "probe: multi-chunk transfer reassembles the artifact byte-for-byte" \
+  bash -c "[[ \$(shasum -a 256 < '$artifact') == \$(shasum -a 256 < '$PROBE_FIXTURE') ]] && [[ \$(cat '$FAKE_STATE_DIR/ssm_counter') -ge 3 ]]"
+check "probe: the generated remote script parses and pins the probe with taskset" \
+  bash -c "bash -n '$FAKE_STATE_DIR/remote-script.sh' && grep -q 'taskset -c \"\$CPU\"' '$FAKE_STATE_DIR/remote-script.sh' && grep -q '^CPU=2$' '$FAKE_STATE_DIR/remote-script.sh'"
+check "probe: extra mm probe args reach the remote script" \
+  grep -q '^ARGS=( --venues binance-futures --samples 20 )$' "$FAKE_STATE_DIR/remote-script.sh"
+check "probe: remote script refuses to share a core with a live engine unless allowed" \
+  grep -q 'is used by active $unit' "$FAKE_STATE_DIR/remote-script.sh"
+check "probe: metadata records host, region and digest" \
+  test "$(jq -c '[.host, .aws_region, .kind]' "${artifact%.json}.meta.json")" = '["mm-tokyo-1","ap-northeast-1","endpoints"]'
+
+before="$(ls "$PROBES_DIR" | wc -l | tr -d ' ')"
+rm -f "$FAKE_STATE_DIR"/ssm_counter
+FAKE_SSM_CORRUPT_CHUNK=1 probe "${PROBE_ARGS[@]}" && rc=0 || rc=$?
+check "probe: a corrupted chunk fails the run and saves nothing" \
+  bash -c "[[ $rc -eq 1 && \$(ls '$PROBES_DIR' | wc -l | tr -d ' ') -eq $before ]] && grep -q 'SHA-256 mismatch' '$T/probe.err'"
+
+calls_before="$(grep -c '^ARGV' "$FAKE_AWS_LOG")"
+probe endpoints --instance-id i-bad --profile personal --region ap-northeast-1 && rc=0 || rc=$?
+check "probe: malformed instance id is rejected before any AWS call" \
+  bash -c "[[ $rc -eq 1 && \$(grep -c '^ARGV' '$FAKE_AWS_LOG') -eq $calls_before ]]"
+probe "${PROBE_ARGS[@]}" -- '--venues=x;reboot' && rc=0 || rc=$?
+check "probe: shell metacharacters in extra args are rejected" \
+  bash -c "[[ $rc -eq 1 && \$(grep -c '^ARGV' '$FAKE_AWS_LOG') -eq $calls_before ]]"
+probe "${PROBE_ARGS[@]}" --post && rc=0 || rc=$?
+check "probe: --post without control-plane env fails before touching the host" \
+  bash -c "[[ $rc -eq 1 && \$(grep -c '^ARGV' '$FAKE_AWS_LOG') -eq $calls_before ]]"
+probe markets --instance-id i-0123456789abcdef0 --profile personal --region ap-northeast-1 --post && rc=0 || rc=$?
+check "probe: markets results cannot be posted to /api/probes" bash -c "[[ $rc -eq 1 ]] && grep -q 'markets results have no /api/probes mapping' '$T/probe.err'"
+
+mapped="$(jq --arg kind endpoints -f "$SCRIPTS/lib/probe_to_api.jq" "$PROBE_FIXTURE")"
+check "probe map: one row per resolved IP, venue ids normalized to VenueId::as_str" \
+  test "$(jq -c '[.rows[] | [.venue, .ip]]' <<< "$mapped")" = '[["binance-futures","13.112.155.21"],["binance-futures","54.65.201.7"],["dydx-v4","2600:9000:2156:c00::1f"]]'
+check "probe map: latencies convert ns -> ms and edge POPs come from the fingerprint" \
+  test "$(jq -c '.rows[0] | [.tcp_p50_ms, .tls_p50_ms, .origin_p50_ms, .status_code, .edge_pop]' <<< "$mapped")" = '[0.412,1.204,0.911,200,"NRT57-P3"]'
+check "probe map: a dead IP keeps null latency and an explicit error" \
+  test "$(jq -c '.rows[1] | [.tcp_p50_ms, .error]' <<< "$mapped")" = '[null,"tcp_connect timeout: 2000ms"]'
+check "probe map: hosts that never resolved are reported as skipped, not dropped silently" \
+  test "$(jq -c '.skipped' <<< "$mapped")" = '[{"endpoint":"https://dead.example.com","reason":"dns not_found: NXDOMAIN"}]'
+race_fixture='{"venue":"BinanceFutures","contested_keys":500,"contenders":[
+  {"label":"a","endpoint":{"kind":"url","url":"wss://fstream.binance.com/ws"},"addr":"13.112.155.21:443","conn":{"last_error":null},"race":{"win_rate":0.714,"lead":{"n":300,"p50_us":182.5,"p95_us":400,"p99_us":800,"max_us":900}}},
+  {"label":"b","endpoint":{"kind":"adapter","url_idx":0,"host":"fstream.binance.com"},"addr":"54.65.201.7:443","conn":{"last_error":"reset"},"race":{"win_rate":null,"lead":null}},
+  {"label":"c","endpoint":{"kind":"adapter","url_idx":0,"host":null},"addr":null,"conn":{"last_error":"tls handshake failed"},"race":{"win_rate":null}}]}'
+race_mapped="$(jq --arg kind ws_race -f "$SCRIPTS/lib/probe_to_api.jq" <<< "$race_fixture")"
+check "probe map: ws-race win rate becomes a percentage with lead p50" \
+  test "$(jq -c '.rows[0] | [.venue, .ip, .ws_win_pct, .ws_lead_p50_us]' <<< "$race_mapped")" = '["binance-futures","13.112.155.21",71.39999999999999,182.5]'
+check "probe map: a race contender with no wins carries its connection error" \
+  test "$(jq -c '[.rows[1].error, .skipped[0].reason]' <<< "$race_mapped")" = '["reset","tls handshake failed"]'
+
+# ================================================================================================
+# Optional: publish end-to-end against a running control plane (wrangler dev)
+# ================================================================================================
+if [[ -n "${MM_TEST_CONTROL_PLANE_URL:-}" && -n "${MM_TEST_API_TOKEN:-}" ]]; then
+  export MM_CONTROL_PLANE_URL="$MM_TEST_CONTROL_PLANE_URL" MM_API_TOKEN="$MM_TEST_API_TOKEN"
+  FAKE_MM_VERDICT=reject cycle --post && rc=0 || rc=$?
+  S="$(last_summary)"
+  run_id="$(jq -r .run_id "$S")"
+  detail="$(curl -fsS -H "Authorization: Bearer $MM_API_TOKEN" "$MM_CONTROL_PLANE_URL/api/experiments/$run_id")"
+  check "e2e: cycle --post lands the research_cycle row with its verdict and OOS IC" \
+    test "$(jq -c '.run | [.kind, .verdict, .oos_ic, .net_bps]' <<< "$detail")" = '["research_cycle","REJECT",0.034,-0.6]'
+  step_rows="$(curl -fsS -H "Authorization: Bearer $MM_API_TOKEN" "$MM_CONTROL_PLANE_URL/api/experiments?symbol=BTC-USDT&limit=10" \
+    | jq -c --arg id "$run_id" '[.rows[] | select(.run_id | startswith($id)) | .kind] | sort')"
+  check "e2e: per-step signal_mine and replay_stress rows share the ledger run_id" \
+    test "$step_rows" = '["replay_stress","research_cycle","signal_mine"]'
+
+  rm -f "$FAKE_STATE_DIR"/ssm_counter
+  probe "${PROBE_ARGS[@]}" --post && rc=0 || rc=$?
+  latest="$(curl -fsS -H "Authorization: Bearer $MM_API_TOKEN" "$MM_CONTROL_PLANE_URL/api/probes?view=latest&venue=dydx-v4")"
+  check "e2e: probe --post lands rows in the latest-probe view" \
+    bash -c "[[ $rc -eq 0 ]] && [[ \$(jq -r '.rows[0].ip' <<< '$latest') == '2600:9000:2156:c00::1f' ]]"
+  echo '{"runs": []}' > "$T/bad.json"
+  (source "$SCRIPTS/lib/common.sh"; mm_cf_post_json /api/experiments "$T/bad.json" "$T/bad.response.json") \
+    2> "$T/bad.err" && rc=0 || rc=$?
+  check "e2e: a 4xx from the control plane fails at once with the server's message (no retry)" \
+    bash -c "[[ $rc -eq 1 ]] && grep -q 'HTTP 400' '$T/bad.err' && ! grep -q retrying '$T/bad.err'"
+  unset MM_CONTROL_PLANE_URL MM_API_TOKEN
+else
+  printf 'SKIP   e2e publish checks (set MM_TEST_CONTROL_PLANE_URL and MM_TEST_API_TOKEN)\n'
+fi
+
+printf '\n%d passed, %d failed\n' "$passed" "$failed"
+(( failed == 0 ))

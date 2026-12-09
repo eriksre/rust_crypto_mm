@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Test double for the aws CLI, covering only the calls scripts/*.sh make.
+#   S3 (R2): objects live under $FAKE_R2_DIR/<bucket>/<key>; optional sidecars:
+#            <key>.etag (override ETag), <key>.meta.json (x-amz-meta-* map).
+#            $FAKE_R2_DIR/<bucket>.extra.json adds raw listing entries (e.g. unsafe keys).
+#   SSM:     send-command stores the command; get-command-invocation "executes" it against
+#            $FAKE_PROBE_ARTIFACT (main probe script) or the stored gzip (dd chunk commands).
+# Every call's argv and relevant env are appended to $FAKE_AWS_LOG.
+set -euo pipefail
+
+log="${FAKE_AWS_LOG:?FAKE_AWS_LOG must be set}"
+state="${FAKE_STATE_DIR:?FAKE_STATE_DIR must be set}"
+{
+  printf 'ARGV:'; printf ' %s' "$@"; printf '\n'
+  printf 'ENV: key_id=%s profile_set=%s\n' "${AWS_ACCESS_KEY_ID:-}" "${AWS_PROFILE+yes}"
+} >> "$log"
+
+args=()
+while (( $# > 0 )); do
+  case "$1" in
+    --endpoint-url|--region|--cli-connect-timeout|--cli-read-timeout|--profile) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- "${args[@]}"
+service="$1" op="$2"; shift 2
+
+opt() { # opt <name> <args...>
+  local name="$1"; shift
+  while (( $# > 0 )); do
+    [[ "$1" == "$name" ]] && { printf '%s' "$2"; return 0; }
+    shift
+  done
+  return 1
+}
+
+etag_of() {
+  if [[ -f "$1.etag" ]]; then cat "$1.etag"; else md5 -q "$1" 2>/dev/null || md5sum "$1" | awk '{print $1}'; fi
+}
+
+case "$service $op" in
+  "s3api list-objects-v2")
+    bucket="$(opt --bucket "$@")"; prefix="$(opt --prefix "$@")"
+    root="$FAKE_R2_DIR/$bucket"
+    entries="$(
+      cd "$root" && find . -type f ! -name '*.etag' ! -name '*.meta.json' | sed 's|^\./||' | LC_ALL=C sort |
+      while IFS= read -r key; do
+        [[ "$key" == "$prefix"* ]] || continue
+        jq -nc --arg k "$key" --argjson s "$(wc -c < "$key" | tr -d ' ')" --arg e "\"$(etag_of "$key")\"" \
+          '{key: $k, size: $s, etag: $e}'
+      done | jq -s .
+    )"
+    if [[ -f "$FAKE_R2_DIR/$bucket.extra.json" ]]; then
+      entries="$(jq -s '.[0] + .[1]' <(printf '%s' "$entries") "$FAKE_R2_DIR/$bucket.extra.json")"
+    fi
+    if [[ "$(jq 'length' <<< "$entries")" == 0 ]]; then echo null; else echo "$entries"; fi
+    ;;
+  "s3api head-object")
+    bucket="$(opt --bucket "$@")"; key="$(opt --key "$@")"
+    f="$FAKE_R2_DIR/$bucket/$key"
+    [[ -f "$f" ]] || { echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254; }
+    meta='{}'; [[ -f "$f.meta.json" ]] && meta="$(cat "$f.meta.json")"
+    jq -n --argjson s "$(wc -c < "$f" | tr -d ' ')" --arg e "\"$(etag_of "$f")\"" --argjson m "$meta" \
+      '{ContentLength: $s, ETag: $e, Metadata: $m}'
+    ;;
+  "s3 cp")
+    src="$1" dst="$2"
+    [[ "$src" == s3://* ]] || { echo "fake aws: only downloads are supported" >&2; exit 2; }
+    path="${src#s3://}"
+    cp "$FAKE_R2_DIR/$path" "$dst"
+    ;;
+  "ssm send-command")
+    params_file="$(opt --parameters "$@")"; params_file="${params_file#file://}"
+    n=$(( $(cat "$state/ssm_counter" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$state/ssm_counter"
+    id="$(printf '%08d-0000-4000-8000-000000000000' "$n")"
+    jq -r '.commands[0]' "$params_file" > "$state/cmd-$id"
+    echo "$id"
+    ;;
+  "ssm get-command-invocation")
+    id="$(opt --command-id "$@")"
+    cmd="$(cat "$state/cmd-$id")"
+    # First poll of the very first command reports the invocation as not yet registered.
+    if [[ "$id" == 00000001-* && ! -f "$state/polled-$id" ]]; then
+      touch "$state/polled-$id"
+      echo "An error occurred (InvocationDoesNotExist) when calling the GetCommandInvocation operation" >&2
+      exit 254
+    fi
+    if [[ "$cmd" == *"base64 -d | bash -s"* ]]; then
+      b64="$(printf '%s' "$cmd" | sed -n "s/^printf '%s' '\([A-Za-z0-9+/=]*\)' | base64 -d | bash -s$/\1/p")"
+      printf '%s' "$b64" | openssl base64 -d -A > "$state/remote-script.sh"
+      if ! bash -n "$state/remote-script.sh" 2>> "$log"; then
+        jq -n '{Status: "Failed", ResponseCode: 2, StandardOutputContent: "", StandardErrorContent: "remote script does not parse"}'
+        exit 0
+      fi
+      gzip -9 -c "$FAKE_PROBE_ARTIFACT" > "$state/artifact.json.gz"
+      sha() { shasum -a 256 "$1" | awk '{print $1}'; }
+      line="MM_PROBE_ARTIFACT path=/var/lib/mm/probes/fake-endpoints.json.gz bytes=$(wc -c < "$FAKE_PROBE_ARTIFACT" | tr -d ' ') sha256=$(sha "$FAKE_PROBE_ARTIFACT") gz_bytes=$(wc -c < "$state/artifact.json.gz" | tr -d ' ') gz_sha256=$(sha "$state/artifact.json.gz") host=mm-tokyo-1"
+      jq -n --arg out "$line" '{Status: "Success", ResponseCode: 0, StandardOutputContent: ($out + "\n"), StandardErrorContent: ""}'
+    elif [[ "$cmd" == dd\ if=* ]]; then
+      skip="$(printf '%s' "$cmd" | sed -n 's/.* skip=\([0-9]*\) .*/\1/p')"
+      chunk="$(dd if="$state/artifact.json.gz" bs=16384 skip="$skip" count=1 2>/dev/null | base64 | tr -d '\n')"
+      if [[ "${FAKE_SSM_CORRUPT_CHUNK:-}" == "$skip" ]]; then
+        # Flip the first base64 character: still decodable, but the bytes differ.
+        if [[ "${chunk:0:1}" == A ]]; then chunk="B${chunk:1}"; else chunk="A${chunk:1}"; fi
+      fi
+      jq -n --arg out "$chunk" '{Status: "Success", ResponseCode: 0, StandardOutputContent: $out, StandardErrorContent: ""}'
+    else
+      echo "fake aws: unexpected SSM command: $cmd" >&2
+      exit 2
+    fi
+    ;;
+  *)
+    echo "fake aws: unsupported call: $service $op" >&2
+    exit 2
+    ;;
+esac
