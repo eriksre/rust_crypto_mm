@@ -5,7 +5,9 @@
 //! - a failed kill-switch `cancel_all` is retried until the venue confirms it;
 //! - the persistent experiment latch halts on venue equity drawdown and blocks restarts;
 //! - a losing `on_fill` or mark-to-market move halts at once and is persisted to the latch;
-//! - a latch halt stays reported (and permanent) even when its cancel_all fails.
+//! - a latch halt stays reported (and permanent) even when its cancel_all fails;
+//! - an experiment gateway never runs a looser in-memory loss cap than the latch, never resets
+//!   the carried daily PnL baseline, and persists a venue accounting failure as a latch halt.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,6 +35,8 @@ const USD: i64 = SCALE;
 #[derive(Default)]
 struct ScriptedVenue {
     reports: Mutex<Vec<ExecutionReport>>,
+    /// When set, every `poll_reports` fails with `Internal` (the venue's accounting broke).
+    accounting_failure: Mutex<Option<String>>,
     cancel_all_failures_left: AtomicUsize,
     cancel_all_attempts: AtomicUsize,
     cancel_all_confirmed: AtomicUsize,
@@ -76,6 +80,9 @@ impl ExecutionGateway for Venue {
         Ok(())
     }
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
+        if let Some(detail) = self.accounting_failure.lock().clone() {
+            return Err(GatewayError::Internal(detail));
+        }
         Ok(std::mem::take(&mut *self.reports.lock()))
     }
 }
@@ -565,4 +572,101 @@ async fn latch_halt_is_reported_even_when_its_cancel_all_fails() {
     guarded.retry_pending_cancel_all(later).await.unwrap();
     assert!(guarded.pending_cancel_all().is_empty());
     assert_eq!(venue.cancel_all_confirmed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn experiment_latch_refuses_a_guard_whose_loss_cap_is_looser_than_the_latch_cap() {
+    let tmp = TempDir::new("cap-mismatch");
+    let build = |max_daily_loss_e8: i64| {
+        RiskGuardedGateway::with_experiment_latch(
+            Venue::default(),
+            Arc::new(Mutex::new(
+                HardRiskGuard::try_new(RiskLimits {
+                    max_daily_loss_e8,
+                    ..limits()
+                })
+                .unwrap(),
+            )),
+            MonotonicClock::new(),
+            ExperimentRiskLatch::open(latch_cfg(&tmp)).unwrap(),
+        )
+    };
+
+    // The latch caps the experiment at $35; a $40 in-memory kill-switch would trip too late.
+    match build(40 * USD) {
+        Err(ExperimentLatchError::Config { field, reason }) => {
+            assert_eq!(field, "max_daily_loss_e8");
+            assert!(reason.contains("exceeds"), "{reason}");
+        }
+        Err(other) => panic!("unexpected error: {other}"),
+        Ok(_) => panic!("built an experiment gateway whose guard trips after the latch cap"),
+    }
+    // A tighter (or equal) in-memory cap trips first and is accepted.
+    assert!(build(30 * USD).is_ok());
+}
+
+#[tokio::test]
+async fn experiment_gateway_refuses_to_reset_the_daily_pnl_baseline() {
+    let tmp = TempDir::new("baseline");
+    // Run 1 booked -$30 realized.
+    ExperimentRiskLatch::open(latch_cfg(&tmp))
+        .unwrap()
+        .record_ledger_pnl(-30 * USD as i128, 0, 0)
+        .unwrap();
+    let (venue, guard, guarded, clock) = latched_gateway(&tmp);
+    guarded
+        .halt_and_cancel_all("manual pause".into())
+        .await
+        .unwrap();
+
+    // A baseline reset would erase the carried -$30 from the pre-trade kill-switch.
+    assert!(matches!(
+        guarded.operator_reset_halt("resume", true),
+        Err(GatewayError::InvalidRequest(_))
+    ));
+    assert!(guard.lock().is_halted(), "a refused reset changes nothing");
+
+    // A plain reset resumes with the carried loss still counted: -$6 more reaches the $35 cap.
+    guarded.operator_reset_halt("resume", false).unwrap();
+    assert!(!guard.lock().is_halted());
+    guarded.submit(&[bid(1, 100, 1)]).await.unwrap();
+    mark(&guarded, &clock, 94);
+    venue
+        .reports
+        .lock()
+        .push(report(1, OrderStatus::Filled, USD, 100 * USD, 0));
+    guarded.poll_reports().await.unwrap();
+    assert!(guard.lock().is_halted());
+}
+
+#[tokio::test]
+async fn venue_accounting_failure_halts_and_persists_the_experiment_latch() {
+    let tmp = TempDir::new("accounting-failure");
+    let (venue, guard, guarded, _clock) = latched_gateway(&tmp);
+    *venue.accounting_failure.lock() = Some("fee accounting degraded".into());
+
+    let polled = guarded.poll_reports().await;
+    assert!(
+        matches!(&polled, Err(GatewayError::Internal(msg)) if msg.contains("fee accounting degraded")),
+        "{polled:?}"
+    );
+    assert!(guard.lock().is_halted());
+    assert!(guarded.is_experiment_halted());
+    assert_eq!(venue.cancel_all_confirmed.load(Ordering::SeqCst), 1);
+    assert!(guarded.operator_reset_halt("resume", false).is_err());
+
+    // Later polls keep failing without re-sending the confirmed cancel_all.
+    assert!(guarded.poll_reports().await.is_err());
+    assert_eq!(venue.cancel_all_attempts.load(Ordering::SeqCst), 1);
+
+    drop(guarded);
+    let reopened = ExperimentRiskLatch::open(latch_cfg(&tmp)).unwrap();
+    assert!(reopened.is_halted(), "the failure must survive a restart");
+    assert!(
+        reopened
+            .halt_reason()
+            .is_some_and(|r| r.contains("fee accounting degraded")),
+        "{:?}",
+        reopened.halt_reason()
+    );
 }

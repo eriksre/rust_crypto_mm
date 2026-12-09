@@ -36,8 +36,10 @@ const MAX_TRACKED_ORDERS: usize = 16_384;
 ///   driving one of those;
 /// - with an experiment latch attached, every applied fill (and the first loss breach) marks the
 ///   latch dirty and the next `poll_reports()` / `check_dead_mans_switch()` persists the ledger.
-///   Once the latch halts it is permanent for this gateway: submits are rejected and
-///   `operator_reset_halt` is refused.
+///   A venue `Internal` (accounting) error from `poll_reports()` halts the latch too. Once the
+///   latch halts it is permanent for this gateway: submits are rejected and
+///   `operator_reset_halt` is refused. The daily PnL baseline is never reset while a latch is
+///   attached (it carries earlier runs' losses).
 ///
 /// # Lock Ordering Invariant
 /// `experiment latch -> guard -> state`. Whenever both `self.guard` and `self.state` are needed,
@@ -49,7 +51,9 @@ pub struct RiskGuardedGateway<G, R = HardRiskGuard> {
     clock: MonotonicClock,
     state: Mutex<GuardedState>,
     experiment: Option<Arc<Mutex<ExperimentRiskLatch>>>,
-    /// Set (never cleared) once the experiment latch halted or failed closed.
+    /// Set (never cleared) once the experiment latch halted or failed closed. Only set under the
+    /// `guard -> state` locks, after the guard halted and `cancel_all` was armed
+    /// (`latch_experiment_halt`).
     experiment_halted: AtomicBool,
 }
 
@@ -193,6 +197,20 @@ fn trigger_cancel_all_locked(st: &mut GuardedState) -> bool {
     true
 }
 
+/// Halts the guard and marks every tracked instrument pending for `cancel_all` (re-covering
+/// instruments an earlier halt's confirmed cancel_all already cleared). Returns the pending set.
+fn halt_and_mark_all_pending_locked(
+    g: &mut HardRiskGuard,
+    st: &mut GuardedState,
+    reason: String,
+) -> Vec<(VenueId, SymbolId)> {
+    g.halt(reason);
+    st.cancel_all_triggered = true;
+    let instruments: Vec<_> = st.active_instruments.iter().copied().collect();
+    st.cancel_all_pending.extend(instruments);
+    st.cancel_all_pending.iter().copied().collect()
+}
+
 /// Fresh `cancel_all` targets when the guard is halted and this halt has not dispatched yet.
 fn fresh_cancel_targets_locked(
     g: &HardRiskGuard,
@@ -223,9 +241,11 @@ where
     /// Builds a gateway bound to a persistent experiment loss-cap latch.
     ///
     /// Refuses to construct (`Err(Halted)`, caller must exit with
-    /// [`mm_risk::RISK_HALT_EXIT_CODE`]) when the experiment already breached its cap, and seeds
-    /// the guard with losses booked by earlier runs so the pre-trade kill-switch sees the whole
-    /// experiment instead of restarting at `$0`.
+    /// [`mm_risk::RISK_HALT_EXIT_CODE`]) when the experiment already breached its cap, and
+    /// (`Err(Config)`) when the guard's `max_daily_loss_e8` is looser than the experiment cap: the
+    /// in-memory kill-switch must trip no later than the persistent latch. Seeds the guard with
+    /// losses booked by earlier runs so the pre-trade kill-switch sees the whole experiment
+    /// instead of restarting at `$0`.
     pub fn with_experiment_latch(
         inner: G,
         guard: Arc<Mutex<HardRiskGuard>>,
@@ -233,9 +253,20 @@ where
         latch: ExperimentRiskLatch,
     ) -> Result<Self, ExperimentLatchError> {
         latch.ensure_can_trade()?;
-        guard
-            .lock()
-            .carry_prior_session_pnl(latch.carried_net_pnl_e8());
+        {
+            let mut g = guard.lock();
+            let guard_cap_e8 = g.limits().max_daily_loss_e8;
+            let latch_cap_e8 = latch.state().max_experiment_loss_e8;
+            if guard_cap_e8 > latch_cap_e8 {
+                return Err(ExperimentLatchError::Config {
+                    field: "max_daily_loss_e8",
+                    reason: format!(
+                        "risk guard max_daily_loss_e8 {guard_cap_e8} exceeds the experiment loss cap {latch_cap_e8}; the in-memory kill-switch must trip no later than the persistent latch"
+                    ),
+                });
+            }
+            g.carry_prior_session_pnl(latch.carried_net_pnl_e8());
+        }
         let mut gw = Self::new(inner, guard, clock);
         gw.experiment = Some(Arc::new(Mutex::new(latch)));
         Ok(gw)
@@ -260,12 +291,25 @@ where
     fn halt_and_mark_all_pending(&self, reason: String) -> Vec<(VenueId, SymbolId)> {
         // Lock order: self.guard -> self.state.
         let mut g = self.guard.lock();
-        g.halt(reason);
         let mut st = self.state.lock();
-        st.cancel_all_triggered = true;
-        let instruments: Vec<_> = st.active_instruments.iter().copied().collect();
-        st.cancel_all_pending.extend(instruments);
-        st.cancel_all_pending.iter().copied().collect()
+        halt_and_mark_all_pending_locked(&mut g, &mut st, reason)
+    }
+
+    /// Latches the permanent experiment halt: halts the guard, marks every tracked instrument
+    /// pending for `cancel_all`, and only then sets `experiment_halted`, all under the
+    /// `guard -> state` locks. Whoever sees the flag (a concurrent sync, `operator_reset_halt`)
+    /// therefore also finds the guard halted and the cancel armed. Returns the targets to
+    /// dispatch for the call that latched it, `None` if it was already latched.
+    fn latch_experiment_halt(&self, reason: String) -> Option<Vec<(VenueId, SymbolId)>> {
+        // Lock order: self.guard -> self.state.
+        let mut g = self.guard.lock();
+        let mut st = self.state.lock();
+        if self.experiment_halted.load(Ordering::SeqCst) {
+            return None;
+        }
+        let targets = halt_and_mark_all_pending_locked(&mut g, &mut st, reason);
+        self.experiment_halted.store(true, Ordering::SeqCst);
+        Some(targets)
     }
 
     /// Dispatches `targets` when a kill-switch just armed them, otherwise retries whatever is
@@ -374,12 +418,26 @@ where
     /// `cancel_all` state so future kill-switch trips will trigger `cancel_all` again.
     ///
     /// Refused (`Err(InvalidRequest)`, nothing reset) once the persistent experiment latch has
-    /// halted: only a new signed-off experiment id can trade again.
+    /// halted: only a new signed-off experiment id can trade again. With an experiment latch
+    /// attached, `reset_daily_pnl_baseline` is always refused: it would erase the losses carried
+    /// from earlier runs from the pre-trade kill-switch.
     pub fn operator_reset_halt(
         &self,
         operator_reason: &str,
         reset_daily_pnl_baseline: bool,
     ) -> Result<(), GatewayError> {
+        if reset_daily_pnl_baseline && self.experiment.is_some() {
+            error!(
+                operator_reason,
+                "operator_reset_halt REFUSED: resetting the daily PnL baseline would erase the experiment's carried losses"
+            );
+            return Err(GatewayError::InvalidRequest(
+                "reset_daily_pnl_baseline is refused while an experiment loss-cap latch is attached (it would erase the experiment's carried losses from the pre-trade kill-switch); reset with reset_daily_pnl_baseline=false".to_string(),
+            ));
+        }
+        // Lock order: self.guard -> self.state. `experiment_halted` is only set under the guard
+        // lock, so checking it here cannot race a latch halt into undoing it.
+        let mut g = self.guard.lock();
         if self.is_experiment_halted() {
             error!(
                 operator_reason,
@@ -389,8 +447,6 @@ where
                 "experiment loss-cap latch is permanently halted; exit and start a new signed-off experiment instead of resetting".to_string(),
             ));
         }
-        // Lock order: self.guard -> self.state.
-        let mut g = self.guard.lock();
         g.operator_reset_halt(operator_reason, reset_daily_pnl_baseline);
         let mut st = self.state.lock();
         st.cancel_all_triggered = false;
@@ -660,11 +716,9 @@ where
         .await;
         let failure = match joined {
             Ok(Ok(ExperimentLatchStatus::Halted { reason })) => {
-                let cancel_targets = if self.experiment_halted.swap(true, Ordering::SeqCst) {
-                    Vec::new()
-                } else {
-                    self.halt_and_mark_all_pending(format!("experiment loss cap: {reason}"))
-                };
+                let cancel_targets = self
+                    .latch_experiment_halt(format!("experiment loss cap: {reason}"))
+                    .unwrap_or_default();
                 return LatchSync::Halted {
                     reason,
                     cancel_targets,
@@ -680,11 +734,9 @@ where
             // Retry persisting on the next sync.
             self.state.lock().latch_dirty = true;
         }
-        let cancel_targets = if self.experiment_halted.swap(true, Ordering::SeqCst) {
-            Vec::new()
-        } else {
-            self.halt_and_mark_all_pending(failure.clone())
-        };
+        let cancel_targets = self
+            .latch_experiment_halt(failure.clone())
+            .unwrap_or_default();
         LatchSync::Failed {
             error: failure,
             cancel_targets,
@@ -979,27 +1031,56 @@ where
     /// Applies venue reports to the guard, evaluates the loss kill-switch (fills and
     /// mark-to-market), persists a dirty experiment latch, and dispatches `cancel_all` once for
     /// any halt that has not dispatched yet. An `Internal` error from the venue means its
-    /// fill/fee accounting can no longer be trusted: the guard halts and cancels everything.
+    /// fill/fee accounting can no longer be trusted: the guard halts and cancels everything, and
+    /// an attached experiment latch is halted permanently (persisted, so a restart cannot trade
+    /// the experiment on the unreliable ledger).
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
         let reports = match self.inner.poll_reports().await {
             Ok(reports) => reports,
             Err(GatewayError::Internal(detail)) => {
                 let reason = format!("venue execution-report accounting failed: {detail}");
-                let fresh = {
-                    // Lock order: self.guard -> self.state.
-                    let mut g = self.guard.lock();
-                    if !g.is_halted() {
-                        g.halt(reason.clone());
+                error!(reason = %reason, "RiskGuardedGateway halting on venue accounting failure");
+                let (targets, persist) = match &self.experiment {
+                    Some(latch) => match self.latch_experiment_halt(reason.clone()) {
+                        // Persisting (fsync) runs on a blocking thread while cancel_all goes out.
+                        Some(targets) => {
+                            let latch = Arc::clone(latch);
+                            let latch_reason = reason.clone();
+                            let persist = tokio::task::spawn_blocking(move || {
+                                latch.lock().latch_halt(latch_reason)
+                            });
+                            (Some(targets), Some(persist))
+                        }
+                        None => (None, None),
+                    },
+                    None => {
+                        // Lock order: self.guard -> self.state.
+                        let mut g = self.guard.lock();
+                        if !g.is_halted() {
+                            g.halt(reason.clone());
+                        }
+                        let mut st = self.state.lock();
+                        (fresh_cancel_targets_locked(&g, &mut st), None)
                     }
-                    let mut st = self.state.lock();
-                    fresh_cancel_targets_locked(&g, &mut st)
                 };
-                error!(reason = %reason, "RiskGuardedGateway halted by venue accounting failure");
                 if let Err(err) = self
-                    .dispatch_or_retry_cancel_all(fresh, self.clock.now_mono_ns())
+                    .dispatch_or_retry_cancel_all(targets, self.clock.now_mono_ns())
                     .await
                 {
                     error!(error = %err, "cancel_all after venue accounting failure failed; will retry");
+                }
+                if let Some(persist) = persist {
+                    match persist.await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(err)) => error!(
+                            error = %err,
+                            "persisting the experiment latch halt FAILED; this gateway stays halted, but a restart may trade the experiment again"
+                        ),
+                        Err(join_err) => error!(
+                            error = %join_err,
+                            "experiment latch halt persistence task failed; this gateway stays halted, but a restart may trade the experiment again"
+                        ),
+                    }
                 }
                 return Err(GatewayError::Internal(reason));
             }
