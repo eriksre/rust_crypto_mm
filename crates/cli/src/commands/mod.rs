@@ -6,3 +6,4 @@ pub mod shadow;
 pub mod ship;
 pub mod signal_mine;
 pub mod venues;
+pub mod zoom;

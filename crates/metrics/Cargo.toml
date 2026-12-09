@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 mm-core.workspace = true
+mm-recorder.workspace = true
 hdrhistogram.workspace = true
 serde.workspace = true
 serde_json.workspace = true

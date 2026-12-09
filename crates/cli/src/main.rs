@@ -43,6 +43,9 @@ enum Command {
     /// Mine microstructure & cross-venue weak signals and test orthogonal Ridge/greedy stacking OOS.
     #[command(name = "signal-mine")]
     SignalMine(commands::signal_mine::SignalMineArgs),
+    /// Zoom into a recording: nanosecond event tape around a moment, or `--anomalies` to rank
+    /// latency spikes, stalls, cross-venue crossed books, and sharp moves with follower order.
+    Zoom(commands::zoom::ZoomArgs),
 }
 
 #[tokio::main]
@@ -66,5 +69,6 @@ async fn main() -> Result<()> {
         Command::Replay(args) => commands::replay::run(args),
         Command::Shadow(args) => commands::shadow::run(args).await,
         Command::SignalMine(args) => commands::signal_mine::run(args),
+        Command::Zoom(args) => commands::zoom::run(args),
     }
 }
