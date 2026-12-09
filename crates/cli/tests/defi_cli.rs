@@ -394,26 +394,18 @@ fn defi_cli_live_run_enforces_all_safety_gates_before_connecting() {
         "expected placeholder wallet refusal for erc4626_yield_arb, got: {stderr}"
     );
 
-    // (e3) Placeholder filler/unlock_authority in `dln_evm_filler` -> MUST fail loudly
-    let dln_raw =
-        std::fs::read_to_string(root.join("config/defi_dln_evm_filler.example.yaml")).unwrap();
-    let dln_placeholder_cfg = tmp.join("dln_placeholder.yaml");
-    std::fs::write(
-        &dln_placeholder_cfg,
-        dln_raw.replace(
-            "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-            "0x1111111111111111111111111111111111111111",
-        ),
-    )
-    .unwrap();
-    let dln_placeholder = Command::new(mm_bin())
+    // (e3) C-B safety gate: `mm defi run --strategy dln_evm_filler` MUST be refused loudly at startup
+    //      until real per-chain finalized/safe WS+HTTP head & CreatedOrder log feeds replace stats-API poller!
+    let dln_live_refused = Command::new(mm_bin())
         .args([
             "defi",
             "run",
             "--strategy",
             "dln_evm_filler",
             "--config",
-            dln_placeholder_cfg.to_str().unwrap(),
+            root.join("config/defi_dln_evm_filler.example.yaml")
+                .to_str()
+                .unwrap(),
             "--risk-config",
             root.join("config/defi_risk_dln_evm_filler.example.yaml")
                 .to_str()
@@ -421,15 +413,221 @@ fn defi_cli_live_run_enforces_all_safety_gates_before_connecting() {
             "--i-accept-live-risk",
         ])
         .output()
-        .expect("spawn mm defi run with placeholder dln wallet");
-    assert!(!dln_placeholder.status.success());
-    let stderr = String::from_utf8_lossy(&dln_placeholder.stderr);
+        .expect("spawn mm defi run for dln_evm_filler");
+    assert!(!dln_live_refused.status.success());
+    let stderr = String::from_utf8_lossy(&dln_live_refused.stderr);
+    assert!(
+        stderr.contains("C-B safety gate") && stderr.contains("CreatedOrder"),
+        "expected C-B live DLN refusal naming CreatedOrder log feed, got: {stderr}"
+    );
+
+    // Confirm `mm defi shadow --dry-run --strategy dln_evm_filler` still succeeds cleanly!
+    let dln_shadow_ok = Command::new(mm_bin())
+        .args([
+            "defi",
+            "shadow",
+            "--strategy",
+            "dln_evm_filler",
+            "--config",
+            root.join("config/defi_dln_evm_filler.example.yaml")
+                .to_str()
+                .unwrap(),
+            "--dry-run",
+            "--seconds",
+            "1",
+        ])
+        .output()
+        .expect("spawn mm defi shadow --dry-run for dln_evm_filler");
+    assert!(
+        dln_shadow_ok.status.success(),
+        "dln_evm_filler shadow dry-run must keep working: {}",
+        String::from_utf8_lossy(&dln_shadow_ok.stderr)
+    );
+
+    // (e4) C-C: Well-known Hardhat/Anvil dev address in `erc4626_yield_arb` MUST be rejected loudly!
+    let erc_raw =
+        std::fs::read_to_string(root.join("config/defi_erc4626_yield_arb.example.yaml")).unwrap();
+    let erc_anvil_cfg = tmp.join("erc_anvil.yaml");
+    std::fs::write(
+        &erc_anvil_cfg,
+        erc_raw.replace(
+            "0x1000000000000000000000000000000000000001",
+            "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        ),
+    )
+    .unwrap();
+    let erc_anvil = Command::new(mm_bin())
+        .args([
+            "defi",
+            "run",
+            "--strategy",
+            "erc4626_yield_arb",
+            "--config",
+            erc_anvil_cfg.to_str().unwrap(),
+            "--risk-config",
+            root.join("config/defi_risk_erc4626_yield_arb.example.yaml")
+                .to_str()
+                .unwrap(),
+            "--i-accept-live-risk",
+        ])
+        .output()
+        .expect("spawn mm defi run with Anvil dev address");
+    assert!(!erc_anvil.status.success());
+    let stderr = String::from_utf8_lossy(&erc_anvil.stderr);
     assert!(
         stderr.to_ascii_lowercase().contains("placeholder"),
-        "expected placeholder wallet refusal for dln_evm_filler, got: {stderr}"
+        "expected Anvil dev address refusal for erc4626_yield_arb, got: {stderr}"
+    );
+
+    // (e5) M6/M16: `isolated_liquidator` with non-placeholder executor & sender but empty `watched_borrowers` MUST fail loudly!
+    let liq_no_borrowers_cfg = tmp.join("liq_no_borrowers.yaml");
+    std::fs::write(
+        &liq_no_borrowers_cfg,
+        r#"
+sender_wallet: "0xcd34ef567890ab12cd34ef567890ab12cd34ef56"
+allow_placeholder_executor: false
+allow_unverified_euler: false
+chains:
+  - chain: HyperEvm
+    executor_contract: "0xab12cd34ef567890ab12cd34ef567890ab12cd34"
+    morpho_blue: "0x68e37dE8d93d3496ae143F2E900490f6280C57cD"
+    native_token_price_usd_e8: 6266225269
+    max_gas_limit: 1800000
+    estimated_gas_morpho: 1580000
+    estimated_gas_hyperlend: 900000
+    estimated_gas_euler: 1200000
+    max_fee_per_gas_wei: 300000000000
+    priority_fee_wei: 2000000000
+    max_valid_blocks_ahead: 1
+    http_urls:
+      - "http://127.0.0.1:1/rpc"
+allowed_markets: []
+unwind_routes: []
+watched_borrowers: []
+"#,
+    )
+    .unwrap();
+    let liq_no_borrowers = Command::new(mm_bin())
+        .args([
+            "defi",
+            "run",
+            "--strategy",
+            "isolated_liquidator",
+            "--config",
+            liq_no_borrowers_cfg.to_str().unwrap(),
+            "--risk-config",
+            root.join("config/defi_risk_isolated_liquidator.example.yaml")
+                .to_str()
+                .unwrap(),
+            "--i-accept-live-risk",
+        ])
+        .output()
+        .expect("spawn mm defi run with empty watched_borrowers");
+    assert!(!liq_no_borrowers.status.success());
+    let stderr = String::from_utf8_lossy(&liq_no_borrowers.stderr);
+    assert!(
+        stderr.contains("watched_borrowers is empty"),
+        "expected empty watched_borrowers refusal, got: {stderr}"
     );
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[tokio::test]
+async fn defi_cli_live_isolated_liquidator_refuses_eoa_executor_with_empty_bytecode_m6() {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rpc"))
+        .and(body_string_contains("eth_getCode"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": "0x"
+        })))
+        .mount(&server)
+        .await;
+
+    // Non-Anvil deterministic test key used ONLY against local wiremock!
+    let test_key_hex = "0x7b3e9c1a2f4d5e6b8a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a";
+    let signer_addr = mm_defi_evm::LocalEvmSigner::from_hex_key(test_key_hex, None)
+        .expect("valid test secp256k1 key")
+        .address();
+
+    let root = workspace_root();
+    let tmp = std::env::temp_dir().join(format!("mm_defi_cli_m6_eoa_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let liq_eoa_cfg = tmp.join("liq_eoa.yaml");
+    let rpc_url = format!("{}/rpc", server.uri());
+    std::fs::write(
+        &liq_eoa_cfg,
+        format!(
+            r#"
+sender_wallet: "{signer_addr:#x}"
+allow_placeholder_executor: false
+allow_unverified_euler: false
+chains:
+  - chain: HyperEvm
+    executor_contract: "0xab12cd34ef567890ab12cd34ef567890ab12cd34"
+    morpho_blue: "0x68e37dE8d93d3496ae143F2E900490f6280C57cD"
+    native_token_price_usd_e8: 6266225269
+    max_gas_limit: 1800000
+    estimated_gas_morpho: 1580000
+    estimated_gas_hyperlend: 900000
+    estimated_gas_euler: 1200000
+    max_fee_per_gas_wei: 300000000000
+    priority_fee_wei: 2000000000
+    max_valid_blocks_ahead: 1
+    http_urls:
+      - "{rpc_url}"
+allowed_markets: []
+unwind_routes: []
+watched_borrowers:
+  - chain: HyperEvm
+    protocol: morpho_blue
+    market_id: "0x78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976"
+    borrower: "0xcd34ef567890ab12cd34ef567890ab12cd34ef56"
+"#
+        ),
+    )
+    .unwrap();
+
+    let cfg_path = liq_eoa_cfg.clone();
+    let risk_path = root.join("config/defi_risk_isolated_liquidator.example.yaml");
+    let out = tokio::task::spawn_blocking(move || {
+        Command::new(mm_bin())
+            .args([
+                "defi",
+                "run",
+                "--strategy",
+                "isolated_liquidator",
+                "--config",
+                cfg_path.to_str().unwrap(),
+                "--risk-config",
+                risk_path.to_str().unwrap(),
+                "--signer-key-env",
+                "MM_DEFI_CLI_M6_TEST_KEY",
+                "--i-accept-live-risk",
+            ])
+            .env("MM_DEFI_CLI_M6_TEST_KEY", test_key_hex)
+            .output()
+            .expect("spawn mm defi run against wiremock EOA eth_getCode")
+    })
+    .await
+    .unwrap();
+
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(
+        !out.status.success(),
+        "M6: EOA executor_contract returning 0x bytecode MUST be refused!"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("empty on-chain bytecode") && stderr.contains("EOA"),
+        "expected M6 empty bytecode / EOA refusal, got: {stderr}"
+    );
 }
 
 #[tokio::test]
@@ -472,15 +670,16 @@ async fn defi_cli_shadow_polls_live_hip3_collector_and_reports_structured_metric
             .await;
     }
 
-    // Mock `l2Book` for xyz:NVDA (cheaper ask = 128.40) and io:NVDA (higher bid = 128.60 -> ~15.5 bps cross)
+    // Mock `l2Book` for xyz:NVDA (cheaper ask = 128.35) and io:NVDA (higher bid = 128.65 -> ~23.4 bps cross,
+    // clearing conservative 450/150 ppm round-trip base fees + 2.20 bps edge = 20.20 bps!)
     Mock::given(method("POST"))
         .and(path("/info"))
         .and(body_string_contains("l2Book"))
         .and(body_string_contains("xyz:NVDA"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "levels": [
-                [{ "px": "128.38", "sz": "50.0", "n": 2 }],
-                [{ "px": "128.40", "sz": "50.0", "n": 2 }]
+                [{ "px": "128.33", "sz": "50.0", "n": 2 }],
+                [{ "px": "128.35", "sz": "50.0", "n": 2 }]
             ]
         })))
         .mount(&server)
@@ -491,8 +690,8 @@ async fn defi_cli_shadow_polls_live_hip3_collector_and_reports_structured_metric
         .and(body_string_contains("io:NVDA"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "levels": [
-                [{ "px": "128.60", "sz": "50.0", "n": 2 }],
-                [{ "px": "128.64", "sz": "50.0", "n": 2 }]
+                [{ "px": "128.65", "sz": "50.0", "n": 2 }],
+                [{ "px": "128.68", "sz": "50.0", "n": 2 }]
             ]
         })))
         .mount(&server)

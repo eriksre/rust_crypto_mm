@@ -107,6 +107,17 @@ fn load_shipped_hip3_config() -> Hip3CrossDexConfig {
     serde_yaml::from_str(&raw).expect("shipped HIP-3 strategy YAML parses cleanly")
 }
 
+/// Replay/test config with growth-mode fees (`90/30 ppm`) and `allow_maker_taker: true` enabled
+/// explicitly for verifying Wave 2 tight-spread & maker-taker lifecycle mechanics.
+fn growth_mode_test_config() -> Hip3CrossDexConfig {
+    Hip3CrossDexConfig {
+        allow_maker_taker: true,
+        growth_taker_fee_ppm: 90,
+        growth_maker_fee_ppm: 30,
+        ..Hip3CrossDexConfig::default()
+    }
+}
+
 fn load_shipped_hip3_risk_limits() -> DefiRiskLimits {
     let risk_path = workspace_root()
         .join("config")
@@ -165,9 +176,18 @@ fn example_yaml_config_loads_and_registers_via_build_strategy() {
     assert_eq!(strat.id(), "hip3_cross_dex");
     assert_eq!(strat.required_chains(), &[ChainId::HyperEvm]);
 
+    // C-A & M9: shipped config MUST default to IOC-only (`allow_maker_taker = false`) and
+    // conservative measured base fees (`450 / 150 ppm`).
+    let shipped_cfg = load_shipped_hip3_config();
+    assert!(!shipped_cfg.allow_maker_taker);
+    assert_eq!(shipped_cfg.growth_taker_fee_ppm, 450);
+    assert_eq!(shipped_cfg.growth_maker_fee_ppm, 150);
+
+    // M8: shipped risk config honors AGENTS.md $500-$5,000 starting pool & $35 daily loss cap.
     let limits = load_shipped_hip3_risk_limits();
     assert_eq!(limits.max_daily_loss_e8, 3_500_000_000);
-    assert_eq!(limits.max_tx_notional_usd_e8, 1_000_000_000_000);
+    assert_eq!(limits.max_tx_notional_usd_e8, 500_000_000_000);
+    assert_eq!(limits.max_strategy_inventory_usd_e8, 500_000_000_000);
     assert_eq!(limits.min_net_profit_bps, 2);
     assert_eq!(limits.min_net_profit_usd_e8, 10_000_000);
 }
@@ -177,7 +197,30 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
     let events = read_fixture_events(&fixture_path()).expect("valid replay jsonl fixture");
     assert!(events.len() >= 30, "expected >=30 real+adversarial events");
 
-    let mut strat = Hip3CrossDexStrategy::new(load_shipped_hip3_config()).unwrap();
+    // 0. First verify conservative shipped config (450/150 ppm, allow_maker_taker=false):
+    //    blocks ALL sub-20.2 bps spreads & ALL maker-taker entries, while firing ONLY on the
+    //    >= 20.2 bps taker-taker META dislocation!
+    {
+        let mut conservative = Hip3CrossDexStrategy::new(load_shipped_hip3_config()).unwrap();
+        let mut tick_intents = Vec::new();
+        for ev in &events {
+            tick_intents.clear();
+            conservative.on_event(ev, &mut tick_intents);
+            confirm_all(&mut conservative, &tick_intents);
+        }
+        assert_eq!(
+            conservative.stats().maker_taker_entries,
+            0,
+            "C-A: default allow_maker_taker=false must emit ZERO maker-taker entries"
+        );
+        assert_eq!(
+            conservative.stats().taker_entries,
+            1,
+            "M9: conservative 450/150 ppm fees must only enter >= 20.2 bps taker cross"
+        );
+    }
+
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
     let initial_reserve = strat.idle_usdc_reserve_e8();
     assert_eq!(initial_reserve, UsdE8::from_dollars(6_000)); // 30% of $20,000
 
@@ -347,15 +390,15 @@ fn real_live_and_wave2_fixture_captures_basis_funding_and_blocks_all_adversarial
         HyperliquidActionKind::PlaceOrder { coin, reduce_only: true, .. }
         if coin == "xyz:NET"
     )));
-    // After all confirmations, only NVDA remains open & hedged; zero dangling pending intents!
-    assert_eq!(strat.open_pair_count(), 1);
-    assert_eq!(strat.hedged_pair_count(), 1);
+    // After all confirmations, NVDA and META remain open & hedged; zero dangling pending intents!
+    assert_eq!(strat.open_pair_count(), 2);
+    assert_eq!(strat.hedged_pair_count(), 2);
     assert_eq!(strat.pending_intent_count(), 0);
 }
 
 #[test]
 fn oracle_parity_guard_enforces_exact_15_bps_ceiling_and_blocks_scale_mismatch() {
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
     let mut out = Vec::new();
 
     // Case 1: 16 bps oracle divergence (100.00 vs 100.16) despite huge apparent cross -> REJECT
@@ -505,7 +548,7 @@ fn fail_closed_growth_mode_and_deployer_fee_scale_gate_blocks_elevated_fees() {
 fn eip712_phantom_agent_signs_strategy_emitted_intents_deterministically() {
     let signer = LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap();
     let events = read_fixture_events(&fixture_path()).unwrap();
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
 
     let mut intents = Vec::new();
     let mut tick_intents = Vec::new();
@@ -627,7 +670,7 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
             run.decision_latency_max_ns,
             run.reject_breakdown,
         );
-        assert!(run.intents_emitted >= 9);
+        assert!(run.intents_emitted >= 2);
         assert_eq!(
             run.risk_rejected, 0,
             "unexpected risk rejection with shipped YAML configs at delay +{}: {:?}",
@@ -644,7 +687,27 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
         }
     }
     // Genuine tape-price delay sensitivity: delayed execution against future quotes decays edge.
-    assert!(report.runs[1].net_profit_usd_e8 < report.runs[0].net_profit_usd_e8);
+    assert!(report.runs[2].net_profit_usd_e8 < report.runs[0].net_profit_usd_e8);
+
+    // 1b. Also verify full growth-mode replay (`90/30 ppm`, `allow_maker_taker = true`) still
+    //     exercises all multi-pair entries, topups, and flattens cleanly!
+    let growth_cfg = growth_mode_test_config();
+    let growth_stress = ReplayStressConfig {
+        risk_limits: DefiRiskLimits {
+            max_strategy_inventory_usd_e8: 2_000_000_000_000,
+            ..limits.clone()
+        },
+        ..stress.clone()
+    };
+    let growth_report = run_replay_with_factory(
+        || Hip3CrossDexStrategy::new(growth_cfg.clone()).unwrap(),
+        &events,
+        &[0, 1],
+        &growth_stress,
+    )
+    .unwrap();
+    assert!(growth_report.runs[0].intents_emitted >= 9);
+    assert!(growth_report.runs[1].net_profit_usd_e8 < growth_report.runs[0].net_profit_usd_e8);
 
     // 2. End-to-end execution through GuardedDefiExecutor<PaperShadowExecutor> with shipped configs
     let clock = MonotonicClock::new();
@@ -680,7 +743,7 @@ async fn replay_with_delays_0_1_2_5_guarded_shadow_executor_and_hot_path_latency
             confirmed_count += 1;
         }
     }
-    assert!(confirmed_count >= 9);
+    assert!(confirmed_count >= 2);
     // Honest paper accounting (C2): realized PnL reflects actual entry-vs-flatten fill prices
     // (including the adversarial basis-blowout stop-loss in the fixture) and matches risk guard.
     assert_eq!(guard.lock().daily_realized_pnl_e8(), UsdE8(total_shadow_pnl_e8));
@@ -724,7 +787,7 @@ fn isolated_margin_reserve_exhaustion_flattens_both_legs_and_invalid_books_fail_
         total_capital_usd_e8: 200_000_000_000, // $2,000
         idle_usdc_reserve_bps: 3_000,          // $600 idle USDC buffer
         max_leg_notional_usd_e8: 100_000_000_000,
-        ..Hip3CrossDexConfig::default()
+        ..growth_mode_test_config()
     };
     let mut strat = Hip3CrossDexStrategy::new(cfg).unwrap();
     let mut out = Vec::new();
@@ -839,7 +902,55 @@ fn isolated_margin_reserve_exhaustion_flattens_both_legs_and_invalid_books_fail_
 
 #[test]
 fn maker_taker_defers_ioc_hedge_until_maker_confirms_and_aborts_cleanly_on_reject() {
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    // 0. C-A safety default: `allow_maker_taker` defaults to `false` -> wide-spread maker-taker
+    //    candidate MUST NOT emit any ALO maker order!
+    {
+        let default_cfg = Hip3CrossDexConfig {
+            growth_taker_fee_ppm: 90,
+            growth_maker_fee_ppm: 30,
+            ..Hip3CrossDexConfig::default()
+        };
+        assert!(!default_cfg.allow_maker_taker);
+        let mut disabled_strat = Hip3CrossDexStrategy::new(default_cfg).unwrap();
+        let mut disabled_out = Vec::new();
+        disabled_strat.on_event(
+            &mk_snapshot(TestSnap {
+                mono_ns: 1_000_000_000,
+                dex: "xyz",
+                coin: "xyz:NET",
+                bid_e8: 356_15000000,
+                ask_e8: 356_19000000,
+                sz_e8: 40_00000000,
+                oracle_e8: 356_17000000,
+                funding_hourly_e8: 625,
+                growth_mode: true,
+                only_isolated: true,
+            }),
+            &mut disabled_out,
+        );
+        disabled_strat.on_event(
+            &mk_snapshot(TestSnap {
+                mono_ns: 1_050_000_000,
+                dex: "para",
+                coin: "para:NET",
+                bid_e8: 355_70000000,
+                ask_e8: 356_80000000,
+                sz_e8: 25_00000000,
+                oracle_e8: 356_22000000,
+                funding_hourly_e8: 3_250,
+                growth_mode: true,
+                only_isolated: true,
+            }),
+            &mut disabled_out,
+        );
+        assert!(
+            disabled_out.is_empty(),
+            "C-A: maker-taker MUST be disabled by default (allow_maker_taker = false)"
+        );
+        assert_eq!(disabled_strat.stats().maker_taker_entries, 0);
+    }
+
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
     let mut out = Vec::new();
 
     // 1. Wide spread on para:NET (30 bps) vs tight xyz:NET -> triggers MakerTakerShortMaker
@@ -1004,7 +1115,7 @@ fn maker_taker_defers_ioc_hedge_until_maker_confirms_and_aborts_cleanly_on_rejec
 
 #[test]
 fn taker_taker_leg_mismatch_flattens_exposed_leg_and_retries_until_confirmed_flat() {
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
     let mut out = Vec::new();
 
     strat.on_event(
@@ -1141,7 +1252,7 @@ fn taker_taker_leg_mismatch_flattens_exposed_leg_and_retries_until_confirmed_fla
 
 #[test]
 fn flattening_retains_position_until_both_close_legs_confirm_and_retries_only_failed_leg() {
-    let mut strat = Hip3CrossDexStrategy::new(Hip3CrossDexConfig::default()).unwrap();
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
     let mut out = Vec::new();
 
     // Enter & confirm NVDA pair
@@ -1258,7 +1369,7 @@ fn quote_staleness_blocks_entry_and_never_fabricates_entry_price_on_stale_close(
     let cfg = Hip3CrossDexConfig {
         max_quote_age_ns: 5_000_000_000, // 5s strict quote freshness
         max_leg_skew_ns: 30_000_000_000, // intentionally larger than max_quote_age_ns
-        ..Hip3CrossDexConfig::default()
+        ..growth_mode_test_config()
     };
     let mut strat = Hip3CrossDexStrategy::new(cfg).unwrap();
     let mut out = Vec::new();
@@ -1411,8 +1522,67 @@ fn quote_staleness_blocks_entry_and_never_fabricates_entry_price_on_stale_close(
 
 #[test]
 fn round_trip_fee_hurdle_rejects_sub_round_trip_cross_and_requires_2bps_net_edge() {
-    let mut strat = Hip3CrossDexStrategy::new(load_shipped_hip3_config()).unwrap();
+    // 1. Shipped conservative Tier-0 base fees (450/150 ppm): round-trip taker = 18.00 bps + 2.20 bps = 20.20 bps!
+    let mut conservative = Hip3CrossDexStrategy::new(load_shipped_hip3_config()).unwrap();
     let mut out = Vec::new();
+    conservative.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_000_000_000,
+            dex: "xyz",
+            coin: "xyz:FEE",
+            bid_e8: 99_99000000,
+            ask_e8: 100_00000000,
+            sz_e8: 500_00000000,
+            oracle_e8: 100_05000000,
+            funding_hourly_e8: 1_000,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    // 18.00 bps cross (100.00 -> 100.18): breaks even on 18.00 bps base fees, < 20.20 bps hurdle -> REJECT!
+    conservative.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_050_000_000,
+            dex: "io",
+            coin: "io:FEE",
+            bid_e8: 100_18000000,
+            ask_e8: 100_19000000,
+            sz_e8: 500_00000000,
+            oracle_e8: 100_10000000,
+            funding_hourly_e8: 2_000,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert!(
+        out.is_empty(),
+        "M9: 18.00 bps cross (< 20.20 bps base-fee round-trip hurdle) must be rejected"
+    );
+    assert_eq!(conservative.stats().rejected_insufficient_edge, 1);
+
+    // 22.00 bps cross (100.00 -> 100.22): +4.00 bps net AFTER 18.00 bps round-trip base fees -> ALLOW!
+    conservative.on_event(
+        &mk_snapshot(TestSnap {
+            mono_ns: 1_100_000_000,
+            dex: "io",
+            coin: "io:FEE",
+            bid_e8: 100_22000000,
+            ask_e8: 100_23000000,
+            sz_e8: 500_00000000,
+            oracle_e8: 100_10000000,
+            funding_hourly_e8: 2_000,
+            growth_mode: true,
+            only_isolated: false,
+        }),
+        &mut out,
+    );
+    assert_eq!(out.len(), 2, "22.00 bps cross must clear conservative 20.20 bps hurdle");
+
+    // 2. Growth-mode fee schedule (90/30 ppm): round-trip taker = 3.60 bps + 2.20 bps = 5.80 bps!
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
+    out.clear();
 
     // 4.00 bps cross (100.00 ask -> 100.04 bid): clears 3.60 bps round-trip fees by ONLY 0.40 bps (< 2.20 bps) -> REJECT!
     strat.on_event(

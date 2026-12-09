@@ -6,15 +6,18 @@ use alloy_sol_types::SolCall;
 use mm_core::{EventTimings, MonotonicClock};
 use mm_defi_core::{
     ChainId, DefiEvent, DefiExecutor, DefiIntent, DefiPayload, DefiRiskGuard, DefiRiskLimits,
-    DefiStrategy, ExecutionVenue, GuardedDefiExecutor, StateUpdate, TxOutcome, TxStatus, UsdE8,
-    Wei, mul_div_ceil, mul_div_floor,
+    DefiStrategy, ExecutionVenue, GuardedDefiExecutor, KNOWN_DEV_CHAIN_ADDRESSES, StateUpdate,
+    TxOutcome, TxStatus, UsdE8, Wei, mul_div_ceil, mul_div_floor,
 };
 use mm_defi_evm::protocols::lending::{
     HYPEREVM_POOL_KHYPE_WHYPE, HYPEREVM_POOL_USDC_USDT0, HYPEREVM_POOL_WHYPE_USDC,
-    HYPEREVM_SMALL_BLOCK_GAS_CAP, HYPEREVM_TOKEN_USDC, HYPEREVM_TOKEN_WHYPE, IFlashLiquidator,
-    IHyperLendOracle, IHyperLendPool, IMorphoBlue, IMorphoOracle, LendingProtocol,
-    MORPHO_FLASH_BUFFER_BPS, MORPHO_FLASH_MIN_BUFFER_WEI, morpho_borrow_shares_to_assets_up,
-    morpho_flash_borrow_with_buffer, wad_u256,
+    HYPEREVM_SMALL_BLOCK_GAS_CAP, HYPEREVM_TOKEN_KHYPE, HYPEREVM_TOKEN_USDC, HYPEREVM_TOKEN_USDT0,
+    HYPEREVM_TOKEN_WHYPE, IFlashLiquidator, IHyperLendOracle, IHyperLendPool, IMorphoBlue,
+    IMorphoOracle, LendingProtocol, MORPHO_FLASH_BUFFER_BPS, MORPHO_FLASH_MIN_BUFFER_WEI,
+    MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI, MORPHO_MIN_SEIZED_TOLERANCE_BPS,
+    morpho_borrow_shares_to_assets_down, morpho_borrow_shares_to_assets_up,
+    morpho_flash_borrow_with_buffer, morpho_lif_wad, morpho_min_seized_collateral_down,
+    morpho_oracle_price_scale, wad_u256,
 };
 use mm_defi_evm::{IAlgebraPool, IMulticall3, IUniswapV3Pool};
 use mm_defi_replay::{
@@ -1059,6 +1062,132 @@ fn medium_low_fixes_gas_in_min_profit_bounded_in_flight_and_strict_intent_id_out
     strat.on_event(&mk_hl_event(100, b1, 2), &mut out);
     assert_eq!(out.len(), 3);
     assert_eq!(out[2].intent_id(), 3);
+}
+
+#[test]
+fn h_h_morpho_downward_min_seized_collateral_capped_rejection_25bps_buffer_and_dev_addr_blacklist() {
+    assert_eq!(MORPHO_FLASH_BUFFER_BPS, 25);
+
+    // 1. All 10 well-known Hardhat/Anvil dev addresses must be rejected by validate_for_live() (C-C).
+    let mut live_cfg = IsolatedLiquidatorConfig::default_hyperevm_monad();
+    live_cfg.allow_placeholder_executor = false;
+    live_cfg.sender_wallet = Some(address!("0xab12cd34ef567890ab12cd34ef567890ab12cd34"));
+    for c in &mut live_cfg.chains {
+        c.executor_contract = address!("0xcd34ef567890ab12cd34ef567890ab12cd34ef56");
+    }
+    for r in &mut live_cfg.unwind_routes {
+        for h in &mut r.hops {
+            h.pool = address!("0xef567890ab12cd34ef567890ab12cd34ef567890");
+        }
+    }
+    assert!(live_cfg.validate_for_live().is_ok());
+    for &dev_addr in &KNOWN_DEV_CHAIN_ADDRESSES {
+        let mut bad_exec = live_cfg.clone();
+        bad_exec.chains[0].executor_contract = dev_addr;
+        assert!(
+            bad_exec.validate_for_live().is_err(),
+            "Hardhat/Anvil dev address {dev_addr} must be rejected as executor_contract"
+        );
+    }
+
+    // 2. Replay fixture's Morpho liquidation uses downward minSeizedCollateral + 2 bps tolerance
+    //    AND 25 bps flash-loan buffer!
+    let events = read_fixture_events(&fixture_path()).unwrap();
+    let mut strat =
+        IsolatedLiquidatorStrategy::new(IsolatedLiquidatorConfig::default_hyperevm_monad()).unwrap();
+    let mut out = Vec::new();
+    for ev in &events {
+        strat.on_event(ev, &mut out);
+    }
+    let DefiIntent::EvmTx(morpho_tx) = &out[0] else {
+        panic!("expected Morpho EvmTx");
+    };
+    let morpho_call =
+        IFlashLiquidator::executeMorphoLiquidationCall::abi_decode(&morpho_tx.calldata).unwrap();
+    let total_borrow_assets = U256::from(0x246139ca800u128);
+    let total_borrow_shares = U256::from(0x217a5f9d22487500u128);
+    let oracle_e36 = U256::from(0x3567df098ef827d87a0000u128);
+    let lltv_wad = U256::from(0x8ac7230489e8000u128);
+    let borrow_shares = morpho_call.params.repaidShares;
+    let exact_repay_down =
+        morpho_borrow_shares_to_assets_down(borrow_shares, total_borrow_assets, total_borrow_shares)
+            .unwrap();
+    let lif_wad = morpho_lif_wad(lltv_wad).unwrap();
+    let exact_seized_down = mul_div_floor(
+        mul_div_floor(exact_repay_down, lif_wad, wad_u256()).unwrap(),
+        morpho_oracle_price_scale(),
+        oracle_e36,
+    )
+    .unwrap();
+    let expected_min_seized = morpho_min_seized_collateral_down(
+        borrow_shares,
+        total_borrow_assets,
+        total_borrow_shares,
+        oracle_e36,
+        lltv_wad,
+        MORPHO_MIN_SEIZED_TOLERANCE_BPS,
+        U256::from(MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI),
+    )
+    .unwrap();
+    assert_eq!(morpho_call.params.minSeizedCollateral, expected_min_seized);
+    assert!(
+        morpho_call.params.minSeizedCollateral < exact_seized_down,
+        "minSeizedCollateral must stay conservatively below Morpho downward seize so 1-wei rounding never reverts"
+    );
+
+    // 3. Solvent collateral-capped crash position (`debt <= collateral_value < debt * LIF`)
+    //    MUST be rejected cleanly via `rejected_collateral_capped` (zero reverting tx emitted!).
+    let mut cap_strat =
+        IsolatedLiquidatorStrategy::new(IsolatedLiquidatorConfig::default_hyperevm_monad()).unwrap();
+    let mut cap_out = Vec::new();
+    cap_strat.on_event(&events[0], &mut cap_out);
+    // Collateral = 2,300 kHYPE (~$148,378 at $64.51/kHYPE), Debt = $145,000 ->
+    // solvent ($148,378 >= $145,000), unhealthy (HF = 0.625 * 148378 / 145000 = 0.639 < 1.0),
+    // but LIF (1.108) * $145,000 = $160,660 > $148,378 -> COLLATERAL-CAPPED!
+    let capped_snap = BorrowerPositionSnapshot {
+        protocol: LendingProtocol::MorphoBlue,
+        market_id: b256!("78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976"),
+        listed: true,
+        borrower: address!("0xca99000000000000000000000000000000000001"),
+        collateral_token: HYPEREVM_TOKEN_KHYPE,
+        debt_token: HYPEREVM_TOKEN_USDT0,
+        collateral_raw: U256::from(2_300u128) * U256::from(1_000_000_000_000_000_000u128),
+        debt_raw: U256::from(145_000_000_000u64),
+        morpho_oracle_price_e36: Some(oracle_e36),
+        lltv_wad: Some(lltv_wad),
+        morpho_borrow_shares: Some(borrow_shares),
+        morpho_total_borrow_assets: Some(total_borrow_assets),
+        morpho_total_borrow_shares: Some(total_borrow_shares),
+        health_factor_wad: None,
+        liq_bonus_bps: None,
+        max_discount_bps: None,
+        euler_collateral_shares_per_unit: None,
+        euler_check_max_repay_raw: None,
+        euler_check_max_yield_raw: None,
+        estimated_gas_override: None,
+        priority_fee_override_wei: None,
+        flash_fee_bps_override: None,
+    };
+    let capped_ev = DefiEvent {
+        chain: ChainId::HyperEvm,
+        block_number: 53_439_645,
+        block_hash: B256::repeat_byte(0x77),
+        block_timestamp_s: 1_796_820_710,
+        base_fee_wei: Wei::from_gwei(2),
+        timings: EventTimings::from_wire(1_004_500_000_000, 1_796_820_710_000_000_000, 0),
+        payload: DefiPayload::StateBatch {
+            updates: vec![StateUpdate::CustomJson {
+                kind: BORROWER_SNAPSHOT_KIND.into(),
+                data_json: serde_json::to_string(&capped_snap).unwrap(),
+            }],
+        },
+    };
+    cap_strat.on_event(&capped_ev, &mut cap_out);
+    assert!(
+        cap_out.is_empty(),
+        "H-H: collateral-capped Morpho position must NOT emit a reverting repaidShares tx"
+    );
+    assert_eq!(cap_strat.stats().rejected_collateral_capped, 1);
 }
 
 fn hex_encode(bytes: &[u8]) -> String {

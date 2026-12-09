@@ -32,18 +32,19 @@ main_address_env: DEFI_HIP3_MAIN_ADDRESS
 max_oracle_diff_bps: 15             # Hard <= 15 bps oracle parity guard
 max_deployer_fee_scale_bps: 10000   # Fail-closed above 1.0x deployerFeeScale
 require_growth_mode: true           # Fail-closed unless BOTH legs have growthMode == enabled
-# [ASSUMPTION] growthMode fees (0.90 bps taker / 0.30 bps maker at 1.0x deployerFeeScale)
-# are UNVERIFIED pending a $10 live fill check against Hyperliquid `userFees`
-# (measured standard non-growth HIP-3 tier is 4.5 / 1.5 bps).
-growth_taker_fee_ppm: 90            # [ASSUMPTION] 0.90 bps taker at 1.0x deployerFeeScale + growthMode
-growth_maker_fee_ppm: 30            # [ASSUMPTION] 0.30 bps maker at 1.0x deployerFeeScale + growthMode
+allow_maker_taker: false            # Taker-taker IOC-only until full resting-order/cancel/fill-stream lifecycle is live-verified (C-A)
+# Conservative measured Tier-0 base fees (4.50 bps taker / 1.50 bps maker at 1.0x deployerFeeScale).
+# NOTE: 90/30 ppm (0.90 / 0.30 bps growthMode) is [ASSUMPTION] until verified on a single $10 live test fill
+# against Hyperliquid `userFees` — do NOT lower these defaults before verifying realized fees (M9)!
+growth_taker_fee_ppm: 450           # Conservative measured base taker fee (4.50 bps); 90 ppm is [ASSUMPTION]
+growth_maker_fee_ppm: 150           # Conservative measured base maker fee (1.50 bps); 30 ppm is [ASSUMPTION]
 
 # Cross-DEX basis, passive making & funding carry entry thresholds (ppm: 100 ppm = 1.00 bps).
 # Strategy strictly enforces BOTH entry AND exit (round-trip) fees BEFORE adding these net edges:
-# - Taker-taker round-trip fees = 2 * (90 + 90) = 360 ppm (3.60 bps) -> min gross cross = 580 ppm (5.80 bps)
-# - Maker-taker round-trip fees = (30 + 90) + (90 + 90) = 300 ppm (3.00 bps) -> min gross cross = 520 ppm (5.20 bps)
-min_taker_edge_ppm: 220             # >= 2.20 bps net AFTER round-trip taker fees (5.80 bps gross cross)
-min_maker_edge_ppm: 220             # >= 2.20 bps net AFTER round-trip maker+taker+exit fees (5.20 bps gross cross)
+# - Taker-taker round-trip fees = 2 * (450 + 450) = 1800 ppm (18.00 bps) -> min gross cross = 2020 ppm (20.20 bps)
+# - Maker-taker round-trip fees = (150 + 450) + (450 + 450) = 1500 ppm (15.00 bps) -> min gross cross = 1720 ppm (17.20 bps)
+min_taker_edge_ppm: 220             # >= 2.20 bps net AFTER round-trip taker fees (20.20 bps gross cross at base fees)
+min_maker_edge_ppm: 220             # >= 2.20 bps net AFTER round-trip maker+taker+exit fees (disabled unless allow_maker_taker: true)
 min_maker_spread_ppm: 1000          # >= 10.00 bps thinner-DEX spread to engage ALO passive making
 min_24h_funding_carry_ppm: 0        # Require non-negative expected 24h net funding carry
 expected_hold_hours: 24             # Conservative 24h funding attribution window

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use alloy_primitives::{Address, Bytes};
 use async_trait::async_trait;
-use mm_core::MonotonicClock;
+use mm_core::{MonotonicClock, parse_fixed_e8};
 use mm_defi_core::{
     ChainId, DefiExecError, DefiExecutor, DefiIntent, ExecutionVenue, HyperliquidActionKind,
     HyperliquidOrderAction, SimOutcome, TxOutcome, TxStatus, TxSubmissionAck, UsdE8,
@@ -279,13 +279,78 @@ impl DefiExecutor for LiveHyperliquidExecutor {
             )));
         }
 
-        // Inspect per-order/cancel statuses inside `response.data.statuses` so order-level
-        // rejections (e.g. post-only ALO crossing) fail loudly!
-        let (filled, detail) = parse_hl_ok_statuses(&parsed.response)?;
-        let realized_fee = if filled {
-            act.estimated_fee_usd_e8
-        } else {
-            UsdE8::ZERO
+        // Inspect per-order/cancel statuses inside `response.data.statuses` strictly so empty
+        // statuses, order-level rejections, resting orders, and partial fills are NEVER silently
+        // misreported as full `TxStatus::Confirmed` (C-A & H-E)!
+        let parsed_status = parse_hl_ok_statuses(&parsed.response, &hl_action)?;
+        let (tx_status, realized_fee, detail) = match parsed_status {
+            ParsedHlStatus::Confirmed {
+                charge_fee,
+                detail,
+            } => {
+                let fee = if charge_fee {
+                    act.estimated_fee_usd_e8
+                } else {
+                    UsdE8::ZERO
+                };
+                (TxStatus::Confirmed, fee, detail)
+            }
+            ParsedHlStatus::Resting { oid } => {
+                let reason = format!("resting_not_filled oid={oid}");
+                warn!(
+                    strategy = %act.strategy_id,
+                    intent_id = act.intent_id,
+                    nonce,
+                    oid,
+                    "Hyperliquid order is resting (not filled); reporting non-confirmed Rejected outcome to prevent naked hedge (C-A)"
+                );
+                (
+                    TxStatus::Rejected {
+                        reason: reason.clone(),
+                    },
+                    UsdE8::ZERO,
+                    Some(reason),
+                )
+            }
+            ParsedHlStatus::PartialFill {
+                oid,
+                filled_sz_raw,
+                filled_sz_e8,
+                expected_sz_e8,
+                avg_px,
+            } => {
+                let reason = format!(
+                    "partial_fill oid={oid} filled_sz={filled_sz_raw} filled_sz_e8={filled_sz_e8} expected_sz_e8={expected_sz_e8} avg_px={avg_px}"
+                );
+                let proportional_fee = if expected_sz_e8 > 0 {
+                    UsdE8(
+                        act.estimated_fee_usd_e8
+                            .0
+                            .saturating_mul(i128::from(filled_sz_e8))
+                            / i128::from(expected_sz_e8),
+                    )
+                } else {
+                    act.estimated_fee_usd_e8
+                };
+                warn!(
+                    strategy = %act.strategy_id,
+                    intent_id = act.intent_id,
+                    nonce,
+                    oid,
+                    filled_sz = %filled_sz_raw,
+                    filled_sz_e8,
+                    expected_sz_e8,
+                    avg_px = %avg_px,
+                    "Hyperliquid IOC order partially filled; reporting non-confirmed Rejected outcome (H-E)"
+                );
+                (
+                    TxStatus::Rejected {
+                        reason: reason.clone(),
+                    },
+                    proportional_fee,
+                    Some(reason),
+                )
+            }
         };
 
         let mut queue = self.pending_outcomes.lock();
@@ -296,12 +361,13 @@ impl DefiExecutor for LiveHyperliquidExecutor {
             );
             queue.remove(0);
         }
+        let is_confirmed = matches!(tx_status, TxStatus::Confirmed);
         queue.push(TxOutcome {
             intent_id: act.intent_id,
             strategy_id: act.strategy_id.clone(),
             venue: ExecutionVenue::HyperliquidL1,
             tx_hash: signed.connection_id,
-            status: TxStatus::Confirmed,
+            status: tx_status,
             block_number: None,
             gas_used: 0,
             realized_gas_cost_usd_e8: realized_fee,
@@ -316,8 +382,8 @@ impl DefiExecutor for LiveHyperliquidExecutor {
             intent_id = act.intent_id,
             nonce,
             connection_id = %signed.connection_id,
-            filled,
-            "Hyperliquid L1 action accepted"
+            confirmed = is_confirmed,
+            "Hyperliquid L1 action processed"
         );
 
         Ok(TxSubmissionAck {
@@ -346,52 +412,197 @@ impl DefiExecutor for LiveHyperliquidExecutor {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ParsedHlStatus {
+    Confirmed {
+        charge_fee: bool,
+        detail: Option<String>,
+    },
+    Resting {
+        oid: u64,
+    },
+    PartialFill {
+        oid: u64,
+        filled_sz_raw: String,
+        filled_sz_e8: i64,
+        expected_sz_e8: i64,
+        avg_px: String,
+    },
+}
+
 /// Parses `response.data.statuses` from an `"status": "ok"` Hyperliquid `/exchange` response.
-/// Returns `(filled, detail_reason)` or `Err` if any order/cancel status reports an `"error"`.
-fn parse_hl_ok_statuses(response: &serde_json::Value) -> Result<(bool, Option<String>), DefiExecError> {
-    let Some(statuses) = response
+///
+/// Safety invariants (C-A & H-E):
+/// - Order and cancel responses MUST contain a non-empty `response.data.statuses` array;
+///   missing or empty `statuses` fails loudly (NEVER treated as success!).
+/// - `resting` is NEVER reported as `Confirmed`.
+/// - `filled.totalSz` is parsed in exact `1e-8` integer scale and checked against the wire
+///   order size so partial IOC fills are explicitly reported rather than misreported as full fills.
+fn parse_hl_ok_statuses(
+    response: &serde_json::Value,
+    hl_action: &HlExchangeAction,
+) -> Result<ParsedHlStatus, DefiExecError> {
+    let statuses_opt = response
         .get("data")
         .and_then(|d| d.get("statuses"))
-        .and_then(|s| s.as_array())
-    else {
-        // `updateLeverage` / `updateIsolatedMargin` return `{"type": "default"}` with no statuses.
-        return Ok((false, None));
-    };
+        .and_then(|s| s.as_array());
 
-    let mut filled = false;
-    let mut details = Vec::new();
-    for item in statuses {
-        if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
-            return Err(DefiExecError::Rpc(format!(
-                "Hyperliquid order/cancel rejected: {err_msg}"
-            )));
+    match hl_action {
+        HlExchangeAction::UpdateLeverage { .. } | HlExchangeAction::UpdateIsolatedMargin { .. } => {
+            // `updateLeverage` / `updateIsolatedMargin` normally return `{"type": "default"}`.
+            if let Some(statuses) = statuses_opt {
+                if statuses.is_empty() {
+                    return Err(DefiExecError::Rpc(
+                        "Hyperliquid response contained empty data.statuses array".into(),
+                    ));
+                }
+                for item in statuses {
+                    if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
+                        return Err(DefiExecError::Rpc(format!(
+                            "Hyperliquid margin/leverage action rejected: {err_msg}"
+                        )));
+                    }
+                }
+            }
+            Ok(ParsedHlStatus::Confirmed {
+                charge_fee: false,
+                detail: None,
+            })
         }
-        if let Some(fill_obj) = item.get("filled") {
-            filled = true;
-            let oid = fill_obj.get("oid").and_then(|v| v.as_u64()).unwrap_or(0);
-            let total_sz = fill_obj
-                .get("totalSz")
-                .and_then(|v| v.as_str())
-                .unwrap_or("?");
-            let avg_px = fill_obj
-                .get("avgPx")
-                .and_then(|v| v.as_str())
-                .unwrap_or("?");
-            details.push(format!("filled oid={oid} sz={total_sz} px={avg_px}"));
-        } else if let Some(rest_obj) = item.get("resting") {
-            let oid = rest_obj.get("oid").and_then(|v| v.as_u64()).unwrap_or(0);
-            details.push(format!("resting oid={oid}"));
-        } else if let Some(s) = item.as_str() {
-            details.push(s.to_string());
+        HlExchangeAction::Cancel { .. } => {
+            let statuses = statuses_opt.ok_or_else(|| {
+                DefiExecError::Rpc(
+                    "Hyperliquid cancel response missing required data.statuses array".into(),
+                )
+            })?;
+            if statuses.is_empty() {
+                return Err(DefiExecError::Rpc(
+                    "Hyperliquid cancel response returned empty data.statuses array".into(),
+                ));
+            }
+            let mut details = Vec::with_capacity(statuses.len());
+            for item in statuses {
+                if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
+                    return Err(DefiExecError::Rpc(format!(
+                        "Hyperliquid cancel rejected: {err_msg}"
+                    )));
+                }
+                if let Some(s) = item.as_str() {
+                    details.push(s.to_string());
+                } else {
+                    return Err(DefiExecError::Rpc(format!(
+                        "Hyperliquid cancel returned unrecognized status item: {item}"
+                    )));
+                }
+            }
+            Ok(ParsedHlStatus::Confirmed {
+                charge_fee: false,
+                detail: Some(details.join("; ")),
+            })
+        }
+        HlExchangeAction::Order { orders, .. } => {
+            let statuses = statuses_opt.ok_or_else(|| {
+                DefiExecError::Rpc(
+                    "Hyperliquid order response missing required data.statuses array".into(),
+                )
+            })?;
+            if statuses.is_empty() {
+                return Err(DefiExecError::Rpc(
+                    "Hyperliquid order response returned empty data.statuses array".into(),
+                ));
+            }
+            let expected_sz_e8 = orders
+                .first()
+                .and_then(|o| parse_fixed_e8(o.s.as_bytes()))
+                .filter(|&v| v > 0)
+                .ok_or_else(|| {
+                    DefiExecError::InvalidIntent(
+                        "Hyperliquid order action missing positive wire size".into(),
+                    )
+                })?;
+
+            // Inspect every status item; fail loudly on any error or unrecognized item.
+            let mut full_fill_details = Vec::new();
+            let mut partial_fill: Option<ParsedHlStatus> = None;
+            let mut resting_oid: Option<u64> = None;
+
+            for item in statuses {
+                if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
+                    return Err(DefiExecError::Rpc(format!(
+                        "Hyperliquid order rejected: {err_msg}"
+                    )));
+                }
+                if let Some(fill_obj) = item.get("filled") {
+                    let oid = fill_obj.get("oid").and_then(|v| v.as_u64()).ok_or_else(|| {
+                        DefiExecError::Rpc(format!(
+                            "Hyperliquid filled status missing numeric oid: {fill_obj}"
+                        ))
+                    })?;
+                    let total_sz = fill_obj
+                        .get("totalSz")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| {
+                            DefiExecError::Rpc(format!(
+                                "Hyperliquid filled status missing totalSz: {fill_obj}"
+                            ))
+                        })?;
+                    let filled_sz_e8 = parse_fixed_e8(total_sz.as_bytes())
+                        .filter(|&v| v > 0)
+                        .ok_or_else(|| {
+                            DefiExecError::Rpc(format!(
+                                "Hyperliquid filled status has invalid totalSz='{total_sz}'"
+                            ))
+                        })?;
+                    let avg_px = fill_obj
+                        .get("avgPx")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| {
+                            DefiExecError::Rpc(format!(
+                                "Hyperliquid filled status missing avgPx: {fill_obj}"
+                            ))
+                        })?;
+                    if filled_sz_e8 < expected_sz_e8 {
+                        partial_fill = Some(ParsedHlStatus::PartialFill {
+                            oid,
+                            filled_sz_raw: total_sz.to_string(),
+                            filled_sz_e8,
+                            expected_sz_e8,
+                            avg_px: avg_px.to_string(),
+                        });
+                    } else {
+                        full_fill_details.push(format!("filled oid={oid} sz={total_sz} px={avg_px}"));
+                    }
+                } else if let Some(rest_obj) = item.get("resting") {
+                    let oid = rest_obj.get("oid").and_then(|v| v.as_u64()).ok_or_else(|| {
+                        DefiExecError::Rpc(format!(
+                            "Hyperliquid resting status missing numeric oid: {rest_obj}"
+                        ))
+                    })?;
+                    resting_oid = Some(oid);
+                } else {
+                    return Err(DefiExecError::Rpc(format!(
+                        "Hyperliquid order returned unrecognized status item: {item}"
+                    )));
+                }
+            }
+
+            if let Some(pf) = partial_fill {
+                return Ok(pf);
+            }
+            if let Some(oid) = resting_oid {
+                return Ok(ParsedHlStatus::Resting { oid });
+            }
+            if full_fill_details.is_empty() {
+                return Err(DefiExecError::Rpc(
+                    "Hyperliquid order response contained no filled or resting status".into(),
+                ));
+            }
+            Ok(ParsedHlStatus::Confirmed {
+                charge_fee: true,
+                detail: Some(full_fill_details.join("; ")),
+            })
         }
     }
-
-    let detail = if details.is_empty() {
-        None
-    } else {
-        Some(details.join("; "))
-    };
-    Ok((filled, detail))
 }
 
 #[cfg(test)]
@@ -473,7 +684,41 @@ mod tests {
             .mount(&server)
             .await;
 
-        // 3rd POST: order-level ALO rejection MUST fail loudly
+        // 3rd POST: partial fill (1.5 of 4.0) MUST NOT be reported as Confirmed (H-E)
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": {
+                    "type": "order",
+                    "data": {
+                        "statuses": [
+                            { "filled": { "totalSz": "1.5", "avgPx": "128.65", "oid": 554435 } }
+                        ]
+                    }
+                }
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+
+        // 4th POST: empty statuses MUST fail loudly (never treated as success!)
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": {
+                    "type": "order",
+                    "data": {
+                        "statuses": []
+                    }
+                }
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+
+        // 5th POST: order-level ALO rejection MUST fail loudly
         Mock::given(method("POST"))
             .and(path("/exchange"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -507,35 +752,62 @@ mod tests {
             .record_venue_heartbeat(ExecutionVenue::HyperliquidL1, clock.now_mono_ns());
         let guarded = GuardedDefiExecutor::new(exec, Arc::clone(&guard), clock);
 
-        // Submit #1 (filled) and #2 (resting)
+        // Submit #1 (full fill), #2 (resting), and #3 (partial fill)
         let ack1 = guarded.submit(&sample_hl_intent(101)).await.unwrap();
         let ack2 = guarded.submit(&sample_hl_intent(102)).await.unwrap();
+        let ack3 = guarded.submit(&sample_hl_intent(103)).await.unwrap();
         assert_eq!(ack1.venue, ExecutionVenue::HyperliquidL1);
         assert_eq!(ack1.intent_id, 101);
         assert_eq!(ack2.intent_id, 102);
+        assert_eq!(ack3.intent_id, 103);
         // Nonces MUST be strictly monotonic!
         assert!(ack2.nonce.unwrap() > ack1.nonce.unwrap());
+        assert!(ack3.nonce.unwrap() > ack2.nonce.unwrap());
 
-        // Poll outcomes: both confirmed, with honest fee-only realized PnL on fill (no fake profit!)
+        // Poll outcomes:
+        // - #1 full fill -> Confirmed with honest fee-only realized PnL
+        // - #2 resting -> Rejected (NEVER Confirmed! Prevents C-A naked hedge)
+        // - #3 partial fill -> Rejected with partial_fill detail (NEVER misreported as full Confirmed! H-E)
         let outcomes = guarded.poll_outcomes().await.unwrap();
-        assert_eq!(outcomes.len(), 2);
+        assert_eq!(outcomes.len(), 3);
         assert_eq!(outcomes[0].intent_id, 101);
         assert_eq!(outcomes[0].venue, ExecutionVenue::HyperliquidL1);
         assert_eq!(outcomes[0].status, TxStatus::Confirmed);
         assert_eq!(outcomes[0].realized_pnl_usd_e8, UsdE8::from_cents(-25));
         assert!(outcomes[0].reason.as_deref().unwrap().contains("554433"));
+
         assert_eq!(outcomes[1].intent_id, 102);
+        assert!(
+            matches!(&outcomes[1].status, TxStatus::Rejected { reason } if reason.contains("resting_not_filled") && reason.contains("554434")),
+            "resting order MUST NOT report Confirmed, got {:?}",
+            outcomes[1].status
+        );
         assert_eq!(outcomes[1].realized_pnl_usd_e8, UsdE8::ZERO);
 
-        // Submit #3 (order-level rejection) -> fails loudly & rolls back inventory reservation!
+        assert_eq!(outcomes[2].intent_id, 103);
+        assert!(
+            matches!(&outcomes[2].status, TxStatus::Rejected { reason } if reason.contains("partial_fill") && reason.contains("1.5")),
+            "partial IOC fill MUST NOT report full Confirmed, got {:?}",
+            outcomes[2].status
+        );
+
+        // Submit #4 (empty statuses) -> fails loudly & rolls back inventory reservation!
         let inv_before = guard.lock().open_inventory_usd_e8();
-        let err = guarded.submit(&sample_hl_intent(103)).await.unwrap_err();
+        let empty_err = guarded.submit(&sample_hl_intent(104)).await.unwrap_err();
+        assert!(
+            empty_err.to_string().contains("empty data.statuses"),
+            "expected empty statuses error, got: {empty_err}"
+        );
+        assert_eq!(guard.lock().open_inventory_usd_e8(), inv_before);
+
+        // Submit #5 (order-level rejection) -> fails loudly & rolls back inventory reservation!
+        let err = guarded.submit(&sample_hl_intent(105)).await.unwrap_err();
         assert!(err.to_string().contains("Post only order would have immediately matched"));
         assert_eq!(guard.lock().open_inventory_usd_e8(), inv_before);
 
         // Cryptographically verify the actual signed JSON payload sent to wiremock!
         let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 3);
+        assert_eq!(requests.len(), 5);
         let req0: HlExchangeRequest = serde_json::from_slice(&requests[0].body).unwrap();
         assert_eq!(req0.nonce, ack1.nonce.unwrap());
         let conn_id = compute_connection_id(&req0.action, req0.vault_address, req0.nonce, req0.expires_after).unwrap();

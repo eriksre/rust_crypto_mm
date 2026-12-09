@@ -13,11 +13,14 @@
 #   - DLN HyperEVM ID: 100000022 (standard EVM chainId 999)
 
 # Public filler hot-wallet EOA (`from` & `_unlockAuthority`) and origin-chain beneficiary.
-# Placeholder/zero addresses (`0x0000...`, `0x1111...`, `0x2222...`, `0x...d1a0`) are REJECTED!
+# Placeholder/zero/dev-chain addresses (`0x0000...`, `0x1111...`, `0x2222...`, `0x...d1a0`,
+# and all 10 public-key Hardhat/Anvil accounts) are REJECTED!
+# This example uses a non-Anvil sequential placeholder for offline replay/shadow ONLY; live
+# execution rejects `0x1000...0001` and requires `unlock_beneficiary == filler_wallet`.
 # Replace with the address derived from DEFI_DLN_FILLER_PRIVATE_KEY (NEVER put a private key here).
-filler_wallet: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-unlock_authority: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-unlock_beneficiary: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+filler_wallet: "0x1000000000000000000000000000000000000001"
+unlock_authority: "0x1000000000000000000000000000000000000001"
+unlock_beneficiary: "0x1000000000000000000000000000000000000001"
 
 # CEX perp delta-hedge venue for non-stablecoin cross-asset fills (emitted ONLY after on-chain fill confirm).
 hedge_venue: Hyperliquid

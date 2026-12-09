@@ -16,7 +16,7 @@ min_debt_usd_e8: 50000000000            # $500.00 dust floor (eliminates <$150 7
 min_net_profit_usd_e8: 500000000        # $5.00 minimum expected net profit after flash fee & gas
 max_gas_share_of_net_profit_bps: 1500   # 15% cap: gas_cost_usd_e8 <= expected_net_profit_usd_e8 * 15 / 100
 slippage_buffer_bps: 30                 # 30 bps conservative min_out_guard buffer
-morpho_flash_buffer_bps: 1              # +1 bp (min +2 wei) buffer over toAssetsUp(repaidShares) for Morpho rounding/accrual
+morpho_flash_buffer_bps: 25             # +25 bps (0.25%, min +2 wei) buffer over toAssetsUp(repaidShares); Morpho flash loans are 0 bps (H-H)
 
 chains:
   - chain: HyperEvm

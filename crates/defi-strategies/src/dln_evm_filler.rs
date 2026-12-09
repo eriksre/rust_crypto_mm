@@ -224,16 +224,18 @@ const fn default_broadcast_mode() -> BroadcastMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DlnEvmFillerConfig {
     /// Explicit filler hot-wallet EOA address (`DefiTxIntent::from`), derived from
-    /// `DEFI_DLN_FILLER_PRIVATE_KEY`. Must not be zero or a placeholder address.
-    #[serde(default = "default_example_filler_wallet")]
+    /// `DEFI_DLN_FILLER_PRIVATE_KEY`. Defaults to `Address::ZERO` so unset fields fail loudly
+    /// in `validate()` / `validate_for_live()` (C-C).
+    #[serde(default)]
     pub filler_wallet: Address,
     /// `_unlockAuthority` passed to `DlnDestination.fulfillOrder`. Verified on-chain
     /// `DlnDestination._prepareOrderStateForUnlock` requires `orderState.takerAddress == msg.sender`,
-    /// so `unlock_authority` MUST equal `filler_wallet`.
-    #[serde(default = "default_example_filler_wallet")]
+    /// so `unlock_authority` MUST equal `filler_wallet`. Defaults to `Address::ZERO` (fails loudly).
+    #[serde(default)]
     pub unlock_authority: Address,
     /// Filler beneficiary EOA address receiving unlocked `giveAmount` on origin chains.
-    #[serde(default = "default_example_filler_wallet")]
+    /// Defaults to `Address::ZERO` (fails loudly) and MUST equal `filler_wallet` in live mode (C-C).
+    #[serde(default)]
     pub unlock_beneficiary: Address,
     /// CEX perp delta-hedge venue for non-stablecoin fills (default `Hyperliquid`).
     #[serde(default = "default_hedge_venue")]
@@ -290,6 +292,10 @@ pub struct DlnEvmFillerConfig {
     /// Emit `sendBatchEvmUnlock` when oldest unclaimed fill exceeds this age in seconds (default `900` = 15m).
     #[serde(default = "default_unlock_max_age_s")]
     pub unlock_max_age_s: u64,
+    /// Minimum monotonic backoff interval (ns) before retrying a failed `sendBatchEvmUnlock`
+    /// in the same corridor (default `15_000_000_000` = 15s; never depends on block height, H-F).
+    #[serde(default = "default_min_unlock_retry_interval_ns")]
+    pub min_unlock_retry_interval_ns: u64,
     /// Maximum bounded retries for a failed post-fill hedge intent (default `3`).
     #[serde(default = "default_max_hedge_retries")]
     pub max_hedge_retries: u32,
@@ -328,11 +334,6 @@ pub struct DlnEvmFillerConfig {
     pub chain_configs: BTreeMap<ChainId, ChainGasGateConfig>,
 }
 
-/// Non-placeholder example EOA address (Anvil deterministic EOA #1) used solely for `Default`/tests.
-/// Live deployments MUST override with the real address derived from `DEFI_DLN_FILLER_PRIVATE_KEY`.
-const fn default_example_filler_wallet() -> Address {
-    address!("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
-}
 const fn default_hedge_venue() -> VenueId {
     VenueId::Hyperliquid
 }
@@ -384,6 +385,9 @@ const fn default_unlock_locked_capital_pct() -> u32 {
 const fn default_unlock_max_age_s() -> u64 {
     DEFAULT_UNLOCK_MAX_AGE_S
 }
+const fn default_min_unlock_retry_interval_ns() -> u64 {
+    15_000_000_000 // 15s monotonic backoff between unlock retries (H-F)
+}
 const fn default_max_hedge_retries() -> u32 {
     DEFAULT_MAX_HEDGE_RETRIES
 }
@@ -413,11 +417,15 @@ const fn default_max_pending_order_age_s() -> u64 {
 }
 
 /// Returns `true` for zero, precompile/low-numeric (`0x0000...XXXX` including `0x...d1a0`),
-/// repeated-byte (`0x1111...`, `0x2222...`, `0xaaaa...`, `0xffff...`), or known sentinel
-/// placeholder addresses that MUST NEVER be used for live custody/unlock authority.
+/// repeated-byte (`0x1111...`, `0x2222...`, `0xaaaa...`, `0xffff...`), well-known public-key
+/// Hardhat/Anvil dev addresses (#0..#9), or known sentinel placeholder addresses that MUST NEVER
+/// be used for custody/unlock authority (C-C).
 pub fn is_placeholder_address(addr: Address) -> bool {
     let bytes = addr.as_slice();
     if addr == Address::ZERO {
+        return true;
+    }
+    if mm_defi_core::is_known_dev_chain_address(addr) {
         return true;
     }
     if bytes.iter().all(|&b| b == bytes[0]) {
@@ -435,12 +443,18 @@ pub fn is_placeholder_address(addr: Address) -> bool {
     false
 }
 
+/// Returns `true` for sequential example addresses like `0x1000...0001` that are allowed in
+/// offline replay/shadow example configs but MUST NEVER be used in live custody.
+fn is_example_sequential_placeholder(addr: Address) -> bool {
+    addr.as_slice()[1..18].iter().all(|&b| b == 0)
+}
+
 impl Default for DlnEvmFillerConfig {
     fn default() -> Self {
         Self {
-            filler_wallet: default_example_filler_wallet(),
-            unlock_authority: default_example_filler_wallet(),
-            unlock_beneficiary: default_example_filler_wallet(),
+            filler_wallet: Address::ZERO,
+            unlock_authority: Address::ZERO,
+            unlock_beneficiary: Address::ZERO,
             hedge_venue: default_hedge_venue(),
             min_order_notional_usd_e8: default_min_order_notional_usd_e8(),
             min_net_profit_usd_e8: default_min_net_profit_usd_e8(),
@@ -460,6 +474,7 @@ impl Default for DlnEvmFillerConfig {
             unlock_batch_count_trigger: default_unlock_batch_count_trigger(),
             unlock_locked_capital_pct: default_unlock_locked_capital_pct(),
             unlock_max_age_s: default_unlock_max_age_s(),
+            min_unlock_retry_interval_ns: default_min_unlock_retry_interval_ns(),
             max_hedge_retries: default_max_hedge_retries(),
             default_corridor_budget_usd_e8: default_corridor_budget_usd_e8(),
             corridor_budgets_usd_e8: BTreeMap::new(),
@@ -557,6 +572,11 @@ impl DlnEvmFillerConfig {
                 "max_pending_finality_orders and max_tracked_orders must be > 0".into(),
             ));
         }
+        if self.min_unlock_retry_interval_ns == 0 {
+            return Err(DlnFillerConfigError::Invalid(
+                "min_unlock_retry_interval_ns must be > 0".into(),
+            ));
+        }
         for &chain in &DLN_PHASE1_CHAINS {
             let Some(cc) = self.chain_configs.get(&chain) else {
                 return Err(DlnFillerConfigError::Invalid(format!(
@@ -587,6 +607,32 @@ impl DlnEvmFillerConfig {
                     tok.symbol, tok.chain
                 )));
             }
+        }
+        Ok(())
+    }
+
+    /// Strict pre-flight validation required before any live execution (C-C):
+    /// - Runs full `validate()` (rejecting zero, repeated-byte, precompile, and all 10 Hardhat/Anvil dev addresses)
+    /// - Rejects sequential example placeholders (such as `0x1000...0001`)
+    /// - Enforces `unlock_beneficiary == filler_wallet` so unlocked principal can NEVER be diverted.
+    pub fn validate_for_live(&self) -> Result<(), DlnFillerConfigError> {
+        self.validate()?;
+        for (name, addr) in [
+            ("filler_wallet", self.filler_wallet),
+            ("unlock_authority", self.unlock_authority),
+            ("unlock_beneficiary", self.unlock_beneficiary),
+        ] {
+            if is_example_sequential_placeholder(addr) {
+                return Err(DlnFillerConfigError::Invalid(format!(
+                    "{name} ({addr}) is an example placeholder address and cannot be used live"
+                )));
+            }
+        }
+        if self.unlock_beneficiary != self.filler_wallet {
+            return Err(DlnFillerConfigError::Invalid(format!(
+                "unlock_beneficiary ({}) must equal filler_wallet ({}) in live mode so unlocked principal can never be diverted",
+                self.unlock_beneficiary, self.filler_wallet
+            )));
         }
         Ok(())
     }
@@ -1137,7 +1183,8 @@ pub struct DlnEvmFiller {
     pending_hedge_intents: HashMap<u64, PendingHedgeSpec>,
     ready_hedges: VecDeque<PendingHedgeSpec>,
     confirmed_unlocks: BTreeMap<(ChainId, ChainId), CorridorUnlockQueue>,
-    last_failed_unlock_block: BTreeMap<(ChainId, ChainId), u64>,
+    last_failed_unlock_mono_ns: BTreeMap<(ChainId, ChainId), u64>,
+    last_event_mono_ns: u64,
     unlock_tracked_orders: HashSet<B256>,
     unlocked_orders: HashSet<B256>,
     unlocked_order_ring: VecDeque<B256>,
@@ -1222,7 +1269,8 @@ impl DlnEvmFiller {
             pending_hedge_intents: HashMap::new(),
             ready_hedges: VecDeque::new(),
             confirmed_unlocks: BTreeMap::new(),
-            last_failed_unlock_block: BTreeMap::new(),
+            last_failed_unlock_mono_ns: BTreeMap::new(),
+            last_event_mono_ns: 0,
             unlock_tracked_orders: HashSet::new(),
             unlocked_orders: HashSet::with_capacity(tracked_cap.min(1024)),
             unlocked_order_ring: VecDeque::with_capacity(tracked_cap.min(1024)),
@@ -2629,9 +2677,12 @@ impl DlnEvmFiller {
                     break;
                 };
                 if self
-                    .last_failed_unlock_block
+                    .last_failed_unlock_mono_ns
                     .get(&(src_chain, dst_chain))
-                    .is_some_and(|&failed_blk| dst_head.block_number <= failed_blk)
+                    .is_some_and(|&failed_mono_ns| {
+                        now_mono_ns.saturating_sub(failed_mono_ns)
+                            < self.cfg.min_unlock_retry_interval_ns
+                    })
                 {
                     break;
                 }
@@ -2802,6 +2853,7 @@ impl DefiStrategy for DlnEvmFiller {
 
     fn on_event(&mut self, event: &DefiEvent, out: &mut Vec<DefiIntent>) {
         let now_mono_ns = event.timings.wire_recv_mono_ns;
+        self.last_event_mono_ns = self.last_event_mono_ns.max(now_mono_ns);
 
         // First: emit any post-confirmation hedges queued by `on_tx_outcome` (H5)!
         self.drain_ready_hedges(now_mono_ns, out);
@@ -2966,7 +3018,7 @@ impl DefiStrategy for DlnEvmFiller {
         if let Some(batch) = self.pending_unlocks.remove(&outcome.intent_id) {
             match &outcome.status {
                 TxStatus::Confirmed => {
-                    self.last_failed_unlock_block
+                    self.last_failed_unlock_mono_ns
                         .remove(&(batch.src_chain, batch.dst_chain));
                     self.stats.batch_unlocks_confirmed += 1;
                     self.stats.orders_unlocked_confirmed += batch.entries.len() as u64;
@@ -2975,12 +3027,8 @@ impl DefiStrategy for DlnEvmFiller {
                     }
                 }
                 TxStatus::Reverted | TxStatus::Dropped | TxStatus::Rejected { .. } => {
-                    let dst_blk = self
-                        .chain_heads
-                        .get(&batch.dst_chain)
-                        .map_or(0, |h| h.block_number);
-                    self.last_failed_unlock_block
-                        .insert((batch.src_chain, batch.dst_chain), dst_blk);
+                    self.last_failed_unlock_mono_ns
+                        .insert((batch.src_chain, batch.dst_chain), self.last_event_mono_ns);
                     self.stats.batch_unlocks_failed_requeued += 1;
                     let count = batch.entries.len();
                     let q = self

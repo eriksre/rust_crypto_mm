@@ -1,62 +1,60 @@
 # DeFi Operator Runbook (`mm defi`)
 
-Practical operator guide for testing, replaying, shadow-running, and micro-live operating the 4 DeFi strategies in `rust_crypto_mm` (`isolated_liquidator`, `hip3_cross_dex`, `erc4626_yield_arb`, `dln_evm_filler`).
+Practical operator guide and honest live-readiness status for the 4 DeFi strategies in `rust_crypto_mm` (`isolated_liquidator`, `hip3_cross_dex`, `erc4626_yield_arb`, `dln_evm_filler`).
 
-> **Hard Safety & Operator Rules (from `AGENTS.md`):**
-> - **Zero secrets in repo or CLI args:** Private keys and paid RPC API keys come strictly from environment variables. `mm defi probe-rpc`, logs, and errors automatically redact embedded RPC keys (`mm_defi_rpc::redact_url`).
-> - **Mandatory live opt-in & `$40` loss cap:** `mm defi run` refuses to start without `--i-accept-live-risk`, a mandatory `--risk-config <PATH>`, real non-placeholder wallet/contract addresses, and `max_daily_loss_e8 <= 4_000_000_000` (`$40.00`, unless explicit `--allow-loss-cap-above-40` is passed).
-> - **Early live sizing:** Start with `$500–$5,000` test capital and the shipped `$35.00` daily loss cap (`config/defi_risk_*.example.yaml`, counting both realized and mark-to-market unrealized losses). Size up only after live proof.
-> - **Australian resident compliance:** Confirm legal and account eligibility for Australian residents before funding any venue — especially Hyperliquid HIP-3 synthetic equity perpetuals (`NVDA`, `MU`, `META`, `GOOGL`, `NBIS`, etc.), which may carry Australian derivative/CFD regulatory considerations.
+> **Current Status (Post-Round-2 Adversarial Review & Wave 5 Safety Lockdown):**
+> - **DO NOT FUND LIVE ACCOUNTS YET.** Offline unit tests, deterministic replays (`mm defi replay`), RPC benchmarks (`mm defi probe-rpc`), and read-only live shadow runs (`mm defi shadow`) are ready to run today with zero private keys.
+> - **Live `mm defi run` is NOT yet cleared for real capital** until the strategy-specific engineering gates in **Section 1B / Section 4** are closed and verified on forked chains or testnets.
+> - **Important live-accounting caveat:** In live mode today, `DefiRiskGuard` state is in-memory per process (resets on restart) and live Hyperliquid/EVM executors record fees and gas only (not live mark-to-market price PnL). Treat the shipped `$35.00` cap as a **per-process gas-and-fee kill switch** until live MTM accounting and persistent daily risk state are implemented.
 
 ---
 
-## 1. Strategy Matrix & Honest Empirical Reality
+## 1. Honest Readiness Split: Ready Today vs. Remaining Pre-Live Gates
 
-All estimates below incorporate the post-review empirical corrections documented in [`research/defi/wave2_skeptic_and_selection.md`](../research/defi/wave2_skeptic_and_selection.md) (Section 6: H13).
+### 1A. Ready to Run Today (Zero Private Keys Required)
 
-| Strategy ID | Mechanism | Honest Empirical Reality (Post-H13 Review) | Starting Capital | Default Daily Loss Cap | Shadow-Mode Kill Criteria |
+| Capability | Command | What Is Verified Today |
+|---|---|---|
+| **Full unit, math & executor mock tests** | `cargo test -p mm-defi-core -p mm-defi-evm -p mm-defi-rpc -p mm-defi-replay -p mm-defi-strategies -p mm-cli` | Fixed-point math, Morpho downward `minSeizedCollateral` + `25 bps` flash buffer + collateral-capped rejection, risk-reducing exit bypass under halt, Hyperliquid resting/partial/empty-status handling, Pendle expired-market skip, Hardhat/Anvil address blacklists, ABI codecs, wiremock RPC/executor tests. |
+| **Deterministic offline replays** | `mm defi replay --strategy <ID> --config ... --risk-config ... --input ... --delays 0,1,2,5` | End-to-end strategy + `DefiRiskGuard` + `PaperShadowExecutor` delay sensitivity across all 4 strategies with shipped `$5,000` / `$35` risk YAMLs (and `$0`-principal atomic flash-loan limits for `isolated_liquidator`). |
+| **Live RPC & WS race benchmarks** | `mm defi probe-rpc --chain <CHAIN> --http ... --ws ...` | Real `eth_blockNumber`, Multicall3 `eth_call`, and N-way `eth_subscribe("newHeads")` race latency with automatic API-key URL redaction. |
+| **Live read-only shadow runs** | `mm defi shadow --strategy <ID> --config ... --risk-config ...` | Live read-only polling against real public/paid endpoints with `PaperShadowExecutor` (zero signing keys, zero broadcasts). Note: paper mode fills post-only orders optimistically and does not mark EVM inventory to market; treat shadow metrics as upper-bound telemetry, not live PnL proof. |
+
+### 1B. Remaining Pre-Live Engineering Gates Before Funding Real Money
+
+Nothing in the DeFi stack has executed against live mainnet contracts or testnets yet; every executor path is currently verified only against `wiremock`. Complete every gate for a strategy before funding real capital:
+
+| Strategy | Wave 5 Safety Lockdowns Already Enforced | Remaining Engineering & Verification Gates Before Live Capital |
+|---|---|---|
+| **`isolated_liquidator`** *(safest atomic path once gated)* | Rejects placeholder & Hardhat/Anvil dev addresses; requires non-empty `watched_borrowers`; verifies on-chain bytecode via `eth_getCode(executor_contract)` (prevents EOA trap); Morpho `minSeizedCollateral` uses downward share math + `2 bps` (min `2 wei`) tolerance; rejects collateral-capped Morpho positions cleanly (`rejected_collateral_capped`); `25 bps` free Morpho flash-loan buffer; `allow_unverified_euler: false`. | 1. **Forked-chain contract test:** Run Anvil/Foundry fork tests of `contracts/FlashLiquidator.sol` against real HyperEVM (`999`) `MorphoBlue`, `HyperLendPool`, and Algebra/UniV3 unwind pools (including idle-market accrual, small-position rounding, and `< 1.8M` gas).<br>2. **Borrower discovery / indexer:** Populate real monitored borrowers (`watched_borrowers` is intentionally empty in the shipped YAML) or wire an on-chain borrower indexer.<br>3. **Unwind & fee audit:** Check HyperLend reserve protocol fees on `UBTC`/`WHYPE`/`wstHYPE`, add Monad price feed if enabling Monad, and deploy real `FlashLiquidator.sol`. Keep `allow_unverified_euler: false` until Monad Euler v2 passes a forked-chain test. |
+| **`hip3_cross_dex`** | `allow_maker_taker: false` by default (taker-taker IOC-only until resting/cancel/fill-stream lifecycle is built); conservative Tier-0 base fees (`450 / 150 ppm` = `4.5 / 1.5 bps`) in shipped YAML; `LiveHyperliquidExecutor` fails loudly on empty `statuses`, never reports `resting` as `Confirmed`, and explicitly flags partial IOC fills instead of misreporting full fills; risk-reducing exits bypass halt & Gate 8; risk YAML capped at `$5,000` notional / `$5,000` inventory / `$35` daily loss. | 1. **Live MTM & persistent risk state:** Mark live Hyperliquid positions to market from clearinghouse account state, realize close PnL (not just fees), release guard inventory reservations on close, and persist daily loss/gas/halt state across restarts.<br>2. **Graceful exit & reconciliation:** Cancel resting Hyperliquid orders and flatten or explicitly hand off open legs on halt / `Ctrl-C` / `--seconds`, reconcile live account positions at startup, call `startup_leverage_actions`, and wire real `set_position_side` + real earnings calendar feed.<br>3. **Hyperliquid testnet & `$10` fee check:** Add a Hyperliquid testnet URL/flag path, run end-to-end on testnet, then verify actual realized fees on one controlled `$10` fill (`90 / 30 ppm` growthMode remains `[ASSUMPTION]`).<br>4. **AU regulatory check:** Confirm Australian resident legal/tax eligibility for Hyperliquid HIP-3 synthetic single-stock equity perpetuals (`NVDA`, `MU`, `META`, `GOOGL`, `NBIS`) before funding. |
+| **`erc4626_yield_arb`** | Skips individual expired or 404/API-missing Pendle markets with structured `warn!` (fixes `PT-siUSD-7JAN2027` expiry cliff without blocking Leg A `strUSD` unstakes); rejects placeholder & Hardhat/Anvil addresses; requires all 8 distinct keys (main + 7 weekday slots); risk-reducing unstakes/deleverages bypass halt & Gate 8; risk YAML capped at `$5,000` notional / `$5,000` inventory / `$35` daily loss. | 1. **Per-wallet exit calldata from `balanceOf`:** Build `trUSD -> USDC` exit swap calldata and cooldown/redeem amounts per slot wallet from on-chain `balanceOf` instead of reusing today's slot wallet & quote clip.<br>2. **ERC-20 approvals:** Add explicit bounded ERC-20 approval transactions (or documented pre-run bounded approval script) for KyberSwap/Pendle/Morpho routers — none are sent automatically today.<br>3. **On-chain contract & quorum checks:** Verify `StakedTrUSD.cooldownShares` reset semantics on-chain, verify Pendle `redeemPyToToken` routing on a fork, pin Multicall3 reads to a quorum head (not single fastest responder), and feed live ETH/USD prices into `DefiRiskGuard` for realized gas accounting. |
+| **`dln_evm_filler`** *(live execution hard-refused at startup)* | `mm defi run --strategy dln_evm_filler` is **unconditionally refused at startup (C-B safety gate)**; `DlnEvmFillerConfig` defaults wallets to `Address::ZERO` (fails loudly if unset), blacklists all 10 Hardhat/Anvil dev addresses, and requires `unlock_beneficiary == filler_wallet` in `validate_for_live()`; unlock retry backoff uses monotonic time (`min_unlock_retry_interval_ns = 15s`, never freezes on unchanged head); risk YAML capped at `$5,000` notional / `$5,000` inventory / `$35` daily loss. | 1. **Real per-chain finalized/safe feeds:** Replace the stats-API poller's synthetic block numbers/hashes/base fees with real per-chain WS+HTTP `newHeads` (`safe`/`finalized`) and on-chain `DlnSource` `CreatedOrder` log feeds.<br>2. **Transaction certainty & unlock resilience:** Add an "outcome unknown" state before declaring EVM/HL timeouts dropped/rejected, persist the unlock queue across restarts, quarantine bad order IDs on batch unlock failure, and implement source-chain `claimBatchUnlock` (or verify keeper `unlock_execution_fee_wei` live).<br>3. **Hyperliquid hedge precision:** Round DLN hedge sizes to per-asset `szDecimals` in `LiveHyperliquidExecutor` and halt new cross-asset fills if a hedge is abandoned. |
+
+---
+
+## 2. Strategy Matrix & Honest Empirical Reality
+
+All empirical notes below incorporate the post-Wave-2 skepticism audit ([`research/defi/wave2_skeptic_and_selection.md`](../research/defi/wave2_skeptic_and_selection.md), Section 6: H13) and Round-2 adversarial code review:
+
+| Strategy ID | Mechanism | Honest Empirical Reality | Starting Capital (Post-Gates) | Shipped Risk YAML Caps | Shadow-Mode Kill Criteria |
 |---|---|---|---:|---:|---|
-| **`isolated_liquidator`** | Atomic flash-loan liquidations on HyperEVM (`Morpho Blue` + `HyperLend`) and Monad (`Euler v2`, gated off by default) | **Contested, not uncompetitive:** HyperEVM 60d `>$500` Morpho forensics show **36 unique bots**, top-1 share `11.1%`, `HHI = 0.049` (similar to Base's 53 bots / `HHI 0.068`); the "2 bots" note only applied to `kHYPE/USD₮0`. Monad had only **`$2,824`** total 60d Morpho bonuses (12 bots) and **zero measured Euler liquidation logs** (`-32602` RPC range errors). The `$500k/mo` pool figure is `[ASSUMPTION]`, not measured. Gas `<7%` of `>$500` bonus on HyperEVM is real, so edge is execution speed + clean unwind, not lack of bots. | `$0` principal (flash-loaned) + `$500–$1,500` gas (`HYPE` / `MON`) | `$35.00` (`config/defi_risk_isolated_liquidator.example.yaml`) | Win-rate `<10%` on `>$500` liquidations over 14d shadow; gas share `>40%` across 10 events; `eth_call` unwind mismatch `>50 bps`; gas `>1.85M` |
-| **`hip3_cross_dex`** | Cross-HIP-3-DEX (`xyz` ↔ `io` ↔ `para`) equity perp basis, funding carry, and passive making on Hyperliquid L1 | Basis (`+3.9–10.2 bps`) and funding spreads (`+18–30%` APR) persisted across live snapshots, **but the `0.90 bps` taker / `0.30 bps` maker `growthMode` fees remain `[ASSUMPTION]`** (measured Tier-0 core fees are `4.5 / 1.5 bps`). Strategy enforces full round-trip fees (`360 ppm` taker-taker / `300 ppm` maker-taker + `220 ppm` net edge = `580 / 520 ppm` gross). Isolated margin silos mean ±25% earnings gaps can liquidate one leg if under-buffered. | `$1,000–$5,000` test USDC (`$15k–$50k` target) across `xyz`/`io`/`para` + `30%` idle reserve | `$35.00` (`config/defi_risk_hip3_cross_dex.example.yaml`) | First `$10` live fill shows fees `>1.5 bps` taker or `>0.5 bps` maker; 7d cross-DEX funding `<8%` APR; 30s maker markout `< -1.0 bps`; `growthMode` disabled |
-| **`erc4626_yield_arb`** | Ethereum Leg A: `strUSD` 7-day rolling Silo cooldown rotation across 7 weekday wallets (`≤$20k` cap). Leg B: honest **1× unlevered** Pendle v2 PT fixed carry + Morpho monitoring | `strUSD` (`StakedTrUSD`) had `$11.10M` (`20.22%` of TVL) in Silo redemptions and exposes `reportLoss()` (`5%` max daily haircut), `addToBlacklist()`, `seizeCooldown()` under a 24h-timelocked admin. Code now requires real live KyberSwap `USDC->strUSD` and `trUSD->USDC` quotes (zero hardcoded `+42 bps` spread) and removes fabricated Leg B leverage math. | `$1,000–$5,000` test USDC (`$15k–$50k` target; hard cap `strUSD <= $20k`) | `$35.00` (`config/defi_risk_erc4626_yield_arb.example.yaml`) | Live KyberSwap gross cycle spread `<20 bps` (`<10 bps` net above 4.5% carry); `silo/TVL > 35%`; `trUSD < $0.995`; `cooldownDuration > 604800s`; ANY drop in `convertToAssets`; Morpho util `>91.5%` >24h |
-| **`dln_evm_filler`** | Pure-EVM 6-chain deBridge DLN (`Arb`, `Base`, `BSC`, `Poly`, `Avax`, `HyperEVM`) intent filling + post-confirmation Hyperliquid delta hedge + batched `sendBatchEvmUnlock` | Vanilla USDC-USDC explicit `TakerMargin` is only `~4 bps`. Headline cross-asset margins (`+40.0` to `+55.7 bps` on `USDC->ETH` fills) had `same_unit_margin_bps: null` in raw JSON and relied on an unrecorded spot ETH price, so real realized cross-asset edge must be verified in live shadow mode with synchronized live CEX prices and non-zero `unlock_execution_fee_wei`. | `$1,000–$5,000` test multi-chain inventory + Hyperliquid perp margin (`$15k–$50k` target) | `$35.00` (`config/defi_risk_dln_evm_filler.example.yaml`) | Shadow capture `<15%` of profitable `≥$250` orders at `+2s` delay; realized net margin `<5 bps` after hedge + batched unlock + rebalance over 7d shadow; any origin reorg/unclaimed-unlock incident |
+| **`isolated_liquidator`** | Atomic flash-loan liquidations on HyperEVM (`Morpho Blue` + `HyperLend`) and Monad (`Euler v2`, gated off by default) | **Contested, not uncompetitive:** HyperEVM 60d `>$500` Morpho forensics show **36 unique bots**, top-1 share `11.1%`, `HHI = 0.049` (similar to Base's 53 bots / `HHI 0.068`); the "2 bots" note only applied to `kHYPE/USD₮0`. Monad had only `$2,824` total 60d Morpho bonuses and zero measured Euler liquidation logs. Gas `<7%` of `>$500` bonus on HyperEVM is real, so edge is execution speed + clean unwind. | `$0` principal (flash-loaned) + `$500–$1,500` gas (`HYPE`) | `$250k` atomic flash notional (`$0` principal), `$500` inv, `$35.00` daily loss | Win-rate `<10%` on `>$500` liquidations over 14d shadow; gas share `>40%` across 10 events; `eth_call` unwind mismatch `>50 bps`; gas `>1.85M` |
+| **`hip3_cross_dex`** | Cross-HIP-3-DEX (`xyz` ↔ `io` ↔ `para`) equity perp basis & funding carry on Hyperliquid L1 (taker-taker IOC-only by default) | Basis (`+3.9–10.2 bps`) and funding spreads (`+18–30%` APR) persisted across snapshots, **but `0.90 / 0.30 bps` `growthMode` fees remain `[ASSUMPTION]`**. Shipped config defaults to conservative measured Tier-0 fees (`450 / 150 ppm` = `4.5 / 1.5 bps`, requiring `20.2 bps` gross cross for taker-taker). Maker-taker mode is disabled by default (`allow_maker_taker: false`). | `$1,000–$5,000` test USDC across `xyz`/`io`/`para` + `30%` idle reserve | `$5,000` max tx, `$5,000` max inv, `$35.00` daily loss | First `$10` live fill shows fees `>1.5 bps` taker or `>0.5 bps` maker; 7d cross-DEX funding `<8%` APR; `growthMode` disabled |
+| **`erc4626_yield_arb`** | Ethereum Leg A: `strUSD` 7-day rolling Silo cooldown rotation across 7 weekday wallets. Leg B: **1× unlevered** Pendle v2 PT fixed carry + Morpho monitoring | `strUSD` (`StakedTrUSD`) had `$11.10M` (`20.22%` of TVL) in Silo redemptions and exposes `reportLoss()` (`5%` max daily haircut), `addToBlacklist()`, `seizeCooldown()` under a 24h-timelocked admin. Collector requires live KyberSwap quotes (zero hardcoded `+42 bps` spread) and skips expired/404 Pendle markets individually. | `$1,000–$5,000` test USDC (hard strategy cap `strUSD <= $20k`) | `$5,000` max tx, `$5,000` max inv, `$35.00` daily loss | Live KyberSwap gross cycle spread `<20 bps` (`<10 bps` net above 4.5% carry); `silo/TVL > 35%`; `trUSD < $0.995`; `cooldownDuration > 604800s`; ANY drop in `convertToAssets` |
+| **`dln_evm_filler`** | Pure-EVM 6-chain deBridge DLN (`Arb`, `Base`, `BSC`, `Poly`, `Avax`, `HyperEVM`) intent filling + post-confirmation Hyperliquid delta hedge + batched `sendBatchEvmUnlock` | Vanilla USDC-USDC explicit `TakerMargin` is `~4 bps`. Headline cross-asset margins (`+40.0` to `+55.7 bps` on `USDC->ETH`) had `same_unit_margin_bps: null` and relied on an unrecorded spot ETH price. **Live `mm defi run` is hard-blocked at startup** until real finalized block/log feeds replace the stats-API poller. | `$1,000–$5,000` test multi-chain inventory + HL perp margin *(gated)* | `$5,000` max tx, `$5,000` max inv, `$35.00` daily loss | Shadow capture `<15%` of profitable `≥$250` orders at `+2s` delay; realized net margin `<5 bps` after hedge + batched unlock + rebalance over 7d shadow |
 
 ---
 
-## 2. Accounts, Wallets, RPC Keys & Environment Variables Checklist
+## 3. Copy-Paste Commands Ready to Run Today
 
-Create **separate dedicated hot wallets** per strategy. Never reuse a primary cold wallet or store private keys in YAML files, shell history, or git.
-
-### Required Environment Variables (by Strategy)
-
-| Strategy | Env Var(s) | Purpose | Notes |
-|---|---|---|---|
-| **`isolated_liquidator`** | `DEFI_LIQUIDATOR_PRIVATE_KEY` | Single EOA signer (`--signer-key-env DEFI_LIQUIDATOR_PRIVATE_KEY`) | Must match `sender_wallet` in your live YAML. Fund with gas only (`HYPE` on HyperEVM; `MON` on Monad if enabled). |
-| | `DEFI_HYPEREVM_HTTP_URLS`, `DEFI_HYPEREVM_WS_URLS` | Comma-separated paid HTTP/WS RPC endpoints | Optional (defaults to `rpc.hyperliquid.xyz/evm` + `rpc.purroofgroup.com`); paid endpoints prevent 429s. |
-| | `DEFI_MONAD_HTTP_URLS` | Comma-separated Monad HTTP RPC endpoints | Optional if running HyperEVM-only. |
-| **`hip3_cross_dex`** | `DEFI_HIP3_AGENT_KEY` | Hyperliquid L1 **trade-only API Agent** private key | Generate in Hyperliquid UI (cannot withdraw funds!). Default env var read from `agent_key_env`. |
-| | `DEFI_HIP3_MAIN_ADDRESS` | Public main Hyperliquid account address | Used for operational reference / balance checks. |
-| **`erc4626_yield_arb`** | `DEFI_YIELD_MAIN_KEY` | Ethereum main wallet key (`main_wallet_key_env`) | Must derive to `main_wallet` in your live YAML. |
-| | `DEFI_YIELD_SLOT_0_KEY` .. `DEFI_YIELD_SLOT_6_KEY` | **7 distinct weekday slot EOA keys** (`slot_wallet_key_envs[0..6]`) | **All 7 keys are mandatory in live mode** and must match `slot_wallets[0..6]` so daily `cooldownShares()` never resets an earlier tranche's 7-day timer. |
-| | `DEFI_ETH_HTTP_URLS`, `DEFI_ETH_WS_URLS` | Paid Ethereum mainnet HTTP/WS RPC URLs | MEV-protected submission uses `mev_protect_rpc_url` (`https://rpc.flashbots.net`, free, no API key). |
-| **`dln_evm_filler`** | `DEFI_DLN_FILLER_PRIVATE_KEY` | Filler EOA signer (`--signer-key-env DEFI_DLN_FILLER_PRIVATE_KEY`) | Must match `filler_wallet == unlock_authority` in your live YAML. |
-| | `DEFI_HIP3_AGENT_KEY` (or `--hl-agent-key-env`) | Hyperliquid API Agent key for post-fill perp delta hedges | Required whenever `hedge_venue: Hyperliquid`. |
-| | `DEFI_{ARB,BASE,BSC,POLY,AVAX,HYPEREVM}_HTTP_URLS` | Per-chain HTTP RPCs | Recommended paid providers (Alchemy/QuickNode/dRPC) to avoid public rate limits. |
-| | `DEFI_{BSC,POLY,AVAX}_MEV_PROTECT_URLS` | Private/MEV-protect RPC URLs for BSC, Polygon, Avalanche | Shipped DLN config enforces `BroadcastMode::MevProtectOnly` on BSC, Polygon, and Avalanche. |
-
-> **AU Compliance Note (Hyperliquid HIP-3):** Before funding `hip3_cross_dex`, confirm as an Australian resident whether trading synthetic single-stock equity perpetuals (`NVDA`, `MU`, `META`, `GOOGL`, `NBIS`, etc.) on Hyperliquid HIP-3 DEXs complies with your legal/tax obligations and platform terms. Do not bypass any geo/access controls.
-
----
-
-## 3. Copy-Paste Operator Commands
-
-### 3.1 Build, Unit Tests, Replay Tests & Pure-Rust TLS Check
+### 3.1 Build, Unit Tests, Clippy & Pure-Rust TLS Verification
 
 ```bash
 # Run full DeFi crate + CLI test suite
 cargo test -p mm-defi-core -p mm-defi-evm -p mm-defi-rpc -p mm-defi-replay -p mm-defi-strategies -p mm-cli
 
-# Strict clippy check
+# Strict clippy check across all targets
 cargo clippy -p mm-defi-core -p mm-defi-evm -p mm-defi-rpc -p mm-defi-replay -p mm-defi-strategies -p mm-cli --all-targets -- -D warnings
 
 # Verify zero OpenSSL / native-tls / aws-lc-sys
@@ -96,7 +94,7 @@ cargo run --release -p mm-cli -- defi replay \
   --input crates/defi-strategies/tests/fixtures/isolated_liquidator_replay.jsonl \
   --delays 0,1,2,5
 
-# 2. Hyperliquid Cross-HIP-3-DEX Basis & Funding
+# 2. Hyperliquid Cross-HIP-3-DEX Basis & Funding (conservative 450/150 ppm base fees, IOC-only)
 cargo run --release -p mm-cli -- defi replay \
   --strategy hip3_cross_dex \
   --config config/defi_hip3_cross_dex.example.yaml \
@@ -123,7 +121,7 @@ cargo run --release -p mm-cli -- defi replay \
 
 ### 3.4 Live Read-Only Shadow Mode (`mm defi shadow` — Zero Private Keys!)
 
-Shadow mode polls real live endpoints, runs `GuardedDefiExecutor<PaperShadowExecutor>`, marks open paper positions to market, and prints `events`, `intents_emitted`, `accepted`, `rejected`, `estimated_pnl`, `realized_pnl`, `unrealized_pnl`, and `reject_breakdown`.
+Shadow mode polls real live endpoints, runs `GuardedDefiExecutor<PaperShadowExecutor>`, and prints `events`, `intents_emitted`, `accepted`, `rejected`, `estimated_pnl`, `realized_pnl`, `unrealized_pnl`, and `reject_breakdown`.
 
 ```bash
 # 1. Hyperliquid Cross-HIP-3-DEX live shadow (polls api.hyperliquid.xyz/info)
@@ -148,7 +146,7 @@ cargo run --release -p mm-cli -- defi shadow \
   --risk-config config/defi_risk_erc4626_yield_arb.example.yaml \
   --poll-ms 12000 --seconds 120
 
-# 4. deBridge DLN live shadow (DLN stats API + Hyperliquid/Binance mids + gate fee RPC reads)
+# 4. deBridge DLN live shadow (read-only stats API + Hyperliquid/Binance mids + gate fee RPC reads)
 cargo run --release -p mm-cli -- defi shadow \
   --strategy dln_evm_filler \
   --config config/defi_dln_evm_filler.example.yaml \
@@ -156,57 +154,24 @@ cargo run --release -p mm-cli -- defi shadow \
   --poll-ms 3000 --seconds 60
 ```
 
-### 3.5 Micro-Live Execution (`mm defi run` — After Passing Section 4 Gates!)
-
-First copy the relevant `config/defi_<strategy>.example.yaml` and `config/defi_risk_<strategy>.example.yaml` to untracked local files (e.g., `config/local/`), replace all placeholder addresses with your real deployed contract and EOA addresses, export your signer env var(s), and run with `--i-accept-live-risk`:
-
-```bash
-# Example: Micro-live Hyperliquid Cross-HIP-3-DEX (with $35 hard daily loss cap)
-export DEFI_HIP3_AGENT_KEY="0x..."
-cargo run --release -p mm-cli -- defi run \
-  --strategy hip3_cross_dex \
-  --config config/local/defi_hip3_cross_dex.yaml \
-  --risk-config config/local/defi_risk_hip3_cross_dex.yaml \
-  --hl-agent-key-env DEFI_HIP3_AGENT_KEY \
-  --poll-ms 1000 \
-  --i-accept-live-risk
-
-# Example: Micro-live Isolated Liquidator (ONLY after FlashLiquidator.sol fork test & deploy)
-export DEFI_LIQUIDATOR_PRIVATE_KEY="0x..."
-cargo run --release -p mm-cli -- defi run \
-  --strategy isolated_liquidator \
-  --config config/local/defi_isolated_liquidator.yaml \
-  --risk-config config/local/defi_risk_isolated_liquidator.yaml \
-  --signer-key-env DEFI_LIQUIDATOR_PRIVATE_KEY \
-  --expected-wallet 0xYOUR_LIQUIDATOR_EOA \
-  --poll-ms 1000 \
-  --i-accept-live-risk
-```
-
-Press `Ctrl-C` (or send `SIGTERM`) for graceful shutdown — the runner automatically triggers `emergency_cancel_pending` across all required chains before exiting.
-
 ---
 
-## 4. Mandatory Pre-Live Verification Gates (Complete BEFORE Funding Real Money)
+## 4. Environment Variables & Future Micro-Live Pre-Flight Reference
 
-Unit tests, replay fixtures, and wiremock tests prove code invariants, **not** live contract or fee behavior on mainnet. Complete every gate below before moving any strategy from `shadow` to `run`:
+> **Hard Safety Rules (from `AGENTS.md`):**
+> - **Zero secrets in repo or CLI args:** Private keys and paid RPC API keys come strictly from environment variables. Never reuse a primary cold wallet or any well-known Hardhat/Anvil dev account (`0xf39F...` through `0xa0Ee...` are hard-blacklisted in code).
+> - **Mandatory live opt-in & `$40` loss cap:** `mm defi run` refuses to start without `--i-accept-live-risk`, a mandatory `--risk-config <PATH>`, real non-placeholder / non-Anvil addresses, and `max_daily_loss_e8 <= 4_000_000_000` (`$40.00`, unless explicit `--allow-loss-cap-above-40` is passed).
+> - **Australian resident compliance:** Confirm legal and account eligibility for Australian residents before funding any venue — especially Hyperliquid HIP-3 synthetic equity perpetuals (`NVDA`, `MU`, `META`, `GOOGL`, `NBIS`, etc.).
+> - **Operator sign-off required:** Explicit sign-off from Eriks is required before running `mm defi run` on funded accounts, and ONLY after the strategy's Section 1B gates are closed.
 
-1. **`isolated_liquidator` — Forked-Chain Contract Simulation & Deployment:**
-   - Run an Anvil/Foundry forked-chain test against real HyperEVM (`999`) contracts (`MorphoBlue` + `HyperLendPool` + Algebra/UniV3 unwind pools) verifying `contracts/FlashLiquidator.sol` succeeds end-to-end with share-based Morpho liquidation (`seizedAssets = 0, repaidShares = borrowShares`) and stays `< 1.8M` gas.
-   - Verify whether HyperLend charges a non-zero reserve protocol fee on target collateral reserves (`UBTC`, `WHYPE`, `wstHYPE`).
-   - Deploy `FlashLiquidator.sol` to HyperEVM and configure the real deployed address + real unwind pool addresses (removing all `0x1111...`/`0x2222...`/`0x3333...`/`0x4444...` placeholders).
-   - **Keep `allow_unverified_euler: false`** until the Monad Euler v2 EVC path (`enableController` + `convertToShares` min-yield) passes a live Monad forked-chain test.
+### Environment Variables Reference (Once Section 1B Gates Are Closed)
 
-2. **`hip3_cross_dex` — `$10` Live Fee & AU Eligibility Check:**
-   - Confirm Australian resident regulatory/access compliance for HIP-3 equity perpetuals.
-   - Execute one `$10` live test fill on a `growthMode = "enabled"` pair (`xyz:NVDA` or `io:NVDA`) and inspect actual charged fees vs `userFees`. Confirm whether effective fees are `0.90 / 0.30 bps` (`[ASSUMPTION]`) or `4.5 / 1.5 bps` (base Tier-0). If fees exceed `1.5 bps` taker / `0.5 bps` maker, update `growth_taker_fee_ppm` / `growth_maker_fee_ppm` or halt the strategy.
-   - Verify live `szDecimals` and order acceptance against Hyperliquid's 5-sig-fig wire rules.
-
-3. **`erc4626_yield_arb` — Live Quote & `strUSD` Cooldown Verification:**
-   - Run `mm defi shadow --strategy erc4626_yield_arb` against live Ethereum RPC + KyberSwap + Pendle SDK + Morpho GraphQL for at least 24–72h to verify real executable `USDC -> strUSD` and `trUSD -> USDC` spreads (never assume `+42 bps` persists).
-   - Verify `StakedTrUSD` cooldown timer behavior on-chain (confirm whether calling `cooldownShares` twice from the same EOA resets `cooldownEnd`) and confirm Silo redemption ratio (`< 35%`) before funding all 7 weekday slot wallets (`DEFI_YIELD_SLOT_0_KEY..6`).
-   - Verify `PT-fxSAVE` / `PT-reUSD` / `PT-siUSD` Pendle SDK quote-derived APY matches API implied APY within `100 bps`.
-
-4. **`dln_evm_filler` — Shadow Margin, `executionFee` & Source-Chain Claim Verification:**
-   - Run `mm defi shadow --strategy dln_evm_filler` with live CEX prices and live per-chain RPCs for 48–72h to measure real cross-asset margins (replacing the unrecorded ETH-price `same_unit_margin_bps: null` estimates from Wave 2).
-   - Execute one small micro-live fill + `sendBatchEvmUnlock` on a cheap corridor (e.g. Base/Arbitrum) to confirm: (a) what minimum `unlock_execution_fee_wei` causes deBridge keepers to claim on the source chain automatically, (b) whether `takeOrders(orderId)` returns 3 or 4 ABI fields on live `DlnDestination`, and (c) that `MevProtectOnly` RPCs are configured and healthy for BSC, Polygon, and Avalanche before enabling those chains.
+| Strategy | Env Var(s) | Purpose | Live Pre-Flight Enforcement |
+|---|---|---|---|
+| **`isolated_liquidator`** | `DEFI_LIQUIDATOR_PRIVATE_KEY` | Single EOA signer (`--signer-key-env`) | Must match `sender_wallet`, must not be placeholder/Anvil, `watched_borrowers` must be non-empty, and `eth_getCode(executor_contract)` must return deployed bytecode (`len > 0`). |
+| | `DEFI_HYPEREVM_HTTP_URLS`, `DEFI_HYPEREVM_WS_URLS` | Comma-separated paid HTTP/WS RPCs | Optional overrides over public defaults. |
+| **`hip3_cross_dex`** | `DEFI_HIP3_AGENT_KEY` | Hyperliquid L1 **trade-only API Agent** key | Cannot withdraw funds; `allow_maker_taker` defaults to `false`; fees default to conservative `450/150 ppm`. |
+| | `DEFI_HIP3_MAIN_ADDRESS` | Public main Hyperliquid account address | Operational reference / balance reconciliation. |
+| **`erc4626_yield_arb`** | `DEFI_YIELD_MAIN_KEY`, `DEFI_YIELD_SLOT_0_KEY..6` | Main wallet + **7 distinct weekday slot EOAs** | All 8 keys are mandatory and verified against configured addresses; placeholder & Anvil addresses are rejected. |
+| | `DEFI_ETH_HTTP_URLS`, `DEFI_ETH_WS_URLS` | Paid Ethereum mainnet HTTP/WS RPCs | MEV-protected submission uses `mev_protect_rpc_url` (`https://rpc.flashbots.net`). |
+| **`dln_evm_filler`** | *(Live `mm defi run` currently hard-blocked)* | Gated at startup by C-B safety gate | Use `mm defi replay` and `mm defi shadow` only until real finalized/safe per-chain head & `CreatedOrder` log feeds replace the stats-API poller. |

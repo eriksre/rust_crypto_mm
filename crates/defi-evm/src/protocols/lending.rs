@@ -83,11 +83,17 @@ pub const MORPHO_VIRTUAL_ASSETS: u128 = 1;
 pub const HYPERLEND_CLOSE_FACTOR_HF_THRESHOLD_WAD_U128: u128 = 950_000_000_000_000_000;
 /// Standard basis-points denominator (`10_000` = 100%).
 pub const BPS_DENOM_U32: u32 = 10_000;
-/// Default Morpho flash-loan safety buffer in bps (`1 bp` = 0.01%) over `toAssetsUp(repaidShares)`
-/// to absorb 1-block interest accrual and upward rounding without reverting on allowance.
-pub const MORPHO_FLASH_BUFFER_BPS: u32 = 1;
+/// Default Morpho flash-loan safety buffer in bps (`25 bps` = 0.25%) over `toAssetsUp(repaidShares)`.
+/// Morpho Blue flash loans cost `0 bps`, so `25 bps` covers >9 days of unaccrued interest at 10% APR
+/// and prevents allowance reverts on idle markets (H-H).
+pub const MORPHO_FLASH_BUFFER_BPS: u32 = 25;
 /// Minimum absolute wei safety buffer added to Morpho flash-loan borrow (`+2 wei`).
 pub const MORPHO_FLASH_MIN_BUFFER_WEI: u64 = 2;
+/// Conservative downward tolerance in bps (`2 bps`) applied to Morpho `minSeizedCollateral` so
+/// 1-wei downward share-to-assets rounding never causes `FlashLiquidator` to revert (H-H).
+pub const MORPHO_MIN_SEIZED_TOLERANCE_BPS: u32 = 2;
+/// Minimum absolute wei tolerance subtracted from Morpho `minSeizedCollateral` (`2 wei`).
+pub const MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI: u64 = 2;
 /// Single-tick V3 sqrt-price move threshold (bps) above which an extra conservative tick-crossing
 /// slippage haircut is applied (`50 bps` sqrtPrice ~= `100 bps` / 1% price move).
 pub const UNIV3_SINGLE_TICK_WARN_SQRT_DELTA_BPS: u32 = 50;
@@ -566,6 +572,70 @@ pub fn morpho_borrow_shares_to_assets_up(
         .checked_add(U256::from(MORPHO_VIRTUAL_SHARES))
         .ok_or(MathError::Overflow)?;
     Ok(mul_div_ceil(borrow_shares, num_assets, den_shares)?)
+}
+
+/// Converts Morpho Blue `borrowShares` to `borrowAssets` rounding **DOWN** (exact `SharesMathLib.toAssetsDown`).
+/// Used to mirror Morpho Blue's downward seize calculation in `liquidate(..., seizedAssets=0, repaidShares, ...)`.
+pub fn morpho_borrow_shares_to_assets_down(
+    borrow_shares: U256,
+    total_borrow_assets: U256,
+    total_borrow_shares: U256,
+) -> Result<U256, LendingMathError> {
+    if borrow_shares.is_zero() {
+        return Ok(U256::ZERO);
+    }
+    let num_assets = total_borrow_assets
+        .checked_add(U256::from(MORPHO_VIRTUAL_ASSETS))
+        .ok_or(MathError::Overflow)?;
+    let den_shares = total_borrow_shares
+        .checked_add(U256::from(MORPHO_VIRTUAL_SHARES))
+        .ok_or(MathError::Overflow)?;
+    Ok(mul_div_floor(borrow_shares, num_assets, den_shares)?)
+}
+
+/// Computes conservative `minSeizedCollateral` for a Morpho Blue share-based liquidation (`repaidShares`)
+/// mirroring Morpho's exact downward share-to-assets & seize math, minus `max(min_tolerance_wei, ceil(seized * tolerance_bps / 10_000))`
+/// so 1-wei interest or division rounding never reverts on-chain (H-H).
+#[allow(clippy::too_many_arguments)]
+pub fn morpho_min_seized_collateral_down(
+    repaid_shares: U256,
+    total_borrow_assets: U256,
+    total_borrow_shares: U256,
+    oracle_price_e36: U256,
+    lltv_wad: U256,
+    tolerance_bps: u32,
+    min_tolerance_wei: U256,
+) -> Result<U256, LendingMathError> {
+    if tolerance_bps >= BPS_DENOM_U32 {
+        return Err(LendingMathError::InvalidSlippageBps {
+            slippage_bps: tolerance_bps,
+        });
+    }
+    if oracle_price_e36.is_zero() {
+        return Err(LendingMathError::ZeroOraclePrice);
+    }
+    if repaid_shares.is_zero() {
+        return Ok(U256::ZERO);
+    }
+    let repaid_assets_down = morpho_borrow_shares_to_assets_down(
+        repaid_shares,
+        total_borrow_assets,
+        total_borrow_shares,
+    )?;
+    let lif_wad = morpho_lif_wad(lltv_wad)?;
+    let seized_quoted_down = mul_div_floor(repaid_assets_down, lif_wad, wad_u256())?;
+    let seized_down = mul_div_floor(
+        seized_quoted_down,
+        morpho_oracle_price_scale(),
+        oracle_price_e36,
+    )?;
+    let bps_tol = mul_div_ceil(
+        seized_down,
+        U256::from(tolerance_bps),
+        U256::from(BPS_DENOM_U32),
+    )?;
+    let tol = bps_tol.max(min_tolerance_wei);
+    Ok(seized_down.saturating_sub(tol))
 }
 
 /// Converts Morpho Blue `borrowAssets` to `borrowShares` rounding **DOWN** (exact `SharesMathLib.toSharesDown`).
@@ -1385,8 +1455,35 @@ mod tests {
             U256::from(MORPHO_FLASH_MIN_BUFFER_WEI),
         )
         .unwrap();
+        assert_eq!(MORPHO_FLASH_BUFFER_BPS, 25);
         assert!(buffered >= repay_up + U256::from(MORPHO_FLASH_MIN_BUFFER_WEI));
-        assert!(buffered >= repay_up + mul_div_ceil(repay_up, U256::from(1u64), U256::from(10_000u64)).unwrap());
+        assert!(buffered >= repay_up + mul_div_ceil(repay_up, U256::from(25u64), U256::from(10_000u64)).unwrap());
+
+        // Downward share-to-assets & min_seized_collateral tolerance (H-H):
+        let repay_down =
+            morpho_borrow_shares_to_assets_down(borrow_shares, total_assets, total_shares).unwrap();
+        assert!(repay_down <= repay_up);
+        let oracle_e36 = U256::from(1_000_000_000_000_000_000_000_000_000_000_000_000u128);
+        let lltv_wad = U256::from(770_000_000_000_000_000u128);
+        let lif_wad = morpho_lif_wad(lltv_wad).unwrap();
+        let exact_seized_down = mul_div_floor(
+            mul_div_floor(repay_down, lif_wad, wad_u256()).unwrap(),
+            morpho_oracle_price_scale(),
+            oracle_e36,
+        )
+        .unwrap();
+        let min_seized = morpho_min_seized_collateral_down(
+            borrow_shares,
+            total_assets,
+            total_shares,
+            oracle_e36,
+            lltv_wad,
+            MORPHO_MIN_SEIZED_TOLERANCE_BPS,
+            U256::from(MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI),
+        )
+        .unwrap();
+        assert!(min_seized + U256::from(MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI) <= exact_seized_down);
+        assert!(min_seized > U256::ZERO);
 
         // Small dust repay still receives at least +2 wei safety buffer.
         let tiny_buf = morpho_flash_borrow_with_buffer(U256::from(100u64), 1, U256::from(2u64)).unwrap();

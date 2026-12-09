@@ -249,8 +249,23 @@ mod tests {
             "noop_smoke",
         ] {
             assert!(all.iter().any(|m| m.id == expected), "missing {expected}");
-            let strat = build_strategy(expected, None).unwrap();
-            assert_eq!(strat.id(), expected);
+            if expected == "dln_evm_filler" {
+                // C-C: unset DLN wallets default to Address::ZERO and MUST fail loudly without config!
+                assert!(
+                    matches!(
+                        build_strategy(expected, None),
+                        Err(StrategyBuildError::InvalidConfig(_))
+                    ),
+                    "dln_evm_filler without config must fail loudly on Address::ZERO wallet defaults"
+                );
+                let cfg_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../config/defi_dln_evm_filler.example.yaml");
+                let strat = build_strategy(expected, Some(&cfg_path)).unwrap();
+                assert_eq!(strat.id(), expected);
+            } else {
+                let strat = build_strategy(expected, None).unwrap();
+                assert_eq!(strat.id(), expected);
+            }
         }
 
         assert!(matches!(
