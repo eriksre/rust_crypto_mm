@@ -1829,3 +1829,263 @@ fn ma_lb_isolated_corrupt_jumps_reject_while_real_30h_outage_reanchors_cleanly()
         );
     }
 }
+
+#[test]
+fn mb_per_horizon_staleness_masks_preserve_short_horizons_on_sparse_venues() {
+    // Regression test for Follow-up Review 1 finding M-b:
+    // On a sparse long-tail venue with periodic quiet stretches (> max_quote_staleness_ms),
+    // a long horizon (30s) goes stale whenever `t + 30s` lands inside a quiet gap.
+    // Promise:
+    // 1. Short horizons (100ms, 500ms) must retain their full valid sample sets and bit-identical,
+    //    unbiased OOS ICs regardless of whether 30s is included (or excluded under M1).
+    // 2. Planted short-horizon alpha concentrated inside the exact sub-window where 30s goes stale
+    //    must survive intact for 100ms and 500ms (would collapse under the old single-bool bug).
+    // 3. `dropped_stale_per_horizon` and per-horizon `HorizonReport`/`ExcludedHorizon` counters
+    //    must accurately account for every sample, and zero-lookahead bit-identity must hold even
+    //    when horizons have distinct valid sample masks.
+    let build_sparse_venue_stream = |cycles: usize, seed: u64| -> Vec<NormalizedEvent> {
+        let mut rng = DetRng::new(seed);
+        let cycle_ns = 50_000 * NS_PER_MS; // 38s active quoting + 12s quiet stretch
+        let step_ns = 500 * NS_PER_MS;
+        let active_steps_per_cycle = 76usize; // 0.0s .. 37.5s
+        let mut events = Vec::with_capacity(cycles * active_steps_per_cycle * 2);
+        let mut mid_f = 65_000.0_f64;
+        let mut seq = 1u64;
+
+        for c in 0..cycles {
+            let cycle_start = BASE_WALL_NS + (c as i64) * cycle_ns;
+            for step in 0..active_steps_per_cycle {
+                let offset_ms = (step as i64) * 500;
+                let ts = cycle_start + (step as i64) * step_ns;
+                let s1 = rng.next_normal().clamp(-2.5, 2.5);
+                let obi = (s1 / 3.0).clamp(-0.85, 0.85);
+                let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+                let half_sp = ((mid_f * 0.0002) * (SCALE as f64)).round() as i64;
+                let bid_q = ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64;
+                let ask_q = ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64;
+
+                // Grid-aligned quote at `ts`.
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts,
+                    seq,
+                    mid_e8,
+                    half_sp.max(1),
+                    bid_q.max(1),
+                    ask_q.max(1),
+                ));
+                seq += 1;
+
+                // Concentrate planted short-horizon alpha in [12.5s, 20.0s] — the exact window
+                // whose `t + 30s` lands inside the stale [42.6s, 50.0s) quiet stretch!
+                // Under the old single-bool bug, every sample in this window was dropped from
+                // 100ms and 500ms too, destroying their OOS IC.
+                let in_30s_stale_window = (12_500..=20_000).contains(&offset_ms);
+                let alpha_scale = if in_30s_stale_window { 4.0 } else { 0.0 };
+                let ret_100ms_bps = alpha_scale * s1 + 3.0 * rng.next_normal();
+                let mid_100_f = mid_f * (1.0 + ret_100ms_bps / 10_000.0);
+                let mid_100_e8 = (mid_100_f * (SCALE as f64)).round() as i64;
+
+                // Quote at `ts + 100ms` realizes the planted 100ms & 500ms directional move.
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts + 100 * NS_PER_MS,
+                    seq,
+                    mid_100_e8,
+                    half_sp.max(1),
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+                seq += 1;
+
+                mid_f = mid_100_f * (1.0 + (2.0 * rng.next_normal()) / 10_000.0);
+            }
+        }
+        events
+    };
+
+    let run_with_horizons = |events: &[NormalizedEvent], horizons_ms: Vec<u64>| -> SignalMineReport {
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+        cfg.sample_ms = 500;
+        cfg.horizons_ms = horizons_ms;
+        cfg.embargo_ms = Some(30_000);
+        cfg.max_quote_staleness_ms = 5_000;
+        let mut miner = SignalMiner::new(cfg).expect("valid sparse config");
+        for ev in events {
+            miner.on_event(ev);
+        }
+        miner.finalize().expect("sparse venue report")
+    };
+
+    // Part A: 40 cycles (2000s) -> 100ms, 500ms, AND 30_000ms all qualify for evaluation.
+    let long_stream = build_sparse_venue_stream(40, 0x004B_50A2);
+    let rep_short_only = run_with_horizons(&long_stream, vec![100, 500]);
+    let rep_with_30s = run_with_horizons(&long_stream, vec![100, 500, 30_000]);
+
+    assert_eq!(rep_with_30s.horizons_ms, vec![100, 500, 30_000]);
+    assert!(rep_with_30s.excluded_horizons.is_empty());
+
+    let h100_base = rep_short_only.horizon(100).expect("100ms base");
+    let h500_base = rep_short_only.horizon(500).expect("500ms base");
+    let h100 = rep_with_30s.horizon(100).expect("100ms with 30s");
+    let h500 = rep_with_30s.horizon(500).expect("500ms with 30s");
+    let h30s = rep_with_30s.horizon(30_000).expect("30s horizon");
+
+    // 1. Adding 30s must NOT drop a single valid sample or perturb OOS ICs on 100ms or 500ms.
+    for (base, with_30s, label) in [(h100_base, h100, "100ms"), (h500_base, h500, "500ms")] {
+        assert_eq!(
+            base.valid_samples, with_30s.valid_samples,
+            "{label} valid_samples changed when 30s was added"
+        );
+        assert_eq!(
+            base.dropped_stale_samples, with_30s.dropped_stale_samples,
+            "{label} dropped_stale_samples changed when 30s was added"
+        );
+        assert_eq!(base.ridge.train.samples, with_30s.ridge.train.samples);
+        assert_eq!(base.ridge.val.samples, with_30s.ridge.val.samples);
+        assert_eq!(base.ridge.test.samples, with_30s.ridge.test.samples);
+        assert_eq!(
+            base.ridge.test.pearson_ic.to_bits(),
+            with_30s.ridge.test.pearson_ic.to_bits(),
+            "{label} Ridge OOS IC must be bit-identical when 30s goes stale"
+        );
+        assert_eq!(
+            base.best_single_signal.test.pearson_ic.to_bits(),
+            with_30s.best_single_signal.test.pearson_ic.to_bits(),
+            "{label} best single OOS IC must be bit-identical when 30s goes stale"
+        );
+        let obi_ic = with_30s
+            .leaderboard
+            .iter()
+            .find(|s| s.name == "obi_l1")
+            .expect("obi_l1 in leaderboard")
+            .test
+            .pearson_ic;
+        assert!(
+            obi_ic > 0.15,
+            "{label} must preserve unbiased obi_l1 OOS IC from the 30s-stale window; got {obi_ic:.4}"
+        );
+    }
+
+    // 2. 30s accurately drops & counts ONLY its own stale targets while every horizon satisfies
+    //    exact sample conservation.
+    assert_eq!(rep_with_30s.diagnostics.dropped_stale_per_horizon.len(), 3);
+    assert_eq!(
+        rep_with_30s.diagnostics.dropped_stale_per_horizon[0],
+        h100.dropped_stale_samples
+    );
+    assert_eq!(
+        rep_with_30s.diagnostics.dropped_stale_per_horizon[1],
+        h500.dropped_stale_samples
+    );
+    assert_eq!(
+        rep_with_30s.diagnostics.dropped_stale_per_horizon[2],
+        h30s.dropped_stale_samples
+    );
+    assert!(
+        h30s.dropped_stale_samples > h500.dropped_stale_samples + 400,
+        "expected 30s to drop hundreds more stale targets than 500ms: 30s={} vs 500ms={}",
+        h30s.dropped_stale_samples,
+        h500.dropped_stale_samples
+    );
+    assert!(
+        h30s.valid_samples + 400 < h500.valid_samples,
+        "expected 30s to have far fewer valid samples than 500ms: 30s={} vs 500ms={}",
+        h30s.valid_samples,
+        h500.valid_samples
+    );
+    for hr in &rep_with_30s.horizons {
+        let accounted = hr.valid_samples
+            + (hr.dropped_embargo_samples as usize)
+            + (hr.dropped_stale_samples as usize)
+            + (hr.dropped_tail_samples as usize);
+        assert_eq!(
+            accounted, rep_with_30s.diagnostics.total_samples_captured,
+            "horizon {}ms sample accounting mismatch",
+            hr.horizon_ms
+        );
+    }
+
+    // 3. Zero-lookahead bit-identity still holds across all horizons with distinct stale masks:
+    //    perturbing OOS Test ticks leaves Train & Val metrics/weights bit-identical for 100ms, 500ms, and 30s.
+    let mut mutated_test = long_stream.clone();
+    let test_cut = rep_with_30s.splits.test_start_ns;
+    for (idx, ev) in mutated_test.iter_mut().enumerate() {
+        if ev.timings.wire_recv_wall_ns >= test_cut
+            && let MarketEvent::Bbo {
+                bid_px,
+                ask_px,
+                bid_qty,
+                ask_qty,
+            } = &mut ev.payload
+        {
+            let shock = if idx % 2 == 0 { 1.25 } else { 0.80 };
+            *bid_px = ((*bid_px as f64) * shock) as i64;
+            *ask_px = (*bid_px + 30 * SCALE).max(*bid_px);
+            *bid_qty = if idx % 3 == 0 { 200 * SCALE } else { 2 * SCALE };
+            *ask_qty = if idx % 3 == 0 { 2 * SCALE } else { 200 * SCALE };
+        }
+    }
+    let rep_mut = run_with_horizons(&mutated_test, vec![100, 500, 30_000]);
+    for (ha, hb) in rep_with_30s.horizons.iter().zip(rep_mut.horizons.iter()) {
+        assert_eq!(ha.horizon_ms, hb.horizon_ms);
+        assert_eq!(ha.ridge.train.samples, hb.ridge.train.samples);
+        assert_eq!(ha.ridge.val.samples, hb.ridge.val.samples);
+        assert_eq!(
+            ha.ridge.chosen_lambda.to_bits(),
+            hb.ridge.chosen_lambda.to_bits()
+        );
+        assert_eq!(
+            ha.ridge.val.pearson_ic.to_bits(),
+            hb.ridge.val.pearson_ic.to_bits()
+        );
+        for (wa, wb) in ha
+            .ridge
+            .feature_weights
+            .iter()
+            .zip(hb.ridge.feature_weights.iter())
+        {
+            assert_eq!(wa.name, wb.name);
+            assert_eq!(wa.weight.to_bits(), wb.weight.to_bits());
+        }
+    }
+
+    // Part B: Shorter sparse recording (8 cycles = 400s) where 30s is excluded under M1.
+    // Even an M1-excluded horizon with heavy staleness must NOT poison 100ms or 500ms.
+    let short_stream = build_sparse_venue_stream(8, 0x004B_9999);
+    let rep_b_short = run_with_horizons(&short_stream, vec![100, 500]);
+    let rep_b_with_30s = run_with_horizons(&short_stream, vec![100, 500, 30_000]);
+
+    assert_eq!(rep_b_with_30s.horizons_ms, vec![100, 500]);
+    assert_eq!(rep_b_with_30s.excluded_horizons.len(), 1);
+    let ex30 = &rep_b_with_30s.excluded_horizons[0];
+    assert_eq!(ex30.horizon_ms, 30_000);
+    assert!(
+        ex30.dropped_stale_samples >= 80,
+        "expected M1-excluded 30s horizon to report its stale drops, got {}",
+        ex30.dropped_stale_samples
+    );
+    assert_eq!(
+        rep_b_with_30s.diagnostics.dropped_stale_per_horizon[2],
+        ex30.dropped_stale_samples
+    );
+
+    for h_ms in [100_u64, 500_u64] {
+        let a = rep_b_short.horizon(h_ms).expect("base horizon");
+        let b = rep_b_with_30s.horizon(h_ms).expect("horizon with excluded 30s");
+        assert_eq!(a.valid_samples, b.valid_samples);
+        assert_eq!(a.dropped_stale_samples, b.dropped_stale_samples);
+        assert_eq!(
+            a.ridge.test.pearson_ic.to_bits(),
+            b.ridge.test.pearson_ic.to_bits(),
+            "M1-excluded stale 30s horizon must not alter {h_ms}ms OOS IC"
+        );
+    }
+
+    // Display output renders per-horizon valid and stale-dropped counts cleanly.
+    let rendered = rep_b_with_30s.to_string();
+    assert!(rendered.contains("Horizon Coverage:"));
+    assert!(rendered.contains("Excluded Horizons:"));
+    assert!(rendered.contains("stale="));
+    assert!(rendered.contains("stale_dropped="));
+}

@@ -364,8 +364,13 @@ pub struct StreamDiagnostics {
     pub gap_reanchors: u64,
     pub total_samples_captured: usize,
     pub dropped_samples_cap: u64,
-    /// Samples dropped because the target quote in force at `t + h` exceeded `max_quote_staleness_ms`.
+    /// Count of captured samples with at least one stale forward target (`t + h` exceeded
+    /// `max_quote_staleness_ms`). See `dropped_stale_per_horizon` for exact per-horizon counts.
     pub dropped_stale_target_samples: usize,
+    /// Per-horizon count of captured samples dropped because the target quote in force at `t + h`
+    /// exceeded `max_quote_staleness_ms` (aligned with configured sorted horizons).
+    #[serde(default)]
+    pub dropped_stale_per_horizon: Vec<u64>,
     pub dropped_tail_samples: usize,
     pub dropped_embargo_samples: usize,
     /// Count of non-finite feature computations replaced with 0.0.
@@ -514,6 +519,18 @@ pub struct GreedyEnsembleResult {
 pub struct HorizonReport {
     pub horizon_ms: u64,
     pub nw_lags: usize,
+    /// Total valid samples evaluated across Train + Val + Test for this horizon.
+    #[serde(default)]
+    pub valid_samples: usize,
+    /// Captured samples dropped because this horizon's in-force target quote at `t + h` was stale.
+    #[serde(default)]
+    pub dropped_stale_samples: u64,
+    /// Captured samples dropped because this horizon's `t + h` extended past the recording end.
+    #[serde(default)]
+    pub dropped_tail_samples: u64,
+    /// Matured samples for this horizon dropped by the Train/Val or Val/Test embargo gap.
+    #[serde(default)]
+    pub dropped_embargo_samples: u64,
     pub target_test_std_bps: f64,
     pub leaderboard: Vec<SignalHorizonStats>,
     pub best_single_signal: SingleSignalBaseline,
@@ -526,13 +543,20 @@ pub struct HorizonReport {
 }
 
 /// A configured horizon excluded because at least one split lacked enough samples relative
-/// to overlapping-return autocorrelation (`n < max(min_split_samples, 10 * ceil(h / sample_ms))`).
+/// to overlapping-return autocorrelation (`n < max(min_split_samples, 10 * ceil(h / sample_ms))`)
+/// or had no active non-constant features in Train.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExcludedHorizon {
     pub horizon_ms: u64,
     pub split: String,
     pub got: usize,
     pub required: usize,
+    /// Total valid samples across Train + Val + Test available for this horizon before exclusion.
+    #[serde(default)]
+    pub valid_samples: usize,
+    /// Captured samples dropped as stale specifically for this horizon.
+    #[serde(default)]
+    pub dropped_stale_samples: u64,
     pub reason: String,
 }
 
@@ -1039,6 +1063,17 @@ impl VenueTrackState {
     }
 }
 
+/// Per-horizon forward-target resolution state for one captured grid sample.
+#[derive(Debug, Clone, Copy)]
+enum ForwardTarget {
+    /// Still awaiting a target quote at or after `t + h` (remains `Pending` at `finalize()` for tail samples).
+    Pending,
+    /// In-force target quote at `t + h` exceeded `max_quote_staleness_ms`, was non-finite, or spanned a >24h outage.
+    Stale,
+    /// Cleanly resolved forward return (bps) and exact causal resolve timestamp (`due_ts = t + h`).
+    Resolved { return_bps: f64, resolve_ts_ns: i64 },
+}
+
 /// One materialized causal feature snapshot awaiting forward target maturation.
 #[derive(Debug, Clone)]
 struct RawSample {
@@ -1047,10 +1082,8 @@ struct RawSample {
     base_features: [f64; BASE_FEATURE_COUNT],
     /// Indexed by leader discovery slot at sample time; padded to final leader count in `finalize()`.
     leader_features: Vec<[f64; LEADER_FEATURE_COUNT]>,
-    forward_returns_bps: Vec<Option<f64>>,
-    target_resolve_ts_ns: Vec<Option<i64>>,
-    /// True if at least one horizon's in-force target quote at `t + h` exceeded `max_quote_staleness_ms`.
-    stale_forward_target: bool,
+    /// Independent per-horizon forward target status so staleness/tail at one horizon never poisons others.
+    targets: Vec<ForwardTarget>,
 }
 
 const BASE_FEATURE_NAMES: [&str; BASE_FEATURE_COUNT] = [
@@ -1175,6 +1208,7 @@ impl SignalMiner {
                 total_samples_captured: 0,
                 dropped_samples_cap: 0,
                 dropped_stale_target_samples: 0,
+                dropped_stale_per_horizon: vec![0; horizon_count],
                 dropped_tail_samples: 0,
                 dropped_embargo_samples: 0,
                 non_finite_feature_fallbacks: 0,
@@ -1347,9 +1381,9 @@ impl SignalMiner {
     /// while `leader_slots`/`leader_order` stay intact for consistent feature columns.
     fn reanchor_after_gap(&mut self, new_epoch_ts_ns: i64) {
         let sample_count = self.samples.len();
-        for head in &mut self.pending_head {
+        for (h_idx, head) in self.pending_head.iter_mut().enumerate() {
             for sample in &mut self.samples[*head..sample_count] {
-                sample.stale_forward_target = true;
+                sample.targets[h_idx] = ForwardTarget::Stale;
             }
             *head = sample_count;
         }
@@ -1604,9 +1638,7 @@ impl SignalMiner {
             target_mid_e8: target_mid,
             base_features,
             leader_features,
-            forward_returns_bps: vec![None; h_count],
-            target_resolve_ts_ns: vec![None; h_count],
-            stale_forward_target: false,
+            targets: vec![ForwardTarget::Pending; h_count],
         });
         self.diagnostics.total_samples_captured += 1;
     }
@@ -1614,7 +1646,8 @@ impl SignalMiner {
     /// Resolves pending samples with `due_ts < quote_ts_ns` using the target quote
     /// `(prev_quote_ts_ns, prev_mid_e8)` in force immediately before `quote_ts_ns`.
     /// Samples whose in-force quote at `due_ts` is older than `max_staleness_ns` are marked
-    /// stale and dropped so sparse/gap venues never turn a short horizon into a multi-minute move.
+    /// `ForwardTarget::Stale` strictly for that horizon `h_idx` so sparse/gap venues never turn
+    /// a short horizon into a multi-minute move AND never poison other valid horizons.
     fn resolve_forward_targets_before(
         &mut self,
         quote_ts_ns: i64,
@@ -1632,15 +1665,17 @@ impl SignalMiner {
                 }
                 let age_ns = due_ts.saturating_sub(prev_quote_ts_ns);
                 if prev_mid_e8 <= 0 || age_ns > self.max_staleness_ns {
-                    sample.stale_forward_target = true;
+                    sample.targets[h_idx] = ForwardTarget::Stale;
                 } else {
                     let base_mid = sample.target_mid_e8 as f64;
                     let ret = (((prev_mid_e8 as f64) - base_mid) / base_mid) * BPS_SCALE;
                     if ret.is_finite() {
-                        sample.forward_returns_bps[h_idx] = Some(ret);
-                        sample.target_resolve_ts_ns[h_idx] = Some(due_ts);
+                        sample.targets[h_idx] = ForwardTarget::Resolved {
+                            return_bps: ret,
+                            resolve_ts_ns: due_ts,
+                        };
                     } else {
-                        sample.stale_forward_target = true;
+                        sample.targets[h_idx] = ForwardTarget::Stale;
                     }
                 }
                 head += 1;
@@ -1667,14 +1702,16 @@ impl SignalMiner {
                     let base_mid = sample.target_mid_e8 as f64;
                     let ret = (((quote_mid_e8 as f64) - base_mid) / base_mid) * BPS_SCALE;
                     if ret.is_finite() {
-                        sample.forward_returns_bps[h_idx] = Some(ret);
-                        sample.target_resolve_ts_ns[h_idx] = Some(quote_ts_ns);
+                        sample.targets[h_idx] = ForwardTarget::Resolved {
+                            return_bps: ret,
+                            resolve_ts_ns: quote_ts_ns,
+                        };
                     } else {
-                        sample.stale_forward_target = true;
+                        sample.targets[h_idx] = ForwardTarget::Stale;
                     }
                 } else {
                     // `due_ts < quote_ts_ns` without a prior valid target quote in force.
-                    sample.stale_forward_target = true;
+                    sample.targets[h_idx] = ForwardTarget::Stale;
                 }
                 head += 1;
             }
@@ -1700,36 +1737,59 @@ impl SignalMiner {
                 value_ms: embargo_ms,
             })?;
 
-        // 1. Keep only samples whose forward returns matured cleanly across ALL configured horizons.
-        //    Stale forward targets (in-force quote older than max_quote_staleness_ms) and tail
-        //    samples extending past the recording end are dropped and counted separately.
-        let mut matured: Vec<&RawSample> = Vec::with_capacity(self.samples.len());
-        let mut dropped_stale_target = 0usize;
-        let mut dropped_tail = 0usize;
+        // 1. Account for per-horizon stale and tail drops independently so a stale or tail target
+        //    at one horizon (e.g. 30s during a quiet stretch) NEVER drops valid samples at shorter
+        //    horizons (e.g. 100ms, 500ms, 1s).
+        let h_count = self.config.horizons_ms.len();
+        let mut dropped_stale_per_horizon = vec![0u64; h_count];
+        let mut dropped_tail_per_horizon = vec![0u64; h_count];
+        let mut dropped_stale_target_any = 0usize;
+        let mut dropped_tail_any = 0usize;
+        let mut any_matured: Vec<&RawSample> = Vec::with_capacity(self.samples.len());
+
         for s in &self.samples {
-            if s.stale_forward_target {
-                dropped_stale_target += 1;
-            } else if s.forward_returns_bps.iter().all(|r| r.is_some())
-                && s.target_resolve_ts_ns.iter().all(|t| t.is_some())
-            {
-                matured.push(s);
-            } else {
-                dropped_tail += 1;
+            let mut has_resolved = false;
+            let mut has_stale = false;
+            let mut has_pending = false;
+            for (h_idx, target) in s.targets.iter().enumerate() {
+                match target {
+                    ForwardTarget::Resolved { .. } => has_resolved = true,
+                    ForwardTarget::Stale => {
+                        has_stale = true;
+                        dropped_stale_per_horizon[h_idx] += 1;
+                    }
+                    ForwardTarget::Pending => {
+                        has_pending = true;
+                        dropped_tail_per_horizon[h_idx] += 1;
+                    }
+                }
+            }
+            if has_stale {
+                dropped_stale_target_any += 1;
+            }
+            if has_pending {
+                dropped_tail_any += 1;
+            }
+            if has_resolved {
+                any_matured.push(s);
             }
         }
-        diagnostics.dropped_stale_target_samples = dropped_stale_target;
-        diagnostics.dropped_tail_samples = dropped_tail;
+        diagnostics.dropped_stale_target_samples = dropped_stale_target_any;
+        diagnostics.dropped_stale_per_horizon = dropped_stale_per_horizon.clone();
+        diagnostics.dropped_tail_samples = dropped_tail_any;
 
-        if matured.is_empty() {
+        if any_matured.is_empty() {
             return Err(SignalMinerError::NoMaturedSamples {
                 total_samples: self.samples.len(),
                 max_horizon_ms,
             });
         }
 
-        // 2. Deterministic chronological Train / Val / Test split with strict embargo gap >= max horizon.
-        let first_ts = matured[0].ts_ns;
-        let last_ts = matured[matured.len() - 1].ts_ns;
+        // 2. Deterministic chronological Train / Val / Test split cutoffs with strict embargo gap
+        //    >= max horizon. Every horizon uses these exact chronological cutoffs and enforces
+        //    strict per-horizon target resolution embargo (`resolve_ts_ns < next_split_start_cut`).
+        let first_ts = any_matured[0].ts_ns;
+        let last_ts = any_matured[any_matured.len() - 1].ts_ns;
         let span_ns = last_ts.saturating_sub(first_ts);
         let two_embargo_ns = embargo_ns.saturating_mul(2);
         if span_ns <= two_embargo_ns {
@@ -1747,66 +1807,65 @@ impl SignalMiner {
             .saturating_add(((usable_span_ns as f64) * self.config.val_frac) as i64);
         let test_start_cut_ns = val_end_cut_ns.saturating_add(embargo_ns);
 
-        let mut train_rows: Vec<&RawSample> = Vec::new();
-        let mut val_rows: Vec<&RawSample> = Vec::new();
-        let mut test_rows: Vec<&RawSample> = Vec::new();
+        let mut base_train: Vec<&RawSample> = Vec::new();
+        let mut base_val: Vec<&RawSample> = Vec::new();
+        let mut base_test: Vec<&RawSample> = Vec::new();
         let mut dropped_embargo = 0usize;
 
-        for &s in &matured {
-            let max_resolve_ts = s
-                .target_resolve_ts_ns
-                .iter()
-                .filter_map(|&t| t)
-                .max()
-                .unwrap_or(s.ts_ns);
-
-            if s.ts_ns <= train_end_cut_ns && max_resolve_ts < val_start_cut_ns {
-                train_rows.push(s);
+        for &s in &any_matured {
+            if s.ts_ns <= train_end_cut_ns
+                && s.targets.iter().any(|t| {
+                    matches!(t, ForwardTarget::Resolved { resolve_ts_ns, .. } if *resolve_ts_ns < val_start_cut_ns)
+                })
+            {
+                base_train.push(s);
             } else if s.ts_ns >= val_start_cut_ns
                 && s.ts_ns <= val_end_cut_ns
-                && max_resolve_ts < test_start_cut_ns
+                && s.targets.iter().any(|t| {
+                    matches!(t, ForwardTarget::Resolved { resolve_ts_ns, .. } if *resolve_ts_ns < test_start_cut_ns)
+                })
             {
-                val_rows.push(s);
+                base_val.push(s);
             } else if s.ts_ns >= test_start_cut_ns {
-                test_rows.push(s);
+                base_test.push(s);
             } else {
                 dropped_embargo += 1;
             }
         }
         diagnostics.dropped_embargo_samples = dropped_embargo;
 
-        if train_rows.len() < self.config.min_split_samples {
+        if base_train.len() < self.config.min_split_samples {
             return Err(SignalMinerError::InsufficientSplitSamples {
                 split: "train",
-                got: train_rows.len(),
+                got: base_train.len(),
                 required: self.config.min_split_samples,
             });
         }
-        if val_rows.len() < self.config.min_split_samples {
+        if base_val.len() < self.config.min_split_samples {
             return Err(SignalMinerError::InsufficientSplitSamples {
                 split: "validation",
-                got: val_rows.len(),
+                got: base_val.len(),
                 required: self.config.min_split_samples,
             });
         }
-        if test_rows.len() < self.config.min_split_samples {
+        if base_test.len() < self.config.min_split_samples {
             return Err(SignalMinerError::InsufficientSplitSamples {
                 split: "test",
-                got: test_rows.len(),
+                got: base_test.len(),
                 required: self.config.min_split_samples,
             });
         }
 
         let splits = SplitSummary {
-            train_samples: train_rows.len(),
-            val_samples: val_rows.len(),
-            test_samples: test_rows.len(),
-            train_start_ns: train_rows[0].ts_ns,
-            train_end_ns: train_rows[train_rows.len() - 1].ts_ns,
-            val_start_ns: val_rows[0].ts_ns,
-            val_end_ns: val_rows[val_rows.len() - 1].ts_ns,
-            test_start_ns: test_rows[0].ts_ns,
-            test_end_ns: test_rows[test_rows.len() - 1].ts_ns,
+            train_samples: base_train.len(),
+            val_samples: base_val.len(),
+            test_samples: base_test.len(),
+            train_start_ns: base_train[0].ts_ns,
+            train_end_ns: base_train[base_train.len() - 1].ts_ns,
+            val_start_ns: base_val[0].ts_ns,
+            val_end_ns: base_val[base_val.len() - 1].ts_ns,
+            test_start_ns: base_test[0].ts_ns,
+            test_end_ns: base_test[base_test.len() - 1].ts_ns,
             span_ms: span_ns / NS_PER_MS,
         };
 
@@ -1845,69 +1904,51 @@ impl SignalMiner {
 
         let num_features = feature_names.len();
 
-        // Column-major raw feature matrices per split: `cols[feat_idx][sample_idx]`.
-        let raw_train = extract_feature_columns(&train_rows, &sorted_leaders, num_features);
-        let raw_val = extract_feature_columns(&val_rows, &sorted_leaders, num_features);
-        let raw_test = extract_feature_columns(&test_rows, &sorted_leaders, num_features);
+        // 4. Base Train-only standardization (strictly guarding zero-variance / NaN / Inf) for
+        //    report-level signal metadata, redundancy diagnostics, and fast-path reuse whenever a
+        //    horizon retains the full base split rows.
+        let base_std = standardize_splits(
+            &base_train,
+            &base_val,
+            &base_test,
+            &sorted_leaders,
+            num_features,
+        );
 
-        // 4. Train-only standardization (strictly guarding zero-variance / NaN / Inf).
-        let mut z_train: Vec<Vec<f64>> = Vec::with_capacity(num_features);
-        let mut z_val: Vec<Vec<f64>> = Vec::with_capacity(num_features);
-        let mut z_test: Vec<Vec<f64>> = Vec::with_capacity(num_features);
         let mut signals_meta: Vec<SignalMetadata> = Vec::with_capacity(num_features);
-        let mut active_indices: Vec<usize> = Vec::new();
-
         for f_idx in 0..num_features {
-            let (mean, std) = mean_and_std(&raw_train[f_idx]);
-            let constant = !mean.is_finite() || !std.is_finite() || std <= 1e-12;
-            let (zt, zv, zte) = if constant {
-                (
-                    vec![0.0; train_rows.len()],
-                    vec![0.0; val_rows.len()],
-                    vec![0.0; test_rows.len()],
-                )
-            } else {
-                active_indices.push(f_idx);
-                (
-                    standardize_slice(&raw_train[f_idx], mean, std),
-                    standardize_slice(&raw_val[f_idx], mean, std),
-                    standardize_slice(&raw_test[f_idx], mean, std),
-                )
-            };
-
-            let ac1 = lag1_autocorr(&zte);
-            let turn = factor_turnover(&zte);
-
+            let ac1 = lag1_autocorr(&base_std.z_test[f_idx]);
+            let turn = factor_turnover(&base_std.z_test[f_idx]);
             signals_meta.push(SignalMetadata {
                 name: feature_names[f_idx].clone(),
                 category: feature_categories[f_idx],
-                train_mean: if mean.is_finite() { mean } else { 0.0 },
-                train_std: if constant { 0.0 } else { std },
-                constant_in_train: constant,
+                train_mean: base_std.train_means[f_idx],
+                train_std: base_std.train_stds[f_idx],
+                constant_in_train: base_std.constant_in_train[f_idx],
                 autocorr_lag1: ac1,
                 turnover: turn,
             });
-            z_train.push(zt);
-            z_val.push(zv);
-            z_test.push(zte);
         }
 
-        if active_indices.is_empty() {
+        if base_std.active_indices.is_empty() {
             return Err(SignalMinerError::NoActiveFeatures);
         }
 
-        // Precompute active Train Gram matrix `(1/n_train) * Z_train^T Z_train` once across horizons.
-        let p_active = active_indices.len();
-        let n_train = train_rows.len();
-        let train_gram = compute_gram_matrix(&z_train, &active_indices, n_train);
+        // Precompute base active Train Gram matrix `(1/n_train) * Z_train^T Z_train` for fast-path reuse.
+        let base_p_active = base_std.active_indices.len();
+        let base_train_gram = compute_gram_matrix(
+            &base_std.z_train,
+            &base_std.active_indices,
+            base_train.len(),
+        );
 
         // Pairwise Train correlations among active features for redundancy diagnostics.
         let mut corr_pairs: Vec<CorrelationPair> = Vec::new();
-        for a in 0..p_active {
-            for b in (a + 1)..p_active {
-                let fa = active_indices[a];
-                let fb = active_indices[b];
-                let c = pearson_corr(&z_train[fa], &z_train[fb]);
+        for a in 0..base_p_active {
+            for b in (a + 1)..base_p_active {
+                let fa = base_std.active_indices[a];
+                let fb = base_std.active_indices[b];
+                let c = pearson_corr(&base_std.z_train[fa], &base_std.z_train[fb]);
                 corr_pairs.push(CorrelationPair {
                     feature_a: feature_names[fa].clone(),
                     feature_b: feature_names[fb].clone(),
@@ -1924,18 +1965,62 @@ impl SignalMiner {
         });
         corr_pairs.truncate(MAX_REPORTED_CORR_PAIRS);
 
-        // Target venue fee schedule (with optional explicit overrides) and OOS mean target spread.
+        // Target venue fee schedule (with optional explicit overrides).
         let default_fees = self.config.target_venue.default_retail_fees();
         let maker_fee_bps = self.config.maker_fee_bps.unwrap_or(default_fees.maker_bps);
         let taker_fee_bps = self.config.taker_fee_bps.unwrap_or(default_fees.taker_bps);
-        let test_mean_spread_bps = mean_only(&raw_test[SPREAD_BPS_FEATURE_IDX]).max(0.0);
 
-        // 5. Per-horizon standalone evaluation + Ridge & Greedy orthogonal stacking.
+        // 5. Independent per-horizon standalone evaluation + Ridge & Greedy orthogonal stacking.
         let mut horizon_reports: Vec<HorizonReport> =
             Vec::with_capacity(self.config.horizons_ms.len());
         let mut excluded_horizons: Vec<ExcludedHorizon> = Vec::new();
 
         for (h_idx, &horizon_ms) in self.config.horizons_ms.iter().enumerate() {
+            // Select strictly the samples where this horizon resolved cleanly, respecting the
+            // shared chronological split boundaries and per-horizon target resolution embargo.
+            let mut train_h_rows: Vec<&RawSample> = Vec::with_capacity(base_train.len());
+            let mut y_train: Vec<f64> = Vec::with_capacity(base_train.len());
+            let mut val_h_rows: Vec<&RawSample> = Vec::with_capacity(base_val.len());
+            let mut y_val: Vec<f64> = Vec::with_capacity(base_val.len());
+            let mut test_h_rows: Vec<&RawSample> = Vec::with_capacity(base_test.len());
+            let mut y_test: Vec<f64> = Vec::with_capacity(base_test.len());
+            let mut dropped_embargo_h = 0u64;
+
+            for s in &self.samples {
+                if let ForwardTarget::Resolved {
+                    return_bps,
+                    resolve_ts_ns,
+                } = s.targets[h_idx]
+                {
+                    if s.ts_ns <= train_end_cut_ns && resolve_ts_ns < val_start_cut_ns {
+                        train_h_rows.push(s);
+                        y_train.push(return_bps);
+                    } else if s.ts_ns >= val_start_cut_ns
+                        && s.ts_ns <= val_end_cut_ns
+                        && resolve_ts_ns < test_start_cut_ns
+                    {
+                        val_h_rows.push(s);
+                        y_val.push(return_bps);
+                    } else if s.ts_ns >= test_start_cut_ns {
+                        test_h_rows.push(s);
+                        y_test.push(return_bps);
+                    } else {
+                        dropped_embargo_h += 1;
+                    }
+                }
+            }
+
+            let dropped_stale_h = dropped_stale_per_horizon[h_idx];
+            let dropped_tail_h = dropped_tail_per_horizon[h_idx];
+            let valid_samples_h = train_h_rows.len() + val_h_rows.len() + test_h_rows.len();
+            debug_assert_eq!(
+                valid_samples_h
+                    + (dropped_embargo_h as usize)
+                    + (dropped_stale_h as usize)
+                    + (dropped_tail_h as usize),
+                self.samples.len()
+            );
+
             // M1: Enforce n >= max(min_split_samples, 10 * ceil(h / sample_ms)) per split
             // so overlapping-return Newey-West lag count never approaches n and inflates t-stats.
             let overlap_steps =
@@ -1945,9 +2030,9 @@ impl SignalMiner {
                 .min_split_samples
                 .max(MIN_NON_OVERLAPPING_FACTOR.saturating_mul(overlap_steps));
             let (min_split_name, min_split_got) = [
-                ("train", train_rows.len()),
-                ("validation", val_rows.len()),
-                ("test", test_rows.len()),
+                ("train", train_h_rows.len()),
+                ("validation", val_h_rows.len()),
+                ("test", test_h_rows.len()),
             ]
             .into_iter()
             .min_by_key(|&(_, count)| count)
@@ -1958,45 +2043,89 @@ impl SignalMiner {
                     split: min_split_name.to_string(),
                     got: min_split_got,
                     required: required_for_h,
+                    valid_samples: valid_samples_h,
+                    dropped_stale_samples: dropped_stale_h,
                     reason: format!(
-                        "overlapping horizon {}ms at {}ms cadence requires >= {} samples/split ({} * ceil({}/{})); got train={}, val={}, test={}",
+                        "overlapping horizon {}ms at {}ms cadence requires >= {} samples/split ({} * ceil({}/{})); got train={}, val={}, test={} (stale_dropped={})",
                         horizon_ms,
                         self.config.sample_ms,
                         required_for_h,
                         MIN_NON_OVERLAPPING_FACTOR,
                         horizon_ms,
                         self.config.sample_ms,
-                        train_rows.len(),
-                        val_rows.len(),
-                        test_rows.len(),
+                        train_h_rows.len(),
+                        val_h_rows.len(),
+                        test_h_rows.len(),
+                        dropped_stale_h,
                     ),
                 });
                 continue;
             }
 
-            let y_train: Vec<f64> = train_rows
-                .iter()
-                .map(|s| s.forward_returns_bps[h_idx].expect("matured train return"))
-                .collect();
-            let y_val: Vec<f64> = val_rows
-                .iter()
-                .map(|s| s.forward_returns_bps[h_idx].expect("matured val return"))
-                .collect();
-            let y_test: Vec<f64> = test_rows
-                .iter()
-                .map(|s| s.forward_returns_bps[h_idx].expect("matured test return"))
-                .collect();
+            // Reuse base standardization & Gram matrix when this horizon keeps the exact base
+            // splits; otherwise standardize strictly on this horizon's Train split so Ridge/Greedy
+            // normal equations remain exactly zero-mean and scale-invariant with zero leakage.
+            let same_as_base = train_h_rows.len() == base_train.len()
+                && val_h_rows.len() == base_val.len()
+                && test_h_rows.len() == base_test.len();
+            let owned_std;
+            let owned_gram;
+            let (h_std, train_gram): (&StandardizedSplits, &[f64]) = if same_as_base {
+                (&base_std, &base_train_gram)
+            } else {
+                owned_std = standardize_splits(
+                    &train_h_rows,
+                    &val_h_rows,
+                    &test_h_rows,
+                    &sorted_leaders,
+                    num_features,
+                );
+                if owned_std.active_indices.is_empty() {
+                    excluded_horizons.push(ExcludedHorizon {
+                        horizon_ms,
+                        split: "train".to_string(),
+                        got: train_h_rows.len(),
+                        required: 0,
+                        valid_samples: valid_samples_h,
+                        dropped_stale_samples: dropped_stale_h,
+                        reason: format!(
+                            "no active non-constant features in train split for {}ms horizon (train={}, stale_dropped={})",
+                            horizon_ms,
+                            train_h_rows.len(),
+                            dropped_stale_h,
+                        ),
+                    });
+                    continue;
+                }
+                owned_gram = compute_gram_matrix(
+                    &owned_std.z_train,
+                    &owned_std.active_indices,
+                    train_h_rows.len(),
+                );
+                (&owned_std, &owned_gram)
+            };
 
-            let nw_lags_train = newey_west_lag_count(horizon_ms, self.config.sample_ms, y_train.len());
+            let z_train = &h_std.z_train;
+            let z_val = &h_std.z_val;
+            let z_test = &h_std.z_test;
+            let active_indices = &h_std.active_indices;
+            let p_active = active_indices.len();
+            let n_train = train_h_rows.len();
+            let test_mean_spread_bps = h_std.test_mean_spread_bps;
+
+            let nw_lags_train =
+                newey_west_lag_count(horizon_ms, self.config.sample_ms, y_train.len());
             let nw_lags_val = newey_west_lag_count(horizon_ms, self.config.sample_ms, y_val.len());
-            let nw_lags_test = newey_west_lag_count(horizon_ms, self.config.sample_ms, y_test.len());
+            let nw_lags_test =
+                newey_west_lag_count(horizon_ms, self.config.sample_ms, y_test.len());
             let (_, target_test_std_bps) = mean_and_std(&y_test);
 
             // 5a. Standalone evaluation for every signal.
             let mut leaderboard: Vec<SignalHorizonStats> = Vec::with_capacity(num_features);
             for f_idx in 0..num_features {
                 let meta = &signals_meta[f_idx];
-                let (train_m, val_m, test_m) = if meta.constant_in_train {
+                let constant_in_train_h = h_std.constant_in_train[f_idx];
+                let (train_m, val_m, test_m) = if constant_in_train_h {
                     (
                         zero_split_metrics(y_train.len()),
                         zero_split_metrics(y_val.len()),
@@ -2009,16 +2138,24 @@ impl SignalMiner {
                         compute_split_metrics(&z_test[f_idx], &y_test, nw_lags_test),
                     )
                 };
+                let (ac1_h, turn_h) = if same_as_base {
+                    (meta.autocorr_lag1, meta.turnover)
+                } else {
+                    (
+                        lag1_autocorr(&z_test[f_idx]),
+                        factor_turnover(&z_test[f_idx]),
+                    )
+                };
 
                 leaderboard.push(SignalHorizonStats {
                     name: meta.name.clone(),
                     category: meta.category,
-                    constant_in_train: meta.constant_in_train,
+                    constant_in_train: constant_in_train_h,
                     train: train_m,
                     val: val_m,
                     test: test_m,
-                    autocorr_lag1: meta.autocorr_lag1,
-                    turnover: meta.turnover,
+                    autocorr_lag1: ac1_h,
+                    turnover: turn_h,
                 });
             }
 
@@ -2037,7 +2174,7 @@ impl SignalMiner {
             let y_train_mean = mean_only(&y_train);
             let mut best_single: Option<(f64, SingleSignalBaseline)> = None;
 
-            for &f_idx in &active_indices {
+            for &f_idx in active_indices {
                 let beta = univariate_slope_centered(&z_train[f_idx], &y_train, y_train_mean);
                 let pred_val: Vec<f64> = z_val[f_idx]
                     .iter()
@@ -2089,17 +2226,17 @@ impl SignalMiner {
 
             // Precompute `(1/n_train) * Z_train^T (y_train - mean_y)` for active features.
             let train_rhs =
-                compute_rhs_vector(&z_train, &active_indices, &y_train, y_train_mean, n_train);
+                compute_rhs_vector(z_train, active_indices, &y_train, y_train_mean, n_train);
 
             // 5c. Ridge-regularized multivariate linear combiner (lambda tuned strictly on Val).
             let all_subset: Vec<usize> = (0..p_active).collect();
             let (ridge_lambda, ridge_weights_sub) = select_ridge_on_val(
-                &train_gram,
+                train_gram,
                 &train_rhs,
                 p_active,
                 &all_subset,
-                &active_indices,
-                &z_val,
+                active_indices,
+                z_val,
                 &y_val,
                 y_train_mean,
                 &self.config.ridge_lambdas,
@@ -2110,11 +2247,11 @@ impl SignalMiner {
                 y_train_mean,
                 &all_subset,
                 &ridge_weights_sub,
-                &active_indices,
+                active_indices,
                 &feature_names,
-                &z_train,
-                &z_val,
-                &z_test,
+                z_train,
+                z_val,
+                z_test,
                 &y_train,
                 &y_val,
                 &y_test,
@@ -2129,14 +2266,14 @@ impl SignalMiner {
 
             // 5d. Greedy forward orthogonal selection (strictly guided by Validation IC lift).
             let greedy = run_greedy_orthogonal(
-                &train_gram,
+                train_gram,
                 &train_rhs,
                 p_active,
-                &active_indices,
+                active_indices,
                 &feature_names,
-                &z_train,
-                &z_val,
-                &z_test,
+                z_train,
+                z_val,
+                z_test,
                 &y_train,
                 &y_val,
                 &y_test,
@@ -2163,6 +2300,10 @@ impl SignalMiner {
             horizon_reports.push(HorizonReport {
                 horizon_ms,
                 nw_lags: nw_lags_test,
+                valid_samples: valid_samples_h,
+                dropped_stale_samples: dropped_stale_h,
+                dropped_tail_samples: dropped_tail_h,
+                dropped_embargo_samples: dropped_embargo_h,
                 target_test_std_bps,
                 leaderboard,
                 best_single_signal,
@@ -2176,17 +2317,19 @@ impl SignalMiner {
         }
 
         if horizon_reports.is_empty() {
-            let first = &excluded_horizons[0];
-            let split_static: &'static str = match first.split.as_str() {
-                "train" => "train",
-                "validation" => "validation",
-                _ => "test",
-            };
-            return Err(SignalMinerError::InsufficientSplitSamples {
-                split: split_static,
-                got: first.got,
-                required: first.required,
-            });
+            if let Some(first) = excluded_horizons.iter().find(|ex| ex.required > 0) {
+                let split_static: &'static str = match first.split.as_str() {
+                    "train" => "train",
+                    "validation" => "validation",
+                    _ => "test",
+                };
+                return Err(SignalMinerError::InsufficientSplitSamples {
+                    split: split_static,
+                    got: first.got,
+                    required: first.required,
+                });
+            }
+            return Err(SignalMinerError::NoActiveFeatures);
         }
         let evaluated_horizons_ms: Vec<u64> =
             horizon_reports.iter().map(|h| h.horizon_ms).collect();
@@ -2337,6 +2480,74 @@ fn ms_to_ns_checked(ms: u64) -> Option<i64> {
 #[inline]
 fn sanitize_finite(v: f64) -> f64 {
     if v.is_finite() { v } else { 0.0 }
+}
+
+struct StandardizedSplits {
+    z_train: Vec<Vec<f64>>,
+    z_val: Vec<Vec<f64>>,
+    z_test: Vec<Vec<f64>>,
+    train_means: Vec<f64>,
+    train_stds: Vec<f64>,
+    constant_in_train: Vec<bool>,
+    active_indices: Vec<usize>,
+    test_mean_spread_bps: f64,
+}
+
+fn standardize_splits(
+    train_rows: &[&RawSample],
+    val_rows: &[&RawSample],
+    test_rows: &[&RawSample],
+    sorted_leaders: &[(VenueId, usize)],
+    num_features: usize,
+) -> StandardizedSplits {
+    let raw_train = extract_feature_columns(train_rows, sorted_leaders, num_features);
+    let raw_val = extract_feature_columns(val_rows, sorted_leaders, num_features);
+    let raw_test = extract_feature_columns(test_rows, sorted_leaders, num_features);
+    let test_mean_spread_bps = mean_only(&raw_test[SPREAD_BPS_FEATURE_IDX]).max(0.0);
+
+    let mut z_train = Vec::with_capacity(num_features);
+    let mut z_val = Vec::with_capacity(num_features);
+    let mut z_test = Vec::with_capacity(num_features);
+    let mut train_means = Vec::with_capacity(num_features);
+    let mut train_stds = Vec::with_capacity(num_features);
+    let mut constant_in_train = Vec::with_capacity(num_features);
+    let mut active_indices = Vec::new();
+
+    for f_idx in 0..num_features {
+        let (mean, std) = mean_and_std(&raw_train[f_idx]);
+        let constant = !mean.is_finite() || !std.is_finite() || std <= 1e-12;
+        let (zt, zv, zte) = if constant {
+            (
+                vec![0.0; train_rows.len()],
+                vec![0.0; val_rows.len()],
+                vec![0.0; test_rows.len()],
+            )
+        } else {
+            active_indices.push(f_idx);
+            (
+                standardize_slice(&raw_train[f_idx], mean, std),
+                standardize_slice(&raw_val[f_idx], mean, std),
+                standardize_slice(&raw_test[f_idx], mean, std),
+            )
+        };
+        train_means.push(if mean.is_finite() { mean } else { 0.0 });
+        train_stds.push(if constant { 0.0 } else { std });
+        constant_in_train.push(constant);
+        z_train.push(zt);
+        z_val.push(zv);
+        z_test.push(zte);
+    }
+
+    StandardizedSplits {
+        z_train,
+        z_val,
+        z_test,
+        train_means,
+        train_stds,
+        constant_in_train,
+        active_indices,
+        test_mean_spread_bps,
+    }
 }
 
 fn extract_feature_columns(
@@ -3220,10 +3431,31 @@ impl fmt::Display for SignalMineReport {
             self.diagnostics.ooo_clamped_events,
             self.diagnostics.max_ooo_inversion_ms,
         )?;
+        if !self.horizons.is_empty() {
+            writeln!(f, "Horizon Coverage:")?;
+            for hr in &self.horizons {
+                writeln!(
+                    f,
+                    "  - {:>6}ms: valid={} (train={}, val={}, test={}) | dropped: stale={}, tail={}, embargo={}",
+                    hr.horizon_ms,
+                    hr.valid_samples,
+                    hr.ridge.train.samples,
+                    hr.ridge.val.samples,
+                    hr.ridge.test.samples,
+                    hr.dropped_stale_samples,
+                    hr.dropped_tail_samples,
+                    hr.dropped_embargo_samples,
+                )?;
+            }
+        }
         if !self.excluded_horizons.is_empty() {
-            writeln!(f, "Excluded Horizons (under-sampled for overlap):")?;
+            writeln!(f, "Excluded Horizons:")?;
             for ex in &self.excluded_horizons {
-                writeln!(f, "  - {}ms: {}", ex.horizon_ms, ex.reason)?;
+                writeln!(
+                    f,
+                    "  - {:>6}ms: {} (valid={}, stale_dropped={})",
+                    ex.horizon_ms, ex.reason, ex.valid_samples, ex.dropped_stale_samples
+                )?;
             }
         }
 
