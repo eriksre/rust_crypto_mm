@@ -6,11 +6,13 @@
  * latency-sensitive EC2 trading host.
  *
  * Security invariants:
- * - Fail-closed authentication: all /api/* routes return 503 if MM_API_TOKEN is unset or < 16 chars.
+ * - Fail-closed authentication: all /api/* routes return 503 unless MM_API_TOKEN is 16..512 chars.
  * - Constant-time bearer token check via SHA-256 + crypto.subtle.timingSafeEqual.
  * - Strict body size, array length, string length, and numeric bounds validation at every boundary.
  * - Parameterized D1 queries only; HTML dashboard renders all untrusted strings via textContent.
  */
+
+import { packStatementGroups } from "./d1_batch";
 
 export interface Env {
   DB: D1Database;
@@ -110,10 +112,15 @@ const VALID_EXPERIMENT_KINDS: ReadonlySet<string> = new Set([
 
 const LIMITS = {
   MIN_TOKEN_LEN: 16,
+  // Clients may send at most this many token characters, so a longer secret could never match.
+  MAX_TOKEN_LEN: 512,
   TELEMETRY_MAX_BYTES: 256 * 1024,
   KNOWLEDGE_MAX_BYTES: 512 * 1024,
   PROBES_MAX_BYTES: 512 * 1024,
-  EXPERIMENTS_MAX_BYTES: 1024 * 1024,
+  // Kept under D1_MAX_BOUND_JSON_BYTES: the rows are bound as one JSON parameter.
+  EXPERIMENTS_MAX_BYTES: 900 * 1024,
+  // D1 documents a 2,000,000-byte string limit; one bound JSON parameter stays under half of it.
+  D1_MAX_BOUND_JSON_BYTES: 1_000_000,
   MAX_PROBES_PER_BATCH: 500,
   MAX_EXPERIMENTS_PER_BATCH: 50,
   MAX_VERDICT_REASONS: 32,
@@ -188,14 +195,22 @@ async function sha256Bytes(value: string): Promise<Uint8Array> {
   return new Uint8Array(digest);
 }
 
+/** The trimmed MM_API_TOKEN secret, or null when it is missing or outside 16..512 characters. */
+function configuredToken(env: Env): string | null {
+  const token = env.MM_API_TOKEN?.trim() ?? "";
+  return token.length >= LIMITS.MIN_TOKEN_LEN && token.length <= LIMITS.MAX_TOKEN_LEN ? token : null;
+}
+
 /**
  * Constant-time bearer token authentication.
- * Fails closed with 503 if MM_API_TOKEN is missing or shorter than 16 characters.
+ * Fails closed with 503 if MM_API_TOKEN is missing or outside 16..512 characters.
  */
 async function authenticateRequest(request: Request, env: Env): Promise<Response | null> {
-  const configuredToken = env.MM_API_TOKEN?.trim() ?? "";
-  if (configuredToken.length < LIMITS.MIN_TOKEN_LEN) {
-    console.error("auth_not_configured: MM_API_TOKEN secret is missing or shorter than 16 chars");
+  const expectedToken = configuredToken(env);
+  if (expectedToken === null) {
+    console.error(
+      `auth_not_configured: MM_API_TOKEN secret is missing or not ${LIMITS.MIN_TOKEN_LEN}..${LIMITS.MAX_TOKEN_LEN} chars`
+    );
     return jsonResponse(
       { error: "auth_not_configured", message: "Worker secret MM_API_TOKEN is not configured" },
       503
@@ -209,13 +224,13 @@ async function authenticateRequest(request: Request, env: Env): Promise<Response
   }
 
   const suppliedToken = authHeader.slice(prefix.length).trim();
-  if (suppliedToken.length === 0 || suppliedToken.length > 512) {
+  if (suppliedToken.length === 0 || suppliedToken.length > LIMITS.MAX_TOKEN_LEN) {
     return jsonResponse({ error: "unauthorized", message: "Invalid Bearer token" }, 401);
   }
 
   // Hashing both inputs produces fixed 32-byte buffers so timingSafeEqual never leaks token length.
   const [expectedHash, suppliedHash] = await Promise.all([
-    sha256Bytes(configuredToken),
+    sha256Bytes(expectedToken),
     sha256Bytes(suppliedToken),
   ]);
 
@@ -352,7 +367,12 @@ function requireFiniteNumber(obj: Record<string, unknown>, field: string, min = 
   return val;
 }
 
-function parseTelemetryBatch(raw: unknown): TelemetryBatchPayload {
+/**
+ * Every `ts_ms` must be epoch milliseconds (see requireEpochMs): a microsecond timestamp would sit
+ * in the far future and, because the latest-state upserts only move forward, freeze
+ * `latest_venue_telemetry` / `latest_host_risk` for that key until the end of time.
+ */
+function parseTelemetryBatch(raw: unknown, nowMs: number): TelemetryBatchPayload {
   if (!isRecord(raw)) {
     throw new ValidationError("Telemetry payload must be a JSON object");
   }
@@ -389,7 +409,7 @@ function parseTelemetryBatch(raw: unknown): TelemetryBatchPayload {
       throw new ValidationError(`snapshots[${idx}] must be an object`);
     }
     return {
-      ts_ms: requireInt(item, "ts_ms", 1),
+      ts_ms: requireEpochMs(item, "ts_ms", nowMs),
       host: requireString(item, "host", 1, 128),
       venue: requireString(item, "venue", 1, 64),
       accepted: requireInt(item, "accepted", 0),
@@ -411,7 +431,7 @@ function parseTelemetryBatch(raw: unknown): TelemetryBatchPayload {
       throw new ValidationError(`markouts[${idx}].side must be BUY, SELL, or BOTH`);
     }
     return {
-      ts_ms: requireInt(item, "ts_ms", 1),
+      ts_ms: requireEpochMs(item, "ts_ms", nowMs),
       venue: requireString(item, "venue", 1, 64),
       symbol: requireString(item, "symbol", 1, 64),
       side: rawSide as MarkoutSide,
@@ -433,7 +453,7 @@ function parseTelemetryBatch(raw: unknown): TelemetryBatchPayload {
       throw new ValidationError(`risk[${idx}].halted must be a boolean`);
     }
     return {
-      ts_ms: requireInt(item, "ts_ms", 1),
+      ts_ms: requireEpochMs(item, "ts_ms", nowMs),
       host: requireString(item, "host", 1, 128),
       halted: haltedVal,
       halt_reason: optionalNullableString(item, "halt_reason", 512),
@@ -488,16 +508,37 @@ function parseKnowledgeSync(raw: unknown): KnowledgeEntryInput[] {
   });
 }
 
-async function executeChunkedBatch(db: D1Database, statements: D1PreparedStatement[]): Promise<void> {
-  for (let i = 0; i < statements.length; i += LIMITS.MAX_D1_STATEMENTS_PER_BATCH) {
-    const chunk = statements.slice(i, i + LIMITS.MAX_D1_STATEMENTS_PER_BATCH);
-    await db.batch(chunk);
+/**
+ * Runs statement groups in as few D1 batches as the per-batch limit allows. Each batch is one
+ * transaction and a group is never split, so a history insert and its latest-state upsert land
+ * together; a request that needs several batches is not atomic as a whole, which is safe because
+ * every statement is an idempotent upsert and the producer retries the whole request.
+ */
+async function executeChunkedBatch(db: D1Database, groups: D1PreparedStatement[][]): Promise<void> {
+  for (const batch of packStatementGroups(groups, LIMITS.MAX_D1_STATEMENTS_PER_BATCH)) {
+    await db.batch(batch);
   }
+}
+
+/**
+ * Serializes validated rows for one `json_each(?)` parameter, refusing (413) anything D1 would
+ * reject as too big. Re-serialized rows are normally no larger than the request body.
+ */
+function boundRowsJson(rows: unknown[], what: string): string {
+  const rowsJson = JSON.stringify(rows);
+  const bytes = new TextEncoder().encode(rowsJson).byteLength;
+  if (bytes > LIMITS.D1_MAX_BOUND_JSON_BYTES) {
+    throw new ValidationError(
+      `${what} serialize to ${bytes} bytes, over the ${LIMITS.D1_MAX_BOUND_JSON_BYTES}-byte D1 parameter limit; send fewer per request`,
+      413
+    );
+  }
+  return rowsJson;
 }
 
 async function handlePostTelemetry(request: Request, env: Env): Promise<Response> {
   const raw = await readBoundedJson(request, LIMITS.TELEMETRY_MAX_BYTES);
-  const payload = parseTelemetryBatch(raw);
+  const payload = parseTelemetryBatch(raw, Date.now());
 
   const insertSnapshot = env.DB.prepare(
     `INSERT INTO telemetry_snapshots (
@@ -571,10 +612,11 @@ async function handlePostTelemetry(request: Request, env: Env): Promise<Response
     WHERE excluded.ts_ms >= latest_host_risk.ts_ms`
   );
 
-  const statements: D1PreparedStatement[] = [];
+  // Each history insert is grouped with its latest-state upsert so they commit together.
+  const groups: D1PreparedStatement[][] = [];
 
   for (const s of payload.snapshots) {
-    statements.push(
+    groups.push([
       insertSnapshot.bind(
         s.ts_ms,
         s.host,
@@ -586,9 +628,7 @@ async function handlePostTelemetry(request: Request, env: Env): Promise<Response
         s.parse_p50_us,
         s.saved_p95_us,
         s.exchange_lag_p50_ms
-      )
-    );
-    statements.push(
+      ),
       upsertLatestVenue.bind(
         s.host,
         s.venue,
@@ -600,12 +640,12 @@ async function handlePostTelemetry(request: Request, env: Env): Promise<Response
         s.parse_p50_us,
         s.saved_p95_us,
         s.exchange_lag_p50_ms
-      )
-    );
+      ),
+    ]);
   }
 
   for (const m of payload.markouts) {
-    statements.push(
+    groups.push([
       insertMarkout.bind(
         m.ts_ms,
         m.venue,
@@ -617,13 +657,13 @@ async function handlePostTelemetry(request: Request, env: Env): Promise<Response
         m.net_10s_bps,
         m.net_60s_bps,
         m.realized_pnl_usd
-      )
-    );
+      ),
+    ]);
   }
 
   for (const r of payload.risk) {
     const haltedInt = r.halted ? 1 : 0;
-    statements.push(
+    groups.push([
       insertRisk.bind(
         r.ts_ms,
         r.host,
@@ -632,9 +672,7 @@ async function handlePostTelemetry(request: Request, env: Env): Promise<Response
         r.gross_notional_usd,
         r.net_notional_usd,
         r.daily_pnl_usd
-      )
-    );
-    statements.push(
+      ),
       upsertLatestRisk.bind(
         r.host,
         r.ts_ms,
@@ -643,11 +681,11 @@ async function handlePostTelemetry(request: Request, env: Env): Promise<Response
         r.gross_notional_usd,
         r.net_notional_usd,
         r.daily_pnl_usd
-      )
-    );
+      ),
+    ]);
   }
 
-  await executeChunkedBatch(env.DB, statements);
+  await executeChunkedBatch(env.DB, groups);
 
   return jsonResponse({
     ok: true,
@@ -675,7 +713,7 @@ async function handlePostKnowledgeSync(request: Request, env: Env): Promise<Resp
        updated_at = excluded.updated_at`
   );
 
-  const statements = entries.map((entry) =>
+  const groups = entries.map((entry) => [
     upsertEntry.bind(
       entry.id,
       entry.status,
@@ -683,10 +721,10 @@ async function handlePostKnowledgeSync(request: Request, env: Env): Promise<Resp
       entry.body,
       entry.evidence_ref,
       entry.updated_at
-    )
-  );
+    ),
+  ]);
 
-  await executeChunkedBatch(env.DB, statements);
+  await executeChunkedBatch(env.DB, groups);
 
   return jsonResponse({
     ok: true,
@@ -705,15 +743,18 @@ interface RecordingSummary {
  * Paginates R2 keys under `prefix` up to `maxPages` pages (1000 keys/page) while keeping
  * only the newest `topN` objects by `uploaded` timestamp (tie-broken by key descending).
  * Avoids R2's default ascending lexicographical listing returning only the oldest 50 segments.
+ * `scanned` is the number of objects listed: the exact total when `truncated` is false, a lower
+ * bound when the page cap stopped the listing (then `items` may miss the newest objects).
  */
 async function listNewestRecordings(
   bucket: R2Bucket,
   prefix: string,
   topN: number,
   maxPages: number
-): Promise<{ truncated: boolean; items: RecordingSummary[] }> {
+): Promise<{ truncated: boolean; scanned: number; items: RecordingSummary[] }> {
   let cursor: string | undefined;
   let truncated = false;
+  let scanned = 0;
   let newest: Array<RecordingSummary & { uploadedMs: number }> = [];
 
   for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
@@ -722,6 +763,7 @@ async function listNewestRecordings(
         ? { prefix, limit: LIMITS.R2_LIST_PAGE_SIZE, cursor }
         : { prefix, limit: LIMITS.R2_LIST_PAGE_SIZE };
     const page = await bucket.list(listOptions);
+    scanned += page.objects.length;
 
     if (page.objects.length > 0) {
       const merged = newest.concat(
@@ -751,6 +793,7 @@ async function listNewestRecordings(
 
   return {
     truncated,
+    scanned,
     items: newest.map(({ key, size_bytes, uploaded_at, etag }) => ({
       key,
       size_bytes,
@@ -809,7 +852,7 @@ async function handleGetOverview(env: Env): Promise<Response> {
       env.DB.prepare(
         `SELECT ${PROBE_COLUMNS}
          FROM latest_endpoint_probes
-         ORDER BY venue ASC, kind ASC, tcp_p50_ms ASC
+         ORDER BY ${LATEST_PROBE_ORDER}
          LIMIT ?`
       )
         .bind(LIMITS.OVERVIEW_PROBE_LIMIT + 1)
@@ -870,6 +913,7 @@ async function handleGetOverview(env: Env): Promise<Response> {
     knowledge_counts: knowledgeCounts,
     recordings: {
       truncated: r2Recordings.truncated,
+      scanned: r2Recordings.scanned,
       items: r2Recordings.items,
     },
     probes: {
@@ -1014,7 +1058,9 @@ interface ProbeBatchPayload {
 /**
  * Validates a `POST /api/probes` payload: one probe run (shared run_id/kind/host/region/time)
  * with up to MAX_PROBES_PER_BATCH per-IP rows. Every row must carry either a measurement or an
- * explicit `error`, so a failed IP is recorded rather than silently dropped.
+ * explicit `error`, so a failed IP is recorded rather than silently dropped. A (venue, endpoint, ip)
+ * key may appear once: history keeps the first copy and the latest table the last, so a repeat
+ * would leave the two views disagreeing about the same run.
  */
 function parseProbeBatch(raw: unknown, nowMs: number): ProbeBatchPayload {
   if (!isRecord(raw)) {
@@ -1032,6 +1078,7 @@ function parseProbeBatch(raw: unknown, nowMs: number): ProbeBatchPayload {
     throw new ValidationError(`'probes' exceeds max batch size ${LIMITS.MAX_PROBES_PER_BATCH}`);
   }
 
+  const seenKeys = new Set<string>();
   const probes = rawProbes.map((item, idx): ProbeRowInput => {
     if (!isRecord(item)) {
       throw new ValidationError(`probes[${idx}] must be an object`);
@@ -1058,6 +1105,13 @@ function parseProbeBatch(raw: unknown, nowMs: number): ProbeBatchPayload {
         `probes[${idx}] must include a measurement (tcp_p50_ms or ws_win_pct) or an explicit 'error'`
       );
     }
+    const key = JSON.stringify([row.venue, row.endpoint, row.ip]);
+    if (seenKeys.has(key)) {
+      throw new ValidationError(
+        `probes[${idx}] repeats (venue, endpoint, ip) = (${row.venue}, ${row.endpoint}, ${row.ip}) within the run`
+      );
+    }
+    seenKeys.add(key);
     return row;
   });
 
@@ -1083,7 +1137,8 @@ interface ExperimentRunInput {
   net_bps: number | null;
   verdict: ExperimentVerdict;
   verdict_reasons: string[];
-  summary_json: string;
+  /** Validated JSON object; bound once inside the rows JSON and stored via json(), never re-encoded. */
+  summary: Record<string, unknown>;
 }
 
 /**
@@ -1152,8 +1207,7 @@ function parseExperimentBatch(raw: unknown, nowMs: number): ExperimentRunInput[]
     if (!isRecord(item.summary)) {
       throw new ValidationError(`runs[${idx}].summary must be a JSON object`);
     }
-    const summaryJson = JSON.stringify(item.summary);
-    if (encoder.encode(summaryJson).byteLength > LIMITS.MAX_SUMMARY_JSON_BYTES) {
+    if (encoder.encode(JSON.stringify(item.summary)).byteLength > LIMITS.MAX_SUMMARY_JSON_BYTES) {
       throw new ValidationError(`runs[${idx}].summary exceeds ${LIMITS.MAX_SUMMARY_JSON_BYTES} bytes`);
     }
 
@@ -1169,7 +1223,7 @@ function parseExperimentBatch(raw: unknown, nowMs: number): ExperimentRunInput[]
       net_bps: optionalFiniteNumber(item, "net_bps", -100_000, 100_000),
       verdict: verdict as ExperimentVerdict,
       verdict_reasons: reasons,
-      summary_json: summaryJson,
+      summary: item.summary,
     };
   });
 }
@@ -1182,7 +1236,7 @@ function parseExperimentBatch(raw: unknown, nowMs: number): ExperimentRunInput[]
 async function handlePostProbes(request: Request, env: Env): Promise<Response> {
   const raw = await readBoundedJson(request, LIMITS.PROBES_MAX_BYTES);
   const payload = parseProbeBatch(raw, Date.now());
-  const rowsJson = JSON.stringify(payload.probes);
+  const rowsJson = boundRowsJson(payload.probes, "probe rows");
 
   const rowColumns = `
       json_extract(value, '$.venue'),
@@ -1251,7 +1305,7 @@ async function handlePostProbes(request: Request, env: Env): Promise<Response> {
 async function handlePostExperiments(request: Request, env: Env): Promise<Response> {
   const raw = await readBoundedJson(request, LIMITS.EXPERIMENTS_MAX_BYTES);
   const runs = parseExperimentBatch(raw, Date.now());
-  const rowsJson = JSON.stringify(runs);
+  const rowsJson = boundRowsJson(runs, "experiment runs");
 
   const insertRuns = env.DB.prepare(
     `INSERT INTO experiment_runs (
@@ -1270,7 +1324,7 @@ async function handlePostExperiments(request: Request, env: Env): Promise<Respon
        json_extract(value, '$.net_bps'),
        json_extract(value, '$.verdict'),
        json(json_extract(value, '$.verdict_reasons')),
-       json_extract(value, '$.summary_json')
+       json(json_extract(value, '$.summary'))
      FROM json_each(?1)
      WHERE true
      ON CONFLICT (run_id) DO NOTHING`
@@ -1329,7 +1383,7 @@ function optionalTokenParam(url: URL, name: string, maxLen: number): string | nu
 
 /**
  * Builds `WHERE` from fixed SQL fragments (never user text) and binds the values in order.
- * Fragments must reference columns covered by an index listed in 0002_experiments_and_probes.sql.
+ * Fragments must reference columns covered by an index in migrations/ (0002 and 0003).
  */
 function buildWhere(
   filters: Array<[fragment: string, value: string | null]>,
@@ -1370,6 +1424,13 @@ function nextCursor<T extends { id: number }>(
 const PROBE_COLUMNS = `host, kind, venue, endpoint, ip, run_id, probed_at_ms, aws_region,
   tcp_p50_ms, tls_p50_ms, origin_p50_ms, status_code, edge_pop, ws_win_pct, ws_lead_p50_us, error`;
 
+/**
+ * Latest-probe order: per venue and kind, measured IPs fastest first and failed (NULL) IPs last.
+ * SQLite sorts NULL first in ASC, so without `IS NULL` dead IPs would fill a capped list before
+ * healthy ones. Matches the expression indexes in 0003_probes_kind_index.sql.
+ */
+const LATEST_PROBE_ORDER = "venue ASC, kind ASC, tcp_p50_ms IS NULL ASC, tcp_p50_ms ASC";
+
 interface ProbeHistoryRow {
   id: number;
   probed_at_ms: number;
@@ -1398,15 +1459,25 @@ async function handleGetProbes(url: URL, env: Env): Promise<Response> {
     }
     const limit = parseLimitParam(url, LIMITS.DEFAULT_PROBE_LATEST_LIMIT, LIMITS.MAX_PROBE_LATEST_LIMIT);
     const { clause, binds } = buildWhere(filters, null, "probed_at_ms");
-    const result = await env.DB.prepare(
-      `SELECT ${PROBE_COLUMNS}
-       FROM latest_endpoint_probes
-       ${clause}
-       ORDER BY venue ASC, kind ASC, tcp_p50_ms ASC
-       LIMIT ?`
-    )
-      .bind(...binds, limit + 1)
-      .all();
+    // `regions` covers the whole latest table (not the filters or the limit), so a client can
+    // always offer every region even when a capped unfiltered list ends before some of them.
+    const [result, regionsResult] = await Promise.all([
+      env.DB.prepare(
+        `SELECT ${PROBE_COLUMNS}
+         FROM latest_endpoint_probes
+         ${clause}
+         ORDER BY ${LATEST_PROBE_ORDER}
+         LIMIT ?`
+      )
+        .bind(...binds, limit + 1)
+        .all(),
+      env.DB.prepare(
+        `SELECT aws_region, COUNT(*) AS rows
+         FROM latest_endpoint_probes
+         GROUP BY aws_region
+         ORDER BY aws_region ASC`
+      ).all<{ aws_region: string; rows: number }>(),
+    ]);
     const rows = result.results;
     return jsonResponse({
       view,
@@ -1414,6 +1485,7 @@ async function handleGetProbes(url: URL, env: Env): Promise<Response> {
       limit,
       truncated: rows.length > limit,
       rows: rows.slice(0, limit),
+      regions: regionsResult.results,
     });
   }
 
@@ -1730,6 +1802,15 @@ const DASHBOARD_HTML = `<!doctype html>
     tr.clickable:hover td { background: var(--panel-2); }
     tr.selected td { background: #1e293b; }
     tr.stale td { opacity: 0.55; }
+    .note-warn {
+      padding: 8px 12px;
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.12);
+      color: #fcd34d;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
     td.best { color: var(--ok); font-weight: 700; }
     .detail-pre {
       margin: 0;
@@ -1781,7 +1862,7 @@ const DASHBOARD_HTML = `<!doctype html>
       <div class="kpi"><div class="kpi-label">Avg Dedup Ratio</div><div id="kpi-dedup" class="kpi-val">-</div></div>
       <div class="kpi"><div class="kpi-label">Total Parse Errors</div><div id="kpi-perr" class="kpi-val">-</div></div>
       <div class="kpi"><div class="kpi-label">Daily PnL (USD)</div><div id="kpi-pnl" class="kpi-val">-</div></div>
-      <div class="kpi"><div class="kpi-label">R2 Tick Segments</div><div id="kpi-r2" class="kpi-val">-</div></div>
+      <div class="kpi"><div id="kpi-r2-label" class="kpi-label">R2 Tick Segments</div><div id="kpi-r2" class="kpi-val">-</div></div>
     </div>
 
     <section class="card">
@@ -1841,6 +1922,7 @@ const DASHBOARD_HTML = `<!doctype html>
         <h2>Recent Cloudflare R2 Tick Recordings (Zero TTL)</h2>
         <span class="muted">Bucket: mm-ticks / prefix ticks/</span>
       </div>
+      <div id="r2-note" class="note-warn hidden"></div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -1871,6 +1953,7 @@ const DASHBOARD_HTML = `<!doctype html>
     </div>
 
     <div id="tab-endpoints" class="tab-panel hidden">
+      <div id="probes-note" class="note-warn hidden"></div>
       <div class="kpi-grid">
         <div class="kpi"><div class="kpi-label">Probed IPs</div><div id="kpi-probe-ips" class="kpi-val">-</div></div>
         <div class="kpi"><div class="kpi-label">Venues Probed</div><div id="kpi-probe-venues" class="kpi-val">-</div></div>
@@ -1893,7 +1976,7 @@ const DASHBOARD_HTML = `<!doctype html>
                 <th>Host</th>
                 <th class="num">TCP p50 (ms)</th>
                 <th class="num">TLS p50 (ms)</th>
-                <th class="num">Origin p50 (ms)</th>
+                <th class="num" title="Keep-alive HTTP time to first byte; includes the TCP round trip">Warm TTFB p50 (ms)</th>
                 <th class="num">HTTP</th>
                 <th>Edge POP</th>
                 <th class="num">Age</th>
@@ -1990,8 +2073,15 @@ const DASHBOARD_HTML = `<!doctype html>
       let activeKbStatus = "";
       let pollHandle = null;
       const DAY_MS = 24 * 60 * 60 * 1000;
+      const PROBE_LIMIT = 1000;
+      let activeTab = "overview";
+      // Latest probes for the selected region ("" = all), fetched from /api/probes, not the overview.
       let probeRows = [];
       let probeRegion = "";
+      let probeTruncated = false;
+      // [{aws_region, rows}] for the whole latest table, from the server (not from the capped rows).
+      let probeRegions = [];
+      let probeFetchSeq = 0;
       // "paged" = the operator loaded older pages or picked a verdict filter, so polling must not
       // replace the list with the overview's first page.
       const expState = { verdict: "", rows: [], cursor: null, paged: false, selectedRunId: "" };
@@ -2131,6 +2221,17 @@ const DASHBOARD_HTML = `<!doctype html>
         const tbody = el("r2-tbody");
         clearChildren(tbody);
         const items = (rec && rec.items) || [];
+        const scanned = (rec && typeof rec.scanned === "number") ? rec.scanned : items.length;
+        const capped = Boolean(rec && rec.truncated);
+        // The KPI counts every object listed; when the listing hit its page cap that is a lower bound.
+        el("kpi-r2-label").textContent = capped ? "R2 Tick Segments (listing capped)" : "R2 Tick Segments";
+        el("kpi-r2").textContent = (capped ? "\u2265 " : "") + scanned.toLocaleString();
+        el("kpi-r2").className = "kpi-val" + (capped ? " warn" : "");
+        const note = el("r2-note");
+        note.classList.toggle("hidden", !capped);
+        note.textContent = capped
+          ? "R2 listing stopped after " + scanned.toLocaleString() + " objects (R2 lists keys oldest first), so the newest segments may be missing below."
+          : "";
         if (items.length === 0) {
           const tr = document.createElement("tr");
           const cell = td("No R2 recordings found under ticks/.", "muted");
@@ -2233,12 +2334,12 @@ const DASHBOARD_HTML = `<!doctype html>
       function renderProbeRegionTabs() {
         const tabs = el("probe-region-tabs");
         clearChildren(tabs);
-        const regions = Array.from(new Set(probeRows.map((r) => r.aws_region))).sort();
-        if (probeRegion && !regions.includes(probeRegion)) probeRegion = "";
-        for (const region of [""].concat(regions)) {
+        const total = probeRegions.reduce((acc, r) => acc + r.rows, 0);
+        const choices = [{ aws_region: "", rows: total }].concat(probeRegions);
+        for (const { aws_region: region, rows } of choices) {
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.textContent = region || "ALL REGIONS";
+          btn.textContent = (region || "ALL REGIONS") + " (" + rows + ")";
           btn.setAttribute("data-region", region);
           if (region === probeRegion) btn.className = "active";
           tabs.appendChild(btn);
@@ -2267,7 +2368,17 @@ const DASHBOARD_HTML = `<!doctype html>
 
       function renderProbes() {
         renderProbeRegionTabs();
-        const inRegion = probeRows.filter((r) => !probeRegion || r.aws_region === probeRegion);
+        const note = el("probes-note");
+        note.classList.toggle("hidden", !probeTruncated);
+        const selected = probeRegion
+          ? probeRegions.find((r) => r.aws_region === probeRegion)
+          : { rows: probeRegions.reduce((acc, r) => acc + r.rows, 0) };
+        note.textContent = probeTruncated
+          ? "Showing the first " + probeRows.length + " of " + (selected ? selected.rows : "?") +
+            " rows in venue order" + (probeRegion ? " for " + probeRegion : "") +
+            ": later venues are not shown." + (probeRegion ? "" : " Pick a region to narrow the view.")
+          : "";
+        const inRegion = probeRows.slice();
         // Measured rows fastest-first within each venue; failures last.
         inRegion.sort((a, b) =>
           a.venue.localeCompare(b.venue) || ((a.tcp_p50_ms ?? Infinity) - (b.tcp_p50_ms ?? Infinity))
@@ -2416,12 +2527,29 @@ const DASHBOARD_HTML = `<!doctype html>
         el("exp-detail-card").classList.remove("hidden");
       }
 
+      async function loadProbes() {
+        const params = new URLSearchParams({ view: "latest", limit: String(PROBE_LIMIT) });
+        if (probeRegion) params.set("aws_region", probeRegion);
+        const seq = ++probeFetchSeq;
+        const data = await apiFetch("/api/probes?" + params.toString());
+        // A region switch or poll may have started a newer request; never render a stale answer.
+        if (seq !== probeFetchSeq) return;
+        probeRows = data.rows || [];
+        probeTruncated = Boolean(data.truncated);
+        probeRegions = data.regions || [];
+        renderProbes();
+      }
+
       function showTab(name) {
+        activeTab = name;
         for (const btn of el("main-tabs").querySelectorAll("button")) {
           btn.classList.toggle("active", btn.getAttribute("data-tab") === name);
         }
         for (const tab of ["overview", "endpoints", "experiments"]) {
           el("tab-" + tab).classList.toggle("hidden", tab !== name);
+        }
+        if (name === "endpoints") {
+          loadProbes().catch((err) => showLocked(err.message));
         }
       }
 
@@ -2458,10 +2586,9 @@ const DASHBOARD_HTML = `<!doctype html>
         el("kpi-pnl").textContent = (overview.risk && overview.risk.length > 0) ? ("$" + fmtSigned(totalPnl, 2)) : "-";
         el("kpi-pnl").className = "kpi-val " + (totalPnl >= 0 ? "pos" : "neg");
 
-        el("kpi-r2").textContent = String((overview.recordings && overview.recordings.items.length) || 0);
-
-        probeRows = (overview.probes && overview.probes.latest) || [];
-        renderProbes();
+        if (activeTab === "endpoints") {
+          await loadProbes();
+        }
         if (!expState.paged) {
           expState.rows = (overview.experiments && overview.experiments.recent) || [];
           expState.cursor = (overview.experiments && overview.experiments.next_cursor) || null;
@@ -2539,7 +2666,8 @@ const DASHBOARD_HTML = `<!doctype html>
         const target = ev.target;
         if (!(target instanceof HTMLButtonElement)) return;
         probeRegion = target.getAttribute("data-region") || "";
-        renderProbes();
+        renderProbeRegionTabs();
+        loadProbes().catch((err) => showLocked(err.message));
       });
 
       el("exp-verdict-tabs").addEventListener("click", (ev) => {
@@ -2587,8 +2715,7 @@ export default {
     try {
       // Public lightweight liveness endpoint (leaks zero operational data)
       if (method === "GET" && pathname === "/healthz") {
-        const authConfigured = (env.MM_API_TOKEN?.trim().length ?? 0) >= LIMITS.MIN_TOKEN_LEN;
-        return jsonResponse({ ok: true, auth_configured: authConfigured }, 200);
+        return jsonResponse({ ok: true, auth_configured: configuredToken(env) !== null }, 200);
       }
 
       // Operator dashboard shell (contains zero telemetry; API calls require valid Bearer token)
