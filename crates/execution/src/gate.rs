@@ -766,6 +766,9 @@ struct GateSharedState {
     trade_parse_errors: u64,
     order_update_parse_errors: u64,
     fee_parse_errors: u64,
+    /// The reports queued when fee accounting degraded were delivered by one `poll_reports()`;
+    /// every later poll fails (set only while `fee_parse_errors > 0`).
+    fee_error_drained: bool,
     dropped_fills: u64,
     dropped_reports: u64,
     ws_reconnects: u64,
@@ -867,7 +870,7 @@ impl GateExecutionGateway {
     }
 
     /// Trades whose `fee` could not be parsed. While non-zero, `submit()` refuses new orders and
-    /// `poll_reports()` fails with `Internal` once the queued reports are drained.
+    /// every `poll_reports()` after the one delivering the queued reports fails with `Internal`.
     pub fn fee_parse_errors(&self) -> u64 {
         self.state.lock().fee_parse_errors
     }
@@ -1555,15 +1558,20 @@ impl ExecutionGateway for GateExecutionGateway {
     }
 
     /// Drains queued reports. Once a trade fee could not be parsed, the cumulative fees reported
-    /// for that order are understated, so after the queued reports are delivered every poll fails
-    /// with `Internal` (a risk wrapper halts on it) until the operator reconciles.
+    /// for that order are understated: the one poll after it still delivers the queued reports
+    /// (the bad-fee trade's position update must reach the risk ledger), and every poll after
+    /// that fails with `Internal` (a risk wrapper halts on it), even when new reports arrived,
+    /// until the operator reconciles.
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
         let mut st = self.state.lock();
-        if st.reports.is_empty() && st.fee_parse_errors > 0 {
-            return Err(GatewayError::Internal(format!(
-                "Gate fee accounting degraded: {} trade fee(s) could not be parsed; reported fees and PnL are understated until operator reconciliation",
-                st.fee_parse_errors
-            )));
+        if st.fee_parse_errors > 0 {
+            if st.fee_error_drained || st.reports.is_empty() {
+                return Err(GatewayError::Internal(format!(
+                    "Gate fee accounting degraded: {} trade fee(s) could not be parsed; reported fees and PnL are understated until operator reconciliation",
+                    st.fee_parse_errors
+                )));
+            }
+            st.fee_error_drained = true;
         }
         Ok(st.reports.drain(..).collect())
     }

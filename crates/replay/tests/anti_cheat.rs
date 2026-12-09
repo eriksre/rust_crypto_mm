@@ -357,6 +357,54 @@ fn a_resting_reduce_only_order_is_cancelled_once_other_fills_close_its_position(
 }
 
 #[test]
+fn a_reduce_only_order_whose_partial_fill_closes_its_position_is_cancelled_in_the_same_step() {
+    let mut ex = sim(FillModel::Touch, InstrumentConfig::default());
+    ex.on_market_event(&bbo(1, 10 * MS, 99.99, 5.0, 100.01, 5.0));
+    submit_and_arrive(
+        &mut ex,
+        order(1, Side::Bid, 100.01, 0.1, TimeInForce::Ioc),
+        20 * MS,
+    );
+    let out = submit_and_arrive(
+        &mut ex,
+        reduce_only(order(2, Side::Ask, 100.05, 0.1, TimeInForce::PostOnly)),
+        30 * MS,
+    );
+    assert_eq!(out.reports[0].status, OrderStatus::New);
+    // A plain sell takes 0.06 off the long: the resting exit can only reduce the 0.04 left.
+    submit_and_arrive(
+        &mut ex,
+        order(3, Side::Ask, 99.99, 0.06, TimeInForce::Ioc),
+        40 * MS,
+    );
+    assert_eq!(position(&ex), e8(0.04) as i128);
+
+    // The market trades through the exit: it fills the 0.04, which closes the position, so its
+    // 0.06 remainder can never reduce anything and is cancelled at once instead of resting.
+    let out = ex.on_market_event(&trade(2, 50 * MS, 100.07, 1.0, Side::Bid));
+    assert_eq!(filled_qty(&out.fills), e8(0.04));
+    assert_eq!(position(&ex), 0);
+    let reports: Vec<_> = out
+        .reports
+        .iter()
+        .map(|r| (r.client_order_id, r.status, r.filled_qty))
+        .collect();
+    assert_eq!(
+        reports,
+        vec![
+            (
+                ClientOrderId(2),
+                OrderStatus::PartiallyFilled,
+                Qty(e8(0.04))
+            ),
+            (ClientOrderId(2), OrderStatus::Canceled, Qty(e8(0.04))),
+        ]
+    );
+    assert_eq!(ex.active_order_count(), 0);
+    assert_eq!(ex.stats().reduce_only_orders_cancelled, 1);
+}
+
+#[test]
 fn baseline_strategies_only_submit_legal_tick_and_lot_orders() {
     // Coarse BTC-like grid: $0.01 tick, 0.001 lot. The tape's prices are all on the grid, so any
     // rejection means a strategy computed an off-grid price or size itself.

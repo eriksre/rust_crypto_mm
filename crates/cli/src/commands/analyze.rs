@@ -4,8 +4,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use mm_metrics::{LeadLagAnalyzer, LeadLagConfig, StageProfiler};
 use mm_recorder::{
-    PARQUET_ZSTD_LEVEL, SegmentDirReader, TickReader, export_to_csv, export_to_ndjson,
-    export_to_parquet, inspect_path,
+    ArchiveHeader, PARQUET_ZSTD_LEVEL, SegmentDirReader, TickReader, export_to_csv,
+    export_to_ndjson, export_to_parquet, inspect_path,
 };
 
 use crate::common::{
@@ -295,22 +295,27 @@ pub fn run_lead_lag(args: LeadLagArgs) -> Result<()> {
 
     let mut analyzer = LeadLagAnalyzer::new(cfg).context("invalid lead-lag configuration")?;
 
+    // One continuous read: a segment that directly follows the previous one opens past its
+    // checkpoint frames, so no book state is replayed twice. A segment lacking the symbol holds
+    // none of its events, so reading past it unread keeps the stream continuous.
     let segments = resolve_segments(&args.input)?;
+    let mut previous: Option<ArchiveHeader> = None;
     for seg_path in segments {
-        let mut reader = TickReader::open(&seg_path)
+        let mut reader = TickReader::open_continuing(&seg_path, previous.as_ref())
             .with_context(|| format!("failed to open {}", seg_path.display()))?;
-        let Ok((seg_sym_id, _)) = find_symbol_in_header(reader.header(), &canonical_symbol) else {
-            continue;
-        };
-        while let Some(mut ev) = reader
-            .next_event()
-            .with_context(|| format!("failed to read event from {}", seg_path.display()))?
-        {
-            if ev.symbol == seg_sym_id {
-                ev.symbol = target_sym_id;
-                analyzer.on_event(&ev);
+        let header = reader.header().clone();
+        if let Ok((seg_sym_id, _)) = find_symbol_in_header(&header, &canonical_symbol) {
+            while let Some(mut ev) = reader
+                .next_event()
+                .with_context(|| format!("failed to read event from {}", seg_path.display()))?
+            {
+                if ev.symbol == seg_sym_id {
+                    ev.symbol = target_sym_id;
+                    analyzer.on_event(&ev);
+                }
             }
         }
+        previous = Some(header);
     }
 
     let matrix = analyzer.compute().with_context(|| {

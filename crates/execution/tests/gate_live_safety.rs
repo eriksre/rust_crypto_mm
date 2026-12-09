@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use mm_core::{
-    CancelRequest, ClientOrderId, ExecutionGateway, GatewayError, MonotonicClock, OrderIntent,
-    OrderStatus, Price, Qty, SCALE, Side, SymbolRegistry, TimeInForce, VenueId,
+    CancelRequest, ClientOrderId, ExecutionGateway, Fill, GatewayError, MonotonicClock,
+    OrderIntent, OrderStatus, Price, Qty, SCALE, Side, SymbolRegistry, TimeInForce, VenueId,
 };
 use mm_execution::{
     GATE_DEFAULT_REST_BASE, GateConfig, GateCredentials, GateExecutionGateway, RiskGuardedGateway,
@@ -205,6 +205,82 @@ async fn partial_fills_accumulate_signed_sides_and_bad_fees_block_new_orders() {
         matches!(&degraded, Err(GatewayError::Internal(msg)) if msg.contains("fee accounting degraded")),
         "{degraded:?}"
     );
+
+    drop(gw);
+    server.abort();
+}
+
+/// Drains venue fills until `n` arrived (fills and reports are queued by the same trade).
+async fn await_fills(gw: &GateExecutionGateway, n: usize) -> Vec<Fill> {
+    let mut got = Vec::new();
+    for _ in 0..200 {
+        got.extend(gw.poll_fills());
+        if got.len() >= n {
+            return got;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("expected {n} fill(s) within 2s, got {got:?}");
+}
+
+#[tokio::test]
+async fn degraded_fee_accounting_fails_every_poll_after_the_bad_fee_trade_was_delivered() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (more_trades_tx, more_trades_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        let mut more_trades_rx = Some(more_trades_rx);
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("futures.login") {
+                reply_ok(&mut ws, &txt, r#"{"uid":"424242"}"#).await;
+            } else if txt.contains("futures.order_batch_place") {
+                // Ask 0.005 BTC = 5 contracts: 2 fill with a garbage fee, later 3 with a valid one.
+                reply_ok(
+                    &mut ws,
+                    &txt,
+                    r#"[{"id":9003,"text":"t-60","succeeded":true}]"#,
+                )
+                .await;
+                push_trade(&mut ws, 60, -2, "95010", "n/a").await;
+                if let Some(rx) = more_trades_rx.take() {
+                    rx.await.unwrap();
+                }
+                push_trade(&mut ws, 60, -3, "95010", "0.0014").await;
+            }
+        }
+    });
+
+    let gw = gateway(addr);
+    gw.connect().await.unwrap();
+    gw.submit(&[order(60, Side::Ask, SCALE / 200)])
+        .await
+        .unwrap();
+    await_fills(&gw, 1).await;
+    assert_eq!(gw.fee_parse_errors(), 1);
+
+    // The poll right after the bad-fee trade still delivers its position update.
+    let reports = gw.poll_reports().await.unwrap();
+    assert!(
+        reports
+            .iter()
+            .any(|r| r.client_order_id == ClientOrderId(60)
+                && r.filled_qty == Qty::from_raw(2 * SCALE / 1000)),
+        "{reports:?}"
+    );
+
+    // New reports queue up afterwards; the degraded fee accounting must still fail every poll
+    // instead of handing them out as if the fees were trustworthy.
+    more_trades_tx.send(()).unwrap();
+    await_fills(&gw, 1).await;
+    for _ in 0..2 {
+        let degraded = gw.poll_reports().await;
+        assert!(
+            matches!(&degraded, Err(GatewayError::Internal(msg)) if msg.contains("fee accounting degraded")),
+            "{degraded:?}"
+        );
+    }
 
     drop(gw);
     server.abort();

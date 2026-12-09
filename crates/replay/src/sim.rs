@@ -1841,12 +1841,12 @@ impl SimExchange {
         let mut fill_cap = order.remaining_qty().min(max_qty);
         if order.reduce_only {
             // Other fills may have shrunk the position since this order was accepted.
-            let reducible = self.reducible_qty(order.venue, order.symbol, order.side);
+            let reducible = self.reducible_lot_qty(order.venue, order.symbol, order.side);
             if reducible == 0 {
                 self.cancel_unreducible(id, wall_ns, out);
                 return 0;
             }
-            fill_cap = fill_cap.min(reducible.min(i64::MAX as i128) as i64);
+            fill_cap = fill_cap.min(reducible);
         }
         let fill_raw = spec.floor_qty(fill_cap);
         if fill_raw <= 0 {
@@ -1856,6 +1856,7 @@ impl SimExchange {
         let venue = order.venue;
         let symbol = order.symbol;
         let side = order.side;
+        let reduce_only = order.reduce_only;
         let fill_price = order.price;
         let exch_id = order.exchange_order_id.clone();
         let schedule = self.fee_schedule_for(venue);
@@ -1917,11 +1918,25 @@ impl SimExchange {
             ts_wall_ns: wall_ns,
         });
 
+        // This fill may itself have used up the position: the remainder would otherwise rest
+        // as an order that can never fill.
+        if reduce_only && !done && self.reducible_lot_qty(venue, symbol, side) == 0 {
+            self.cancel_unreducible(id, wall_ns, out);
+        }
+
         fill_raw
     }
 
-    /// Cancels resting reduce-only order `id` once its position closed or flipped: it can no
-    /// longer reduce anything, and filling it would open a position.
+    /// Whole-lot quantity a reduce-only `side` order can still take off the `(venue, symbol)`
+    /// position (`0` once less than one lot is left to reduce).
+    fn reducible_lot_qty(&self, venue: VenueId, symbol: SymbolId, side: Side) -> i64 {
+        let reducible = self.reducible_qty(venue, symbol, side);
+        self.instrument_spec(venue, symbol)
+            .floor_qty(reducible.min(i64::MAX as i128) as i64)
+    }
+
+    /// Cancels resting reduce-only order `id` once less than one lot of its position is left:
+    /// it can no longer reduce anything, and filling it would open or flip a position.
     fn cancel_unreducible(&mut self, id: ClientOrderId, wall_ns: i64, out: &mut SimOutputs) {
         let Some(order) = self.active_orders.remove(&id) else {
             return;
@@ -1938,7 +1953,8 @@ impl SimExchange {
             filled_qty: order.filled_qty,
             fee_e8: order.cum_fee_e8,
             reject_reason: Some(
-                "reduce-only order cancelled: no opposite position left to reduce".to_string(),
+                "reduce-only order cancelled: less than one lot of opposite position left to reduce"
+                    .to_string(),
             ),
             ts_wall_ns: wall_ns,
         });

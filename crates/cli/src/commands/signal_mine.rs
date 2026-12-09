@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use mm_core::VenueId;
+use mm_core::{SymbolId, VenueId};
 use mm_pricing::signal_miner::DEFAULT_MAX_QUOTE_STALENESS_MS;
 use mm_pricing::{SignalMiner, SignalMinerConfig};
-use mm_recorder::{SegmentDirReader, TickReader};
+use mm_recorder::{ArchiveHeader, SegmentDirReader, TickReader};
 
 use crate::common::{canonicalize_symbol_arg, find_symbol_in_header};
 
@@ -82,25 +82,28 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
 
     // Resolve target SymbolId from the first segment whose header contains `canonical_symbol`
     // (don't fail just because the first segment in a multi-segment directory lacks this symbol).
+    // Every segment's header is kept (with its own id for the symbol, if any) so the read pass
+    // below can chain segments as one continuous stream.
     let mut target_sym_id = None;
-    let mut matching_segments: Vec<(PathBuf, mm_core::SymbolId)> = Vec::new();
-    let mut skipped_segments: Vec<PathBuf> = Vec::new();
+    let mut ordered_segments: Vec<(PathBuf, ArchiveHeader, Option<SymbolId>)> =
+        Vec::with_capacity(total_segments);
     for seg_path in segments {
-        let reader = TickReader::open(&seg_path)
+        let header = TickReader::read_header(&seg_path)
             .with_context(|| format!("failed to open {}", seg_path.display()))?;
-        match find_symbol_in_header(reader.header(), &canonical_symbol) {
-            Ok((seg_sym_id, _)) => {
-                if target_sym_id.is_none() {
-                    target_sym_id = Some(seg_sym_id);
-                }
-                matching_segments.push((seg_path, seg_sym_id));
-            }
-            Err(_) => {
-                skipped_segments.push(seg_path);
-            }
+        let seg_sym_id = find_symbol_in_header(&header, &canonical_symbol)
+            .ok()
+            .map(|(id, _)| id);
+        if target_sym_id.is_none() {
+            target_sym_id = seg_sym_id;
         }
+        ordered_segments.push((seg_path, header, seg_sym_id));
     }
 
+    let skipped_segments: Vec<&Path> = ordered_segments
+        .iter()
+        .filter(|(_, _, seg_sym_id)| seg_sym_id.is_none())
+        .map(|(seg_path, _, _)| seg_path.as_path())
+        .collect();
     if !skipped_segments.is_empty() {
         eprintln!(
             "warning: skipped {}/{} segment(s) lacking symbol '{}' (first: {})",
@@ -135,18 +138,25 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
 
     let mut miner = SignalMiner::new(cfg).context("invalid signal-mine configuration")?;
 
-    for (seg_path, seg_sym_id) in matching_segments {
-        let mut reader = TickReader::open(&seg_path)
-            .with_context(|| format!("failed to open {}", seg_path.display()))?;
-        while let Some(mut ev) = reader
-            .next_event()
-            .with_context(|| format!("failed to read event from {}", seg_path.display()))?
-        {
-            if ev.symbol == seg_sym_id {
-                ev.symbol = target_sym_id;
-                miner.on_event(&ev);
+    // One continuous read: a segment that directly follows the previous one opens past its
+    // checkpoint frames, so no book state is replayed twice. A segment lacking the symbol holds
+    // none of its events, so skipping it unread keeps the stream continuous.
+    let mut previous: Option<ArchiveHeader> = None;
+    for (seg_path, header, seg_sym_id) in ordered_segments {
+        if let Some(seg_sym_id) = seg_sym_id {
+            let mut reader = TickReader::open_continuing(&seg_path, previous.as_ref())
+                .with_context(|| format!("failed to open {}", seg_path.display()))?;
+            while let Some(mut ev) = reader
+                .next_event()
+                .with_context(|| format!("failed to read event from {}", seg_path.display()))?
+            {
+                if ev.symbol == seg_sym_id {
+                    ev.symbol = target_sym_id;
+                    miner.on_event(&ev);
+                }
             }
         }
+        previous = Some(header);
     }
 
     let mut report = miner.finalize().with_context(|| {
