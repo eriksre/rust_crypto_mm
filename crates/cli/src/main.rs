@@ -40,6 +40,9 @@ enum Command {
     Replay(commands::replay::ReplayArgs),
     /// Run live shadow trading against real multi-venue feeds with HardRiskGuard and MarkoutEngine.
     Shadow(commands::shadow::ShadowArgs),
+    /// Mine microstructure & cross-venue weak signals and test orthogonal Ridge/greedy stacking OOS.
+    #[command(name = "signal-mine")]
+    SignalMine(commands::signal_mine::SignalMineArgs),
 }
 
 #[tokio::main]
@@ -62,5 +65,6 @@ async fn main() -> Result<()> {
         Command::LeadLag(args) => commands::analyze::run_lead_lag(args),
         Command::Replay(args) => commands::replay::run(args),
         Command::Shadow(args) => commands::shadow::run(args).await,
+        Command::SignalMine(args) => commands::signal_mine::run(args),
     }
 }
