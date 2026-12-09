@@ -516,3 +516,1260 @@ fn book_snapshot_and_book_delta_venues_stay_fresh_and_move_fair_value() {
         "crossed delta must not pull fair value, got {fair_after_cross}"
     );
 }
+
+fn bbo_event_with_exch_ts(
+    venue: VenueId,
+    mid: f64,
+    half_spread_bps: f64,
+    mono_ns: u64,
+    wall_ns: i64,
+    exchange_ts_ns: i64,
+) -> NormalizedEvent {
+    let bid = px(mid * (1.0 - half_spread_bps * 1e-4));
+    let ask = px(mid * (1.0 + half_spread_bps * 1e-4));
+    NormalizedEvent {
+        venue,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings {
+            exchange_ts_ns,
+            wire_recv_mono_ns: mono_ns,
+            wire_recv_wall_ns: wall_ns,
+            parsed_mono_ns: mono_ns,
+            deduped_mono_ns: mono_ns,
+            winner_conn_id: 0,
+        },
+        payload: MarketEvent::Bbo {
+            bid_px: bid,
+            bid_qty: SCALE,
+            ask_px: ask,
+            ask_qty: SCALE,
+        },
+    }
+}
+
+fn trade_event(venue: VenueId, price: f64, side: Side, mono_ns: u64) -> NormalizedEvent {
+    NormalizedEvent {
+        venue,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings::from_wire(mono_ns, mono_ns as i64, 0),
+        payload: MarketEvent::Trade {
+            price: px(price),
+            qty: SCALE,
+            aggressor_side: side,
+            trade_id: mono_ns,
+        },
+    }
+}
+
+#[test]
+fn tier1_leaders_dominate_all_18_venues_and_reserve_rls_slots() {
+    let cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+    let t0 = 5_000 * MS_NS;
+
+    // Deliberately connect and tick ALL 11 long-tail venues FIRST before any Tier-1 leader arrives.
+    let mut seq_offset = 0u64;
+    for v in VenueId::ALL.into_iter().filter(|v| v.is_long_tail()) {
+        fv.on_event(&bbo_event(v, 100.00, 1.0, t0 + seq_offset * MS_NS));
+        seq_offset += 1;
+    }
+    // Then connect all 7 Tier-1 leaders.
+    for v in VenueId::ALL.into_iter().filter(|v| !v.is_long_tail()) {
+        fv.on_event(&bbo_event(v, 100.00, 0.5, t0 + seq_offset * MS_NS));
+        seq_offset += 1;
+    }
+
+    // Every Tier-1 leader must own an RLS slot; no long-tail venue should have stolen one.
+    for v in VenueId::ALL {
+        if !v.is_long_tail() {
+            assert!(
+                fv.leader_slot(v).is_some(),
+                "Tier-1 leader {v} must receive an RLS slot even when arriving after long-tail venues"
+            );
+        } else {
+            assert!(
+                fv.leader_slot(v).is_none(),
+                "long-tail venue {v} must not auto-steal an RLS leader slot"
+            );
+        }
+    }
+    // Explicit registration of a custom venue into the remaining 8th slot still succeeds.
+    assert!(fv.register_leader(VenueId::MexcFutures).is_some());
+
+    // Now all 7 Tier-1 leaders jump +15 bps to 100.15 while all 11 long-tail venues remain at 100.00.
+    let t_jump = t0 + 50 * MS_NS;
+    let mut last_est = None;
+    for (i, v) in VenueId::ALL
+        .into_iter()
+        .filter(|v| !v.is_long_tail())
+        .enumerate()
+    {
+        last_est = fv.on_event(&bbo_event(v, 100.15, 0.5, t_jump + (i as u64) * MS_NS));
+    }
+
+    let est = last_est.expect("consensus across all 18 venues");
+    let fair_mid = est.fair_mid_e8 as f64 / SCALE as f64;
+    assert_eq!(est.fresh_venue_count, VenueId::COUNT as u8);
+    assert!(
+        (fair_mid - 100.15).abs() < 0.02,
+        "7 Tier-1 leaders must dominate 11 stagnant long-tail venues; expected ~100.15, got {fair_mid}"
+    );
+    assert!(
+        est.target_bias_bps > 12.0,
+        "target_bias_bps should reflect Gate lagging ~15 bps below leaders, got {}",
+        est.target_bias_bps
+    );
+}
+
+#[test]
+fn high_frequency_leader_burst_coalesces_without_starving_rls_ring() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = Some(250);
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let leaders = [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+        VenueId::Hyperliquid,
+    ];
+
+    let mut t = 1_000 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::GateFutures, 100.00, 1.0, t));
+    for &l in &leaders {
+        fv.on_event(&bbo_event(l, 100.00, 0.5, t));
+    }
+
+    // Stream 1,200 leader ticks over 600ms (2,000 ticks/sec — >4x old 256-slot ring capacity per horizon).
+    for step in 1..=1_200u64 {
+        t += 500_000; // 0.5ms per tick
+        let venue = leaders[(step as usize) % leaders.len()];
+        let mid = 100.00 + (step as f64) * 0.0001;
+        fv.on_event(&bbo_event(venue, mid, 0.5, t));
+        if step % 20 == 0 {
+            fv.on_event(&bbo_event(VenueId::GateFutures, mid, 1.0, t));
+        }
+    }
+
+    assert_eq!(
+        fv.dropped_lead_samples(),
+        0,
+        "coalesced sampling must prevent ring-buffer starvation under 2,000 ticks/sec bursts"
+    );
+    assert!(
+        fv.lead_lag_model().samples() >= 20,
+        "expected matured RLS samples during high-frequency burst, got {}",
+        fv.lead_lag_model().samples()
+    );
+}
+
+#[test]
+fn slow_target_catchup_does_not_invert_rls_betas_negative() {
+    let mut cfg = FairValueConfig::for_target(VenueId::Lighter);
+    cfg.lead_lag_horizon_ms = Some(250);
+    cfg.lead_lag_forgetting = 0.98;
+    cfg.min_fresh_venues = 2;
+
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+    fv.set_venue_weight(VenueId::Lighter, 0.15).unwrap();
+
+    let leaders = [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+    ];
+
+    let mut base_mid = 100.00_f64;
+    let mut t = 1_000 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::Lighter, base_mid, 2.0, t));
+    for &l in &leaders {
+        fv.on_event(&bbo_event(l, base_mid, 0.5, t));
+    }
+    t += 500 * MS_NS;
+
+    // Repeatedly move all 3 Tier-1 leaders permanently by +/-10 bps (pseudo-random direction and
+    // rotating arrival order) while slow Lighter only catches up 40% by t+260ms (the remaining
+    // 60% arrives at t+600ms). Under the old target-vs-consensus label this produced negative
+    // betas; training on future consensus return avoids sign inversion.
+    let mut rng = 0x9e37_79b9_7f4a_7c15_u64;
+    for i in 0..40usize {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        let sign = if rng & 1 == 0 { 1.0 } else { -1.0 };
+        let new_mid = base_mid * (1.0 + sign * 10.0 * 1e-4);
+        let partial_target = base_mid * (1.0 + sign * 4.0 * 1e-4);
+
+        for k in 0..leaders.len() {
+            let l = leaders[(i + k) % leaders.len()];
+            fv.on_event(&bbo_event(l, new_mid, 0.5, t + (k as u64) * MS_NS));
+        }
+
+        // At t+260ms, leaders hold at new_mid while Lighter is still lagging at partial_target.
+        t += 260 * MS_NS;
+        fv.on_event(&bbo_event(VenueId::Lighter, partial_target, 2.0, t));
+        for k in 0..leaders.len() {
+            let l = leaders[(i + k) % leaders.len()];
+            fv.on_event(&bbo_event(l, new_mid, 0.5, t + ((k + 1) as u64) * MS_NS));
+        }
+
+        // At t+600ms, Lighter finishes catching up.
+        t += 340 * MS_NS;
+        base_mid = new_mid;
+        fv.on_event(&bbo_event(VenueId::Lighter, base_mid, 2.0, t));
+        for k in 0..leaders.len() {
+            let l = leaders[(i + k) % leaders.len()];
+            fv.on_event(&bbo_event(l, base_mid, 0.5, t + ((k + 1) as u64) * MS_NS));
+        }
+        t += 1_200 * MS_NS;
+    }
+
+    assert!(fv.lead_lag_model().samples() >= 20);
+    let betas = fv.lead_lag_model().betas();
+    for &l in &leaders {
+        let slot = fv.leader_slot(l).unwrap();
+        assert!(
+            betas[slot] > -0.1,
+            "slow target catch-up must not invert leader {l} beta strongly negative; got {}",
+            betas[slot]
+        );
+    }
+
+    // 1. Single-leader jump (+10 bps on first leader while other two sit flat): RLS anticipates
+    //    positively (not inverted negative!).
+    let target_jump = base_mid * 1.0010;
+    let est_first = fv
+        .on_event(&bbo_event(leaders[0], target_jump, 0.5, t))
+        .unwrap();
+    assert!(
+        est_first.lead_signal_bps > 2.0 && est_first.lead_signal_bps <= 10.05,
+        "single-leader jump must yield positive bounded lead_signal_bps, got {}",
+        est_first.lead_signal_bps
+    );
+
+    // 2. Second leader confirms (+10 bps) while third leader still lags at base_mid:
+    //    consensus flips to +10 bps and laggard must NOT drag fair_mid backward.
+    let est_majority = fv
+        .on_event(&bbo_event(leaders[1], target_jump, 0.5, t + MS_NS))
+        .unwrap();
+    let fair_majority = est_majority.fair_mid_e8 as f64 / SCALE as f64;
+    let err_maj_bps = ((fair_majority - target_jump) / target_jump).abs() * 10_000.0;
+    assert!(
+        err_maj_bps < 1.5 && est_majority.lead_signal_bps.abs() < 0.5,
+        "majority confirmation with 1 laggard must track target_jump with ~0 lead_signal; fair={fair_majority}, expected={target_jump}, lead_sig={}",
+        est_majority.lead_signal_bps
+    );
+
+    // 3. All 3 leaders confirm (+10 bps): zero double-counting, exact tracking.
+    let est = fv
+        .on_event(&bbo_event(leaders[2], target_jump, 0.5, t + 2 * MS_NS))
+        .unwrap();
+    let fair_mid = est.fair_mid_e8 as f64 / SCALE as f64;
+    let err_bps = ((fair_mid - target_jump) / target_jump).abs() * 10_000.0;
+    assert!(
+        err_bps < 1.5 && est.lead_signal_bps.abs() < 0.5,
+        "fair_mid should track permanent leader jump within 1.5 bps; fair={fair_mid}, expected={target_jump}, lead_sig={}",
+        est.lead_signal_bps
+    );
+}
+
+#[test]
+fn wire_lag_cancels_static_clock_skew_and_gates_congested_feed() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.stale_halflife_ms = 200.0;
+    cfg.max_age_ms = 1_500;
+    cfg.min_fresh_venues = 2;
+
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+    let wall_origin = 1_700_000_000_000_000_000_i64;
+    let mut t = 5_000 * MS_NS;
+
+    // Warm up 3 Tier-1 leaders:
+    // - BinanceFutures has -40ms constant clock skew (exchange clock ahead of local wall clock)
+    // - BybitLinear has +15ms constant transit latency
+    // - OkxSwap has +10ms constant transit latency
+    // - BinanceSpot omits exchange_ts_ns (0)
+    for _ in 0..5 {
+        let wall = wall_origin + t as i64;
+        fv.on_event(&bbo_event_with_exch_ts(
+            VenueId::BinanceFutures,
+            100.00,
+            0.5,
+            t,
+            wall,
+            wall + 40 * MS_NS as i64,
+        ));
+        fv.on_event(&bbo_event_with_exch_ts(
+            VenueId::BybitLinear,
+            100.00,
+            0.5,
+            t + MS_NS,
+            wall + MS_NS as i64,
+            wall + MS_NS as i64 - 15 * MS_NS as i64,
+        ));
+        fv.on_event(&bbo_event_with_exch_ts(
+            VenueId::OkxSwap,
+            100.00,
+            0.5,
+            t + 2 * MS_NS,
+            wall + 2 * MS_NS as i64,
+            wall + 2 * MS_NS as i64 - 10 * MS_NS as i64,
+        ));
+        fv.on_event(&bbo_event(VenueId::BinanceSpot, 100.00, 0.5, t + 3 * MS_NS));
+        t += 50 * MS_NS;
+    }
+
+    assert_eq!(
+        fv.venue_state(VenueId::BinanceFutures)
+            .unwrap()
+            .excess_wire_lag_ns,
+        0,
+        "constant negative clock skew must cancel out to 0 excess wire lag"
+    );
+    assert_eq!(
+        fv.venue_state(VenueId::BinanceSpot)
+            .unwrap()
+            .excess_wire_lag_ns,
+        0,
+        "missing exchange_ts_ns must never fabricate wire lag"
+    );
+
+    // Now OkxSwap suffers severe congestion (+1,800ms exchange-to-wire delay > max_age_ms=1,500ms)
+    // even though its packet just arrived locally, while healthy venues jump to 100.12.
+    let wall = wall_origin + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.12,
+        0.5,
+        t,
+        wall,
+        wall + 40 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BybitLinear,
+        100.12,
+        0.5,
+        t + MS_NS,
+        wall + MS_NS as i64,
+        wall + MS_NS as i64 - 15 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event(VenueId::BinanceSpot, 100.12, 0.5, t + 2 * MS_NS));
+    let est_congested = fv
+        .on_event(&bbo_event_with_exch_ts(
+            VenueId::OkxSwap,
+            100.00, // stale price delivered 1.8s late
+            0.5,
+            t + 3 * MS_NS,
+            wall + 3 * MS_NS as i64,
+            wall + 3 * MS_NS as i64 - 1_810 * MS_NS as i64,
+        ))
+        .expect("healthy venues remain fresh");
+
+    assert!(
+        fv.venue_state(VenueId::OkxSwap).unwrap().excess_wire_lag_ns >= 1_750 * MS_NS,
+        "expected ~1.8s excess wire lag on congested OKX"
+    );
+    assert_eq!(
+        est_congested.fresh_venue_count, 3,
+        "congested OKX exceeding max_age_ms via excess wire lag must be hard-dropped"
+    );
+    let fair_mid = est_congested.fair_mid_e8 as f64 / SCALE as f64;
+    assert!((fair_mid - 100.12).abs() < 0.005);
+
+    // Once OKX recovers to normal +10ms transit latency, excess lag resets immediately to 0.
+    t += 50 * MS_NS;
+    let wall_rec = wall_origin + t as i64;
+    let est_recovered = fv
+        .on_event(&bbo_event_with_exch_ts(
+            VenueId::OkxSwap,
+            100.12,
+            0.5,
+            t,
+            wall_rec,
+            wall_rec - 10 * MS_NS as i64,
+        ))
+        .expect("recovered OKX rejoins consensus");
+    assert_eq!(fv.venue_state(VenueId::OkxSwap).unwrap().excess_wire_lag_ns, 0);
+    assert_eq!(est_recovered.fresh_venue_count, 4);
+}
+
+#[test]
+fn fresh_trade_through_accelerates_fair_value_without_bounce_or_double_count() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let t0 = 5_000 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::GateFutures, 100.00, 1.0, t0));
+    fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 1.0, t0 + MS_NS));
+    fv.on_event(&bbo_event(VenueId::BybitLinear, 100.00, 1.0, t0 + 2 * MS_NS));
+
+    // 1. Inside-spread trade (100.005 is inside [99.99, 100.01]) must NOT inject bid-ask bounce.
+    let est_inside = fv
+        .on_event(&trade_event(
+            VenueId::BinanceFutures,
+            100.005,
+            Side::Bid,
+            t0 + 5 * MS_NS,
+        ))
+        .unwrap();
+    assert!(
+        ((est_inside.fair_mid_e8 as f64 / SCALE as f64) - 100.00).abs() < 0.001,
+        "inside-spread trade must not shift fair mid"
+    );
+
+    // 2. Fresh sweep trades strictly above ask (100.10 > 100.01) on Binance & Bybit move fair
+    //    value immediately BEFORE their BBO feeds refresh.
+    fv.on_event(&trade_event(
+        VenueId::BinanceFutures,
+        100.10,
+        Side::Bid,
+        t0 + 10 * MS_NS,
+    ));
+    let est_sweep = fv
+        .on_event(&trade_event(
+            VenueId::BybitLinear,
+            100.10,
+            Side::Bid,
+            t0 + 11 * MS_NS,
+        ))
+        .unwrap();
+    let fair_sweep = est_sweep.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        (fair_sweep - 100.10).abs() < 0.015,
+        "fresh trade-through sweeps on leaders should immediately move fair_mid to ~100.10, got {fair_sweep}"
+    );
+
+    // 3. Fat-finger trade (+500 bps) must be ignored.
+    let est_fat = fv
+        .on_event(&trade_event(
+            VenueId::BinanceFutures,
+            105.00,
+            Side::Bid,
+            t0 + 12 * MS_NS,
+        ))
+        .unwrap();
+    let fair_fat = est_fat.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        (fair_fat - 100.10).abs() < 0.02,
+        "fat-finger trade must not corrupt fair_mid, got {fair_fat}"
+    );
+
+    // 4. Subsequent BBO refresh at 100.10 must NOT double-count Binance's return feature.
+    fv.on_event(&bbo_event(
+        VenueId::BinanceFutures,
+        100.10,
+        1.0,
+        t0 + 15 * MS_NS,
+    ));
+    let ret = fv
+        .venue_state(VenueId::BinanceFutures)
+        .unwrap()
+        .recent_return_bps;
+    assert!(
+        ret > 8.0 && ret < 11.5,
+        "BBO catch-up after trade-through must not double-count return; expected ~10 bps, got {ret}"
+    );
+}
+
+#[test]
+fn precision_weighting_downweights_wide_and_noisy_venues_with_byzantine_median_cap() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let mut t = 1_000 * MS_NS;
+    // 4 Tier-1 venues:
+    // - BinanceFutures & BybitLinear: tight 0.5 bps spread, clean 100.00
+    // - OkxSwap: wide 15 bps half-spread, clean 100.00
+    // - Hyperliquid: tight 0.5 bps spread, but chronically noisy +/-12 bps bounces that revert
+    for step in 0..60u64 {
+        let bounce = if step % 2 == 0 { 100.12 } else { 99.88 };
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BybitLinear, 100.00, 0.5, t + MS_NS));
+        fv.on_event(&bbo_event(VenueId::OkxSwap, 100.00, 15.0, t + 2 * MS_NS));
+        fv.on_event(&bbo_event(VenueId::Hyperliquid, bounce, 0.5, t + 3 * MS_NS));
+        t += 100 * MS_NS;
+    }
+
+    let w_binance = fv.venue_precision_weight(VenueId::BinanceFutures);
+    let w_okx = fv.venue_precision_weight(VenueId::OkxSwap);
+    let w_hl = fv.venue_precision_weight(VenueId::Hyperliquid);
+
+    assert!(
+        w_okx < 0.1 * w_binance,
+        "wide-spread OKX ({w_okx}) must be heavily downweighted vs tight Binance ({w_binance})"
+    );
+    assert!(
+        w_hl < 0.25 * w_binance,
+        "chronically noisy Hyperliquid ({w_hl}) must be downweighted via forward-error variance vs Binance ({w_binance})"
+    );
+
+    // Verify 1-venue Byzantine breakdown protection: even if 1 venue has 50x static weight
+    // across 3 fresh venues, a +500 bps corrupt print from that dominant venue cannot hijack median.
+    let mut fv_cap = FairValueEstimator::new(cfg).unwrap();
+    fv_cap.set_venue_weight(VenueId::BinanceFutures, 50.0).unwrap();
+    let tc = 5_000 * MS_NS;
+    fv_cap.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 0.5, tc));
+    fv_cap.on_event(&bbo_event(VenueId::BybitLinear, 100.00, 0.5, tc + MS_NS));
+    fv_cap.on_event(&bbo_event(VenueId::GateFutures, 100.00, 0.5, tc + 2 * MS_NS));
+
+    let est_corrupt = fv_cap
+        .on_event(&bbo_event(VenueId::BinanceFutures, 105.00, 0.5, tc + 10 * MS_NS))
+        .expect("consensus survives dominant-venue spike");
+    let fair_corrupt = est_corrupt.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        ((fair_corrupt - 100.00) / 100.00).abs() * 10_000.0 < 2.0,
+        "single dominant venue with 50x weight must never hijack 3-venue median; got {fair_corrupt}"
+    );
+}
+
+#[test]
+fn bias_tracker_ignores_moves_during_target_stall_and_feed_congestion() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.bias_halflife_ms = 2_000.0;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let wall_origin = 1_700_000_000_000_000_000_i64;
+    let mut t = 1_000 * MS_NS;
+    // Warm up synchronized Binance (+20 bps static bias) vs Gate (target).
+    for _ in 0..20 {
+        let wall = wall_origin + t as i64;
+        fv.on_event(&bbo_event_with_exch_ts(
+            VenueId::GateFutures,
+            100.00,
+            0.5,
+            t,
+            wall,
+            wall - 5 * MS_NS as i64,
+        ));
+        fv.on_event(&bbo_event_with_exch_ts(
+            VenueId::BinanceFutures,
+            100.20,
+            0.5,
+            t + MS_NS,
+            wall + MS_NS as i64,
+            wall + MS_NS as i64 - 5 * MS_NS as i64,
+        ));
+        t += 50 * MS_NS;
+    }
+
+    let bias_before = fv.venue_state(VenueId::BinanceFutures).unwrap().bias_bps;
+    assert!((bias_before - 20.0).abs() < 0.25);
+
+    // Stall Gate for 600ms (> 100ms sync skew limit) while Binance rips +30 bps.
+    for _ in 0..10 {
+        t += 60 * MS_NS;
+        let wall = wall_origin + t as i64;
+        fv.on_event(&bbo_event_with_exch_ts(
+            VenueId::BinanceFutures,
+            100.50,
+            0.5,
+            t,
+            wall,
+            wall - 5 * MS_NS as i64,
+        ));
+    }
+
+    let bias_after_stall = fv.venue_state(VenueId::BinanceFutures).unwrap().bias_bps;
+    assert!(
+        (bias_after_stall - bias_before).abs() < 0.05,
+        "leader move during target stall must not leak into bias_bps: before={bias_before}, after={bias_after_stall}"
+    );
+
+    // Re-align Gate & Binance cleanly at 100.30 / 100.50 (preserving +20 bps bias), then inject
+    // a congested Binance feed (+300ms excess lag) at 100.90; congested updates must not move bias.
+    t += 50 * MS_NS;
+    let wall_realign = wall_origin + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::GateFutures,
+        100.30,
+        0.5,
+        t,
+        wall_realign,
+        wall_realign - 5 * MS_NS as i64,
+    ));
+    let bias_before_congestion = fv.venue_state(VenueId::BinanceFutures).unwrap().bias_bps;
+    assert!((bias_before_congestion - 20.0).abs() < 0.25);
+
+    t += 50 * MS_NS;
+    let wall = wall_origin + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::GateFutures,
+        100.30,
+        0.5,
+        t,
+        wall,
+        wall - 5 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.90,
+        0.5,
+        t + MS_NS,
+        wall + MS_NS as i64,
+        wall + MS_NS as i64 - 305 * MS_NS as i64,
+    ));
+    let bias_after_congestion = fv.venue_state(VenueId::BinanceFutures).unwrap().bias_bps;
+    assert!(
+        (bias_after_congestion - bias_before_congestion).abs() < 0.05,
+        "congested leader feed must not update bias_bps: before={bias_before_congestion}, after={bias_after_congestion}"
+    );
+}
+
+fn trade_event_with_exch_ts(
+    venue: VenueId,
+    price: f64,
+    side: Side,
+    mono_ns: u64,
+    wall_ns: i64,
+    exchange_ts_ns: i64,
+) -> NormalizedEvent {
+    NormalizedEvent {
+        venue,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings {
+            exchange_ts_ns,
+            wire_recv_mono_ns: mono_ns,
+            wire_recv_wall_ns: wall_ns,
+            parsed_mono_ns: mono_ns,
+            deduped_mono_ns: mono_ns,
+            winner_conn_id: 0,
+        },
+        payload: MarketEvent::Trade {
+            price: px(price),
+            qty: SCALE,
+            aggressor_side: side,
+            trade_id: mono_ns,
+        },
+    }
+}
+
+#[test]
+fn trade_through_rejects_out_of_order_opposite_side_stale_bbo_and_target_trades() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.max_age_ms = 500;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let wall0 = 1_700_000_000_000_000_000_i64;
+    let mut t = 5_000 * MS_NS;
+    let wall = wall0 + t as i64;
+
+    // Seed Gate (target), Binance, Bybit at 100.10 with exchange_ts_ns = wall - 5ms.
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::GateFutures,
+        100.10,
+        1.0,
+        t,
+        wall,
+        wall - 5 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.10,
+        1.0,
+        t + MS_NS,
+        wall + MS_NS as i64,
+        wall + MS_NS as i64 - 5 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BybitLinear,
+        100.10,
+        1.0,
+        t + 2 * MS_NS,
+        wall + 2 * MS_NS as i64,
+        wall + 2 * MS_NS as i64 - 5 * MS_NS as i64,
+    ));
+
+    // 1. Batched out-of-order sell trade (e.g. Binance @aggTrade 100ms older in exchange time)
+    //    arriving locally AFTER the 100.10 BBO at old price 99.98 (< bid 100.09) must be rejected.
+    t += 10 * MS_NS;
+    let wall_batched = wall0 + t as i64;
+    fv.on_event(&trade_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        99.98,
+        Side::Ask,
+        t,
+        wall_batched,
+        wall_batched - 110 * MS_NS as i64,
+    ));
+    let est_batched = fv
+        .on_event(&trade_event_with_exch_ts(
+            VenueId::BybitLinear,
+            99.98,
+            Side::Ask,
+            t + MS_NS,
+            wall_batched + MS_NS as i64,
+            wall_batched + MS_NS as i64 - 110 * MS_NS as i64,
+        ))
+        .unwrap();
+    let fair_batched = est_batched.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        (fair_batched - 100.10).abs() < 0.005,
+        "out-of-order batched trade older in exchange_ts must not pull fair_mid; got {fair_batched}"
+    );
+
+    // 2. Opposite-side trade (Side::Ask printing ABOVE ask, Side::Bid printing BELOW bid) must be ignored.
+    t += 10 * MS_NS;
+    let wall_opp = wall0 + t as i64;
+    fv.on_event(&trade_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.25,
+        Side::Ask,
+        t,
+        wall_opp,
+        wall_opp - 2 * MS_NS as i64,
+    ));
+    let est_opp = fv
+        .on_event(&trade_event_with_exch_ts(
+            VenueId::BybitLinear,
+            100.25,
+            Side::Ask,
+            t + MS_NS,
+            wall_opp + MS_NS as i64,
+            wall_opp + MS_NS as i64 - 2 * MS_NS as i64,
+        ))
+        .unwrap();
+    assert!(
+        ((est_opp.fair_mid_e8 as f64 / SCALE as f64) - 100.10).abs() < 0.005,
+        "opposite-side trade (Ask above ask_px) must not shift fair_mid"
+    );
+
+    // 3. Target-venue aggressive trade must NOT override target price (prevents self-fill feedback).
+    let mut cfg_tgt = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg_tgt.lead_lag_horizon_ms = None;
+    cfg_tgt.min_fresh_venues = 2;
+    let mut fv_tgt = FairValueEstimator::new(cfg_tgt).unwrap();
+    fv_tgt.set_venue_weight(VenueId::GateFutures, 1.0).unwrap();
+    fv_tgt.set_venue_weight(VenueId::BinanceFutures, 1.0).unwrap();
+    fv_tgt.on_event(&bbo_event(VenueId::GateFutures, 100.00, 1.0, t));
+    fv_tgt.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 1.0, t + MS_NS));
+    let est_tgt = fv_tgt
+        .on_event(&trade_event(
+            VenueId::GateFutures,
+            100.20,
+            Side::Bid,
+            t + 5 * MS_NS,
+        ))
+        .unwrap();
+    assert!(
+        ((est_tgt.fair_mid_e8 as f64 / SCALE as f64) - 100.00).abs() < 0.005,
+        "target-venue trade must not feed back into fair_mid"
+    );
+
+    // 4. Stale BBO (> max_age_ms=500ms) must NOT be revived by a trade print.
+    t += 700 * MS_NS;
+    let wall_stale = wall0 + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::GateFutures,
+        100.10,
+        1.0,
+        t,
+        wall_stale,
+        wall_stale - 5 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BybitLinear,
+        100.10,
+        1.0,
+        t + MS_NS,
+        wall_stale + MS_NS as i64,
+        wall_stale + MS_NS as i64 - 5 * MS_NS as i64,
+    ));
+    // BinanceFutures BBO is now 700ms old (> max_age_ms=500ms); send a fresh buy trade on Binance.
+    let est_stale_revive = fv
+        .on_event(&trade_event_with_exch_ts(
+            VenueId::BinanceFutures,
+            100.25,
+            Side::Bid,
+            t + 2 * MS_NS,
+            wall_stale + 2 * MS_NS as i64,
+            wall_stale + 2 * MS_NS as i64 - 2 * MS_NS as i64,
+        ))
+        .unwrap();
+    assert_eq!(
+        est_stale_revive.fresh_venue_count, 2,
+        "trade on venue with stale BBO (> max_age_ms) must not revive it into consensus"
+    );
+}
+
+#[test]
+fn rls_minority_pair_does_not_double_count_and_single_venue_60bps_spike_is_gated() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = Some(200);
+    cfg.lead_lag_forgetting = 0.98;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let leaders = [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+        VenueId::Hyperliquid,
+        VenueId::CoinbaseSpot,
+    ];
+
+    let mut base_mid = 100.00_f64;
+    let mut t = 1_000 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::GateFutures, base_mid, 1.0, t));
+    for &l in &leaders {
+        fv.on_event(&bbo_event(l, base_mid, 0.5, t));
+    }
+    t += 500 * MS_NS;
+
+    // Train all 5 leaders rotating who leads first by +/-8 bps, followed by full convergence at t+220ms.
+    let mut rng = 0x55aa_1234_9876_fedc_u64;
+    for i in 0..80usize {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        let sign = if rng & 1 == 0 { 1.0 } else { -1.0 };
+        let jumped = base_mid * (1.0 + sign * 8.0 * 1e-4);
+
+        let first = leaders[i % leaders.len()];
+        fv.on_event(&bbo_event(first, jumped, 0.5, t));
+
+        // 220ms later, all venues converge to jumped.
+        t += 220 * MS_NS;
+        base_mid = jumped;
+        fv.on_event(&bbo_event(VenueId::GateFutures, base_mid, 1.0, t));
+        for (k, &l) in leaders.iter().enumerate() {
+            fv.on_event(&bbo_event(l, base_mid, 0.5, t + ((k + 1) as u64) * MS_NS));
+        }
+        t += 1_000 * MS_NS;
+    }
+
+    // Refresh all venues at base_mid so all 5 leaders have equal fresh weight (stale_weight = 1.0).
+    fv.on_event(&bbo_event(VenueId::GateFutures, base_mid, 1.0, t));
+    for (k, &l) in leaders.iter().enumerate() {
+        fv.on_event(&bbo_event(l, base_mid, 0.5, t + (k as u64) * MS_NS));
+    }
+    t += 10 * MS_NS;
+
+    // 1. Minority pair (2 of 5 fresh leaders move +10 bps while 3 fresh leaders stay flat):
+    //    consensus stays at base_mid, and lead_signal_bps must stay positive without overshooting +10 bps!
+    let jump_10 = base_mid * 1.0010;
+    fv.on_event(&bbo_event(leaders[0], jump_10, 0.5, t));
+    let est_two = fv
+        .on_event(&bbo_event(leaders[1], jump_10, 0.5, t + MS_NS))
+        .unwrap();
+    assert!(
+        est_two.lead_signal_bps > 2.0 && est_two.lead_signal_bps <= 10.05,
+        "2 minority leaders moving +10 bps must not double-count past +10 bps; got {}",
+        est_two.lead_signal_bps
+    );
+
+    // 2. Third leader confirms (+10 bps) while 2 leaders still lag: consensus flips to +10 bps,
+    //    laggards must NOT produce negative lead_signal_bps.
+    let est_three = fv
+        .on_event(&bbo_event(leaders[2], jump_10, 0.5, t + 2 * MS_NS))
+        .unwrap();
+    let fair_three = est_three.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        est_three.lead_signal_bps.abs() < 0.5
+            && ((fair_three - jump_10) / jump_10).abs() * 10_000.0 < 1.5,
+        "3/5 majority confirmation with 2 laggards must not cancel out; fair={fair_three}, lead_sig={}",
+        est_three.lead_signal_bps
+    );
+
+    // Settle all venues cleanly at jump_10.
+    t += 1_500 * MS_NS;
+    base_mid = jump_10;
+    fv.on_event(&bbo_event(VenueId::GateFutures, base_mid, 1.0, t));
+    for (k, &l) in leaders.iter().enumerate() {
+        fv.on_event(&bbo_event(l, base_mid, 0.5, t + ((k + 1) as u64) * MS_NS));
+    }
+    t += 100 * MS_NS;
+
+    // 3. Unconfirmed single-leader +60 bps spike (< max_bias_bps=100, > MAX_SINGLE_LEADER_LEAD_BPS=35)
+    //    must be gated out of lead_signal_bps even when another leader prints an ordinary +2 bps
+    //    tick simultaneously (prevents bypass via unrelated small leader noise).
+    fv.on_event(&bbo_event(leaders[1], base_mid * 1.0002, 0.5, t));
+    let est_spike60 = fv
+        .on_event(&bbo_event(leaders[0], base_mid * 1.0060, 0.5, t + MS_NS))
+        .unwrap();
+    let fair_spike60 = est_spike60.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        est_spike60.lead_signal_bps.abs() < 3.0
+            && ((fair_spike60 - base_mid) / base_mid).abs() * 10_000.0 < 3.5,
+        "unconfirmed +60 bps single-leader spike with +2 bps noise on another leader must still be gated; fair={fair_spike60}, base={base_mid}, lead_sig={}",
+        est_spike60.lead_signal_bps
+    );
+}
+
+#[test]
+fn timestamp_less_quotes_never_inherit_trade_stream_wire_lag() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.max_age_ms = 1_000;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let wall0 = 1_700_000_000_000_000_000_i64;
+    let mut t = 5_000 * MS_NS;
+
+    // BinanceSpot quotes have exchange_ts_ns == 0 (like real Binance Spot bookTicker),
+    // while BinanceSpot trades carry exchange timestamps.
+    fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 0.5, t));
+    fv.on_event(&bbo_event(VenueId::BinanceSpot, 100.00, 0.5, t + MS_NS));
+
+    // Seed normal trade baseline (+10ms), then send a severely lagging trade (+1,800ms > max_age_ms).
+    let w1 = wall0 + (t + 5 * MS_NS) as i64;
+    fv.on_event(&trade_event_with_exch_ts(
+        VenueId::BinanceSpot,
+        100.00,
+        Side::Bid,
+        t + 5 * MS_NS,
+        w1,
+        w1 - 10 * MS_NS as i64,
+    ));
+    t += 50 * MS_NS;
+    let w2 = wall0 + t as i64;
+    fv.on_event(&trade_event_with_exch_ts(
+        VenueId::BinanceSpot,
+        100.00,
+        Side::Bid,
+        t,
+        w2,
+        w2 - 1_810 * MS_NS as i64,
+    ));
+
+    // Refresh timestamp-less BinanceSpot BBO: must NOT inherit the 1.8s trade lag!
+    let est = fv
+        .on_event(&bbo_event(VenueId::BinanceSpot, 100.00, 0.5, t + MS_NS))
+        .expect("BinanceSpot quote must stay fresh despite lagging trade stream");
+    let st = fv.venue_state(VenueId::BinanceSpot).unwrap();
+    assert_eq!(st.bbo_wire_lag.excess_ns, 0);
+    assert_eq!(st.excess_wire_lag_ns, 0);
+    assert!(st.trade_wire_lag.excess_ns >= 1_750 * MS_NS);
+    assert_eq!(est.fresh_venue_count, 2);
+}
+
+#[test]
+fn bias_tracker_ignores_leader_breakout_even_when_target_keeps_quoting_old_price() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.bias_halflife_ms = 2_000.0;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let mut t = 1_000 * MS_NS;
+    for _ in 0..20 {
+        fv.on_event(&bbo_event(VenueId::GateFutures, 100.00, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.20, 0.5, t + MS_NS));
+        t += 50 * MS_NS;
+    }
+    let bias_before = fv.venue_state(VenueId::BinanceFutures).unwrap().bias_bps;
+    assert!((bias_before - 20.0).abs() < 0.25);
+
+    // Binance breaks out +20 bps to 100.40 while Gate keeps refreshing its quote every 20ms at
+    // the old price 100.00 (passes the sync skew gate, caught by leader-motion gate!).
+    t += 20 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.40, 0.5, t));
+    for _ in 0..8 {
+        t += 20 * MS_NS;
+        fv.on_event(&bbo_event(VenueId::GateFutures, 100.00, 0.5, t));
+        fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.40, 0.5, t + MS_NS));
+    }
+
+    let bias_after = fv.venue_state(VenueId::BinanceFutures).unwrap().bias_bps;
+    assert!(
+        (bias_after - bias_before).abs() < 0.25,
+        "leader breakout while target keeps quoting old price must not leak into bias_bps: before={bias_before}, after={bias_after}"
+    );
+}
+
+#[test]
+fn uncertainty_is_scale_invariant_across_long_tail_and_tier1_weights() {
+    let mut cfg_t1 = FairValueConfig::for_target(VenueId::BinanceFutures);
+    cfg_t1.lead_lag_horizon_ms = None;
+    let mut fv_t1 = FairValueEstimator::new(cfg_t1).unwrap();
+
+    let mut cfg_lt = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg_lt.lead_lag_horizon_ms = None;
+    let mut fv_lt = FairValueEstimator::new(cfg_lt).unwrap();
+
+    let t = 5_000 * MS_NS;
+    for v in [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+    ] {
+        fv_t1.on_event(&bbo_event(v, 100.00, 1.0, t));
+    }
+    for v in [VenueId::GateFutures, VenueId::Lighter, VenueId::Paradex] {
+        fv_lt.on_event(&bbo_event(v, 100.00, 1.0, t));
+    }
+
+    let est_t1 = fv_t1.estimate_at(t).unwrap();
+    let est_lt = fv_lt.estimate_at(t).unwrap();
+    assert!(
+        (est_t1.uncertainty_bps - est_lt.uncertainty_bps).abs() < 0.05,
+        "long-tail-only uncertainty ({}) must match Tier-1 uncertainty ({}) for identical books",
+        est_lt.uncertainty_bps,
+        est_t1.uncertainty_bps
+    );
+}
+
+#[test]
+fn precision_weighting_stays_calm_on_single_move_and_skips_two_venue_runaway() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let mut t = 1_000 * MS_NS;
+    // 1. 3-venue setup: single 10 bps leader move followed by catch-up must NOT crash slower
+    //    venue precision weight.
+    for v in [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+    ] {
+        fv.on_event(&bbo_event(v, 100.00, 0.5, t));
+    }
+    t += 50 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::BinanceFutures, 100.10, 0.5, t));
+    t += 100 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::BybitLinear, 100.10, 0.5, t));
+    fv.on_event(&bbo_event(VenueId::OkxSwap, 100.10, 0.5, t + MS_NS));
+    t += 300 * MS_NS;
+    for v in [
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+        VenueId::OkxSwap,
+    ] {
+        fv.on_event(&bbo_event(v, 100.10, 0.5, t));
+    }
+    assert!(
+        fv.venue_precision_weight(VenueId::BybitLinear) > 0.60,
+        "isolated 10 bps move must not crash precision weight; got {}",
+        fv.venue_precision_weight(VenueId::BybitLinear)
+    );
+
+    // 2. 2-venue setup must NOT update err_var_bps2 (prevents 2-venue self-reinforcing runaway).
+    let mut fv2 = FairValueEstimator::new(cfg).unwrap();
+    let mut t2 = 1_000 * MS_NS;
+    for step in 0..40u64 {
+        let p = if step % 2 == 0 { 100.08 } else { 99.92 };
+        fv2.on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 0.5, t2));
+        fv2.on_event(&bbo_event(VenueId::BybitLinear, p, 0.5, t2 + MS_NS));
+        t2 += 100 * MS_NS;
+    }
+    assert_eq!(
+        fv2.venue_state(VenueId::BinanceFutures)
+            .unwrap()
+            .err_var_bps2,
+        0.0
+    );
+    assert_eq!(
+        fv2.venue_state(VenueId::BybitLinear).unwrap().err_var_bps2,
+        0.0
+    );
+}
+
+#[test]
+fn early_clock_glitch_cannot_poison_wire_lag_baseline_by_hundreds_of_ms() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.max_age_ms = 500;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let wall0 = 1_700_000_000_000_000_000_i64;
+    let mut t = 5_000 * MS_NS;
+    let wall = wall0 + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.00,
+        0.5,
+        t,
+        wall,
+        wall - 10 * MS_NS as i64,
+    ));
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::OkxSwap,
+        100.00,
+        0.5,
+        t + MS_NS,
+        wall + MS_NS as i64,
+        wall + MS_NS as i64 - 10 * MS_NS as i64,
+    ));
+    let baseline_before = fv.venue_state(VenueId::OkxSwap).unwrap().bbo_wire_lag.baseline_ns;
+
+    // Inject ONE freak early clock glitch (-500ms raw lag) on OKX.
+    t += 50 * MS_NS;
+    let wall_g = wall0 + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::OkxSwap,
+        100.00,
+        0.5,
+        t,
+        wall_g,
+        wall_g + 500 * MS_NS as i64,
+    ));
+
+    // Next normal packet (+10ms raw lag) must NOT suffer a 510ms false excess lag (> max_age_ms=500ms).
+    t += 50 * MS_NS;
+    let wall_ok = wall0 + t as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.00,
+        0.5,
+        t,
+        wall_ok,
+        wall_ok - 10 * MS_NS as i64,
+    ));
+    let est = fv
+        .on_event(&bbo_event_with_exch_ts(
+            VenueId::OkxSwap,
+            100.00,
+            0.5,
+            t + MS_NS,
+            wall_ok + MS_NS as i64,
+            wall_ok + MS_NS as i64 - 10 * MS_NS as i64,
+        ))
+        .expect("OKX must remain fresh after a single early clock glitch");
+    let st = fv.venue_state(VenueId::OkxSwap).unwrap();
+    assert!(
+        baseline_before - st.bbo_wire_lag.baseline_ns <= 55 * MS_NS as i64,
+        "single early glitch must be capped to <= 50ms baseline shift"
+    );
+    assert!(
+        st.bbo_wire_lag.excess_ns <= 55 * MS_NS,
+        "excess wire lag after single glitch must stay <= 50ms, got {}ms",
+        st.bbo_wire_lag.excess_ns / MS_NS
+    );
+    assert_eq!(est.fresh_venue_count, 2);
+}
+
+#[test]
+fn delayed_bbo_older_than_sweep_trade_preserves_trade_override_without_whipsaw() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    cfg.min_fresh_venues = 2;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let wall0 = 1_700_000_000_000_000_000_i64;
+    let t0 = 5_000 * MS_NS;
+    let w0 = wall0 + t0 as i64;
+
+    // Seed Gate, Binance, Bybit at 100.00 (exchange_ts = w0).
+    for (k, v) in [
+        VenueId::GateFutures,
+        VenueId::BinanceFutures,
+        VenueId::BybitLinear,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fv.on_event(&bbo_event_with_exch_ts(
+            v,
+            100.00,
+            1.0,
+            t0 + (k as u64) * MS_NS,
+            w0 + (k as i64) * MS_NS as i64,
+            w0,
+        ));
+    }
+
+    // Fresh sweep trades arrive on Binance and Bybit at 100.12 with exchange_ts = w0 + 20ms.
+    let t_tr = t0 + 25 * MS_NS;
+    let w_tr = wall0 + t_tr as i64;
+    fv.on_event(&trade_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.12,
+        Side::Bid,
+        t_tr,
+        w_tr,
+        w0 + 20 * MS_NS as i64,
+    ));
+    let est_tr = fv
+        .on_event(&trade_event_with_exch_ts(
+            VenueId::BybitLinear,
+            100.12,
+            Side::Bid,
+            t_tr + MS_NS,
+            w_tr + MS_NS as i64,
+            w0 + 20 * MS_NS as i64,
+        ))
+        .unwrap();
+    let fair_tr = est_tr.fair_mid_e8 as f64 / SCALE as f64;
+    assert!((fair_tr - 100.12).abs() < 0.015);
+
+    // Now delayed BBOs at the OLD price 100.00 arrive locally LATER, carrying exchange_ts = w0 + 10ms
+    // (newer than initial w0 BBO, but OLDER than the w0 + 20ms sweep trades!).
+    let t_bbo = t_tr + 5 * MS_NS;
+    let w_bbo = wall0 + t_bbo as i64;
+    fv.on_event(&bbo_event_with_exch_ts(
+        VenueId::BinanceFutures,
+        100.00,
+        1.0,
+        t_bbo,
+        w_bbo,
+        w0 + 10 * MS_NS as i64,
+    ));
+    let est_after = fv
+        .on_event(&bbo_event_with_exch_ts(
+            VenueId::BybitLinear,
+            100.00,
+            1.0,
+            t_bbo + MS_NS,
+            w_bbo + MS_NS as i64,
+            w0 + 10 * MS_NS as i64,
+        ))
+        .unwrap();
+    let fair_after = est_after.fair_mid_e8 as f64 / SCALE as f64;
+    assert!(
+        (fair_after - 100.12).abs() < 0.015,
+        "delayed BBO older in exchange_ts than sweep trade must not bounce fair_mid back; got {fair_after}"
+    );
+    assert!(
+        fv.venue_state(VenueId::BinanceFutures)
+            .unwrap()
+            .recent_return_bps
+            > 8.0,
+        "delayed BBO must not whipsaw recent_return_bps negative"
+    );
+}
+
+#[test]
+fn uncertainty_rises_when_dominant_leader_spread_widens() {
+    let mut cfg = FairValueConfig::for_target(VenueId::GateFutures);
+    cfg.lead_lag_horizon_ms = None;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+    fv.set_venue_weight(VenueId::GateFutures, 0.15).unwrap();
+
+    let t = 5_000 * MS_NS;
+    fv.on_event(&bbo_event(VenueId::GateFutures, 100.00, 1.0, t));
+    let est_tight = fv
+        .on_event(&bbo_event(VenueId::BinanceFutures, 100.00, 0.5, t + MS_NS))
+        .unwrap();
+
+    // Now dominant leader Binance widens spread from 0.5 bps to 4.0 bps while Gate stays at 1.0 bps.
+    let est_wide = fv
+        .on_event(&bbo_event(
+            VenueId::BinanceFutures,
+            100.00,
+            4.0,
+            t + 2 * MS_NS,
+        ))
+        .unwrap();
+    assert!(
+        est_wide.uncertainty_bps > est_tight.uncertainty_bps,
+        "widening dominant leader spread must increase uncertainty_bps: tight={}, wide={}",
+        est_tight.uncertainty_bps,
+        est_wide.uncertainty_bps
+    );
+}

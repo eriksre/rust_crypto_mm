@@ -92,8 +92,11 @@ fn build_fair_value(target_venue: VenueId) -> FairValueEstimator {
     let mut cfg = FairValueConfig::for_target(target_venue);
     cfg.min_fresh_venues = 2;
     let mut fv = FairValueEstimator::new(cfg).expect("default FairValueConfig is valid");
-    // Downweight target venue so leader consensus immediately dominates fair value.
-    let _ = fv.set_venue_weight(target_venue, TARGET_VENUE_FV_WEIGHT);
+    // FairValueEstimator already applies tier-aware defaults (1.0 for Tier-1 leaders, 0.2 for
+    // long-tail venues) and restricts auto-registered RLS slots to Tier-1 leaders. Downweight
+    // `target_venue` explicitly so leaders dominate even when quoting on a Tier-1 venue.
+    fv.set_venue_weight(target_venue, TARGET_VENUE_FV_WEIGHT)
+        .expect("TARGET_VENUE_FV_WEIGHT is finite and positive");
     fv
 }
 

@@ -1450,3 +1450,43 @@ fn cancel_rate_limit_leaves_resting_order_live_without_terminal_rejected_report(
     assert_eq!(sim.active_order_count(), 0);
 }
 
+#[test]
+fn lead_lag_taker_fires_on_tier1_jump_under_all_18_venues() {
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+    let mut taker_cfg = LeadLagTakerConfig::for_target(target, sym);
+    taker_cfg.entry_threshold_bps = 8.0;
+    let mut taker = CrossVenueLeadLagTaker::new(taker_cfg);
+
+    let mut intents = Vec::new();
+    let mut seq = 1u64;
+    let mut t = 1_000 * MS;
+
+    // Seed all 18 venues at 100.00 (11 long-tail + 7 Tier-1 leaders).
+    for v in VenueId::ALL {
+        taker.on_event(
+            &bbo_event(v, sym, seq, t, 99.99, 10.0, 100.01, 10.0),
+            &mut intents,
+        );
+        seq += 1;
+        t += MS;
+    }
+    assert!(intents.is_empty(), "aligned 18-venue market must not trigger taker");
+
+    // All 7 Tier-1 leaders jump +15 bps to 100.15 while all 11 long-tail venues stay at 100.00.
+    t += 50 * MS;
+    for v in VenueId::ALL.into_iter().filter(|v| !v.is_long_tail()) {
+        taker.on_event(
+            &bbo_event(v, sym, seq, t, 100.14, 10.0, 100.16, 10.0),
+            &mut intents,
+        );
+        seq += 1;
+        t += MS;
+    }
+
+    assert!(
+        intents.iter().any(|i| i.side == Side::Bid && i.tif == TimeInForce::Ioc),
+        "Tier-1 leader jump under --venues all must trigger IOC Bid despite 11 stagnant long-tail venues; intents={intents:?}"
+    );
+}
+
