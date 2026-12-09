@@ -68,8 +68,6 @@ pub enum HyperliquidCodecError {
     },
     #[error("updateIsolatedMargin delta must be non-zero")]
     ZeroMarginDelta,
-    #[error("updateIsolatedMargin on asset {asset} requires the known position side (long/short)")]
-    MissingPositionSide { asset: u32 },
     #[error("order on asset {asset} requires its szDecimals for price/size quantization")]
     MissingSzDecimals { asset: u32 },
     #[error("updateIsolatedMargin delta_usd_e8={0} overflows Hyperliquid ntli i64 (1e-6 USDC)")]
@@ -450,12 +448,11 @@ impl HlExchangeAction {
     /// - `PlaceOrder` requires the asset's `sz_decimals`; the price is rounded to 5 significant
     ///   figures and `max(0, 6 - sz_decimals)` decimals (down for buys, up for sells) and the size
     ///   floored to `sz_decimals`.
-    /// - `UpdateIsolatedMargin` requires the known position side (`Some(true)` = long).
+    /// - `UpdateIsolatedMargin` takes the position side from the action itself (`is_long`).
     pub fn from_core_action_checked(
         action: &HyperliquidActionKind,
         asset_id: u32,
         sz_decimals: Option<u8>,
-        position_is_long: Option<bool>,
     ) -> Result<Self, HyperliquidCodecError> {
         match action {
             HyperliquidActionKind::PlaceOrder {
@@ -488,15 +485,10 @@ impl HlExchangeAction {
                     grouping: OrderGrouping::Na,
                 })
             }
-            HyperliquidActionKind::UpdateIsolatedMargin { .. } => {
-                let is_long = position_is_long
-                    .ok_or(HyperliquidCodecError::MissingPositionSide { asset: asset_id })?;
-                Self::from_core_action(action, asset_id, is_long)
-            }
             HyperliquidActionKind::CancelOrder { .. }
-            | HyperliquidActionKind::UpdateLeverage { .. } => {
-                // Neither variant reads the position side.
-                Self::from_core_action(action, asset_id, false)
+            | HyperliquidActionKind::UpdateLeverage { .. }
+            | HyperliquidActionKind::UpdateIsolatedMargin { .. } => {
+                Self::from_core_action(action, asset_id)
             }
         }
     }
@@ -504,12 +496,11 @@ impl HlExchangeAction {
     /// Converts a strategy-emitted [`HyperliquidActionKind`] into its canonical wire payload.
     ///
     /// Note: enforces 5 significant figures + <= 6 decimals on order prices and <= 6 decimals on
-    /// sizes. Use [`Self::from_core_action_with_sz_decimals`] when per-asset `szDecimals` is known
-    /// (strategies should also pre-round `price_e8` and `size_e8` using per-asset `szDecimals`).
+    /// sizes. Use [`Self::from_core_action_checked`] when per-asset `szDecimals` is known (live
+    /// submission must; strategies should also pre-round `price_e8` and `size_e8` to it).
     pub fn from_core_action(
         action: &HyperliquidActionKind,
         asset_id: u32,
-        is_long_position: bool,
     ) -> Result<Self, HyperliquidCodecError> {
         match action {
             HyperliquidActionKind::PlaceOrder {
@@ -557,11 +548,15 @@ impl HlExchangeAction {
                     leverage: *leverage,
                 })
             }
-            HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => {
+            HyperliquidActionKind::UpdateIsolatedMargin {
+                is_long,
+                delta_usd_e8,
+                ..
+            } => {
                 let ntli = usd_e8_to_hl_ntli(*delta_usd_e8)?;
                 Ok(Self::UpdateIsolatedMargin {
                     asset: asset_id,
-                    is_buy: is_long_position,
+                    is_buy: *is_long,
                     ntli,
                 })
             }
@@ -1171,9 +1166,10 @@ mod tests {
         let act = HyperliquidActionKind::UpdateIsolatedMargin {
             dex: "xyz".to_string(),
             coin: "xyz:NBIS".to_string(),
+            is_long: false,
             delta_usd_e8: UsdE8::from_dollars(125),
         };
-        let wire = HlExchangeAction::from_core_action(&act, 110_086, false).unwrap();
+        let wire = HlExchangeAction::from_core_action(&act, 110_086).unwrap();
         assert_eq!(
             wire,
             HlExchangeAction::UpdateIsolatedMargin {
@@ -1239,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn checked_core_action_requires_sz_decimals_and_position_side_instead_of_defaults() {
+    fn checked_core_action_requires_sz_decimals_and_carries_the_margin_side() {
         let order = HyperliquidActionKind::PlaceOrder {
             dex: "xyz".into(),
             coin: "NVDA".into(),
@@ -1250,10 +1246,10 @@ mod tests {
             reduce_only: false,
         };
         assert!(matches!(
-            HlExchangeAction::from_core_action_checked(&order, 110_002, None, None),
+            HlExchangeAction::from_core_action_checked(&order, 110_002, None),
             Err(HyperliquidCodecError::MissingSzDecimals { asset: 110_002 })
         ));
-        let wire = HlExchangeAction::from_core_action_checked(&order, 110_002, Some(2), None).unwrap();
+        let wire = HlExchangeAction::from_core_action_checked(&order, 110_002, Some(2)).unwrap();
         let HlExchangeAction::Order { orders, .. } = wire else {
             panic!("expected order");
         };
@@ -1261,22 +1257,22 @@ mod tests {
         assert_eq!(orders[0].p, "128.67");
         assert_eq!(orders[0].s, "4.56");
 
-        let margin = HyperliquidActionKind::UpdateIsolatedMargin {
-            dex: "xyz".into(),
-            coin: "NVDA".into(),
-            delta_usd_e8: UsdE8::from_dollars(10),
-        };
-        assert!(matches!(
-            HlExchangeAction::from_core_action_checked(&margin, 110_002, None, None),
-            Err(HyperliquidCodecError::MissingPositionSide { asset: 110_002 })
-        ));
-        assert_eq!(
-            HlExchangeAction::from_core_action_checked(&margin, 110_002, None, Some(false)).unwrap(),
-            HlExchangeAction::UpdateIsolatedMargin {
-                asset: 110_002,
-                is_buy: false,
-                ntli: 10_000_000,
-            }
-        );
+        // The wire `isBuy` is the side of the position being topped up, for both sides.
+        for is_long in [true, false] {
+            let margin = HyperliquidActionKind::UpdateIsolatedMargin {
+                dex: "xyz".into(),
+                coin: "NVDA".into(),
+                is_long,
+                delta_usd_e8: UsdE8::from_dollars(10),
+            };
+            assert_eq!(
+                HlExchangeAction::from_core_action_checked(&margin, 110_002, None).unwrap(),
+                HlExchangeAction::UpdateIsolatedMargin {
+                    asset: 110_002,
+                    is_buy: is_long,
+                    ntli: 10_000_000,
+                }
+            );
+        }
     }
 }

@@ -35,6 +35,10 @@ pub const GATE_DEFAULT_SETTLE: &str = "usdt";
 
 const GATE_CLIENT_ID_MAX_BYTES: usize = 28;
 const GATE_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
+/// A live socket answers every 25 s `futures.ping` with a pong: two missed pongs plus slack means
+/// the socket is silently dead (blackholed) and the supervisor must reconnect.
+const GATE_READ_IDLE_TIMEOUT: Duration =
+    Duration::from_secs(2 * GATE_HEARTBEAT_INTERVAL.as_secs() + 10);
 const MAX_PENDING_REPORTS: usize = 4096;
 const MAX_PENDING_FILLS: usize = 4096;
 const WS_OUTBOUND_QUEUE_CAP: usize = 512;
@@ -368,6 +372,7 @@ pub struct GateWsLoginResult {
     pub uid: Option<String>,
 }
 
+/// One order object from `order_batch_place` replies and `futures.orders` updates.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GateWsOrderResult {
     #[serde(default)]
@@ -376,8 +381,31 @@ pub struct GateWsOrderResult {
     pub text: Option<String>,
     #[serde(default)]
     pub contract: Option<String>,
+    /// `"open"` or `"finished"` (filled, cancelled, IOC/FOK remainder killed, ...).
     #[serde(default)]
     pub status: Option<String>,
+    /// Signed order size in contracts.
+    #[serde(default)]
+    pub size: Option<i64>,
+    /// Contracts never filled (signed like `size`); `0` once fully filled.
+    #[serde(default)]
+    pub left: Option<i64>,
+    /// Why a finished order finished (`filled`, `cancelled`, `ioc`, `reduce_only`, `stp`, ...).
+    #[serde(default)]
+    pub finish_as: Option<String>,
+    #[serde(default)]
+    pub succeeded: Option<bool>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// One per-order entry of a `futures.order_cancel_ids` reply.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GateWsCancelResult {
+    #[serde(default)]
+    pub id: Option<serde_json::Value>,
     #[serde(default)]
     pub succeeded: Option<bool>,
     #[serde(default)]
@@ -623,10 +651,29 @@ pub fn build_gate_usertrades_subscribe_payload(
     uid: &str,
     timestamp_secs: u64,
 ) -> Result<String, GatewayError> {
-    let sign = sign_gate_ws_subscribe(&credentials.api_secret, "futures.usertrades", timestamp_secs);
+    build_gate_private_subscribe_payload(credentials, "futures.usertrades", uid, timestamp_secs)
+}
+
+/// Builds a signed JSON string for `futures.orders` private subscription (order lifecycle:
+/// venue-side cancels, IOC remainders, liquidations finish orders that never trade again).
+pub fn build_gate_orders_subscribe_payload(
+    credentials: &GateCredentials,
+    uid: &str,
+    timestamp_secs: u64,
+) -> Result<String, GatewayError> {
+    build_gate_private_subscribe_payload(credentials, "futures.orders", uid, timestamp_secs)
+}
+
+fn build_gate_private_subscribe_payload(
+    credentials: &GateCredentials,
+    channel: &'static str,
+    uid: &str,
+    timestamp_secs: u64,
+) -> Result<String, GatewayError> {
+    let sign = sign_gate_ws_subscribe(&credentials.api_secret, channel, timestamp_secs);
     let envelope = GateWsSubscribeEnvelope {
         time: timestamp_secs,
-        channel: "futures.usertrades",
+        channel,
         event: "subscribe",
         payload: [uid.to_string(), "!all".to_string()],
         auth: GateWsSubscribeAuth {
@@ -691,8 +738,12 @@ const MAX_TRACKED_SUBMITTED_CIDS: usize = 10_000;
 struct GateOrderFills {
     symbol: SymbolId,
     side: Side,
-    /// Submitted contract count (`None` for trades of orders this process did not submit).
+    /// Contracts the order will fill in total: the submitted size, or `size - left` once the venue
+    /// finished it (`None` for trades of orders this process did not submit).
     size_contracts: Option<i128>,
+    /// Terminal status to report once `filled_contracts` reaches `size_contracts` (`None` while the
+    /// order is still open: `Filled` then). Set when the venue reports the order finished.
+    finish_status: Option<OrderStatus>,
     filled_contracts: i128,
     /// `sum(qty_e8 * price_e8)` (unscaled `1e-16`) for the exact VWAP.
     notional_e16: i128,
@@ -713,8 +764,10 @@ struct GateSharedState {
     resolved_uid: Option<String>,
     missing_contract_meta_drops: u64,
     trade_parse_errors: u64,
+    order_update_parse_errors: u64,
     fee_parse_errors: u64,
     dropped_fills: u64,
+    dropped_reports: u64,
     ws_reconnects: u64,
     supervisor_running: bool,
 }
@@ -813,9 +866,20 @@ impl GateExecutionGateway {
         self.state.lock().trade_parse_errors
     }
 
-    /// Trades whose `fee` could not be parsed. While non-zero, `submit()` refuses new orders.
+    /// Trades whose `fee` could not be parsed. While non-zero, `submit()` refuses new orders and
+    /// `poll_reports()` fails with `Internal` once the queued reports are drained.
     pub fn fee_parse_errors(&self) -> u64 {
         self.state.lock().fee_parse_errors
+    }
+
+    /// `futures.orders` entries dropped because they could not be parsed.
+    pub fn order_update_parse_errors(&self) -> u64 {
+        self.state.lock().order_update_parse_errors
+    }
+
+    /// Execution reports dropped (oldest first) because nobody drained `poll_reports()`.
+    pub fn dropped_reports(&self) -> u64 {
+        self.state.lock().dropped_reports
     }
 
     /// Successful private-WS reconnections. Fills during a gap are not replayed by Gate; callers
@@ -876,8 +940,9 @@ impl GateExecutionGateway {
         }
     }
 
-    /// Connects the private WebSocket, performs `futures.login`, subscribes `futures.usertrades`,
-    /// and starts the background reader + 25s ping heartbeat loop. The initial connection fails
+    /// Connects the private WebSocket, performs `futures.login`, subscribes `futures.usertrades`
+    /// and `futures.orders`, and starts the background reader + 25s ping heartbeat loop. A socket
+    /// silent for 60 s is treated as dead. The initial connection fails
     /// loudly to the caller; afterwards a supervisor reconnects with capped exponential backoff +
     /// jitter whenever the connection drops (submits fail with `Connection` while disconnected).
     pub async fn connect(&self) -> Result<(), GatewayError> {
@@ -926,6 +991,13 @@ impl GateExecutionGateway {
             }
         }
 
+        if frame.channel.as_deref() == Some("futures.orders")
+            && frame.event.as_deref() == Some("update")
+        {
+            Self::handle_order_updates(state, symbols, text, frame.result.as_deref());
+            return;
+        }
+
         // Handle private usertrades stream updates.
         if frame.channel.as_deref() == Some("futures.usertrades")
             && frame.event.as_deref() == Some("update")
@@ -970,6 +1042,74 @@ impl GateExecutionGateway {
                         "Gate futures.usertrades update without result"
                     );
                 }
+            }
+        }
+    }
+
+    /// Applies `futures.orders` lifecycle updates: a `finished` order of ours never fills again,
+    /// so it gets a terminal report (releasing exposure) once all of its trades have arrived.
+    fn handle_order_updates(
+        state: &Mutex<GateSharedState>,
+        symbols: &SymbolRegistry,
+        text: &str,
+        result: Option<&RawValue>,
+    ) {
+        let parsed = result.map(|raw| serde_json::from_str::<Vec<GateWsOrderResult>>(raw.get()));
+        let mut st = state.lock();
+        let orders = match parsed {
+            Some(Ok(orders)) => orders,
+            Some(Err(err)) => {
+                st.order_update_parse_errors = st.order_update_parse_errors.saturating_add(1);
+                error!(
+                    venue = "gate",
+                    error = %err,
+                    snippet = %truncate_for_log(text),
+                    parse_errors = st.order_update_parse_errors,
+                    "unparseable Gate futures.orders update; order lifecycle in this frame is lost"
+                );
+                return;
+            }
+            None => {
+                st.order_update_parse_errors = st.order_update_parse_errors.saturating_add(1);
+                error!(
+                    venue = "gate",
+                    snippet = %truncate_for_log(text),
+                    "Gate futures.orders update without result"
+                );
+                return;
+            }
+        };
+        let wall_ns = unix_timestamp_ns();
+        for order in &orders {
+            if order.status.as_deref() != Some("finished") {
+                continue;
+            }
+            let Some(cid) = order.text.as_deref().and_then(parse_gate_client_order_id) else {
+                debug!(venue = "gate", text = ?order.text, "ignoring finished Gate order not placed by this gateway");
+                continue;
+            };
+            let Some(symbol) = order
+                .contract
+                .as_deref()
+                .and_then(|c| symbols.resolve_venue_symbol(c))
+            else {
+                st.order_update_parse_errors = st.order_update_parse_errors.saturating_add(1);
+                error!(
+                    venue = "gate",
+                    client_order_id = %cid,
+                    contract = ?order.contract,
+                    "finished Gate order with an unknown contract; its exposure is NOT released"
+                );
+                continue;
+            };
+            if let Err(reason) = apply_order_finished(&mut st, cid, symbol, order, wall_ns) {
+                st.order_update_parse_errors = st.order_update_parse_errors.saturating_add(1);
+                error!(
+                    venue = "gate",
+                    client_order_id = %cid,
+                    reason = %reason,
+                    "invalid finished Gate order update; its exposure is NOT released"
+                );
             }
         }
     }
@@ -1205,6 +1345,7 @@ impl ExecutionGateway for GateExecutionGateway {
                         symbol: intent.symbol,
                         side: intent.side,
                         size_contracts: Some(param.size.unsigned_abs() as i128),
+                        finish_status: None,
                         filled_contracts: 0,
                         notional_e16: 0,
                         fee_e8: 0,
@@ -1305,6 +1446,32 @@ impl ExecutionGateway for GateExecutionGateway {
                                 ts_wall_ns: wall_ns,
                             },
                         );
+                    } else if item.status.as_deref() == Some("finished") {
+                        // IOC/FOK (or reduce-only/STP) orders can finish inside the placement
+                        // reply and never appear as open: report them terminal now so their
+                        // reserved exposure is released instead of leaking as an open order.
+                        if let Err(reason) = apply_order_finished(
+                            &mut st,
+                            intent.client_order_id,
+                            intent.symbol,
+                            item,
+                            wall_ns,
+                        ) {
+                            error!(
+                                venue = "gate",
+                                client_order_id = %intent.client_order_id,
+                                reason = %reason,
+                                "invalid finished Gate order in placement reply; exposure stays reserved until futures.orders or cancel_all"
+                            );
+                        }
+                    } else if !st.order_fills.contains_key(&intent.client_order_id) {
+                        // Trades or `futures.orders` already reported it terminal while this reply
+                        // was in flight: never report a finished order as open again.
+                        debug!(
+                            venue = "gate",
+                            client_order_id = %intent.client_order_id,
+                            "placement reply arrived after the order's terminal report; no New report"
+                        );
                     } else {
                         push_report(
                             &mut st,
@@ -1357,7 +1524,7 @@ impl ExecutionGateway for GateExecutionGateway {
             match self.send_ws_request(req_id, payload).await {
                 Ok(resp) => {
                     validate_gate_ws_response(&resp)?;
-                    return Ok(());
+                    return check_gate_cancel_results(&resp, &ids);
                 }
                 Err(err @ (GatewayError::Timeout(_) | GatewayError::Connection(_)))
                     if attempt + 1 < max_attempts =>
@@ -1387,17 +1554,196 @@ impl ExecutionGateway for GateExecutionGateway {
         Ok(())
     }
 
+    /// Drains queued reports. Once a trade fee could not be parsed, the cumulative fees reported
+    /// for that order are understated, so after the queued reports are delivered every poll fails
+    /// with `Internal` (a risk wrapper halts on it) until the operator reconciles.
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
         let mut st = self.state.lock();
+        if st.reports.is_empty() && st.fee_parse_errors > 0 {
+            return Err(GatewayError::Internal(format!(
+                "Gate fee accounting degraded: {} trade fee(s) could not be parsed; reported fees and PnL are understated until operator reconciliation",
+                st.fee_parse_errors
+            )));
+        }
         Ok(st.reports.drain(..).collect())
     }
 }
 
+/// Confirms every id of a `futures.order_cancel_ids` reply succeeded. A missing result, a
+/// missing entry, or `succeeded != true` (e.g. `ORDER_NOT_FOUND`) is an error: the caller must
+/// not treat those orders as cancelled (their exposure is released by terminal reports instead).
+fn check_gate_cancel_results(
+    resp: &GateWsIncomingFrame,
+    ids: &[String],
+) -> Result<(), GatewayError> {
+    let raw = resp
+        .data
+        .as_ref()
+        .and_then(|d| d.result.as_deref())
+        .ok_or_else(|| {
+            GatewayError::Internal(format!(
+                "Gate cancel reply has no per-order result; cannot confirm {} cancel(s)",
+                ids.len()
+            ))
+        })?;
+    let results: Vec<GateWsCancelResult> = serde_json::from_str(raw.get())
+        .map_err(|e| GatewayError::Internal(format!("decode Gate cancel result: {e}")))?;
+    let mut failures = Vec::new();
+    for (idx, id) in ids.iter().enumerate() {
+        match results.get(idx) {
+            Some(item) if item.succeeded == Some(true) => {}
+            Some(item) => failures.push(format!(
+                "{id}: {} {}",
+                item.label.as_deref().unwrap_or("NOT_CANCELLED"),
+                item.message.as_deref().unwrap_or("")
+            )),
+            None => failures.push(format!("{id}: missing from cancel reply")),
+        }
+    }
+    if failures.is_empty() {
+        return Ok(());
+    }
+    error!(
+        venue = "gate",
+        failed = failures.len(),
+        requested = ids.len(),
+        detail = %failures.join("; "),
+        "Gate cancel not confirmed for every order"
+    );
+    Err(GatewayError::Rejected(format!(
+        "Gate cancel not confirmed for {}/{} order(s): {}",
+        failures.len(),
+        ids.len(),
+        failures.join("; ")
+    )))
+}
+
 fn push_report(state: &mut GateSharedState, report: ExecutionReport) {
-    if state.reports.len() >= MAX_PENDING_REPORTS {
-        state.reports.pop_front();
+    if state.reports.len() >= MAX_PENDING_REPORTS
+        && let Some(dropped) = state.reports.pop_front()
+    {
+        state.dropped_reports = state.dropped_reports.saturating_add(1);
+        error!(
+            venue = "gate",
+            client_order_id = %dropped.client_order_id,
+            status = ?dropped.status,
+            dropped_reports = state.dropped_reports,
+            "Gate report queue full; dropped oldest ExecutionReport (poll_reports is not keeping up)"
+        );
     }
     state.reports.push_back(report);
+}
+
+/// Applies a venue "order finished" notice (placement reply or `futures.orders`): the order will
+/// fill exactly `|size| - |left|` contracts in total. Emits the terminal report (`Filled` when
+/// nothing is left, else `Canceled` with the partial fill) now if every trade has arrived,
+/// otherwise the last `futures.usertrades` entry emits it.
+fn apply_order_finished(
+    st: &mut GateSharedState,
+    cid: ClientOrderId,
+    symbol: SymbolId,
+    order: &GateWsOrderResult,
+    ts_wall_ns: i64,
+) -> Result<(), String> {
+    let left = order
+        .left
+        .ok_or_else(|| "finished order without `left`".to_string())?
+        .unsigned_abs() as i128;
+    let Some(tracked) = st.order_fills.get_mut(&cid) else {
+        // Already terminal (all trades arrived and were reported) or not tracked anymore.
+        debug!(venue = "gate", client_order_id = %cid, "finished notice for an order no longer tracked");
+        return Ok(());
+    };
+    if tracked.finish_status.is_some() {
+        // Placement reply and `futures.orders` both announce the finish; the first one counts.
+        debug!(venue = "gate", client_order_id = %cid, "duplicate finished notice ignored");
+        return Ok(());
+    }
+    if tracked.symbol != symbol {
+        return Err(format!(
+            "finished notice contract resolves to {symbol}, tracked order is {}",
+            tracked.symbol
+        ));
+    }
+    let size = order
+        .size
+        .map(|s| s.unsigned_abs() as i128)
+        .or(tracked.size_contracts)
+        .ok_or_else(|| "finished order without `size` and no submitted size".to_string())?;
+    if left > size {
+        return Err(format!("left {left} exceeds size {size}"));
+    }
+    let final_filled = size - left;
+    let status = if left == 0 {
+        OrderStatus::Filled
+    } else {
+        OrderStatus::Canceled
+    };
+    tracked.size_contracts = Some(final_filled);
+    tracked.finish_status = Some(status);
+    if tracked.filled_contracts < final_filled {
+        // Trades still in flight: the last one emits the terminal report.
+        return Ok(());
+    }
+    let fills = *tracked;
+    let quanto_e8 = if fills.filled_contracts > 0 {
+        st.contract_meta
+            .get(&symbol)
+            .map(|m| m.quanto_multiplier_e8)
+            .ok_or_else(|| format!("missing contract_meta for {symbol}"))?
+    } else {
+        0
+    };
+    st.order_fills.remove(&cid);
+    let reason = (status == OrderStatus::Canceled).then(|| {
+        format!(
+            "finished as {}",
+            order.finish_as.as_deref().unwrap_or("unknown")
+        )
+    });
+    push_report(
+        st,
+        cumulative_report(
+            cid,
+            &fills,
+            quanto_e8,
+            status,
+            order.id.map(|id| ExchangeOrderId(id.to_string())),
+            reason,
+            ts_wall_ns,
+        ),
+    );
+    Ok(())
+}
+
+/// Builds the cumulative [`ExecutionReport`] of `fills` (qty, exact VWAP, fees) in `status`.
+fn cumulative_report(
+    cid: ClientOrderId,
+    fills: &GateOrderFills,
+    quanto_multiplier_e8: i64,
+    status: OrderStatus,
+    exchange_order_id: Option<ExchangeOrderId>,
+    reject_reason: Option<String>,
+    ts_wall_ns: i64,
+) -> ExecutionReport {
+    let cum_qty_e8 = fills
+        .filled_contracts
+        .saturating_mul(quanto_multiplier_e8 as i128)
+        .min(i64::MAX as i128);
+    let avg_fill_price = (cum_qty_e8 > 0)
+        .then(|| Price::from_raw((fills.notional_e16 / cum_qty_e8).min(i64::MAX as i128) as i64));
+    ExecutionReport {
+        client_order_id: cid,
+        exchange_order_id,
+        venue: VenueId::GateFutures,
+        symbol: fills.symbol,
+        status,
+        filled_qty: Qty::from_raw(cum_qty_e8 as i64),
+        avg_fill_price,
+        fee_e8: fills.fee_e8.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
+        reject_reason,
+        ts_wall_ns,
+    }
 }
 
 fn push_fill(state: &mut GateSharedState, fill: Fill) {
@@ -1506,21 +1852,32 @@ fn apply_user_trade(
         .create_time_ms
         .map_or_else(unix_timestamp_ns, |ms| ms.saturating_mul(1_000_000));
 
-    let order = st.order_fills.entry(cid).or_insert_with(|| {
+    if !st.order_fills.contains_key(&cid) {
         warn!(
             venue = "gate",
             client_order_id = %cid,
             "trade for an order this gateway did not submit (or evicted); total size unknown"
         );
-        GateOrderFills {
-            symbol,
-            side,
-            size_contracts: None,
-            filled_contracts: 0,
-            notional_e16: 0,
-            fee_e8: 0,
-        }
-    });
+        // Bounded like submitted orders: tracked through the same FIFO and cap.
+        track_order_fills(
+            st,
+            cid,
+            GateOrderFills {
+                symbol,
+                side,
+                size_contracts: None,
+                finish_status: None,
+                filled_contracts: 0,
+                notional_e16: 0,
+                fee_e8: 0,
+            },
+        );
+    }
+    let Some(order) = st.order_fills.get_mut(&cid) else {
+        return Err(format!(
+            "order {cid} evicted from fill tracking while applying its trade"
+        ));
+    };
     if order.symbol != symbol || order.side != side {
         error!(
             venue = "gate",
@@ -1537,38 +1894,33 @@ fn apply_user_trade(
         .notional_e16
         .saturating_add(qty_e8.saturating_mul(price.raw() as i128));
     order.fee_e8 = order.fee_e8.saturating_add(fee_e8 as i128);
-    let cum_qty_e8 = order
-        .filled_contracts
-        .saturating_mul(meta.quanto_multiplier_e8 as i128)
-        .min(i64::MAX as i128);
-    let vwap_e8 = (order.notional_e16 / cum_qty_e8.max(1)).min(i64::MAX as i128);
     let complete = order
         .size_contracts
         .is_some_and(|size| order.filled_contracts >= size);
-    let cum_fee_e8 = order.fee_e8.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+    let status = if complete {
+        order.finish_status.unwrap_or(OrderStatus::Filled)
+    } else {
+        OrderStatus::PartiallyFilled
+    };
+    let fills = *order;
     if complete {
         st.order_fills.remove(&cid);
     }
 
     let exchange_order_id = trade.order_id.clone().map(ExchangeOrderId);
+    let reason = (status == OrderStatus::Canceled)
+        .then(|| "finished before filling its full size".to_string());
     push_report(
         st,
-        ExecutionReport {
-            client_order_id: cid,
-            exchange_order_id: exchange_order_id.clone(),
-            venue: VenueId::GateFutures,
-            symbol,
-            status: if complete {
-                OrderStatus::Filled
-            } else {
-                OrderStatus::PartiallyFilled
-            },
-            filled_qty: Qty::from_raw(cum_qty_e8 as i64),
-            avg_fill_price: Some(Price::from_raw(vwap_e8 as i64)),
-            fee_e8: cum_fee_e8,
-            reject_reason: None,
+        cumulative_report(
+            cid,
+            &fills,
+            meta.quanto_multiplier_e8,
+            status,
+            exchange_order_id.clone(),
+            reason,
             ts_wall_ns,
-        },
+        ),
     );
     push_fill(
         st,
@@ -1602,23 +1954,32 @@ fn truncate_for_log(text: &str) -> &str {
     &text[..end]
 }
 
+/// Sends a request on the published (logged-in) connection and awaits its response.
 async fn send_ws_request(
     state: &Mutex<GateSharedState>,
     timeout: Duration,
     req_id: String,
     payload: String,
 ) -> Result<GateWsIncomingFrame, GatewayError> {
-    let (resp_tx, resp_rx) = oneshot::channel();
-    let outbound = {
-        let mut st = state.lock();
-        let Some(tx) = st.outbound_tx.clone() else {
-            return Err(GatewayError::Connection(
-                "Gate WS is not connected".to_string(),
-            ));
-        };
-        st.pending_reqs.insert(req_id.clone(), resp_tx);
-        tx
+    let Some(outbound) = state.lock().outbound_tx.clone() else {
+        return Err(GatewayError::Connection(
+            "Gate WS is not connected".to_string(),
+        ));
     };
+    send_ws_request_on(state, &outbound, timeout, req_id, payload).await
+}
+
+/// Sends a request on `outbound` (also a connection still logging in, before it is published)
+/// and awaits the response the reader routes back by `request_id`.
+async fn send_ws_request_on(
+    state: &Mutex<GateSharedState>,
+    outbound: &mpsc::Sender<String>,
+    timeout: Duration,
+    req_id: String,
+    payload: String,
+) -> Result<GateWsIncomingFrame, GatewayError> {
+    let (resp_tx, resp_rx) = oneshot::channel();
+    state.lock().pending_reqs.insert(req_id.clone(), resp_tx);
 
     if let Err(err) = outbound.send(payload).await {
         state.lock().pending_reqs.remove(&req_id);
@@ -1643,14 +2004,13 @@ async fn send_ws_request(
 
 impl GateWsSession {
     /// Opens one private-WS connection: spawns writer (+25s ping) and reader tasks, logs in, and
-    /// subscribes `futures.usertrades`. Tasks are aborted if any step fails.
+    /// subscribes `futures.usertrades` + `futures.orders`. The connection is published for
+    /// `submit`/`cancel` only after that succeeded; tasks are aborted if any step fails.
     async fn establish(&self, conn_id: u64) -> Result<GateWsConn, GatewayError> {
         let ws = connect_ws_with_timeout(&self.config.ws_url, self.config.connect_timeout).await?;
         let (mut ws_write, mut ws_read) = ws.split();
         let (tx, mut rx) = mpsc::channel::<String>(WS_OUTBOUND_QUEUE_CAP);
         let (closed_tx, closed_rx) = mpsc::channel::<String>(2);
-
-        self.state.lock().outbound_tx = Some(tx.clone());
 
         let writer_closed = closed_tx.clone();
         let writer = tokio::spawn(async move {
@@ -1694,7 +2054,13 @@ impl GateWsSession {
         let symbols = Arc::clone(&self.symbols);
         let reader = tokio::spawn(async move {
             let reason = loop {
-                match ws_read.next().await {
+                let Ok(next) = tokio::time::timeout(GATE_READ_IDLE_TIMEOUT, ws_read.next()).await
+                else {
+                    break format!(
+                        "no frame (not even a pong) for {GATE_READ_IDLE_TIMEOUT:?}; socket is silently dead"
+                    );
+                };
+                match next {
                     Some(Ok(Message::Text(text))) => {
                         GateExecutionGateway::handle_ws_text(&reader_state, &symbols, &text);
                     }
@@ -1714,6 +2080,7 @@ impl GateWsSession {
         };
         match self.login_and_subscribe(&tx).await {
             Ok(()) => {
+                self.state.lock().outbound_tx = Some(tx);
                 info!(venue = "gate", conn_id, "Gate private WS connected and subscribed");
                 Ok(conn)
             }
@@ -1732,8 +2099,9 @@ impl GateWsSession {
             login_req_id.clone(),
             unix_timestamp_secs(),
         )?;
-        let login_resp = send_ws_request(
+        let login_resp = send_ws_request_on(
             &self.state,
+            tx,
             self.config.ws_request_timeout,
             login_req_id,
             login_payload,
@@ -1763,14 +2131,16 @@ impl GateWsSession {
                     .to_string(),
             ));
         };
-        let sub_payload = build_gate_usertrades_subscribe_payload(
-            &self.credentials,
-            &uid_str,
-            unix_timestamp_secs(),
-        )?;
-        tx.send(sub_payload)
-            .await
-            .map_err(|_| GatewayError::Connection("Gate WS closed during subscribe".into()))
+        let ts = unix_timestamp_secs();
+        for payload in [
+            build_gate_usertrades_subscribe_payload(&self.credentials, &uid_str, ts)?,
+            build_gate_orders_subscribe_payload(&self.credentials, &uid_str, ts)?,
+        ] {
+            tx.send(payload)
+                .await
+                .map_err(|_| GatewayError::Connection("Gate WS closed during subscribe".into()))?;
+        }
+        Ok(())
     }
 
     /// Clears the outbound sender and fails every in-flight request of the dead connection.

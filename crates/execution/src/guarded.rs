@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use mm_core::{
@@ -29,18 +30,27 @@ const MAX_TRACKED_ORDERS: usize = 16_384;
 ///   applied exactly once to the guard (also when the same fills arrive through [`Self::on_fill`]);
 /// - whenever a kill-switch trips (loss, dead-man's switch, experiment latch, manual halt) it
 ///   dispatches `cancel_all()` across all tracked instruments and keeps retrying failed
-///   instruments until each one confirms.
+///   instruments until each one confirms. Synchronous entry points that can trip the loss
+///   kill-switch (`on_fill`, `on_market_event`, `update_reference_mid`) arm the cancel and the
+///   next `poll_reports()` / `check_dead_mans_switch()` dispatches it, so callers must keep
+///   driving one of those;
+/// - with an experiment latch attached, every applied fill (and the first loss breach) marks the
+///   latch dirty and the next `poll_reports()` / `check_dead_mans_switch()` persists the ledger.
+///   Once the latch halts it is permanent for this gateway: submits are rejected and
+///   `operator_reset_halt` is refused.
 ///
 /// # Lock Ordering Invariant
-/// Whenever both mutexes are needed, `self.guard` MUST ALWAYS be acquired BEFORE `self.state`.
-/// Never acquire `self.guard` while holding `self.state`. The experiment latch mutex is only ever
-/// locked on a blocking thread with no other lock held.
+/// `experiment latch -> guard -> state`. Whenever both `self.guard` and `self.state` are needed,
+/// `self.guard` MUST be acquired first. The experiment latch mutex is only ever locked on a
+/// blocking thread, before the guard (to snapshot the ledger it persists).
 pub struct RiskGuardedGateway<G, R = HardRiskGuard> {
     inner: G,
     guard: Arc<Mutex<R>>,
     clock: MonotonicClock,
     state: Mutex<GuardedState>,
     experiment: Option<Arc<Mutex<ExperimentRiskLatch>>>,
+    /// Set (never cleared) once the experiment latch halted or failed closed.
+    experiment_halted: AtomicBool,
 }
 
 #[derive(Default)]
@@ -56,6 +66,9 @@ struct GuardedState {
     /// Insertion order of `orders`, used to evict the oldest non-open entries past the cap.
     order_fifo: VecDeque<ClientOrderId>,
     untracked_fill_reports: u64,
+    /// Ledger changed since the experiment latch last persisted it (cleared when a sync takes
+    /// its snapshot, restored if that sync fails).
+    latch_dirty: bool,
 }
 
 /// Cumulative fill state of one order from one source (`qty * price` kept unscaled at `1e-16`).
@@ -107,6 +120,24 @@ enum FillDeltaError {
     Unpriced { cid: ClientOrderId, qty_e8: i128 },
 }
 
+/// Result of persisting the ledger (and optional venue equity) to the experiment latch.
+enum LatchSync {
+    /// No experiment latch is attached to this gateway.
+    Detached,
+    Trading(ExperimentLatchStatus),
+    /// The latch is permanently halted. On the first halt the guard is halted and every tracked
+    /// instrument is returned for one `cancel_all` dispatch by the caller (empty afterwards).
+    Halted {
+        reason: String,
+        cancel_targets: Vec<(VenueId, SymbolId)>,
+    },
+    /// Persisting failed and the latch failed closed; same cancel contract as `Halted`.
+    Failed {
+        error: String,
+        cancel_targets: Vec<(VenueId, SymbolId)>,
+    },
+}
+
 impl<G, R> RiskGuardedGateway<G, R>
 where
     G: ExecutionGateway,
@@ -119,6 +150,7 @@ where
             clock,
             state: Mutex::new(GuardedState::default()),
             experiment: None,
+            experiment_halted: AtomicBool::new(false),
         }
     }
 
@@ -148,15 +180,40 @@ where
 }
 
 /// Marks the current halt as having triggered `cancel_all`, seeding the pending set with every
-/// tracked instrument exactly once per halt. Returns `true` if this call triggered it.
+/// tracked instrument exactly once per halt, and makes the next retry due immediately. Returns
+/// `true` if this call triggered it.
 fn trigger_cancel_all_locked(st: &mut GuardedState) -> bool {
     if st.cancel_all_triggered {
         return false;
     }
     st.cancel_all_triggered = true;
+    st.last_cancel_all_attempt_mono_ns = None;
     let instruments: Vec<_> = st.active_instruments.iter().copied().collect();
     st.cancel_all_pending.extend(instruments);
     true
+}
+
+/// Fresh `cancel_all` targets when the guard is halted and this halt has not dispatched yet.
+fn fresh_cancel_targets_locked(
+    g: &HardRiskGuard,
+    st: &mut GuardedState,
+) -> Option<Vec<(VenueId, SymbolId)>> {
+    (g.is_halted() && trigger_cancel_all_locked(st))
+        .then(|| st.cancel_all_pending.iter().copied().collect())
+}
+
+/// Re-evaluates the loss kill-switch after a mark-to-market change. The first breach marks the
+/// experiment latch dirty (so the loss is persisted) and arms `cancel_all` for the next poll.
+fn check_mark_to_market_locked(g: &mut HardRiskGuard, st: &mut GuardedState) {
+    let was_latched = g.is_daily_loss_latched();
+    g.check_loss_kill_switch();
+    if !was_latched && g.is_daily_loss_latched() {
+        st.latch_dirty = true;
+        trigger_cancel_all_locked(st);
+        warn!(
+            "loss kill-switch tripped by a mark-to-market update; cancel_all dispatches on the next poll_reports / check_dead_mans_switch"
+        );
+    }
 }
 
 impl<G> RiskGuardedGateway<G, HardRiskGuard>
@@ -184,22 +241,50 @@ where
         Ok(gw)
     }
 
+    /// `true` once the persistent experiment latch halted (or failed closed). Permanent for this
+    /// gateway: the process must exit with [`mm_risk::RISK_HALT_EXIT_CODE`].
+    pub fn is_experiment_halted(&self) -> bool {
+        self.experiment_halted.load(Ordering::SeqCst)
+    }
+
     /// Halts the risk guard and immediately dispatches `cancel_all()` across all tracked instruments.
     pub async fn halt_and_cancel_all(&self, reason: String) -> Result<(), GatewayError> {
-        let targets = {
-            // Lock order: self.guard -> self.state.
-            let mut g = self.guard.lock();
-            g.halt(reason);
-            let mut st = self.state.lock();
-            // An explicit halt always re-covers every instrument, even if an earlier halt's
-            // cancel_all was already confirmed.
-            st.cancel_all_triggered = true;
-            let instruments: Vec<_> = st.active_instruments.iter().copied().collect();
-            st.cancel_all_pending.extend(instruments);
-            st.cancel_all_pending.iter().copied().collect::<Vec<_>>()
-        };
+        let targets = self.halt_and_mark_all_pending(reason);
         self.dispatch_cancel_all(&targets, self.clock.now_mono_ns())
             .await
+    }
+
+    /// Halts the guard and marks every tracked instrument pending for `cancel_all` (an explicit
+    /// halt re-covers instruments even if an earlier halt's cancel_all was confirmed). Returns
+    /// the pending targets for the caller to dispatch.
+    fn halt_and_mark_all_pending(&self, reason: String) -> Vec<(VenueId, SymbolId)> {
+        // Lock order: self.guard -> self.state.
+        let mut g = self.guard.lock();
+        g.halt(reason);
+        let mut st = self.state.lock();
+        st.cancel_all_triggered = true;
+        let instruments: Vec<_> = st.active_instruments.iter().copied().collect();
+        st.cancel_all_pending.extend(instruments);
+        st.cancel_all_pending.iter().copied().collect()
+    }
+
+    /// Dispatches `targets` when a kill-switch just armed them, otherwise retries whatever is
+    /// still pending (at most once per second).
+    async fn dispatch_or_retry_cancel_all(
+        &self,
+        targets: Option<Vec<(VenueId, SymbolId)>>,
+        now_mono_ns: u64,
+    ) -> Result<(), GatewayError> {
+        match targets {
+            Some(targets) if !targets.is_empty() => {
+                info!(
+                    instruments = targets.len(),
+                    "kill-switch tripped; dispatching cancel_all"
+                );
+                self.dispatch_cancel_all(&targets, now_mono_ns).await
+            }
+            _ => self.retry_pending_cancel_all(now_mono_ns).await.map(|_| ()),
+        }
     }
 
     /// Calls `inner.cancel_all` for each target. Confirmed instruments leave the pending set;
@@ -286,18 +371,36 @@ where
     }
 
     /// Explicitly resets the underlying `HardRiskGuard` halt latch and clears the local kill-switch
-    /// `cancel_all` state so future kill-switch trips will trigger `cancel_all` again. A persisted
-    /// experiment latch is NOT cleared (only a new experiment id can trade again).
-    pub fn operator_reset_halt(&self, operator_reason: &str, reset_daily_pnl_baseline: bool) {
+    /// `cancel_all` state so future kill-switch trips will trigger `cancel_all` again.
+    ///
+    /// Refused (`Err(InvalidRequest)`, nothing reset) once the persistent experiment latch has
+    /// halted: only a new signed-off experiment id can trade again.
+    pub fn operator_reset_halt(
+        &self,
+        operator_reason: &str,
+        reset_daily_pnl_baseline: bool,
+    ) -> Result<(), GatewayError> {
+        if self.is_experiment_halted() {
+            error!(
+                operator_reason,
+                "operator_reset_halt REFUSED: the experiment loss-cap latch is permanently halted"
+            );
+            return Err(GatewayError::InvalidRequest(
+                "experiment loss-cap latch is permanently halted; exit and start a new signed-off experiment instead of resetting".to_string(),
+            ));
+        }
         // Lock order: self.guard -> self.state.
         let mut g = self.guard.lock();
         g.operator_reset_halt(operator_reason, reset_daily_pnl_baseline);
         let mut st = self.state.lock();
         st.cancel_all_triggered = false;
         st.cancel_all_pending.clear();
+        Ok(())
     }
 
-    /// Updates reference mid directly in `HardRiskGuard`'s ledger and tracks the instrument.
+    /// Updates reference mid directly in `HardRiskGuard`'s ledger and tracks the instrument. A
+    /// mark-to-market loss reaching the cap halts immediately (cancel_all dispatches on the next
+    /// `poll_reports()` / `check_dead_mans_switch()`).
     pub fn update_reference_mid(&self, venue: VenueId, symbol: SymbolId, mid: Price) {
         if mid.is_positive() {
             let now_ns = self.clock.now_mono_ns();
@@ -306,11 +409,13 @@ where
             g.record_market_data(venue, symbol, mid, now_ns);
             let mut st = self.state.lock();
             st.active_instruments.insert((venue, symbol));
+            check_mark_to_market_locked(&mut g, &mut st);
         }
     }
 
     /// Feeds a normalized market event into the local per-instrument `L2Book<10>` cache and
-    /// `HardRiskGuard`'s market-data staleness / mark-to-market ledger.
+    /// `HardRiskGuard`'s market-data staleness / mark-to-market ledger. A mark-to-market loss
+    /// reaching the cap halts immediately (see [`Self::update_reference_mid`]).
     pub fn on_market_event(&self, event: &NormalizedEvent) {
         let now_ns = if event.timings.wire_recv_mono_ns > 0 {
             event.timings.wire_recv_mono_ns
@@ -327,6 +432,7 @@ where
         if let Some(mid) = mid_opt {
             g.record_market_data(event.venue, event.symbol, mid, now_ns);
             st.active_instruments.insert(key);
+            check_mark_to_market_locked(&mut g, &mut st);
         } else {
             g.record_heartbeat(now_ns);
         }
@@ -335,15 +441,37 @@ where
     /// Feeds an executed venue fill into `HardRiskGuard`'s position & PnL ledger.
     ///
     /// Fills of orders submitted through this gateway are de-duplicated against the cumulative
-    /// fill state seen in `poll_reports()`, so feeding both sources never double counts.
+    /// fill state seen in `poll_reports()`, so feeding both sources never double counts. A fill
+    /// that takes the loss to the cap halts immediately and arms `cancel_all`; it is dispatched
+    /// (and the experiment latch persisted) by the next `poll_reports()` /
+    /// `check_dead_mans_switch()`, because this method cannot await.
     pub fn on_fill(&self, fill: &Fill) {
         // Lock order: self.guard -> self.state.
         let mut g = self.guard.lock();
         let mut st = self.state.lock();
         st.active_instruments.insert((fill.venue, fill.symbol));
+        if Self::apply_explicit_fill_locked(&mut g, &mut st, fill) {
+            st.latch_dirty = true;
+        }
+        g.check_loss_kill_switch();
+        if g.is_halted() && trigger_cancel_all_locked(&mut st) {
+            warn!(
+                client_order_id = %fill.client_order_id,
+                reason = ?g.halted_reason(),
+                "kill-switch tripped by on_fill; cancel_all dispatches on the next poll_reports / check_dead_mans_switch"
+            );
+        }
+    }
+
+    /// Applies a venue `Fill` under the locks. Returns `true` when it changed the ledger.
+    fn apply_explicit_fill_locked(
+        g: &mut HardRiskGuard,
+        st: &mut GuardedState,
+        fill: &Fill,
+    ) -> bool {
         let Some(order) = st.orders.get_mut(&fill.client_order_id) else {
             g.on_fill(fill);
-            return;
+            return true;
         };
         if order.venue != fill.venue || order.symbol != fill.symbol || order.side != fill.side {
             error!(
@@ -357,7 +485,7 @@ where
                 "venue fill disagrees with the submitted order; applying the venue fill as-is"
             );
             g.on_fill(fill);
-            return;
+            return true;
         }
         let qty = fill.qty.raw() as i128;
         order.explicit = CumFill {
@@ -369,105 +497,198 @@ where
             fee_e8: order.explicit.fee_e8.saturating_add(fill.fee_e8 as i128),
         };
         let (venue, symbol, side) = (order.venue, order.symbol, order.side);
-        if let Some(delta) = order.take_unapplied_fill() {
-            match delta_to_fill(fill.client_order_id, venue, symbol, side, delta, fill.fill_wall_ns)
-            {
-                Ok(f) => g.on_fill(&f),
-                Err(FillDeltaError::Unpriced { cid, qty_e8 }) => {
-                    let reason = format!(
-                        "unpriced fill delta for client_order_id {cid} (qty_e8={qty_e8}); accounting unreliable"
+        let Some(delta) = order.take_unapplied_fill() else {
+            return false;
+        };
+        match delta_to_fill(
+            fill.client_order_id,
+            venue,
+            symbol,
+            side,
+            delta,
+            fill.fill_wall_ns,
+        ) {
+            Ok(f) => {
+                g.on_fill(&f);
+                true
+            }
+            Err(FillDeltaError::Unpriced { cid, qty_e8 }) => {
+                let reason = format!(
+                    "unpriced fill delta for client_order_id {cid} (qty_e8={qty_e8}); accounting unreliable"
+                );
+                error!(reason = %reason, "RiskGuardedGateway halting");
+                g.halt(reason);
+                false
+            }
+        }
+    }
+
+    /// Evaluates the dead-man's switch and the loss kill-switch (which also catches
+    /// mark-to-market losses) at `now_mono_ns`, persists a dirty experiment latch, and dispatches
+    /// `cancel_all()` across all tracked instruments for any halt that has not dispatched yet.
+    /// Also retries any kill-switch `cancel_all` that has not been confirmed. Returns whether the
+    /// dead-man's switch tripped.
+    pub async fn check_dead_mans_switch(&self, now_mono_ns: u64) -> Result<bool, GatewayError> {
+        let (tripped, fresh_targets, latch_dirty) = {
+            // Lock order: self.guard -> self.state.
+            let mut g = self.guard.lock();
+            let tripped = g.check_dead_mans_switch(now_mono_ns);
+            g.check_loss_kill_switch();
+            let mut st = self.state.lock();
+            let fresh = fresh_cancel_targets_locked(&g, &mut st);
+            (tripped, fresh, st.latch_dirty)
+        };
+        let targets = self
+            .sync_dirty_latch(latch_dirty, fresh_targets, "dead-man's switch check")
+            .await;
+        self.dispatch_or_retry_cancel_all(targets, now_mono_ns)
+            .await?;
+        Ok(tripped)
+    }
+
+    /// Records exchange-reported account equity in the persistent experiment latch together with
+    /// the current ledger PnL (one atomic write). On a cap breach the guard is halted and
+    /// `cancel_all` dispatched; `Ok(Halted)` is returned even if that cancel failed (failed
+    /// instruments stay pending and are retried), and the caller must then exit with
+    /// [`mm_risk::RISK_HALT_EXIT_CODE`].
+    pub async fn check_exchange_equity(
+        &self,
+        live_equity_e8: i128,
+    ) -> Result<ExperimentLatchStatus, GatewayError> {
+        let now_mono_ns = self.clock.now_mono_ns();
+        match self.sync_experiment_latch(Some(live_equity_e8)).await {
+            LatchSync::Detached => Err(GatewayError::InvalidRequest(
+                "check_exchange_equity requires a gateway built with_experiment_latch".to_string(),
+            )),
+            LatchSync::Trading(status) => Ok(status),
+            LatchSync::Halted {
+                reason,
+                cancel_targets,
+            } => {
+                if let Err(err) = self
+                    .dispatch_or_retry_cancel_all(Some(cancel_targets), now_mono_ns)
+                    .await
+                {
+                    error!(
+                        error = %err,
+                        "cancel_all after experiment latch HALT failed; instruments stay pending for retry (latch remains halted)"
                     );
-                    error!(reason = %reason, "RiskGuardedGateway halting");
-                    g.halt(reason);
+                }
+                Ok(ExperimentLatchStatus::Halted { reason })
+            }
+            LatchSync::Failed {
+                error,
+                cancel_targets,
+            } => {
+                if let Err(err) = self
+                    .dispatch_or_retry_cancel_all(Some(cancel_targets), now_mono_ns)
+                    .await
+                {
+                    error!(
+                        error = %err,
+                        "cancel_all after experiment latch failure failed; instruments stay pending for retry"
+                    );
+                }
+                Err(GatewayError::Internal(error))
+            }
+        }
+    }
+
+    /// Persists the ledger when the latch is dirty and merges a latch halt into the pending
+    /// cancel targets, so a fill that trips both the guard and the latch dispatches `cancel_all`
+    /// exactly once (the latch halt re-covers every instrument).
+    async fn sync_dirty_latch(
+        &self,
+        latch_dirty: bool,
+        fresh_targets: Option<Vec<(VenueId, SymbolId)>>,
+        context: &'static str,
+    ) -> Option<Vec<(VenueId, SymbolId)>> {
+        if !latch_dirty {
+            return fresh_targets;
+        }
+        match self.sync_experiment_latch(None).await {
+            LatchSync::Detached | LatchSync::Trading(_) => fresh_targets,
+            LatchSync::Halted {
+                reason,
+                cancel_targets,
+            } => {
+                error!(context, reason = %reason, "experiment latch HALTED while persisting the ledger");
+                if cancel_targets.is_empty() {
+                    fresh_targets
+                } else {
+                    Some(cancel_targets)
+                }
+            }
+            LatchSync::Failed {
+                error,
+                cancel_targets,
+            } => {
+                error!(context, error = %error, "experiment latch sync failed; failing closed");
+                if cancel_targets.is_empty() {
+                    fresh_targets
+                } else {
+                    Some(cancel_targets)
                 }
             }
         }
     }
 
-    /// Evaluates the dead-man's switch at `now_mono_ns`. If tripped, latches halted and
-    /// immediately dispatches `cancel_all()` across all tracked instruments. Also retries any
-    /// kill-switch `cancel_all` that has not been confirmed yet.
-    pub async fn check_dead_mans_switch(&self, now_mono_ns: u64) -> Result<bool, GatewayError> {
-        let (tripped, fresh_targets) = {
-            // Lock order: self.guard -> self.state.
-            let mut g = self.guard.lock();
-            let tripped = g.check_dead_mans_switch(now_mono_ns);
-            let fresh = if tripped {
-                let mut st = self.state.lock();
-                trigger_cancel_all_locked(&mut st)
-                    .then(|| st.cancel_all_pending.iter().copied().collect::<Vec<_>>())
-            } else {
-                None
-            };
-            (tripped, fresh)
-        };
-        match fresh_targets {
-            Some(targets) => self.dispatch_cancel_all(&targets, now_mono_ns).await?,
-            None => {
-                self.retry_pending_cancel_all(now_mono_ns).await?;
-            }
-        }
-        Ok(tripped)
-    }
-
-    /// Records exchange-reported account equity in the persistent experiment latch (together with
-    /// the current ledger PnL). On a cap breach the guard is halted and `cancel_all` dispatched;
-    /// the caller must then exit with [`mm_risk::RISK_HALT_EXIT_CODE`].
-    pub async fn check_exchange_equity(
-        &self,
-        live_equity_e8: i128,
-    ) -> Result<ExperimentLatchStatus, GatewayError> {
-        self.sync_experiment_latch(Some(live_equity_e8))
-            .await?
-            .ok_or_else(|| {
-                GatewayError::InvalidRequest(
-                    "check_exchange_equity requires a gateway built with_experiment_latch"
-                        .to_string(),
-                )
-            })
-    }
-
-    /// Persists the current ledger PnL (and optional venue equity) to the experiment latch off the
-    /// Tokio worker. Returns `Ok(None)` when no latch is attached.
-    async fn sync_experiment_latch(
-        &self,
-        live_equity_e8: Option<i128>,
-    ) -> Result<Option<ExperimentLatchStatus>, GatewayError> {
+    /// Persists the current ledger PnL (and optional venue equity) to the experiment latch in one
+    /// atomic write, off the Tokio worker. The ledger snapshot is taken on the blocking thread
+    /// while holding the latch lock (lock order: experiment -> guard), so concurrent syncs write
+    /// in snapshot order and an older snapshot can never overwrite a newer one.
+    async fn sync_experiment_latch(&self, live_equity_e8: Option<i128>) -> LatchSync {
         let Some(latch) = self.experiment.as_ref().map(Arc::clone) else {
-            return Ok(None);
+            return LatchSync::Detached;
         };
-        let (realized, fees, unrealized) = {
-            let g = self.guard.lock();
-            let ledger = g.ledger();
-            (
-                ledger.total_realized_pnl_e8(),
-                ledger.total_fees_e8(),
-                ledger.total_unrealized_pnl_e8(),
-            )
-        };
+        let guard = Arc::clone(&self.guard);
+        // Taken before the snapshot: fills applied after this point mark the latch dirty again.
+        let was_dirty = std::mem::take(&mut self.state.lock().latch_dirty);
         let joined = tokio::task::spawn_blocking(move || {
             let mut latch = latch.lock();
-            let status = latch.record_ledger_pnl(realized, fees, unrealized)?;
-            match live_equity_e8 {
-                Some(equity) if !status.is_halted() => latch.check_exchange_equity(equity),
-                _ => Ok(status),
-            }
+            let (realized, fees, unrealized) = {
+                let g = guard.lock();
+                let ledger = g.ledger();
+                (
+                    ledger.total_realized_pnl_e8(),
+                    ledger.total_fees_e8(),
+                    ledger.total_unrealized_pnl_e8(),
+                )
+            };
+            latch.record_pnl_and_equity(realized, fees, unrealized, live_equity_e8)
         })
         .await;
         let failure = match joined {
             Ok(Ok(ExperimentLatchStatus::Halted { reason })) => {
-                self.halt_and_cancel_all(format!("experiment loss cap: {reason}"))
-                    .await?;
-                return Ok(Some(ExperimentLatchStatus::Halted { reason }));
+                let cancel_targets = if self.experiment_halted.swap(true, Ordering::SeqCst) {
+                    Vec::new()
+                } else {
+                    self.halt_and_mark_all_pending(format!("experiment loss cap: {reason}"))
+                };
+                return LatchSync::Halted {
+                    reason,
+                    cancel_targets,
+                };
             }
-            Ok(Ok(status)) => return Ok(Some(status)),
+            Ok(Ok(status)) => return LatchSync::Trading(status),
             Ok(Err(err)) => format!("experiment latch failure (failing closed): {err}"),
             Err(join_err) => {
                 format!("experiment latch persistence task failed (failing closed): {join_err}")
             }
         };
-        self.halt_and_cancel_all(failure.clone()).await?;
-        Err(GatewayError::Internal(failure))
+        if was_dirty {
+            // Retry persisting on the next sync.
+            self.state.lock().latch_dirty = true;
+        }
+        let cancel_targets = if self.experiment_halted.swap(true, Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            self.halt_and_mark_all_pending(failure.clone())
+        };
+        LatchSync::Failed {
+            error: failure,
+            cancel_targets,
+        }
     }
 
     /// Applies cumulative report state under the locks. Returns `true` when new fills were applied.
@@ -645,6 +866,20 @@ where
 
         let now_mono_ns = self.clock.now_mono_ns();
 
+        if self.is_experiment_halted() {
+            if let Err(err) = self.retry_pending_cancel_all(now_mono_ns).await {
+                error!(error = %err, "pending cancel_all retry failed while experiment latch is halted; will retry");
+            }
+            warn!(
+                batch_size = intents.len(),
+                "RiskGuardedGateway blocked order batch: experiment loss-cap latch is permanently halted"
+            );
+            return Err(GatewayError::Rejected(
+                "experiment loss-cap latch is permanently halted; exit with RISK_HALT_EXIT_CODE"
+                    .to_string(),
+            ));
+        }
+
         // Scope both locks strictly before any `.await`.
         // Strict lock order: self.guard -> self.state.
         enum Blocked {
@@ -741,50 +976,55 @@ where
         Ok(())
     }
 
+    /// Applies venue reports to the guard, evaluates the loss kill-switch (fills and
+    /// mark-to-market), persists a dirty experiment latch, and dispatches `cancel_all` once for
+    /// any halt that has not dispatched yet. An `Internal` error from the venue means its
+    /// fill/fee accounting can no longer be trusted: the guard halts and cancels everything.
     async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
-        let reports = self.inner.poll_reports().await?;
-        let (applied_fills, fresh_targets) = {
+        let reports = match self.inner.poll_reports().await {
+            Ok(reports) => reports,
+            Err(GatewayError::Internal(detail)) => {
+                let reason = format!("venue execution-report accounting failed: {detail}");
+                let fresh = {
+                    // Lock order: self.guard -> self.state.
+                    let mut g = self.guard.lock();
+                    if !g.is_halted() {
+                        g.halt(reason.clone());
+                    }
+                    let mut st = self.state.lock();
+                    fresh_cancel_targets_locked(&g, &mut st)
+                };
+                error!(reason = %reason, "RiskGuardedGateway halted by venue accounting failure");
+                if let Err(err) = self
+                    .dispatch_or_retry_cancel_all(fresh, self.clock.now_mono_ns())
+                    .await
+                {
+                    error!(error = %err, "cancel_all after venue accounting failure failed; will retry");
+                }
+                return Err(GatewayError::Internal(reason));
+            }
+            Err(err) => return Err(err),
+        };
+        let (fresh_targets, latch_dirty) = {
             // Lock order: self.guard -> self.state.
             let mut g = self.guard.lock();
             let mut st = self.state.lock();
-            let applied = Self::apply_reports_locked(&mut g, &mut st, &reports);
-            if applied {
-                g.check_loss_kill_switch();
+            if Self::apply_reports_locked(&mut g, &mut st, &reports) {
+                st.latch_dirty = true;
             }
-            let fresh = if g.is_halted() && trigger_cancel_all_locked(&mut st) {
-                Some(st.cancel_all_pending.iter().copied().collect::<Vec<_>>())
-            } else {
-                None
-            };
-            (applied, fresh)
+            // Unconditional: also catches mark-to-market losses booked since the last poll.
+            g.check_loss_kill_switch();
+            let fresh = fresh_cancel_targets_locked(&g, &mut st);
+            (fresh, st.latch_dirty)
         };
-        if applied_fills {
-            // Persist the new PnL; a cap breach halts and dispatches cancel_all inside.
-            if let Err(err) = self.sync_experiment_latch(None).await {
-                error!(error = %err, "experiment latch sync failed after fills");
-            }
-        }
-        match fresh_targets {
-            Some(targets) => {
-                info!(
-                    instruments = targets.len(),
-                    "kill-switch tripped while applying fills; dispatching cancel_all"
-                );
-                if let Err(err) = self
-                    .dispatch_cancel_all(&targets, self.clock.now_mono_ns())
-                    .await
-                {
-                    error!(error = %err, "cancel_all after fill-triggered halt failed; will retry");
-                }
-            }
-            None => {
-                if let Err(err) = self
-                    .retry_pending_cancel_all(self.clock.now_mono_ns())
-                    .await
-                {
-                    error!(error = %err, "pending cancel_all retry failed; will retry");
-                }
-            }
+        let targets = self
+            .sync_dirty_latch(latch_dirty, fresh_targets, "poll_reports")
+            .await;
+        if let Err(err) = self
+            .dispatch_or_retry_cancel_all(targets, self.clock.now_mono_ns())
+            .await
+        {
+            error!(error = %err, "kill-switch cancel_all failed; instruments stay pending for retry");
         }
         Ok(reports)
     }

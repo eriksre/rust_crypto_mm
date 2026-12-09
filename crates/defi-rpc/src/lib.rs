@@ -29,8 +29,8 @@ pub use http_client::{
     QuarantineTracker, TxReceipt, TxReceiptSummary,
 };
 pub use hyperliquid_executor::{
-    HYPERLIQUID_MAINNET_EXCHANGE_URL, HYPERLIQUID_TESTNET_EXCHANGE_URL, LiveHyperliquidConfig,
-    LiveHyperliquidExecutor,
+    HYPERLIQUID_MAINNET_EXCHANGE_URL, HYPERLIQUID_MAINNET_INFO_URL,
+    HYPERLIQUID_TESTNET_EXCHANGE_URL, LiveHyperliquidConfig, LiveHyperliquidExecutor,
 };
 pub use live_executor::{ChainExecutionEndpoints, LiveEvmExecutor};
 pub use probe::{HttpEndpointProbeReport, RpcProbeConfig, RpcProbeReport, WsProbeReport, probe_rpc};

@@ -246,6 +246,9 @@ pub enum HyperliquidActionKind {
     UpdateIsolatedMargin {
         dex: String,
         coin: String,
+        /// Side of the isolated position receiving the margin (`true` = long). Hyperliquid's
+        /// `updateIsolatedMargin.isBuy`; the strategy that owns the position always knows it.
+        is_long: bool,
         delta_usd_e8: UsdE8,
     },
 }

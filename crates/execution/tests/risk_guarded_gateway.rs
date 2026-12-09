@@ -195,7 +195,9 @@ async fn blocked_orders_never_reach_inner_gateway_and_kill_switch_triggers_cance
     assert_eq!(inner.cancel_count.load(Ordering::SeqCst), 1);
 
     // 7. Reset via RiskGuardedGateway::operator_reset_halt(..., true): next submit MUST NOT immediately re-trip!
-    guarded.operator_reset_halt("reset-after-daily-loss", true);
+    guarded
+        .operator_reset_halt("reset-after-daily-loss", true)
+        .unwrap();
     assert!(!guard.lock().is_halted());
     let after_reset = guarded.submit(&[intent(5, v, btc, 70, 1)]).await;
     assert!(
@@ -355,7 +357,7 @@ async fn concurrent_submit_halt_and_dead_mans_switch_never_deadlock() {
         let t_halt = tokio::spawn(async move {
             for _ in 0..200 {
                 let _ = g2.halt_and_cancel_all("stress-halt".to_string()).await;
-                g2.operator_reset_halt("stress-reset", false);
+                let _ = g2.operator_reset_halt("stress-reset", false);
             }
         });
         let t_dms = tokio::spawn(async move {

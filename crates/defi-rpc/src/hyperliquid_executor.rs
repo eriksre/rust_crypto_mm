@@ -107,8 +107,6 @@ pub struct LiveHyperliquidExecutor {
     clock: MonotonicClock,
     /// Strictly monotonic millisecond nonce required by Hyperliquid L1.
     last_nonce: AtomicU64,
-    /// Per-asset position side (`true` = long), required for `UpdateIsolatedMargin`.
-    position_is_long: Mutex<HashMap<u32, bool>>,
     /// Resting `(asset, oid)` pairs seen in this process's order acknowledgements.
     resting_orders: Mutex<BTreeSet<(u32, u64)>>,
     pending_outcomes: Mutex<Vec<TxOutcome>>,
@@ -132,7 +130,6 @@ impl LiveHyperliquidExecutor {
             client,
             clock,
             last_nonce: AtomicU64::new(0),
-            position_is_long: Mutex::new(HashMap::new()),
             resting_orders: Mutex::new(BTreeSet::new()),
             pending_outcomes: Mutex::new(Vec::new()),
         })
@@ -140,11 +137,6 @@ impl LiveHyperliquidExecutor {
 
     pub fn signer_address(&self) -> Address {
         self.signer.address()
-    }
-
-    /// Records the current position side for `asset_id` (from fills or `clearinghouseState`).
-    pub fn set_position_side(&self, asset_id: u32, is_long: bool) {
-        self.position_is_long.lock().insert(asset_id, is_long);
     }
 
     /// Resting `(asset, oid)` pairs acknowledged to this process and not yet cancelled by it.
@@ -237,23 +229,12 @@ impl LiveHyperliquidExecutor {
     ) -> Result<(u32, HlExchangeAction), DefiExecError> {
         let asset_id = self.resolve_asset_id(&act.action)?;
         let sz_decimals = self.cfg.sz_decimals.get(&asset_id).copied();
-        let position_is_long = match act.action {
-            HyperliquidActionKind::UpdateIsolatedMargin { .. } => {
-                self.position_is_long.lock().get(&asset_id).copied()
-            }
-            _ => None,
-        };
-        let action = HlExchangeAction::from_core_action_checked(
-            &act.action,
-            asset_id,
-            sz_decimals,
-            position_is_long,
-        )
-        .map_err(|e| {
-            DefiExecError::InvalidIntent(format!(
-                "hyperliquid codec error: {e} (configure sz_decimals via with_asset; set_position_side before margin updates)"
-            ))
-        })?;
+        let action = HlExchangeAction::from_core_action_checked(&act.action, asset_id, sz_decimals)
+            .map_err(|e| {
+                DefiExecError::InvalidIntent(format!(
+                    "hyperliquid codec error: {e} (configure sz_decimals via with_asset)"
+                ))
+            })?;
         Ok((asset_id, action))
     }
 
@@ -620,36 +601,40 @@ impl DefiExecutor for LiveHyperliquidExecutor {
     /// Cancels every open Hyperliquid order of the trading account: the union of `/info
     /// openOrders` on each configured perp dex and the resting orders acknowledged to this
     /// process, in one batched `cancel` action. Orders that are already gone count as cancelled.
-    /// Returns `Err` (after attempting everything) if any query or cancel failed, or an open
-    /// order could not be mapped to a configured asset. `_chain` is ignored: Hyperliquid L1 is
-    /// not an EVM chain.
+    /// Returns `Err` (after attempting everything) if any query or cancel failed, an open order
+    /// could not be mapped to a configured asset, or no trading account is configured (then only
+    /// the locally tracked resting orders can be cancelled). `_chain` is ignored: Hyperliquid L1
+    /// is not an EVM chain.
     async fn emergency_cancel_pending(&self, _chain: ChainId) -> Result<(), DefiExecError> {
-        let user = self.cfg.vault_address.or(self.cfg.account_address).ok_or_else(|| {
-            DefiExecError::InvalidIntent(
-                "emergency_cancel_pending needs LiveHyperliquidConfig.account_address (HL_ACCOUNT_ADDRESS, not the API agent signer) or vault_address".to_string(),
-            )
-        })?;
-
+        let user = self.cfg.vault_address.or(self.cfg.account_address);
         let mut targets: BTreeSet<(u32, u64)> = self.resting_orders.lock().clone();
         let mut problems: Vec<String> = Vec::new();
-        let dexes: BTreeSet<&str> = self.cfg.asset_ids.keys().map(|(dex, _)| dex.as_str()).collect();
-        for dex in dexes {
-            match self.fetch_open_orders(user, dex).await {
-                Ok(orders) => {
-                    for order in orders {
-                        match self.asset_for_open_order(dex, &order.coin) {
-                            Some(asset) => {
-                                targets.insert((asset, order.oid));
+        match user {
+            Some(user) => {
+                let dexes: BTreeSet<&str> =
+                    self.cfg.asset_ids.keys().map(|(dex, _)| dex.as_str()).collect();
+                for dex in dexes {
+                    match self.fetch_open_orders(user, dex).await {
+                        Ok(orders) => {
+                            for order in orders {
+                                match self.asset_for_open_order(dex, &order.coin) {
+                                    Some(asset) => {
+                                        targets.insert((asset, order.oid));
+                                    }
+                                    None => problems.push(format!(
+                                        "open order oid={} coin={} has no configured asset id; cannot cancel it",
+                                        order.oid, order.coin
+                                    )),
+                                }
                             }
-                            None => problems.push(format!(
-                                "open order oid={} coin={} has no configured asset id; cannot cancel it",
-                                order.oid, order.coin
-                            )),
                         }
+                        Err(err) => problems.push(format!("openOrders dex='{dex}' failed: {err}")),
                     }
                 }
-                Err(err) => problems.push(format!("openOrders dex='{dex}' failed: {err}")),
             }
+            None => problems.push(
+                "no LiveHyperliquidConfig.account_address (HL_ACCOUNT_ADDRESS, not the API agent signer) or vault_address: venue open orders could not be queried, only locally tracked resting orders were cancelled".to_string(),
+            ),
         }
 
         let mut cancelled = 0usize;
@@ -688,6 +673,7 @@ impl DefiExecutor for LiveHyperliquidExecutor {
             }
         }
 
+        let user = user.map_or_else(|| "unknown".to_string(), |u| format!("{u:#x}"));
         if problems.is_empty() {
             info!(
                 user = %user,
@@ -763,10 +749,13 @@ fn parse_hl_ok_statuses(
         .and_then(|s| s.as_array());
 
     match hl_action {
-        HlExchangeAction::UpdateLeverage { .. }
-        | HlExchangeAction::UpdateIsolatedMargin { .. }
-        | HlExchangeAction::ScheduleCancel { .. } => {
-            // `updateLeverage` / `updateIsolatedMargin` / `scheduleCancel` normally return `{"type": "default"}`.
+        // `submit` builds actions from `HyperliquidActionKind`, which has no scheduleCancel;
+        // `arm_scheduled_cancel` / `disarm_scheduled_cancel` post it without this parser.
+        HlExchangeAction::ScheduleCancel { .. } => Err(DefiExecError::InvalidIntent(
+            "scheduleCancel is not a strategy action; use arm_scheduled_cancel".into(),
+        )),
+        HlExchangeAction::UpdateLeverage { .. } | HlExchangeAction::UpdateIsolatedMargin { .. } => {
+            // `updateLeverage` / `updateIsolatedMargin` normally return `{"type": "default"}`.
             if let Some(statuses) = statuses_opt {
                 if statuses.is_empty() {
                     return Err(DefiExecError::Rpc(
@@ -1345,7 +1334,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn orders_are_quantized_and_missing_metadata_or_side_fail_before_sending() {
+    async fn orders_are_quantized_missing_metadata_fails_before_sending_and_margin_carries_its_side()
+     {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/exchange"))
@@ -1377,17 +1367,15 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, DefiExecError::InvalidIntent(_)), "{err}");
 
-        // Margin update with unknown position side: refused locally (no silent "long" default).
+        assert_eq!(exchange_actions(&server).await.len(), 1);
+
+        // A short-leg top-up goes out as `isBuy: false` with no prior side registration.
         let margin = HyperliquidActionKind::UpdateIsolatedMargin {
             dex: "xyz".into(),
             coin: "NVDA".into(),
+            is_long: false,
             delta_usd_e8: UsdE8::from_dollars(10),
         };
-        let err = exec.submit(&hl_action(3, margin.clone(), true)).await.unwrap_err();
-        assert!(matches!(err, DefiExecError::InvalidIntent(_)), "{err}");
-        assert_eq!(exchange_actions(&server).await.len(), 1);
-
-        exec.set_position_side(110_002, false);
         exec.submit(&hl_action(4, margin, true)).await.unwrap();
         assert_eq!(
             exchange_actions(&server).await.last().unwrap(),
@@ -1397,6 +1385,126 @@ mod tests {
                 ntli: 10_000_000,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn emergency_cancel_without_an_account_still_cancels_locally_tracked_orders() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .and(body_string_contains(r#""type":"order""#))
+            .respond_with(ok_statuses(
+                serde_json::json!([{ "resting": { "oid": 901 } }]),
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .and(body_string_contains(r#""type":"cancel""#))
+            .respond_with(ok_statuses(serde_json::json!(["success"])))
+            .mount(&server)
+            .await;
+        let exec = executor(&server, None);
+        exec.submit(&hl_action(
+            1,
+            place(128_65000000, 4_00000000, true, false),
+            false,
+        ))
+        .await
+        .unwrap();
+
+        let err = exec
+            .emergency_cancel_pending(ChainId::Ethereum)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("account_address"), "{err}");
+        assert_eq!(
+            exchange_actions(&server).await.last().unwrap(),
+            &HlExchangeAction::Cancel {
+                cancels: vec![HlCancelWire { a: 110_002, o: 901 }]
+            },
+            "the order this process placed is cancelled even without a trading account"
+        );
+        assert!(exec.tracked_resting_orders().is_empty());
+        let info_queries = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/info")
+            .count();
+        assert_eq!(
+            info_queries, 0,
+            "no account: /info openOrders cannot be queried"
+        );
+    }
+
+    #[tokio::test]
+    async fn partial_closing_fill_books_its_fee_and_releases_inventory_in_the_risk_guard() {
+        let server = MockServer::start().await;
+        // 1st order: opening IOC fully filled 4 @ 128.65.
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ok_statuses(serde_json::json!([
+                { "filled": { "totalSz": "4", "avgPx": "128.65", "oid": 11 } }
+            ])))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        // 2nd order: reduce-only close only fills 1.5 of 4.
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ok_statuses(serde_json::json!([
+                { "filled": { "totalSz": "1.5", "avgPx": "128.65", "oid": 12 } }
+            ])))
+            .mount(&server)
+            .await;
+        let clock = MonotonicClock::new();
+        let guard = Arc::new(Mutex::new(DefiRiskGuard::new(DefiRiskLimits::default())));
+        guard
+            .lock()
+            .record_venue_heartbeat(ExecutionVenue::HyperliquidL1, clock.now_mono_ns());
+        let guarded =
+            GuardedDefiExecutor::new(executor(&server, Some(ACCOUNT)), Arc::clone(&guard), clock);
+
+        guarded
+            .submit(&hl_action(
+                1,
+                place(128_65000000, 4_00000000, true, false),
+                false,
+            ))
+            .await
+            .unwrap();
+        guarded.poll_outcomes().await.unwrap();
+        assert_eq!(
+            guard.lock().open_inventory_usd_e8(),
+            UsdE8::from_cents(51_460)
+        );
+        assert_eq!(guard.lock().daily_realized_pnl_e8(), UsdE8::from_cents(-25));
+
+        guarded
+            .submit(&hl_action(
+                2,
+                place(128_65000000, 4_00000000, false, true),
+                true,
+            ))
+            .await
+            .unwrap();
+        let outcomes = guarded.poll_outcomes().await.unwrap();
+        assert!(
+            matches!(&outcomes[0].status, TxStatus::Rejected { reason } if reason.contains("partial_fill")),
+            "a partial fill is never Confirmed, got {:?}",
+            outcomes[0].status
+        );
+
+        // 1.5 x 128.65 = $192.975 released; fee 25c x 1.5/4 = 9.375c booked as realized loss.
+        let g = guard.lock();
+        assert_eq!(
+            g.open_inventory_usd_e8(),
+            UsdE8(51_460_000_000 - 19_297_500_000)
+        );
+        assert_eq!(g.daily_realized_pnl_e8(), UsdE8(-25_000_000 - 9_375_000));
+        assert_eq!(g.daily_gas_burn_usd_e8(), UsdE8(25_000_000 + 9_375_000));
     }
 
     #[tokio::test]

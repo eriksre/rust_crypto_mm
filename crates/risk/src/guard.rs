@@ -36,7 +36,7 @@ pub enum DetailedRiskViolation {
     InvalidOrder { price: Price, qty: Qty },
     #[error("arithmetic overflow evaluating risk notional for price={price}, qty={qty}")]
     ArithmeticOverflow { price: Price, qty: Qty },
-    #[error("daily loss {loss_e8} exceeds limit {max_loss_e8}; trading permanently latched halted")]
+    #[error("daily loss {loss_e8} reached limit {max_loss_e8}; trading permanently latched halted")]
     DailyLossKillSwitch { loss_e8: i64, max_loss_e8: i64 },
     #[error("dead-man's switch tripped: heartbeat silent for {silent_ns}ns > {timeout_ns}ns")]
     DeadMansSwitchTripped { silent_ns: u64, timeout_ns: u64 },
@@ -469,16 +469,18 @@ impl HardRiskGuard {
     }
 
     /// Evaluates the session loss kill-switch immediately (e.g. right after fills are applied,
-    /// rather than waiting for the next order). Latches HALT and returns `true` on breach.
+    /// rather than waiting for the next order). Latches HALT and returns `true` once the loss
+    /// reaches the cap (`loss >= max_daily_loss_e8`, the same boundary as
+    /// [`crate::ExperimentRiskLatch`]).
     pub fn check_loss_kill_switch(&mut self) -> bool {
         let pnl = self.ledger_daily_pnl_e8();
-        if pnl >= -(self.limits.max_daily_loss_e8 as i128) {
+        if pnl > -(self.limits.max_daily_loss_e8 as i128) {
             return false;
         }
         if !self.daily_loss_latched {
             self.daily_loss_latched = true;
             self.latch_halt(format!(
-                "daily loss {} exceeded limit {}",
+                "daily loss {} reached limit {}",
                 pnl.saturating_neg(),
                 self.limits.max_daily_loss_e8
             ));
@@ -648,17 +650,18 @@ impl HardRiskGuard {
                 }
             }
 
-            // 3. Daily realized + unrealized loss kill-switch (permanently latches halted on breach).
+            // 3. Daily realized + unrealized loss kill-switch (permanently latches halted once the
+            //    loss reaches the cap, matching `check_loss_kill_switch` and the experiment latch).
             let ledger_daily_pnl = self
                 .ledger_daily_pnl_e8()
                 .clamp(i64::MIN as i128, i64::MAX as i128) as i64;
             let effective_daily_pnl = ctx.daily_pnl_e8.min(ledger_daily_pnl);
-            if effective_daily_pnl < -self.limits.max_daily_loss_e8 {
+            if effective_daily_pnl <= -self.limits.max_daily_loss_e8 {
                 let loss_e8 = effective_daily_pnl.saturating_neg();
                 if !self.daily_loss_latched {
                     self.daily_loss_latched = true;
                     self.latch_halt(format!(
-                        "daily loss {loss_e8} exceeded limit {}",
+                        "daily loss {loss_e8} reached limit {}",
                         self.limits.max_daily_loss_e8
                     ));
                 }

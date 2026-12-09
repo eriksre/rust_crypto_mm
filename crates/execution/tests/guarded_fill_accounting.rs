@@ -3,7 +3,9 @@
 //!   same fills arrive through `on_fill`), and terminal reports release resting exposure;
 //! - a losing fill halts and cancels immediately, without waiting for the next submit;
 //! - a failed kill-switch `cancel_all` is retried until the venue confirms it;
-//! - the persistent experiment latch halts on venue equity drawdown and blocks restarts.
+//! - the persistent experiment latch halts on venue equity drawdown and blocks restarts;
+//! - a losing `on_fill` or mark-to-market move halts at once and is persisted to the latch;
+//! - a latch halt stays reported (and permanent) even when its cancel_all fails.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -424,7 +426,143 @@ async fn experiment_latch_carries_prior_run_losses_into_the_pre_trade_guard() {
         .push(report(1, OrderStatus::Filled, USD, 100 * USD, 0));
     guarded.poll_reports().await.unwrap();
     assert!(guard.lock().is_halted());
+    assert_eq!(
+        venue.cancel_all_attempts.load(Ordering::SeqCst),
+        1,
+        "the guard and the latch tripping on the same fill dispatch cancel_all once"
+    );
 
+    // The running gateway owns the experiment: a second engine cannot open it concurrently.
+    assert!(matches!(
+        ExperimentRiskLatch::open(latch_cfg(&tmp)),
+        Err(ExperimentLatchError::Locked { .. })
+    ));
+    drop(guarded);
     let reopened = ExperimentRiskLatch::open(latch_cfg(&tmp)).unwrap();
     assert!(reopened.is_halted(), "fill-driven breach must be persisted");
+}
+
+fn untracked_fill(cid: u64, side: Side, price_usd: i64, qty_units: i64) -> Fill {
+    Fill {
+        client_order_id: ClientOrderId(cid),
+        exchange_order_id: None,
+        venue: VENUE,
+        symbol: BTC,
+        side,
+        price: Price::from_raw(price_usd * USD),
+        qty: Qty::from_raw(qty_units * USD),
+        fee_e8: 0,
+        is_maker: false,
+        fill_wall_ns: 1,
+    }
+}
+
+fn latched_gateway(tmp: &TempDir) -> (Venue, Arc<Mutex<HardRiskGuard>>, Guarded, MonotonicClock) {
+    let clock = MonotonicClock::new();
+    let venue = Venue::default();
+    let guard = Arc::new(Mutex::new(HardRiskGuard::try_new(limits()).unwrap()));
+    let guarded = RiskGuardedGateway::with_experiment_latch(
+        venue.clone(),
+        Arc::clone(&guard),
+        clock,
+        ExperimentRiskLatch::open(latch_cfg(tmp)).unwrap(),
+    )
+    .unwrap();
+    mark(&guarded, &clock, 100);
+    (venue, guard, guarded, clock)
+}
+
+#[tokio::test]
+async fn losing_on_fill_halts_immediately_and_the_next_poll_cancels_and_persists_the_latch() {
+    let tmp = TempDir::new("onfill");
+    let (venue, guard, guarded, _clock) = latched_gateway(&tmp);
+
+    // Venue fills delivered only through on_fill: buy 1 @ $100, sell 1 @ $64 = -$36 realized.
+    guarded.on_fill(&untracked_fill(77, Side::Bid, 100, 1));
+    assert!(!guard.lock().is_halted());
+    guarded.on_fill(&untracked_fill(78, Side::Ask, 64, 1));
+    assert!(
+        guard.lock().is_halted(),
+        "the fill crossing $35 halts at once"
+    );
+    assert_eq!(guarded.pending_cancel_all(), vec![(VENUE, BTC)]);
+
+    // on_fill cannot await: the next poll dispatches cancel_all once and persists the loss.
+    guarded.poll_reports().await.unwrap();
+    assert_eq!(venue.cancel_all_attempts.load(Ordering::SeqCst), 1);
+    assert!(guarded.pending_cancel_all().is_empty());
+    assert!(guarded.is_experiment_halted());
+
+    // A permanently halted experiment can be neither reset nor traded.
+    assert!(guarded.operator_reset_halt("try to resume", true).is_err());
+    assert!(guard.lock().is_halted());
+    assert!(matches!(
+        guarded.submit(&[bid(1, 100, 1)]).await,
+        Err(GatewayError::Rejected(_))
+    ));
+
+    drop(guarded);
+    let reopened = ExperimentRiskLatch::open(latch_cfg(&tmp)).unwrap();
+    assert!(
+        reopened.is_halted(),
+        "on_fill-driven breach must be persisted"
+    );
+    assert_eq!(
+        reopened.state().cumulative_realized_pnl_e8,
+        -36 * USD as i128
+    );
+}
+
+#[tokio::test]
+async fn mark_to_market_breach_halts_on_the_tick_and_is_persisted_by_the_next_check() {
+    let tmp = TempDir::new("mtm");
+    let (venue, guard, guarded, clock) = latched_gateway(&tmp);
+
+    // Long 4 @ $100 (no loss yet), then the market falls to $90: -$40 unrealized.
+    guarded.on_fill(&untracked_fill(90, Side::Bid, 100, 4));
+    guarded.poll_reports().await.unwrap();
+    assert!(!guard.lock().is_halted());
+    mark(&guarded, &clock, 90);
+    assert!(
+        guard.lock().is_halted(),
+        "the market event itself trips the loss kill-switch"
+    );
+    assert_eq!(venue.cancel_all_attempts.load(Ordering::SeqCst), 0);
+
+    guarded
+        .check_dead_mans_switch(clock.now_mono_ns())
+        .await
+        .unwrap();
+    assert_eq!(venue.cancel_all_confirmed.load(Ordering::SeqCst), 1);
+    assert!(guarded.is_experiment_halted());
+
+    drop(guarded);
+    let reopened = ExperimentRiskLatch::open(latch_cfg(&tmp)).unwrap();
+    assert!(
+        reopened.is_halted(),
+        "mark-to-market breach must be persisted"
+    );
+    assert_eq!(reopened.state().latest_unrealized_pnl_e8, -40 * USD as i128);
+}
+
+#[tokio::test]
+async fn latch_halt_is_reported_even_when_its_cancel_all_fails() {
+    let tmp = TempDir::new("halt-cancel-fails");
+    let (venue, guard, guarded, clock) = latched_gateway(&tmp);
+    venue.cancel_all_failures_left.store(1, Ordering::SeqCst);
+
+    let status = guarded
+        .check_exchange_equity(465 * USD as i128)
+        .await
+        .expect("a failed cancel must not hide the permanent latch halt");
+    assert!(status.is_halted(), "{status:?}");
+    assert!(guard.lock().is_halted());
+    assert!(guarded.is_experiment_halted());
+    assert_eq!(guarded.pending_cancel_all(), vec![(VENUE, BTC)]);
+
+    // The failed instrument is retried by the next check and then confirmed.
+    let later = clock.now_mono_ns() + 2_000_000_000;
+    guarded.retry_pending_cancel_all(later).await.unwrap();
+    assert!(guarded.pending_cancel_all().is_empty());
+    assert_eq!(venue.cancel_all_confirmed.load(Ordering::SeqCst), 1);
 }

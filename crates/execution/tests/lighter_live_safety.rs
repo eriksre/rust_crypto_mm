@@ -4,7 +4,11 @@
 //! - FOK is refused instead of being downgraded to IOC;
 //! - cancelling an order whose `order_index` is unknown fails loudly instead of guessing;
 //! - private subscriptions are renewed with a fresh auth token and the WS reconnects after drops;
-//! - the kill-switch `cancel_all` re-syncs a stale nonce instead of failing.
+//! - the kill-switch `cancel_all` re-syncs a stale nonce instead of failing, and only reports
+//!   success once the venue shows the market clear;
+//! - client order ids outside Lighter's positive-i64 range are refused before signing;
+//! - a venue that closes instead of greeting fails the connect;
+//! - a cancel tx that fails on-chain never reports its (still resting) order as terminal.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -362,13 +366,20 @@ async fn private_subscriptions_renew_the_auth_token_and_reconnect_after_drops() 
     assert!(!auths[0].contains(&auths[1][0]));
 }
 
-/// Minimal keep-alive HTTP/1.1 server for Lighter REST: active orders + nextNonce.
-async fn serve_lighter_rest(listener: TcpListener, nonce_hits: Arc<AtomicUsize>) {
+/// Minimal keep-alive HTTP/1.1 server for Lighter REST: active orders + nextNonce. The first
+/// `listings_with_order` active-order queries show order 1001; later ones show the market clear.
+async fn serve_lighter_rest(
+    listener: TcpListener,
+    nonce_hits: Arc<AtomicUsize>,
+    listings_with_order: usize,
+) {
+    let listings = Arc::new(AtomicUsize::new(0));
     loop {
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
         let hits = Arc::clone(&nonce_hits);
+        let listings = Arc::clone(&listings);
         tokio::spawn(async move {
             let mut buf = vec![0u8; 8192];
             loop {
@@ -378,7 +389,11 @@ async fn serve_lighter_rest(listener: TcpListener, nonce_hits: Arc<AtomicUsize>)
                 };
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let body = if req.contains("/api/v1/accountActiveOrders") {
-                    r#"{"orders":[{"order_index":1001,"client_order_index":1,"market_index":1,"price":"95000","remaining_base_amount":"0.01","is_ask":false}]}"#
+                    if listings.fetch_add(1, Ordering::SeqCst) < listings_with_order {
+                        r#"{"orders":[{"order_index":1001,"client_order_index":1,"market_index":1,"price":"95000","remaining_base_amount":"0.01","is_ask":false}]}"#
+                    } else {
+                        r#"{"orders":[]}"#
+                    }
                 } else if req.contains("/api/v1/nextNonce") {
                     hits.fetch_add(1, Ordering::SeqCst);
                     r#"{"code":200,"nonce":500}"#
@@ -402,7 +417,11 @@ async fn kill_switch_cancel_all_resyncs_a_stale_nonce_instead_of_failing() {
     let rest_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let rest_addr = rest_listener.local_addr().unwrap();
     let nonce_hits = Arc::new(AtomicUsize::new(0));
-    let rest = tokio::spawn(serve_lighter_rest(rest_listener, Arc::clone(&nonce_hits)));
+    let rest = tokio::spawn(serve_lighter_rest(
+        rest_listener,
+        Arc::clone(&nonce_hits),
+        1,
+    ));
 
     let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ws_addr = ws_listener.local_addr().unwrap();
@@ -447,4 +466,179 @@ async fn kill_switch_cancel_all_resyncs_a_stale_nonce_instead_of_failing() {
     drop(gw);
     ws_server.abort();
     rest.abort();
+}
+
+/// WS venue that greets, answers every `sendtxbatch` with code 200, and ignores everything else.
+async fn accepting_ws_venue(listener: TcpListener) {
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut ws = accept_async(stream).await.unwrap();
+    ws.send(Message::Text(r#"{"type":"connected"}"#.into()))
+        .await
+        .unwrap();
+    while let Some(Ok(Message::Text(txt))) = ws.next().await {
+        if txt.contains("jsonapi/sendtxbatch") {
+            let id = extract_json_str_field(&txt, "id").unwrap();
+            ws.send(Message::Text(
+                format!(r#"{{"id":"{id}","code":200}}"#).into(),
+            ))
+            .await
+            .unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn kill_switch_cancel_all_fails_while_the_venue_still_shows_active_orders() {
+    let rest_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rest_addr = rest_listener.local_addr().unwrap();
+    let rest = tokio::spawn(serve_lighter_rest(
+        rest_listener,
+        Arc::new(AtomicUsize::new(0)),
+        usize::MAX,
+    ));
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ws_addr = ws_listener.local_addr().unwrap();
+    let ws_server = tokio::spawn(accepting_ws_venue(ws_listener));
+
+    let signer = Arc::new(RecordingSigner::default());
+    let gw = gateway(
+        format!("ws://{ws_addr}"),
+        Arc::clone(&signer),
+        LighterConfig {
+            rest_base_url: format!("http://{rest_addr}"),
+            ..LighterConfig::default()
+        },
+    );
+    gw.connect().await.unwrap();
+
+    // The batch was accepted, but the order is still active: the kill-switch must keep the
+    // instrument pending (and retry) instead of treating the market as clear.
+    let err = gw.cancel_all(VenueId::Lighter, BTC).await.unwrap_err();
+    assert!(
+        matches!(&err, GatewayError::Timeout(msg) if msg.contains("still active")),
+        "{err:?}"
+    );
+    assert_eq!(signer.cancels.lock().len(), 1);
+
+    drop(gw);
+    ws_server.abort();
+    rest.abort();
+}
+
+#[tokio::test]
+async fn client_order_ids_outside_lighters_range_are_refused_before_signing() {
+    let signer = Arc::new(RecordingSigner::default());
+    let gw = gateway(
+        "ws://127.0.0.1:9".into(),
+        Arc::clone(&signer),
+        LighterConfig::default(),
+    );
+    let tokens_before = gw.rate_limiter().available_tokens(1);
+    for cid in [0, i64::MAX as u64 + 1, u64::MAX] {
+        let res = gw.submit(&[intent(cid, TimeInForce::PostOnly)]).await;
+        assert!(
+            matches!(&res, Err(GatewayError::InvalidRequest(msg)) if msg.contains("client_order_index")),
+            "cid {cid}: {res:?}"
+        );
+    }
+    assert_eq!(signer.sign_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(gw.rate_limiter().available_tokens(1), tokens_before);
+}
+
+#[tokio::test]
+async fn connect_fails_when_the_venue_closes_instead_of_greeting() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.close(None).await.unwrap();
+    });
+    let gw = gateway(
+        format!("ws://{addr}"),
+        Arc::new(RecordingSigner::default()),
+        LighterConfig::default(),
+    );
+    let res = gw.connect().await;
+    assert!(
+        matches!(&res, Err(GatewayError::Connection(msg)) if msg.contains("greeting")),
+        "{res:?}"
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_cancel_tx_failing_on_chain_keeps_the_order_live_and_cancellable() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = accept_async(stream).await.unwrap();
+        ws.send(Message::Text(r#"{"type":"connected"}"#.into()))
+            .await
+            .unwrap();
+        let mut batches = 0;
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("account_orders/1/7") {
+                push_orders(
+                    &mut ws,
+                    "subscribed/account_orders",
+                    &[order_json(90, 555, "open", "0", "0")],
+                )
+                .await;
+            } else if txt.contains("jsonapi/sendtxbatch") {
+                batches += 1;
+                let id = extract_json_str_field(&txt, "id").unwrap();
+                ws.send(Message::Text(
+                    format!(r#"{{"id":"{id}","code":200}}"#).into(),
+                ))
+                .await
+                .unwrap();
+                if batches == 1 {
+                    // The first cancel is accepted, then fails on-chain.
+                    ws.send(Message::Text(
+                        r#"{"type":"update/account_tx","txs":[{"hash":"0xcancel100","status":2,"executed_at":1700000001,"event_info":"{\"ae\":\"cancel failed\"}"}]}"#.into(),
+                    ))
+                    .await
+                    .unwrap();
+                }
+            }
+        }
+    });
+
+    let signer = Arc::new(RecordingSigner::default());
+    let gw = gateway(
+        format!("ws://{addr}"),
+        Arc::clone(&signer),
+        LighterConfig::default(),
+    );
+    gw.connect().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let cancel = CancelRequest {
+        client_order_id: ClientOrderId(90),
+        venue: VenueId::Lighter,
+        symbol: BTC,
+    };
+    gw.cancel(std::slice::from_ref(&cancel)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let reports = gw.poll_reports().await.unwrap();
+    assert!(
+        !reports
+            .iter()
+            .any(|r| r.client_order_id == ClientOrderId(90) && r.status.is_terminal()),
+        "a failed cancel must not report the resting order terminal: {reports:?}"
+    );
+    assert_eq!(gw.failed_cancel_txs(), 1);
+
+    // The order is still known, so it can be cancelled again (after the nonce re-sync the
+    // app error requires).
+    gw.nonce_manager().sync_from_remote(101);
+    gw.cancel(&[cancel]).await.unwrap();
+    let cancels = signer.cancels.lock().clone();
+    assert_eq!(cancels.len(), 2);
+    assert_eq!(cancels[1].cancel_index, 555);
+
+    drop(gw);
+    server.abort();
 }

@@ -674,30 +674,53 @@ async fn lighter_rest_nonce_and_position_reconciliation() {
 
 #[tokio::test]
 async fn lighter_cancel_all_bypasses_depleted_rate_limiter_and_chunks_over_burst() {
-    // REST server serves 25 active orders (exceeds burst_capacity=2 and chunk size=20).
+    // REST server serves 25 active orders (exceeds burst_capacity=2 and chunk size=20) until the
+    // cancels went out; afterwards the venue shows the market clear.
     let rest_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let rest_addr = rest_listener.local_addr().unwrap();
-    let rest_server = tokio::spawn(async move {
-        let (mut sock, _) = rest_listener.accept().await.unwrap();
-        let mut buf = vec![0u8; 4096];
-        let n = sock.read(&mut buf).await.unwrap();
-        let req = String::from_utf8_lossy(&buf[..n]);
-        assert!(req.contains("/api/v1/accountActiveOrders"));
-        let orders_json: Vec<String> = (1..=25)
-            .map(|i| {
-                format!(
-                    r#"{{"order_index":{},"client_order_index":{},"market_index":1,"price":"95000","remaining_base_amount":"0.01","is_ask":false}}"#,
-                    1000 + i,
-                    i
-                )
-            })
-            .collect();
-        let body = format!(r#"{{"orders":[{}]}}"#, orders_json.join(","));
-        let resp = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        sock.write_all(resp.as_bytes()).await.unwrap();
+    let active_queries = Arc::new(AtomicUsize::new(0));
+    let rest_server = tokio::spawn({
+        let active_queries = Arc::clone(&active_queries);
+        async move {
+            loop {
+                let Ok((mut sock, _)) = rest_listener.accept().await else {
+                    return;
+                };
+                let active_queries = Arc::clone(&active_queries);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    loop {
+                        let n = match sock.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => n,
+                        };
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        assert!(req.contains("/api/v1/accountActiveOrders"));
+                        let body = if active_queries.fetch_add(1, Ordering::SeqCst) == 0 {
+                            let orders_json: Vec<String> = (1..=25)
+                                .map(|i| {
+                                    format!(
+                                        r#"{{"order_index":{},"client_order_index":{},"market_index":1,"price":"95000","remaining_base_amount":"0.01","is_ask":false}}"#,
+                                        1000 + i,
+                                        i
+                                    )
+                                })
+                                .collect();
+                            format!(r#"{{"orders":[{}]}}"#, orders_json.join(","))
+                        } else {
+                            r#"{"orders":[]}"#.to_string()
+                        };
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        );
+                        if sock.write_all(resp.as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        }
     });
 
     // WS server expects 2 chunked sendtxbatch frames: 20 cancels + 5 cancels = 25 total!
@@ -769,8 +792,13 @@ async fn lighter_cancel_all_bypasses_depleted_rate_limiter_and_chunks_over_burst
         .expect("emergency cancel_all must bypass SendTxRateLimiter");
     assert_eq!(signer.calls.load(Ordering::SeqCst), 25);
     assert_eq!(gw.nonce_manager().current(), Some(75));
+    assert_eq!(
+        active_queries.load(Ordering::SeqCst),
+        2,
+        "one listing before the cancels, one verification after"
+    );
 
-    rest_server.await.unwrap();
+    rest_server.abort();
     ws_server.await.unwrap();
 }
 
