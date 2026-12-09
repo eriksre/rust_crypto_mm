@@ -193,3 +193,25 @@
   | **Lighter** | 1.08 ms | 1.70 ms | 5.46 ms | *(edge 403)* | *(edge 403)* | CloudFront WAF returned HTTP 403 at 2.75 ms — measure origin via WS ping instead |
 
 - **Implication:** `ap-northeast-1a` (`apne1-az4`) puts us in the **same AWS AZ as Binance Spot & Futures (`0.20–0.36 ms` TCP)** and within **4–16 ms warm origin RTT of 12 of our 18 venues** (including Bybit at 5.9 ms and Paradex at 3.6 ms, both much closer to Tokyo than previously assumed from Sydney probes). Remaining work: measure Lighter's true origin RTT via live WS subscription/ping rather than REST.
+
+### M-011: Live Tokyo Per-IP Hidden Endpoint Wins & Same-IP WebSocket Load-Balancer Shard Lottery
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09
+- **Git SHA:** `74db8df`
+- **Command / Probe:**
+  - `./scripts/run_tokyo_probe.sh endpoints --instance-id i-01c6e07671a8d4668 --profile personal --region ap-northeast-1 --cpu 2 --post -- --venues all --samples 5 --aws-ranges download`
+  - `./scripts/run_tokyo_probe.sh ws-race --instance-id i-01c6e07671a8d4668 --profile personal --region ap-northeast-1 --cpu 2 --post -- --venue binance-futures --symbols BTC-USDT --fanout-ips --conns-per-endpoint 2 --seconds 15`
+- **Dataset / Vantage:** Live Tokyo `c7a.xlarge` (`ap-northeast-1a` / `apne1-az4`), isolated core 2, PTP `/dev/ptp0` locked. Artifacts: `experiments/probes/20261209T115138Z-endpoints.json` and `20261209T120538Z-ws-race.json`.
+- **Sample Size (N):** 284 resolved IPs × 5 samples across 18 venues + alternates; 16 simultaneous Binance Futures WS contenders (8 IPs × 2 conns), `12,925` contested `BTC-USDT` frames (`0` uncontested) over 15s.
+- **Finding:**
+  - **Alternate/hidden endpoint wins from `apne1-az4`:**
+    - Gate.io `fx-api.gateio.ws` (`52.69.217.12`, `ap-northeast-1`): **0.35 ms TCP / 0.65 ms warm TTFB** vs `api.gateio.ws` at **1.90 ms TCP / 14.34 ms warm TTFB** (**22× faster**).
+    - Gate.io `ws.gateio.ws` (`54.92.117.155`, `ap-northeast-1`): **0.36 ms TCP / 2.02 ms WS upgrade** (same AZ).
+    - Binance Spot `ws-api.binance.com` (`13.192.145.160`, `ap-northeast-1`): **0.20 ms TCP / 0.93 ms warm TTFB / 1.68 ms WS upgrade**.
+    - Hyperliquid `api.hyperliquid.xyz` (`99.86.195.44`, `NRT57-P7`): **1.37–1.67 ms TCP / 3.34 ms warm TTFB / 5.29 ms WS upgrade**.
+    - HTX `api-aws.huobi.pro` (`54.230.175.92`, `NRT57-P9`): **5.99 ms warm TTFB** (`HTTP 200`) vs `api.hbdm.com` **16.30 ms** (~2.7× faster).
+    - Lighter `mainnet.zklighter.elliot.ai` (`18.65.207.83`, `NRT57-P3`): **1.88 ms TCP / 13.14 ms warm TTFB / 14.36 ms WS upgrade** (confirms APAC/Tokyo origin, refuting prior EU/US guess).
+  - **Same-IP backend LB shard lottery on `fstream.binance.com` (`N=12,925` contested frames):**
+    - On the **exact same IP (`57.182.107.41`)**, `#0` won **27.9% (3,608 wins, 147 µs lag p50)** while `#1` won **0.7% (91 wins, 274 µs lag p50)** — a **40× win-rate gap** from backend LB routing alone.
+    - Across all 16 contenders, win rates spanned **27.9% (`147 µs` lag p50)** down to **0.6% (`296 µs` lag p50)**.
+- **Implication:** Static 2-connection racing is vulnerable to landing on slow backend LB shards; `MultiConnRacer` should add **adaptive slow-shard churn** (periodically reconnecting the lowest-win-rate loser while pinning proven winners) and allow explicit alternate-host/IP pools per venue.

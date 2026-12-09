@@ -16,14 +16,41 @@ crates/
   recorder/   Binary tick recording format v1 (zstd-framed) & TickWriter / TickReader
   replay/     Deterministic event-loop replay simulator & fill model
   risk/       Pre-trade & runtime HardRiskGuard (max notional, daily loss, rate, fat-finger)
-  metrics/    HdrHistogram latency summaries, per-venue race telemetry, markout tracker
-  pricing/    Online OLS fair-value estimator & cross-venue lead-lag signals
+  metrics/    HdrHistogram latency summaries, per-venue race telemetry, markout tracker,
+              streaming microstructure `microscope` & anomaly scanner (`mm zoom`)
+  pricing/    Online OLS fair-value estimator, cross-venue features & zero-lookahead
+              weak-signal miner / orthogonal stacker (`mm signal-mine`)
   execution/  ExecutionGateway implementations (PaperGateway, Gate.io, Lighter)
-  cli/        Unified `mm` CLI (`ingest`, `record`, `replay`, `profile`, `lead-lag`, `markouts`)
-config/       Clean example YAML configs (no secrets)
-docs/         Architecture, Linux topology, venue WS specs, fair value learnings, legacy notes
+  telemetry/  Non-blocking JSONL logging, bounded Cloudflare TelemetryPublisher,
+              knowledge-base validator/sync (`mm kb`), append-only ledger (`mm ledger`)
+  probe/      Direct-from-source endpoint/IP discovery, multi-IP WS racer,
+              16-venue market scanner & exec-surface modeler (`mm probe`)
+  cli/        Unified `mm` CLI (`venues`, `ingest`, `record`, `ship-r2`, `inspect`, `export`,
+              `profile`, `lead-lag`, `zoom`, `signal-mine`, `replay`, `shadow`, `probe`, `kb`, `ledger`)
+config/       Example YAML configs + 50-venue `long_tail_candidates.yaml` (no secrets)
+docs/         Architecture, Linux topology, venue WS specs, probe toolkit, agent research loop
+infra/        Repeatable multi-AZ AWS Terraform + Linux tuner (`aws/`), Cloudflare D1/R2/Worker UI (`cloudflare/`)
+knowledge/    Epistemic knowledge base (`measured.md`, `assumptions.md`, `hypotheses.md`, `refuted.md`, `venues.md`, `long_tail_venues.md`)
+scripts/      Local <-> R2 <-> Tokyo SSM research-loop scripts (`sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh`)
 libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 ```
+
+## Critical Measured Nuggets (Compact Index — Check Before Changing Networking, Venues, or Research)
+
+> **Discoverability rule:** Whenever you measure a non-obvious latency, AZ, LB, protocol, or market-structure finding (or refute an assumption), record full evidence in `knowledge/` AND add a **single ≤15-word nugget + pointer** below so every future agent sees it before editing code.
+
+- **Same-AZ Tokyo colo:** `ap-northeast-1a` (`apne1-az4`) is 0.20–0.36 ms TCP to Binance Spot/Futures (`M-010`).
+- **Same-IP WS LB lottery:** Two sockets on identical `fstream.binance.com` IP had 27.9% vs 0.7% win rate (`M-011`).
+- **Gate.io alternate hosts:** `fx-api.gateio.ws` (0.65 ms) beats `api.gateio.ws` (14.34 ms) 22×; `ws.gateio.ws` is 0.36 ms TCP (`M-011`).
+- **HTX & Bybit alternates:** `api-aws.huobi.pro` beats `api.hbdm.com` 2.7× (`M-011`); `stream.bytick.com` uses a distinct CloudFront CDN (`long_tail_venues.md`).
+- **Tokyo APAC origins:** Paradex (3.95 ms WS), Bybit (5.9 ms), Hyperliquid (5.3 ms WS), Lighter (14.4 ms WS) are Tokyo/APAC (`M-010`, `M-011`).
+- **Binance Futures WS split:** Book/BBO lives on `/public/stream`; `aggTrade`/`markPrice` silently drop unless on `/market/stream` (`M-002`).
+- **OKX & Paradex wire quirks:** Use OKX port `443` (`8443` retiring, `M-003`); Paradex `/v1` mandates SBE `?sbeSchemaId=1&sbeSchemaVersion=3` (`M-004`).
+- **AWS ENA tuning order:** `ethtool -G` resets ENA queues and re-enables `Adaptive RX`; always run `-G` → `-C` → IRQ pinning (`M-010`).
+- **Host isolation idempotency:** Re-running scripts under `isolcpus` sees `nproc=1`; always use `nproc --all` (`M-010`).
+- **Basis de-meaning required:** Cross-venue mids carry persistent basis offsets; always de-mean per feed, never raw mids (`M-007`).
+- **Multi-conn out-of-order writes:** Recordings arrive slightly out of `wire_recv_ns` order across tasks; reorder/clamp, never drop deltas (`M-010`, `signal_miner.rs`).
+- **Direct-Tokyo long-tail DEXs:** Extended/x10, Ethereal, Aevo, and Coincheck resolve directly to AWS `ap-northeast-1` (`long_tail_venues.md`).
 
 ## Non-Negotiable Engineering Rules
 
