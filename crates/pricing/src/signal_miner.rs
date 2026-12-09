@@ -15,6 +15,18 @@ use crate::features::{
 const NS_PER_MS: i64 = 1_000_000;
 const BPS_SCALE: f64 = 10_000.0;
 
+/// Default maximum quote age in milliseconds before a quote is treated as stale (`5_000ms`).
+pub const DEFAULT_MAX_QUOTE_STALENESS_MS: u64 = 5_000;
+
+/// Minimum non-overlapping sample multiplier per horizon (`n >= 10 * ceil(h / sample_ms)`).
+const MIN_NON_OVERLAPPING_FACTOR: usize = 10;
+
+/// Maximum permitted single-step timestamp jump (24 hours) before rejecting a corrupt timestamp.
+const MAX_FORWARD_JUMP_NS: i64 = 24 * 60 * 60 * 1_000 * NS_PER_MS;
+
+/// Index of target `spread_bps` inside `BASE_FEATURE_NAMES`.
+const SPREAD_BPS_FEATURE_IDX: usize = 3;
+
 /// Default resampling cadence in milliseconds (`250ms`).
 pub const DEFAULT_SAMPLE_MS: u64 = 250;
 
@@ -85,6 +97,10 @@ pub enum SignalMinerError {
     InvalidMinSplitSamples,
     #[error("max_samples must be >= 1")]
     ZeroMaxSamples,
+    #[error("invalid {kind} fee override: {value} (must be finite)")]
+    InvalidFeeBps { kind: &'static str, value: f64 },
+    #[error("duration overflow converting {field} ({value_ms}ms) to i64 nanoseconds")]
+    DurationOverflow { field: &'static str, value_ms: u64 },
     #[error(
         "no matured samples across all horizons (captured {total_samples} samples, max_horizon={max_horizon_ms}ms)"
     )]
@@ -132,8 +148,13 @@ pub struct SignalMinerConfig {
     /// Optional embargo gap (ms) inserted between Train/Val and Val/Test boundaries.
     /// Defaults to `max(horizons_ms)` so overlapping forward returns never cross split boundaries.
     pub embargo_ms: Option<u64>,
-    /// Maximum age (ms) of a venue quote before it is treated as stale (default `10_000`).
+    /// Maximum age (ms) of a venue quote before it is treated as stale for features and
+    /// forward-return resolution (default `5_000`).
     pub max_quote_staleness_ms: u64,
+    /// Optional one-way maker fee override in bps (defaults to `target_venue.default_retail_fees()`).
+    pub maker_fee_bps: Option<f64>,
+    /// Optional one-way taker fee override in bps (defaults to `target_venue.default_retail_fees()`).
+    pub taker_fee_bps: Option<f64>,
     /// Online rolling EWMA half-life (ms) for cross-venue basis de-meaning (default `20_000`).
     pub basis_halflife_ms: f64,
     /// Online EWMA half-life (ms) for target realized volatility (default `10_000`).
@@ -161,7 +182,9 @@ impl SignalMinerConfig {
             train_frac: 0.5,
             val_frac: 0.25,
             embargo_ms: None,
-            max_quote_staleness_ms: 10_000,
+            max_quote_staleness_ms: DEFAULT_MAX_QUOTE_STALENESS_MS,
+            maker_fee_bps: None,
+            taker_fee_bps: None,
             basis_halflife_ms: 20_000.0,
             vol_halflife_ms: 10_000.0,
             ridge_lambdas: DEFAULT_RIDGE_LAMBDAS.to_vec(),
@@ -182,6 +205,12 @@ impl SignalMinerConfig {
         if self.sample_ms == 0 {
             return Err(SignalMinerError::InvalidSampleMs);
         }
+        if ms_to_ns_checked(self.sample_ms).is_none() {
+            return Err(SignalMinerError::DurationOverflow {
+                field: "sample_ms",
+                value_ms: self.sample_ms,
+            });
+        }
         if self.horizons_ms.is_empty() {
             return Err(SignalMinerError::EmptyHorizons);
         }
@@ -189,6 +218,12 @@ impl SignalMinerConfig {
         for &h in &self.horizons_ms {
             if h == 0 {
                 return Err(SignalMinerError::InvalidHorizonMs(h));
+            }
+            if ms_to_ns_checked(h).is_none() {
+                return Err(SignalMinerError::DurationOverflow {
+                    field: "horizons_ms",
+                    value_ms: h,
+                });
             }
             max_h = max_h.max(h);
         }
@@ -210,8 +245,42 @@ impl SignalMinerConfig {
                 max_horizon_ms: max_h,
             });
         }
+        let Some(embargo_ns) = ms_to_ns_checked(embargo) else {
+            return Err(SignalMinerError::DurationOverflow {
+                field: "embargo_ms",
+                value_ms: embargo,
+            });
+        };
+        if embargo_ns.checked_mul(2).is_none() {
+            return Err(SignalMinerError::DurationOverflow {
+                field: "embargo_ms",
+                value_ms: embargo,
+            });
+        }
         if self.max_quote_staleness_ms == 0 {
             return Err(SignalMinerError::InvalidStalenessMs);
+        }
+        if ms_to_ns_checked(self.max_quote_staleness_ms).is_none() {
+            return Err(SignalMinerError::DurationOverflow {
+                field: "max_quote_staleness_ms",
+                value_ms: self.max_quote_staleness_ms,
+            });
+        }
+        if let Some(fee) = self.maker_fee_bps
+            && !fee.is_finite()
+        {
+            return Err(SignalMinerError::InvalidFeeBps {
+                kind: "maker",
+                value: fee,
+            });
+        }
+        if let Some(fee) = self.taker_fee_bps
+            && !fee.is_finite()
+        {
+            return Err(SignalMinerError::InvalidFeeBps {
+                kind: "taker",
+                value: fee,
+            });
         }
         if !self.basis_halflife_ms.is_finite() || self.basis_halflife_ms <= 0.0 {
             return Err(SignalMinerError::InvalidBasisHalflife(
@@ -280,11 +349,24 @@ pub struct StreamDiagnostics {
     pub target_events: u64,
     pub leader_events: u64,
     pub rejected_events: u64,
-    pub out_of_order_events: u64,
+    /// Events arriving with `ts < prev_ts` (e.g., multi-connection racing) causally clamped to `prev_ts`.
+    pub ooo_clamped_events: u64,
+    /// Largest clamped backward timestamp inversion observed (ms).
+    pub max_ooo_inversion_ms: u64,
+    /// Events rejected due to a pathological forward timestamp jump (`> 24h`).
+    pub future_jump_rejected_events: u64,
     pub total_samples_captured: usize,
     pub dropped_samples_cap: u64,
+    /// Samples dropped because the target quote in force at `t + h` exceeded `max_quote_staleness_ms`.
+    pub dropped_stale_target_samples: usize,
     pub dropped_tail_samples: usize,
     pub dropped_embargo_samples: usize,
+    /// Count of non-finite feature computations replaced with 0.0.
+    pub non_finite_feature_fallbacks: u64,
+    /// Count of stale leader feature slots zero-filled at sample capture time.
+    pub stale_leader_feature_fills: u64,
+    /// Count of leader lookback return evaluations lacking fresh price history (zero-filled).
+    pub missing_history_return_fills: u64,
 }
 
 /// Chronological Train / Validation / OOS Test split boundaries and counts.
@@ -348,15 +430,25 @@ pub struct FeatureWeight {
     pub weight: f64,
 }
 
-/// Fee-adjusted OOS expected edge (bps) per directional decision.
+/// Fee- and spread-adjusted OOS expected edge (bps) per directional decision on the
+/// strictly zero-intercept signal (`w · z`, excluding training-period drift intercept).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct EdgeEstimate {
-    /// Empirical OOS `E[sign(pred) * y]` in basis points.
+    /// Empirical OOS `E[sign(w · z) * y]` in basis points (zero-intercept signal).
     pub gross_edge_bps: f64,
-    /// `gross_edge_bps - 2 * maker_fee_bps` (round-trip maker).
-    pub maker_net_edge_bps: f64,
-    /// `gross_edge_bps - 2 * taker_fee_bps` (round-trip taker).
+    /// Autocorrelation-adjusted Newey-West t-stat of the per-sample gross directional PnL series.
+    pub gross_pnl_nw_tstat: f64,
+    /// Mean target bid-ask spread (bps) over the OOS test period.
+    pub test_mean_spread_bps: f64,
+    /// Upper bound `gross_edge_bps - 2 * maker_fee_bps` (round-trip maker).
+    /// Ignores fill probability and adverse selection; NOT a maker viability metric.
+    pub maker_upper_bound_bps: f64,
+    /// Spread- and fee-adjusted round-trip taker edge:
+    /// `gross_edge_bps - test_mean_spread_bps - 2 * taker_fee_bps`.
     pub taker_net_edge_bps: f64,
+    /// Autocorrelation-adjusted Newey-West t-stat of the per-sample spread- and fee-adjusted
+    /// taker net PnL series (`sign(w · z) * y - test_mean_spread_bps - 2 * taker_fee_bps`).
+    pub taker_net_nw_tstat: f64,
 }
 
 /// Best single signal baseline chosen strictly on Validation, evaluated once on OOS Test.
@@ -426,10 +518,22 @@ pub struct HorizonReport {
     pub feature_weights: Vec<FeatureWeight>,
 }
 
+/// A configured horizon excluded because at least one split lacked enough samples relative
+/// to overlapping-return autocorrelation (`n < max(min_split_samples, 10 * ceil(h / sample_ms))`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcludedHorizon {
+    pub horizon_ms: u64,
+    pub split: String,
+    pub got: usize,
+    pub required: usize,
+    pub reason: String,
+}
+
 /// One cell of the cross-horizon IC decay matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SignalDecayPoint {
     pub horizon_ms: u64,
+    pub val_ic: f64,
     pub test_ic: f64,
     pub test_nw_tstat: f64,
 }
@@ -455,17 +559,23 @@ pub struct MiningVerdict {
     pub primary_horizon_ms: u64,
     pub best_single_signal: String,
     pub best_single_oos_ic: f64,
-    pub best_single_maker_edge_bps: f64,
+    /// Round-trip maker upper bound (`gross - 2*maker_fee`); ignores fill probability & adverse selection.
+    pub best_single_maker_upper_bound_bps: f64,
     pub best_single_taker_edge_bps: f64,
     pub stacked_kind: EnsembleKind,
     pub stacked_oos_ic: f64,
     pub stacked_oos_tstat: f64,
     pub stacked_gross_edge_bps: f64,
-    pub stacked_maker_edge_bps: f64,
+    pub stacked_gross_pnl_nw_tstat: f64,
+    pub test_mean_spread_bps: f64,
+    /// Round-trip maker upper bound (`gross - 2*maker_fee`); ignores fill probability & adverse selection.
+    pub stacked_maker_upper_bound_bps: f64,
     pub stacked_taker_edge_bps: f64,
+    pub stacked_taker_net_nw_tstat: f64,
     pub stacking_lift_ic: f64,
     pub stacking_helps: bool,
-    pub maker_viable: bool,
+    /// True only when zero-intercept spread- and fee-adjusted taker net edge is positive AND
+    /// both gross and taker-net per-sample directional PnL have Newey-West t-stat >= 1.96.
     pub taker_viable: bool,
     pub summary: String,
 }
@@ -480,6 +590,8 @@ pub struct SignalMineReport {
     pub taker_fee_bps: f64,
     pub sample_ms: u64,
     pub horizons_ms: Vec<u64>,
+    #[serde(default)]
+    pub excluded_horizons: Vec<ExcludedHorizon>,
     pub embargo_ms: u64,
     pub observed_leaders: Vec<VenueId>,
     pub diagnostics: StreamDiagnostics,
@@ -542,6 +654,9 @@ impl QuoteImbalanceTracker {
                     self.net_flow *= decay;
                     self.abs_flow *= decay;
                 }
+                // Advance last_ts_ns right after decaying (outside mag > 0) so deep book deltas
+                // or repeated identical BBOs never re-decay history over the same elapsed interval.
+                self.last_ts_ns = self.last_ts_ns.max(ts_ns);
             }
             let e_b = if bid.price > prev_bid.price {
                 bid.qty as f64
@@ -564,7 +679,7 @@ impl QuoteImbalanceTracker {
             if ofi.is_finite() && mag.is_finite() && mag > 0.0 {
                 self.net_flow += ofi;
                 self.abs_flow += mag;
-                self.last_ts_ns = ts_ns;
+                self.last_ts_ns = self.last_ts_ns.max(ts_ns);
                 self.initialized = true;
             }
         }
@@ -694,7 +809,7 @@ impl DemeanedBasisTracker {
         }
         let dt_ms = (ts_ns.saturating_sub(self.last_ts_ns) as f64 / 1_000_000.0).max(0.0);
         if dt_ms > 0.0 {
-            let alpha = (1.0 - 0.5_f64.powf(dt_ms / self.halflife_ms)).clamp(0.0, 0.5);
+            let alpha = (1.0 - 0.5_f64.powf(dt_ms / self.halflife_ms)).clamp(0.0, 1.0);
             self.mean_bps += alpha * (raw_bps - self.mean_bps);
         }
         self.last_ts_ns = ts_ns;
@@ -752,21 +867,21 @@ impl MidHistory {
         cur_mid_e8: i64,
         lookback_ns: i64,
         max_staleness_ns: i64,
-    ) -> f64 {
+    ) -> Option<f64> {
         if cur_mid_e8 <= 0 || self.buf.is_empty() {
-            return 0.0;
+            return None;
         }
         let target_ts = now_ns.saturating_sub(lookback_ns);
         let idx = self.buf.partition_point(|&(t, _)| t <= target_ts);
         if idx == 0 {
-            return 0.0;
+            return None;
         }
         let (hist_ts, hist_mid) = self.buf[idx - 1];
         if hist_mid <= 0 || target_ts.saturating_sub(hist_ts) > max_staleness_ns {
-            return 0.0;
+            return None;
         }
         let ret = ((cur_mid_e8 as f64 - hist_mid as f64) / (hist_mid as f64)) * BPS_SCALE;
-        if ret.is_finite() { ret } else { 0.0 }
+        ret.is_finite().then_some(ret)
     }
 }
 
@@ -917,6 +1032,8 @@ struct RawSample {
     leader_features: Vec<[f64; LEADER_FEATURE_COUNT]>,
     forward_returns_bps: Vec<Option<f64>>,
     target_resolve_ts_ns: Vec<Option<i64>>,
+    /// True if at least one horizon's in-force target quote at `t + h` exceeded `max_quote_staleness_ms`.
+    stale_forward_target: bool,
 }
 
 const BASE_FEATURE_NAMES: [&str; BASE_FEATURE_COUNT] = [
@@ -980,13 +1097,25 @@ impl SignalMiner {
             .ridge_lambdas
             .sort_by(|a, b| a.total_cmp(b));
 
-        let horizons_ns: Vec<i64> = config
-            .horizons_ms
-            .iter()
-            .map(|&h| (h as i64).saturating_mul(NS_PER_MS))
-            .collect();
-        let sample_ns = (config.sample_ms as i64).saturating_mul(NS_PER_MS);
-        let max_staleness_ns = (config.max_quote_staleness_ms as i64).saturating_mul(NS_PER_MS);
+        let mut horizons_ns = Vec::with_capacity(config.horizons_ms.len());
+        for &h in &config.horizons_ms {
+            let ns = ms_to_ns_checked(h).ok_or(SignalMinerError::DurationOverflow {
+                field: "horizons_ms",
+                value_ms: h,
+            })?;
+            horizons_ns.push(ns);
+        }
+        let sample_ns =
+            ms_to_ns_checked(config.sample_ms).ok_or(SignalMinerError::DurationOverflow {
+                field: "sample_ms",
+                value_ms: config.sample_ms,
+            })?;
+        let max_staleness_ns = ms_to_ns_checked(config.max_quote_staleness_ms).ok_or(
+            SignalMinerError::DurationOverflow {
+                field: "max_quote_staleness_ms",
+                value_ms: config.max_quote_staleness_ms,
+            },
+        )?;
 
         let mut venues = Vec::with_capacity(VenueId::COUNT);
         for _ in 0..VenueId::COUNT {
@@ -1016,11 +1145,17 @@ impl SignalMiner {
                 target_events: 0,
                 leader_events: 0,
                 rejected_events: 0,
-                out_of_order_events: 0,
+                ooo_clamped_events: 0,
+                max_ooo_inversion_ms: 0,
+                future_jump_rejected_events: 0,
                 total_samples_captured: 0,
                 dropped_samples_cap: 0,
+                dropped_stale_target_samples: 0,
                 dropped_tail_samples: 0,
                 dropped_embargo_samples: 0,
+                non_finite_feature_fallbacks: 0,
+                stale_leader_feature_fills: 0,
+                missing_history_return_fills: 0,
             },
         })
     }
@@ -1036,26 +1171,49 @@ impl SignalMiner {
     /// Consumes one chronological [`NormalizedEvent`] for the configured symbol.
     ///
     /// Strict zero-lookahead guarantee:
+    /// - Late out-of-order events from multi-connection racing (`ts < prev_ts`) are NOT dropped
+    ///   (dropping book deltas corrupts `L2Book`); instead they are causally clamped to `prev_ts`
+    ///   (delaying information never leaks the future) and counted in `ooo_clamped_events`.
+    /// - Pathological timestamp jumps (`> 24h` forward or backward) are rejected and counted.
     /// - Any grid timestamp `t < ev_ts` is snapshotted **before** applying `ev`.
-    /// - Forward targets for pending samples with `sample.ts + horizon <= ev_ts` are resolved
-    ///   strictly from the first target-venue quote at or after `sample.ts + horizon`.
+    /// - Forward targets at `t + h` are resolved using the mid **in force at `t + h`**:
+    ///   on a target quote at `ts`, pending samples with `due < ts` resolve against the mid
+    ///   in force *before* this update (dropping+counting samples whose in-force quote at `due`
+    ///   exceeds `max_quote_staleness_ms`), then the update is applied, then `due == ts` resolves.
     pub fn on_event(&mut self, event: &NormalizedEvent) {
         if event.symbol != self.config.symbol {
             return;
         }
         self.diagnostics.total_events += 1;
 
-        let Some(ts_ns) = self.extract_event_ts_ns(event) else {
+        let Some(raw_ts_ns) = self.extract_event_ts_ns(event) else {
             self.diagnostics.rejected_events += 1;
             return;
         };
 
-        if let Some(prev_ts) = self.last_event_ts_ns
-            && ts_ns < prev_ts
-        {
-            self.diagnostics.out_of_order_events += 1;
-            return;
-        }
+        let ts_ns = if let Some(prev_ts) = self.last_event_ts_ns {
+            if raw_ts_ns < prev_ts {
+                let inv_ns = prev_ts.saturating_sub(raw_ts_ns);
+                if inv_ns > MAX_FORWARD_JUMP_NS {
+                    self.diagnostics.rejected_events += 1;
+                    return;
+                }
+                self.diagnostics.ooo_clamped_events += 1;
+                let inv_ms = (inv_ns / NS_PER_MS).max(0) as u64;
+                if inv_ms > self.diagnostics.max_ooo_inversion_ms {
+                    self.diagnostics.max_ooo_inversion_ms = inv_ms;
+                }
+                prev_ts
+            } else if raw_ts_ns.saturating_sub(prev_ts) > MAX_FORWARD_JUMP_NS {
+                self.diagnostics.rejected_events += 1;
+                self.diagnostics.future_jump_rejected_events += 1;
+                return;
+            } else {
+                raw_ts_ns
+            }
+        } else {
+            raw_ts_ns
+        };
 
         // Flush all sample grid timestamps strictly earlier than `ts_ns` BEFORE applying this event.
         self.flush_grid_before(ts_ns);
@@ -1070,6 +1228,19 @@ impl SignalMiner {
         } else {
             self.diagnostics.leader_events += 1;
         }
+
+        // Snapshot target quote in force immediately before applying this event (for H2 resolution).
+        let prev_target_quote = if is_target
+            && self.venues[v_idx].bbo.is_some()
+            && self.venues[v_idx].mid_e8 > 0
+        {
+            Some((
+                self.venues[v_idx].last_quote_ts_ns,
+                self.venues[v_idx].mid_e8,
+            ))
+        } else {
+            None
+        };
 
         let (accepted, is_quote_update) = self.venues[v_idx].apply_event(event, ts_ns);
         if !accepted {
@@ -1103,8 +1274,13 @@ impl SignalMiner {
                 if self.next_sample_ts_ns.is_none() {
                     self.next_sample_ts_ns = Some(ts_ns);
                 }
-                // Resolve matured forward returns strictly from this first quote at/after t + h.
-                self.resolve_forward_targets(ts_ns, target_mid);
+                // H2: Resolve pending samples with `due < ts_ns` using the mid in force BEFORE
+                // this quote update (checking staleness), then resolve `due == ts_ns` using the
+                // newly applied quote.
+                if let Some((prev_q_ts, prev_q_mid)) = prev_target_quote {
+                    self.resolve_forward_targets_before(ts_ns, prev_q_ts, prev_q_mid);
+                }
+                self.resolve_forward_targets_exact(ts_ns, target_mid);
 
                 // Update rolling basis means for all currently fresh leader venues.
                 for &leader_venue in &self.leader_order {
@@ -1153,7 +1329,30 @@ impl SignalMiner {
         let Some(mut t) = self.next_sample_ts_ns else {
             return;
         };
+        let target_idx = self.config.target_venue.as_u8() as usize;
+        let fresh_until =
+            if self.venues[target_idx].bbo.is_some() && self.venues[target_idx].mid_e8 > 0 {
+                self.venues[target_idx]
+                    .last_quote_ts_ns
+                    .saturating_add(self.max_staleness_ns)
+            } else {
+                i64::MIN
+            };
+
         while t < ev_ts_ns {
+            if t > fresh_until {
+                // Target quote is stale for all remaining grid timestamps in [t, ev_ts_ns).
+                // Advance to the first grid point >= ev_ts_ns in O(1).
+                let delta = ev_ts_ns.saturating_sub(t).max(0) as u64;
+                let step_u64 = self.sample_ns as u64;
+                let steps = delta.div_ceil(step_u64);
+                t = i64::try_from(steps)
+                    .ok()
+                    .and_then(|s| s.checked_mul(self.sample_ns))
+                    .and_then(|adv| t.checked_add(adv))
+                    .unwrap_or(i64::MAX);
+                break;
+            }
             self.capture_sample(t);
             t = match t.checked_add(self.sample_ns) {
                 Some(next) => next,
@@ -1205,41 +1404,77 @@ impl SignalMiner {
         };
         let vol_ewma = target.vol.ewma_vol_bps();
 
+        let mut non_finite_count = 0u64;
+        let mut sanitize_counted = |v: f64| -> f64 {
+            if v.is_finite() {
+                v
+            } else {
+                non_finite_count += 1;
+                0.0
+            }
+        };
+
         // Cross-venue leader features & aggregates.
         let mut leader_features = Vec::with_capacity(self.leader_order.len());
         let mut consensus_num = 0.0_f64;
         let mut consensus_den = 0.0_f64;
         let mut leader_spread_sum = 0.0_f64;
         let mut fresh_leader_spread_cnt = 0usize;
+        let mut stale_leader_fills = 0u64;
+        let mut missing_hist_fills = 0u64;
 
         for &leader_venue in &self.leader_order {
             let l_idx = leader_venue.as_u8() as usize;
             let lv = &self.venues[l_idx];
             if lv.is_quote_fresh(t_ns, self.max_staleness_ns) {
-                let basis_dm = lv.basis.demeaned_bps(lv.mid_e8, target_mid).unwrap_or(0.0);
-                let ret_100 = lv.mid_history.return_bps_over(
+                let basis_dm = match lv.basis.demeaned_bps(lv.mid_e8, target_mid) {
+                    Some(v) => v,
+                    None => {
+                        missing_hist_fills += 1;
+                        0.0
+                    }
+                };
+                let ret_100 = match lv.mid_history.return_bps_over(
                     t_ns,
                     lv.mid_e8,
                     LEADER_RET_100MS_NS,
                     self.max_staleness_ns,
-                );
-                let ret_500 = lv.mid_history.return_bps_over(
+                ) {
+                    Some(v) => v,
+                    None => {
+                        missing_hist_fills += 1;
+                        0.0
+                    }
+                };
+                let ret_500 = match lv.mid_history.return_bps_over(
                     t_ns,
                     lv.mid_e8,
                     LEADER_RET_500MS_NS,
                     self.max_staleness_ns,
-                );
-                let ret_2s = lv.mid_history.return_bps_over(
+                ) {
+                    Some(v) => v,
+                    None => {
+                        missing_hist_fills += 1;
+                        0.0
+                    }
+                };
+                let ret_2s = match lv.mid_history.return_bps_over(
                     t_ns,
                     lv.mid_e8,
                     LEADER_RET_2S_NS,
                     self.max_staleness_ns,
-                );
+                ) {
+                    Some(v) => v,
+                    None => {
+                        missing_hist_fills += 1;
+                        0.0
+                    }
+                };
                 leader_features.push([
-                    sanitize_finite(basis_dm),
-                    sanitize_finite(ret_100),
-                    sanitize_finite(ret_500),
-                    sanitize_finite(ret_2s),
+                    sanitize_counted(basis_dm),
+                    sanitize_counted(ret_100),
+                    sanitize_counted(ret_500),
+                    sanitize_counted(ret_2s),
                 ]);
 
                 if lv.basis.initialized {
@@ -1254,12 +1489,13 @@ impl SignalMiner {
                     fresh_leader_spread_cnt += 1;
                 }
             } else {
+                stale_leader_fills += 1;
                 leader_features.push([0.0; LEADER_FEATURE_COUNT]);
             }
         }
 
         let leader_consensus_bps = if consensus_den > 1e-12 {
-            sanitize_finite(consensus_num / consensus_den)
+            sanitize_counted(consensus_num / consensus_den)
         } else {
             0.0
         };
@@ -1276,20 +1512,25 @@ impl SignalMiner {
         let leader_tfi_1s = self.leader_tfi.value_at(t_ns);
 
         let base_features = [
-            sanitize_finite(obi_l1),
-            sanitize_finite(obi_l5),
-            sanitize_finite(microprice_skew_bps),
-            sanitize_finite(target_spread_bps),
-            sanitize_finite(tfi_vals[0]),
-            sanitize_finite(tfi_vals[1]),
-            sanitize_finite(tfi_vals[2]),
-            sanitize_finite(quote_imb_1s),
-            sanitize_finite(trade_lead_200ms),
-            sanitize_finite(vol_ewma),
+            sanitize_counted(obi_l1),
+            sanitize_counted(obi_l5),
+            sanitize_counted(microprice_skew_bps),
+            sanitize_counted(target_spread_bps),
+            sanitize_counted(tfi_vals[0]),
+            sanitize_counted(tfi_vals[1]),
+            sanitize_counted(tfi_vals[2]),
+            sanitize_counted(quote_imb_1s),
+            sanitize_counted(trade_lead_200ms),
+            sanitize_counted(vol_ewma),
             leader_consensus_bps,
-            sanitize_finite(spread_ratio_xvenue),
-            sanitize_finite(leader_tfi_1s),
+            sanitize_counted(spread_ratio_xvenue),
+            sanitize_counted(leader_tfi_1s),
         ];
+        debug_assert_eq!(BASE_FEATURE_NAMES[SPREAD_BPS_FEATURE_IDX], "spread_bps");
+
+        self.diagnostics.non_finite_feature_fallbacks += non_finite_count;
+        self.diagnostics.stale_leader_feature_fills += stale_leader_fills;
+        self.diagnostics.missing_history_return_fills += missing_hist_fills;
 
         let h_count = self.horizons_ns.len();
         self.samples.push(RawSample {
@@ -1299,11 +1540,51 @@ impl SignalMiner {
             leader_features,
             forward_returns_bps: vec![None; h_count],
             target_resolve_ts_ns: vec![None; h_count],
+            stale_forward_target: false,
         });
         self.diagnostics.total_samples_captured += 1;
     }
 
-    fn resolve_forward_targets(&mut self, quote_ts_ns: i64, quote_mid_e8: i64) {
+    /// Resolves pending samples with `due_ts < quote_ts_ns` using the target quote
+    /// `(prev_quote_ts_ns, prev_mid_e8)` in force immediately before `quote_ts_ns`.
+    /// Samples whose in-force quote at `due_ts` is older than `max_staleness_ns` are marked
+    /// stale and dropped so sparse/gap venues never turn a short horizon into a multi-minute move.
+    fn resolve_forward_targets_before(
+        &mut self,
+        quote_ts_ns: i64,
+        prev_quote_ts_ns: i64,
+        prev_mid_e8: i64,
+    ) {
+        let n = self.samples.len();
+        for (h_idx, &h_ns) in self.horizons_ns.iter().enumerate() {
+            let mut head = self.pending_head[h_idx];
+            while head < n {
+                let sample = &mut self.samples[head];
+                let due_ts = sample.ts_ns.saturating_add(h_ns);
+                if due_ts >= quote_ts_ns {
+                    break;
+                }
+                let age_ns = due_ts.saturating_sub(prev_quote_ts_ns);
+                if prev_mid_e8 <= 0 || age_ns > self.max_staleness_ns {
+                    sample.stale_forward_target = true;
+                } else {
+                    let base_mid = sample.target_mid_e8 as f64;
+                    let ret = (((prev_mid_e8 as f64) - base_mid) / base_mid) * BPS_SCALE;
+                    if ret.is_finite() {
+                        sample.forward_returns_bps[h_idx] = Some(ret);
+                        sample.target_resolve_ts_ns[h_idx] = Some(due_ts);
+                    } else {
+                        sample.stale_forward_target = true;
+                    }
+                }
+                head += 1;
+            }
+            self.pending_head[h_idx] = head;
+        }
+    }
+
+    /// Resolves pending samples with `due_ts == quote_ts_ns` using the newly applied target quote.
+    fn resolve_forward_targets_exact(&mut self, quote_ts_ns: i64, quote_mid_e8: i64) {
         if quote_mid_e8 <= 0 {
             return;
         }
@@ -1313,14 +1594,21 @@ impl SignalMiner {
             while head < n {
                 let sample = &mut self.samples[head];
                 let due_ts = sample.ts_ns.saturating_add(h_ns);
-                if quote_ts_ns < due_ts {
+                if due_ts > quote_ts_ns {
                     break;
                 }
-                let base_mid = sample.target_mid_e8 as f64;
-                let ret = (((quote_mid_e8 as f64) - base_mid) / base_mid) * BPS_SCALE;
-                if ret.is_finite() {
-                    sample.forward_returns_bps[h_idx] = Some(ret);
-                    sample.target_resolve_ts_ns[h_idx] = Some(quote_ts_ns);
+                if due_ts == quote_ts_ns {
+                    let base_mid = sample.target_mid_e8 as f64;
+                    let ret = (((quote_mid_e8 as f64) - base_mid) / base_mid) * BPS_SCALE;
+                    if ret.is_finite() {
+                        sample.forward_returns_bps[h_idx] = Some(ret);
+                        sample.target_resolve_ts_ns[h_idx] = Some(quote_ts_ns);
+                    } else {
+                        sample.stale_forward_target = true;
+                    }
+                } else {
+                    // `due_ts < quote_ts_ns` without a prior valid target quote in force.
+                    sample.stale_forward_target = true;
                 }
                 head += 1;
             }
@@ -1340,19 +1628,31 @@ impl SignalMiner {
             .last()
             .ok_or(SignalMinerError::EmptyHorizons)?;
         let embargo_ms = self.config.effective_embargo_ms();
-        let embargo_ns = (embargo_ms as i64).saturating_mul(NS_PER_MS);
+        let embargo_ns =
+            ms_to_ns_checked(embargo_ms).ok_or(SignalMinerError::DurationOverflow {
+                field: "embargo_ms",
+                value_ms: embargo_ms,
+            })?;
 
-        // 1. Keep only samples whose forward returns matured across ALL configured horizons.
-        //    Tail samples extending past the recording end are dropped — never forward-filled.
-        let matured: Vec<&RawSample> = self
-            .samples
-            .iter()
-            .filter(|s| {
-                s.forward_returns_bps.iter().all(|r| r.is_some())
-                    && s.target_resolve_ts_ns.iter().all(|t| t.is_some())
-            })
-            .collect();
-        diagnostics.dropped_tail_samples = self.samples.len().saturating_sub(matured.len());
+        // 1. Keep only samples whose forward returns matured cleanly across ALL configured horizons.
+        //    Stale forward targets (in-force quote older than max_quote_staleness_ms) and tail
+        //    samples extending past the recording end are dropped and counted separately.
+        let mut matured: Vec<&RawSample> = Vec::with_capacity(self.samples.len());
+        let mut dropped_stale_target = 0usize;
+        let mut dropped_tail = 0usize;
+        for s in &self.samples {
+            if s.stale_forward_target {
+                dropped_stale_target += 1;
+            } else if s.forward_returns_bps.iter().all(|r| r.is_some())
+                && s.target_resolve_ts_ns.iter().all(|t| t.is_some())
+            {
+                matured.push(s);
+            } else {
+                dropped_tail += 1;
+            }
+        }
+        diagnostics.dropped_stale_target_samples = dropped_stale_target;
+        diagnostics.dropped_tail_samples = dropped_tail;
 
         if matured.is_empty() {
             return Err(SignalMinerError::NoMaturedSamples {
@@ -1558,14 +1858,56 @@ impl SignalMiner {
         });
         corr_pairs.truncate(MAX_REPORTED_CORR_PAIRS);
 
-        // Target venue fee schedule for net expected edge calculation.
-        let fees = self.config.target_venue.default_retail_fees();
+        // Target venue fee schedule (with optional explicit overrides) and OOS mean target spread.
+        let default_fees = self.config.target_venue.default_retail_fees();
+        let maker_fee_bps = self.config.maker_fee_bps.unwrap_or(default_fees.maker_bps);
+        let taker_fee_bps = self.config.taker_fee_bps.unwrap_or(default_fees.taker_bps);
+        let test_mean_spread_bps = mean_only(&raw_test[SPREAD_BPS_FEATURE_IDX]).max(0.0);
 
         // 5. Per-horizon standalone evaluation + Ridge & Greedy orthogonal stacking.
         let mut horizon_reports: Vec<HorizonReport> =
             Vec::with_capacity(self.config.horizons_ms.len());
+        let mut excluded_horizons: Vec<ExcludedHorizon> = Vec::new();
 
         for (h_idx, &horizon_ms) in self.config.horizons_ms.iter().enumerate() {
+            // M1: Enforce n >= max(min_split_samples, 10 * ceil(h / sample_ms)) per split
+            // so overlapping-return Newey-West lag count never approaches n and inflates t-stats.
+            let overlap_steps =
+                usize::try_from(horizon_ms.div_ceil(self.config.sample_ms)).unwrap_or(usize::MAX);
+            let required_for_h = self
+                .config
+                .min_split_samples
+                .max(MIN_NON_OVERLAPPING_FACTOR.saturating_mul(overlap_steps));
+            let (min_split_name, min_split_got) = [
+                ("train", train_rows.len()),
+                ("validation", val_rows.len()),
+                ("test", test_rows.len()),
+            ]
+            .into_iter()
+            .min_by_key(|&(_, count)| count)
+            .expect("non-empty split list");
+            if min_split_got < required_for_h {
+                excluded_horizons.push(ExcludedHorizon {
+                    horizon_ms,
+                    split: min_split_name.to_string(),
+                    got: min_split_got,
+                    required: required_for_h,
+                    reason: format!(
+                        "overlapping horizon {}ms at {}ms cadence requires >= {} samples/split ({} * ceil({}/{})); got train={}, val={}, test={}",
+                        horizon_ms,
+                        self.config.sample_ms,
+                        required_for_h,
+                        MIN_NON_OVERLAPPING_FACTOR,
+                        horizon_ms,
+                        self.config.sample_ms,
+                        train_rows.len(),
+                        val_rows.len(),
+                        test_rows.len(),
+                    ),
+                });
+                continue;
+            }
+
             let y_train: Vec<f64> = train_rows
                 .iter()
                 .map(|s| s.forward_returns_bps[h_idx].expect("matured train return"))
@@ -1636,7 +1978,10 @@ impl SignalMiner {
                     .map(|&z| y_train_mean + beta * z)
                     .collect();
                 let val_mse = mse_slice(&pred_val, &y_val);
-                let val_m = compute_split_metrics(&pred_val, &y_val, nw_lags_val);
+                // H3: Directional metrics (hit rate, edge) strictly use the zero-intercept signal
+                // `beta * z` so training-period drift `y_train_mean` never leaks into sign(pred).
+                let sig_val: Vec<f64> = z_val[f_idx].iter().map(|&z| beta * z).collect();
+                let val_m = compute_split_metrics(&sig_val, &y_val, nw_lags_val);
 
                 let is_better = match &best_single {
                     None => true,
@@ -1647,17 +1992,18 @@ impl SignalMiner {
                     }
                 };
                 if is_better {
-                    let pred_train: Vec<f64> = z_train[f_idx]
-                        .iter()
-                        .map(|&z| y_train_mean + beta * z)
-                        .collect();
-                    let pred_test: Vec<f64> = z_test[f_idx]
-                        .iter()
-                        .map(|&z| y_train_mean + beta * z)
-                        .collect();
-                    let train_m = compute_split_metrics(&pred_train, &y_train, nw_lags_train);
-                    let test_m = compute_split_metrics(&pred_test, &y_test, nw_lags_test);
-                    let test_edge = compute_edge(&pred_test, &y_test, fees.maker_bps, fees.taker_bps);
+                    let sig_train: Vec<f64> = z_train[f_idx].iter().map(|&z| beta * z).collect();
+                    let sig_test: Vec<f64> = z_test[f_idx].iter().map(|&z| beta * z).collect();
+                    let train_m = compute_split_metrics(&sig_train, &y_train, nw_lags_train);
+                    let test_m = compute_split_metrics(&sig_test, &y_test, nw_lags_test);
+                    let test_edge = compute_edge(
+                        &sig_test,
+                        &y_test,
+                        nw_lags_test,
+                        test_mean_spread_bps,
+                        maker_fee_bps,
+                        taker_fee_bps,
+                    );
 
                     best_single = Some((
                         val_mse,
@@ -1709,8 +2055,9 @@ impl SignalMiner {
                 nw_lags_train,
                 nw_lags_val,
                 nw_lags_test,
-                fees.maker_bps,
-                fees.taker_bps,
+                test_mean_spread_bps,
+                maker_fee_bps,
+                taker_fee_bps,
                 best_single_signal.test.pearson_ic,
             );
 
@@ -1731,8 +2078,9 @@ impl SignalMiner {
                 nw_lags_train,
                 nw_lags_val,
                 nw_lags_test,
-                fees.maker_bps,
-                fees.taker_bps,
+                test_mean_spread_bps,
+                maker_fee_bps,
+                taker_fee_bps,
                 best_single_signal.test.pearson_ic,
                 &self.config,
             );
@@ -1761,7 +2109,24 @@ impl SignalMiner {
             });
         }
 
-        // 6. Build cross-horizon IC decay matrix (ordered by peak |Test IC| across horizons).
+        if horizon_reports.is_empty() {
+            let first = &excluded_horizons[0];
+            let split_static: &'static str = match first.split.as_str() {
+                "train" => "train",
+                "validation" => "validation",
+                _ => "test",
+            };
+            return Err(SignalMinerError::InsufficientSplitSamples {
+                split: split_static,
+                got: first.got,
+                required: first.required,
+            });
+        }
+        let evaluated_horizons_ms: Vec<u64> =
+            horizon_reports.iter().map(|h| h.horizon_ms).collect();
+
+        // 6. Build cross-horizon IC decay matrix ranked strictly by peak |Validation IC|
+        //    across evaluated horizons (never by OOS Test IC).
         let mut ic_decay_matrix: Vec<SignalDecayRow> = Vec::with_capacity(num_features);
         for meta in &signals_meta {
             let mut points = Vec::with_capacity(horizon_reports.len());
@@ -1769,6 +2134,7 @@ impl SignalMiner {
                 if let Some(st) = hr.leaderboard.iter().find(|s| s.name == meta.name) {
                     points.push(SignalDecayPoint {
                         horizon_ms: hr.horizon_ms,
+                        val_ic: st.val.pearson_ic,
                         test_ic: st.test.pearson_ic,
                         test_nw_tstat: st.test.nw_tstat,
                     });
@@ -1783,12 +2149,12 @@ impl SignalMiner {
             let a_max = a
                 .points
                 .iter()
-                .map(|p| p.test_ic.abs())
+                .map(|p| p.val_ic.abs())
                 .fold(0.0_f64, f64::max);
             let b_max = b
                 .points
                 .iter()
-                .map(|p| p.test_ic.abs())
+                .map(|p| p.val_ic.abs())
                 .fold(0.0_f64, f64::max);
             b_max.total_cmp(&a_max).then_with(|| a.name.cmp(&b.name))
         });
@@ -1810,7 +2176,7 @@ impl SignalMiner {
                     .total_cmp(&b_val)
                     .then_with(|| b.horizon_ms.cmp(&a.horizon_ms))
             })
-            .expect("horizons_ms validated non-empty");
+            .expect("at least one evaluated horizon");
 
         let primary_ens = match primary_hr.primary_ensemble_kind {
             EnsembleKind::Ridge => &primary_hr.ridge,
@@ -1821,28 +2187,32 @@ impl SignalMiner {
         let stacking_helps = primary_ens.stacking_lift_ic > 0.0
             && primary_ens.test.pearson_ic > 0.0
             && primary_ens.test.nw_tstat >= 1.96;
-        let maker_viable =
-            primary_ens.test_edge.maker_net_edge_bps > 0.0 && primary_ens.test.nw_tstat >= 1.96;
-        let taker_viable =
-            primary_ens.test_edge.taker_net_edge_bps > 0.0 && primary_ens.test.nw_tstat >= 1.96;
+        // H3 + M2: Gate taker viability on the zero-intercept spread+fee-adjusted per-sample
+        // directional PnL Newey-West t-stat (NOT an unrelated slope t-stat), and never emit
+        // maker_viable from an upper bound that ignores fill probability & adverse selection.
+        let taker_viable = primary_ens.test_edge.taker_net_edge_bps > 0.0
+            && primary_ens.test_edge.gross_pnl_nw_tstat >= 1.96
+            && primary_ens.test_edge.taker_net_nw_tstat >= 1.96;
 
         let summary = format!(
-            "Primary horizon={}ms | Best single '{}' OOS IC={:+.4} (t={:+.2}, maker={:+.3}bps, taker={:+.3}bps) | Stacked ({}) OOS IC={:+.4} (t={:+.2}, lift={:+.4}, gross={:+.3}bps, maker={:+.3}bps, taker={:+.3}bps) | stacking_helps={} maker_viable={} taker_viable={}",
+            "Primary horizon={}ms | Best single '{}' OOS IC={:+.4} (t={:+.2}, mkr_ub={:+.3}bps, tkr_net={:+.3}bps) | Stacked ({}) OOS IC={:+.4} (t={:+.2}, lift={:+.4}, gross={:+.3}bps [pnl_t={:+.2}], mean_spd={:.3}bps, mkr_ub={:+.3}bps*, tkr_net={:+.3}bps [net_t={:+.2}]) | stacking_helps={} taker_viable={}",
             primary_hr.horizon_ms,
             bs.name,
             bs.test.pearson_ic,
             bs.test.nw_tstat,
-            bs.test_edge.maker_net_edge_bps,
+            bs.test_edge.maker_upper_bound_bps,
             bs.test_edge.taker_net_edge_bps,
             primary_hr.primary_ensemble_kind,
             primary_ens.test.pearson_ic,
             primary_ens.test.nw_tstat,
             primary_ens.stacking_lift_ic,
             primary_ens.test_edge.gross_edge_bps,
-            primary_ens.test_edge.maker_net_edge_bps,
+            primary_ens.test_edge.gross_pnl_nw_tstat,
+            primary_ens.test_edge.test_mean_spread_bps,
+            primary_ens.test_edge.maker_upper_bound_bps,
             primary_ens.test_edge.taker_net_edge_bps,
+            primary_ens.test_edge.taker_net_nw_tstat,
             stacking_helps,
-            maker_viable,
             taker_viable,
         );
 
@@ -1850,17 +2220,19 @@ impl SignalMiner {
             primary_horizon_ms: primary_hr.horizon_ms,
             best_single_signal: bs.name.clone(),
             best_single_oos_ic: bs.test.pearson_ic,
-            best_single_maker_edge_bps: bs.test_edge.maker_net_edge_bps,
+            best_single_maker_upper_bound_bps: bs.test_edge.maker_upper_bound_bps,
             best_single_taker_edge_bps: bs.test_edge.taker_net_edge_bps,
             stacked_kind: primary_hr.primary_ensemble_kind,
             stacked_oos_ic: primary_ens.test.pearson_ic,
             stacked_oos_tstat: primary_ens.test.nw_tstat,
             stacked_gross_edge_bps: primary_ens.test_edge.gross_edge_bps,
-            stacked_maker_edge_bps: primary_ens.test_edge.maker_net_edge_bps,
+            stacked_gross_pnl_nw_tstat: primary_ens.test_edge.gross_pnl_nw_tstat,
+            test_mean_spread_bps: primary_ens.test_edge.test_mean_spread_bps,
+            stacked_maker_upper_bound_bps: primary_ens.test_edge.maker_upper_bound_bps,
             stacked_taker_edge_bps: primary_ens.test_edge.taker_net_edge_bps,
+            stacked_taker_net_nw_tstat: primary_ens.test_edge.taker_net_nw_tstat,
             stacking_lift_ic: primary_ens.stacking_lift_ic,
             stacking_helps,
-            maker_viable,
             taker_viable,
             summary,
         };
@@ -1869,10 +2241,11 @@ impl SignalMiner {
             target_venue: self.config.target_venue,
             symbol: self.config.symbol,
             symbol_name: None,
-            maker_fee_bps: fees.maker_bps,
-            taker_fee_bps: fees.taker_bps,
+            maker_fee_bps,
+            taker_fee_bps,
             sample_ms: self.config.sample_ms,
-            horizons_ms: self.config.horizons_ms,
+            horizons_ms: evaluated_horizons_ms,
+            excluded_horizons,
             embargo_ms,
             observed_leaders,
             diagnostics,
@@ -1889,6 +2262,11 @@ impl SignalMiner {
 // ============================================================================
 // Pure-Rust Statistical, Linear Algebra & Stacking Helpers
 // ============================================================================
+
+#[inline]
+fn ms_to_ns_checked(ms: u64) -> Option<i64> {
+    i64::try_from(ms).ok()?.checked_mul(NS_PER_MS)
+}
 
 #[inline]
 fn sanitize_finite(v: f64) -> f64 {
@@ -2166,27 +2544,110 @@ fn compute_split_metrics(x: &[f64], y: &[f64], nw_lags: usize) -> SplitMetrics {
     }
 }
 
-fn compute_edge(pred: &[f64], y: &[f64], maker_fee_bps: f64, taker_fee_bps: f64) -> EdgeEstimate {
-    let n = pred.len().min(y.len());
+/// Autocorrelation-adjusted Newey-West (Bartlett kernel) one-sample t-statistic testing
+/// `H0: E[series] == 0` on a chronologically ordered per-sample series (e.g. directional PnL).
+fn newey_west_mean_tstat(series: &[f64], lags: usize) -> f64 {
+    let n = series.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let mu = mean_only(series);
+    if !mu.is_finite() {
+        return 0.0;
+    }
+
+    let mut e = Vec::with_capacity(n);
+    let mut gamma0 = 0.0_f64;
+    for &x in series {
+        let ei = x - mu;
+        gamma0 += ei * ei;
+        e.push(ei);
+    }
+
+    let eff_lags = lags.min(n - 1);
+    let mut s = gamma0;
+    let denom = (eff_lags + 1) as f64;
+    for l in 1..=eff_lags {
+        let weight = 1.0 - (l as f64) / denom;
+        let mut gamma_l = 0.0_f64;
+        for t in l..n {
+            gamma_l += e[t] * e[t - l];
+        }
+        s += 2.0 * weight * gamma_l;
+    }
+
+    // Small-sample finite-DOF correction: at L=0 this reduces exactly to `s / sqrt(n)`.
+    let dof_scale = (n as f64) / ((n - 1) as f64);
+    let s_adj = (s * dof_scale).max(0.0);
+    if !s_adj.is_finite() || s_adj <= 1e-24 {
+        return 0.0;
+    }
+    let se = s_adj.sqrt() / (n as f64);
+    if !se.is_finite() || se <= 1e-18 {
+        return 0.0;
+    }
+    let t = mu / se;
+    if t.is_finite() { t } else { 0.0 }
+}
+
+fn compute_edge(
+    zero_intercept_sig: &[f64],
+    y: &[f64],
+    nw_lags: usize,
+    test_mean_spread_bps: f64,
+    maker_fee_bps: f64,
+    taker_fee_bps: f64,
+) -> EdgeEstimate {
+    let n = zero_intercept_sig.len().min(y.len());
+    let taker_cost_bps = test_mean_spread_bps + 2.0 * taker_fee_bps;
+    let mut gross_pnl = Vec::with_capacity(n);
+    let mut taker_net_pnl = Vec::with_capacity(n);
     let mut sum = 0.0_f64;
     let mut active = 0usize;
+
     for i in 0..n {
-        let p = pred[i];
-        if p.abs() > 1e-12 {
-            sum += p.signum() * y[i];
-            active += 1;
+        let s = zero_intercept_sig[i];
+        if s.abs() > 1e-12 {
+            let g = s.signum() * y[i];
+            if g.is_finite() {
+                sum += g;
+                active += 1;
+                gross_pnl.push(g);
+                taker_net_pnl.push(g - taker_cost_bps);
+            } else {
+                gross_pnl.push(0.0);
+                taker_net_pnl.push(0.0);
+            }
+        } else {
+            gross_pnl.push(0.0);
+            taker_net_pnl.push(0.0);
         }
     }
+
     let gross = if active > 0 {
         let g = sum / (active as f64);
         if g.is_finite() { g } else { 0.0 }
     } else {
         0.0
     };
+    let gross_pnl_nw_tstat = if active > 0 {
+        newey_west_mean_tstat(&gross_pnl, nw_lags)
+    } else {
+        0.0
+    };
+    let taker_net_nw_tstat = if active > 0 {
+        newey_west_mean_tstat(&taker_net_pnl, nw_lags)
+    } else {
+        0.0
+    };
+
     EdgeEstimate {
         gross_edge_bps: gross,
-        maker_net_edge_bps: gross - 2.0 * maker_fee_bps,
-        taker_net_edge_bps: gross - 2.0 * taker_fee_bps,
+        gross_pnl_nw_tstat,
+        test_mean_spread_bps,
+        maker_upper_bound_bps: gross - 2.0 * maker_fee_bps,
+        taker_net_edge_bps: gross - test_mean_spread_bps - 2.0 * taker_fee_bps,
+        taker_net_nw_tstat,
     }
 }
 
@@ -2412,32 +2873,36 @@ fn build_ensemble_result(
     nw_lags_train: usize,
     nw_lags_val: usize,
     nw_lags_test: usize,
+    test_mean_spread_bps: f64,
     maker_fee_bps: f64,
     taker_fee_bps: f64,
     best_single_test_ic: f64,
 ) -> EnsembleResult {
-    let pred_train = predict_subset(
+    // H3: Strictly zero-intercept signal (`w · z`, intercept = 0.0) for hit rate, edge, and PnL
+    // t-stats so training-period price drift never biases directional signs. Pearson/Spearman IC
+    // and regression slope NW t-stat are shift-invariant in `x`.
+    let sig_train = predict_subset(
         z_train,
         active_indices,
         subset,
         weights,
-        intercept,
+        0.0,
         y_train.len(),
     );
-    let pred_val = predict_subset(z_val, active_indices, subset, weights, intercept, y_val.len());
-    let pred_test = predict_subset(
-        z_test,
-        active_indices,
-        subset,
-        weights,
-        intercept,
-        y_test.len(),
-    );
+    let sig_val = predict_subset(z_val, active_indices, subset, weights, 0.0, y_val.len());
+    let sig_test = predict_subset(z_test, active_indices, subset, weights, 0.0, y_test.len());
 
-    let train_m = compute_split_metrics(&pred_train, y_train, nw_lags_train);
-    let val_m = compute_split_metrics(&pred_val, y_val, nw_lags_val);
-    let test_m = compute_split_metrics(&pred_test, y_test, nw_lags_test);
-    let test_edge = compute_edge(&pred_test, y_test, maker_fee_bps, taker_fee_bps);
+    let train_m = compute_split_metrics(&sig_train, y_train, nw_lags_train);
+    let val_m = compute_split_metrics(&sig_val, y_val, nw_lags_val);
+    let test_m = compute_split_metrics(&sig_test, y_test, nw_lags_test);
+    let test_edge = compute_edge(
+        &sig_test,
+        y_test,
+        nw_lags_test,
+        test_mean_spread_bps,
+        maker_fee_bps,
+        taker_fee_bps,
+    );
 
     let mut feature_weights: Vec<FeatureWeight> = subset
         .iter()
@@ -2488,6 +2953,7 @@ fn run_greedy_orthogonal(
     nw_lags_train: usize,
     nw_lags_val: usize,
     nw_lags_test: usize,
+    test_mean_spread_bps: f64,
     maker_fee_bps: f64,
     taker_fee_bps: f64,
     best_single_test_ic: f64,
@@ -2625,6 +3091,7 @@ fn run_greedy_orthogonal(
         nw_lags_train,
         nw_lags_val,
         nw_lags_test,
+        test_mean_spread_bps,
         maker_fee_bps,
         taker_fee_bps,
         best_single_test_ic,
@@ -2671,16 +3138,25 @@ impl fmt::Display for SignalMineReport {
         writeln!(f, "Observed Leaders: {}", leaders_str)?;
         writeln!(
             f,
-            "Splits (span={:.1}s): Train={} | Val={} | OOS Test={} (dropped: tail={}, embargo={}, cap={}, ooo={})",
+            "Splits (span={:.1}s): Train={} | Val={} | OOS Test={} (dropped: tail={}, stale_fwd={}, embargo={}, cap={}, rejected={}, ooo_clamped={} [max={}ms])",
             self.splits.span_ms as f64 / 1_000.0,
             self.splits.train_samples,
             self.splits.val_samples,
             self.splits.test_samples,
             self.diagnostics.dropped_tail_samples,
+            self.diagnostics.dropped_stale_target_samples,
             self.diagnostics.dropped_embargo_samples,
             self.diagnostics.dropped_samples_cap,
-            self.diagnostics.out_of_order_events
+            self.diagnostics.rejected_events,
+            self.diagnostics.ooo_clamped_events,
+            self.diagnostics.max_ooo_inversion_ms,
         )?;
+        if !self.excluded_horizons.is_empty() {
+            writeln!(f, "Excluded Horizons (under-sampled for overlap):")?;
+            for ex in &self.excluded_horizons {
+                writeln!(f, "  - {}ms: {}", ex.horizon_ms, ex.reason)?;
+            }
+        }
 
         if let Some(primary) = self.horizon(self.verdict.primary_horizon_ms) {
             writeln!(f)?;
@@ -2719,12 +3195,12 @@ impl fmt::Display for SignalMineReport {
             writeln!(f)?;
             writeln!(
                 f,
-                "--- Stacking Comparison (Horizon={}ms, OOS Test) ---",
-                primary.horizon_ms
+                "--- Stacking Comparison (Horizon={}ms, OOS Test, MeanSpread={:.3}bps) ---",
+                primary.horizon_ms, self.verdict.test_mean_spread_bps
             )?;
             writeln!(
                 f,
-                "{:<26} {:>8} {:>8} {:>8} {:>8} {:>6} {:>9} {:>9} {:>9} {:>8}",
+                "{:<26} {:>8} {:>8} {:>8} {:>8} {:>6} {:>9} {:>9} {:>9} {:>7} {:>8}",
                 "Model",
                 "ValIC",
                 "TestIC",
@@ -2732,15 +3208,16 @@ impl fmt::Display for SignalMineReport {
                 "NW_t",
                 "Hit%",
                 "GrossBps",
-                "MkrNet",
+                "MkrUB*",
                 "TkrNet",
+                "TkrNWt",
                 "LiftIC"
             )?;
-            writeln!(f, "{}", "-".repeat(108))?;
+            writeln!(f, "{}", "-".repeat(116))?;
             let bs = &primary.best_single_signal;
             writeln!(
                 f,
-                "{:<26} {:>+8.4} {:>+8.4} {:>+8.4} {:>+8.2} {:>5.1}% {:>+9.3} {:>+9.3} {:>+9.3} {:>+8.4}",
+                "{:<26} {:>+8.4} {:>+8.4} {:>+8.4} {:>+8.2} {:>5.1}% {:>+9.3} {:>+9.3} {:>+9.3} {:>+7.2} {:>+8.4}",
                 truncate_label(&format!("single:{}", bs.name), 26),
                 bs.val.pearson_ic,
                 bs.test.pearson_ic,
@@ -2748,8 +3225,9 @@ impl fmt::Display for SignalMineReport {
                 bs.test.nw_tstat,
                 bs.test.hit_rate * 100.0,
                 bs.test_edge.gross_edge_bps,
-                bs.test_edge.maker_net_edge_bps,
+                bs.test_edge.maker_upper_bound_bps,
                 bs.test_edge.taker_net_edge_bps,
+                bs.test_edge.taker_net_nw_tstat,
                 0.0
             )?;
             for ens in [&primary.ridge, &primary.greedy.ensemble] {
@@ -2761,7 +3239,7 @@ impl fmt::Display for SignalMineReport {
                 );
                 writeln!(
                     f,
-                    "{:<26} {:>+8.4} {:>+8.4} {:>+8.4} {:>+8.2} {:>5.1}% {:>+9.3} {:>+9.3} {:>+9.3} {:>+8.4}",
+                    "{:<26} {:>+8.4} {:>+8.4} {:>+8.4} {:>+8.2} {:>5.1}% {:>+9.3} {:>+9.3} {:>+9.3} {:>+7.2} {:>+8.4}",
                     truncate_label(&label, 26),
                     ens.val.pearson_ic,
                     ens.test.pearson_ic,
@@ -2769,11 +3247,16 @@ impl fmt::Display for SignalMineReport {
                     ens.test.nw_tstat,
                     ens.test.hit_rate * 100.0,
                     ens.test_edge.gross_edge_bps,
-                    ens.test_edge.maker_net_edge_bps,
+                    ens.test_edge.maker_upper_bound_bps,
                     ens.test_edge.taker_net_edge_bps,
+                    ens.test_edge.taker_net_nw_tstat,
                     ens.stacking_lift_ic
                 )?;
             }
+            writeln!(
+                f,
+                "  * MkrUB = gross - 2*maker_fee (upper bound ignoring fill probability & adverse selection; TkrNet = gross - mean_spread - 2*taker_fee)"
+            )?;
 
             if !primary.greedy.steps.is_empty() {
                 writeln!(f)?;
@@ -2817,9 +3300,12 @@ impl fmt::Display for SignalMineReport {
             }
         }
 
-        // Cross-horizon IC decay matrix (top 12 signals).
+        // Cross-horizon IC decay matrix (top 12 signals ranked by peak |Validation IC|).
         writeln!(f)?;
-        writeln!(f, "--- OOS Test IC Decay Matrix (Top Signals Across Horizons) ---")?;
+        writeln!(
+            f,
+            "--- OOS Test IC Decay Matrix (Top Signals Ranked by Peak |Val IC|) ---"
+        )?;
         write!(f, "{:<32}", "Signal")?;
         for &h in &self.horizons_ms {
             write!(f, " {:>11}", format!("{h}ms"))?;

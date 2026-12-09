@@ -3,12 +3,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use mm_core::VenueId;
+use mm_pricing::signal_miner::DEFAULT_MAX_QUOTE_STALENESS_MS;
 use mm_pricing::{SignalMiner, SignalMinerConfig};
 use mm_recorder::{SegmentDirReader, TickReader};
 
-use crate::common::{
-    canonicalize_symbol_arg, find_symbol_in_header, resolve_symbol_id_from_path,
-};
+use crate::common::{canonicalize_symbol_arg, find_symbol_in_header};
 
 #[derive(Args, Debug)]
 pub struct SignalMineArgs {
@@ -44,6 +43,22 @@ pub struct SignalMineArgs {
     #[arg(long)]
     pub embargo_ms: Option<u64>,
 
+    /// Maximum age (ms) of a venue quote before it is treated as stale (features & forward targets).
+    #[arg(long, default_value_t = DEFAULT_MAX_QUOTE_STALENESS_MS)]
+    pub max_quote_staleness_ms: u64,
+
+    /// Optional one-way maker fee override in bps (defaults to target venue retail schedule).
+    #[arg(long, allow_hyphen_values = true)]
+    pub maker_fee_bps: Option<f64>,
+
+    /// Optional one-way taker fee override in bps (defaults to target venue retail schedule).
+    #[arg(long, allow_hyphen_values = true)]
+    pub taker_fee_bps: Option<f64>,
+
+    /// Optional upper bound on materialized sample rows (defaults to 500,000).
+    #[arg(long)]
+    pub max_samples: Option<usize>,
+
     /// Emit machine-readable JSON instead of formatted summary tables.
     #[arg(long)]
     pub json: bool,
@@ -62,7 +77,48 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
     })?;
     let horizons_ms = parse_horizons_csv(&args.horizons_ms)?;
     let canonical_symbol = canonicalize_symbol_arg(&args.symbol)?;
-    let (target_sym_id, _) = resolve_symbol_id_from_path(&args.input, &canonical_symbol)?;
+    let segments = resolve_segments(&args.input)?;
+    let total_segments = segments.len();
+
+    // Resolve target SymbolId from the first segment whose header contains `canonical_symbol`
+    // (don't fail just because the first segment in a multi-segment directory lacks this symbol).
+    let mut target_sym_id = None;
+    let mut matching_segments: Vec<(PathBuf, mm_core::SymbolId)> = Vec::new();
+    let mut skipped_segments: Vec<PathBuf> = Vec::new();
+    for seg_path in segments {
+        let reader = TickReader::open(&seg_path)
+            .with_context(|| format!("failed to open {}", seg_path.display()))?;
+        match find_symbol_in_header(reader.header(), &canonical_symbol) {
+            Ok((seg_sym_id, _)) => {
+                if target_sym_id.is_none() {
+                    target_sym_id = Some(seg_sym_id);
+                }
+                matching_segments.push((seg_path, seg_sym_id));
+            }
+            Err(_) => {
+                skipped_segments.push(seg_path);
+            }
+        }
+    }
+
+    if !skipped_segments.is_empty() {
+        eprintln!(
+            "warning: skipped {}/{} segment(s) lacking symbol '{}' (first: {})",
+            skipped_segments.len(),
+            total_segments,
+            canonical_symbol,
+            skipped_segments[0].display()
+        );
+    }
+
+    let Some(target_sym_id) = target_sym_id else {
+        bail!(
+            "symbol '{}' not found in any of the {} segment(s) under {}",
+            canonical_symbol,
+            total_segments,
+            args.input.display()
+        );
+    };
 
     let mut cfg = SignalMinerConfig::new(target_venue, target_sym_id);
     cfg.sample_ms = args.sample_ms;
@@ -70,16 +126,18 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
     cfg.train_frac = args.train_frac;
     cfg.val_frac = args.val_frac;
     cfg.embargo_ms = args.embargo_ms;
+    cfg.max_quote_staleness_ms = args.max_quote_staleness_ms;
+    cfg.maker_fee_bps = args.maker_fee_bps;
+    cfg.taker_fee_bps = args.taker_fee_bps;
+    if let Some(cap) = args.max_samples {
+        cfg.max_samples = cap;
+    }
 
     let mut miner = SignalMiner::new(cfg).context("invalid signal-mine configuration")?;
 
-    let segments = resolve_segments(&args.input)?;
-    for seg_path in segments {
+    for (seg_path, seg_sym_id) in matching_segments {
         let mut reader = TickReader::open(&seg_path)
             .with_context(|| format!("failed to open {}", seg_path.display()))?;
-        let Ok((seg_sym_id, _)) = find_symbol_in_header(reader.header(), &canonical_symbol) else {
-            continue;
-        };
         while let Some(mut ev) = reader
             .next_event()
             .with_context(|| format!("failed to read event from {}", seg_path.display()))?
@@ -100,6 +158,8 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
         )
     })?;
     report.symbol_name = Some(canonical_symbol);
+
+    emit_diagnostic_warnings(&report);
 
     if let Some(out_path) = &args.out {
         if let Some(parent) = out_path.parent()
@@ -135,6 +195,46 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn emit_diagnostic_warnings(report: &mm_pricing::SignalMineReport) {
+    let d = &report.diagnostics;
+    if d.dropped_samples_cap > 0 {
+        eprintln!(
+            "warning: sample cap hit ({} samples captured, {} subsequent grid samples dropped — recording tail was truncated)",
+            d.total_samples_captured, d.dropped_samples_cap
+        );
+    }
+    if d.ooo_clamped_events > 0 {
+        let ratio_pct = if d.total_events > 0 {
+            (d.ooo_clamped_events as f64) * 100.0 / (d.total_events as f64)
+        } else {
+            0.0
+        };
+        if ratio_pct >= 1.0 || d.ooo_clamped_events >= 100 || d.max_ooo_inversion_ms >= 500 {
+            eprintln!(
+                "warning: high out-of-order clamping: {} / {} events ({:.2}%, max inversion={}ms) causally clamped to prev_ts",
+                d.ooo_clamped_events, d.total_events, ratio_pct, d.max_ooo_inversion_ms
+            );
+        }
+    }
+    if d.future_jump_rejected_events > 0 {
+        eprintln!(
+            "warning: rejected {} event(s) with pathological forward timestamp jump (>24h)",
+            d.future_jump_rejected_events
+        );
+    }
+    if d.dropped_stale_target_samples > 0 {
+        eprintln!(
+            "warning: dropped {} sample(s) whose in-force target quote at t+h exceeded max_quote_staleness_ms",
+            d.dropped_stale_target_samples
+        );
+    }
+    if !report.excluded_horizons.is_empty() {
+        for ex in &report.excluded_horizons {
+            eprintln!("warning: excluded horizon {}ms: {}", ex.horizon_ms, ex.reason);
+        }
+    }
 }
 
 fn parse_horizons_csv(raw: &str) -> Result<Vec<u64>> {

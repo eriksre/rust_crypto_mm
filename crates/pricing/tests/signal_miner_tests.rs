@@ -1,4 +1,6 @@
-use mm_core::{EventTimings, MarketEvent, NormalizedEvent, SCALE, Side, SymbolId, VenueId};
+use mm_core::{
+    BookLevel, EventTimings, MarketEvent, NormalizedEvent, SCALE, Side, SymbolId, VenueId,
+};
 use mm_pricing::{
     SignalMineReport, SignalMiner, SignalMinerConfig, SignalMinerError,
 };
@@ -537,6 +539,21 @@ fn zero_lookahead_and_embargo_invariants_are_bit_identical_under_future_mutation
         }
     }
 
+    // IC decay matrix row ordering is ranked strictly by peak |Validation IC|, so mutating Test
+    // must leave row order bit-identical.
+    assert_eq!(orig.ic_decay_matrix.len(), after_test_mut.ic_decay_matrix.len());
+    for (ra, rb) in orig
+        .ic_decay_matrix
+        .iter()
+        .zip(after_test_mut.ic_decay_matrix.iter())
+    {
+        assert_eq!(ra.name, rb.name);
+        for (pa, pb) in ra.points.iter().zip(rb.points.iter()) {
+            assert_eq!(pa.horizon_ms, pb.horizon_ms);
+            assert_eq!(pa.val_ic.to_bits(), pb.val_ic.to_bits());
+        }
+    }
+
     // Confirm the mutation actually affected OOS Test (sanity check that mutation was non-trivial).
     assert_ne!(
         orig.horizons[0].ridge.test.pearson_ic.to_bits(),
@@ -685,9 +702,10 @@ fn handles_constant_features_bad_ticks_and_is_deterministically_repeatable() {
     assert_eq!(parsed.maker_fee_bps, 0.0);
     assert_eq!(parsed.taker_fee_bps, 0.0);
 
-    // Corrupted and out-of-order events were counted and safely rejected.
+    // Corrupted events were rejected and out-of-order events were causally clamped (not dropped).
     assert!(report_a.diagnostics.rejected_events >= 1);
-    assert!(report_a.diagnostics.out_of_order_events >= 1);
+    assert!(report_a.diagnostics.ooo_clamped_events >= 1);
+    assert!(report_a.diagnostics.max_ooo_inversion_ms >= 500);
 
     // Constant trade/cross-venue features are marked constant_in_train and excluded from weights.
     for const_name in [
@@ -812,4 +830,761 @@ fn fails_loudly_on_invalid_configs_insufficient_data_and_all_constant_features()
         flat_miner.finalize(),
         Err(SignalMinerError::NoActiveFeatures)
     ));
+}
+
+fn make_book_snapshot(
+    venue: VenueId,
+    ts_ns: i64,
+    seq: u64,
+    bids: Vec<BookLevel>,
+    asks: Vec<BookLevel>,
+) -> NormalizedEvent {
+    NormalizedEvent {
+        venue,
+        symbol: BTC,
+        seq,
+        timings: EventTimings {
+            exchange_ts_ns: ts_ns - NS_PER_MS,
+            wire_recv_mono_ns: (ts_ns - BASE_WALL_NS).max(1) as u64,
+            wire_recv_wall_ns: ts_ns,
+            parsed_mono_ns: (ts_ns - BASE_WALL_NS).max(1) as u64 + 50,
+            deduped_mono_ns: (ts_ns - BASE_WALL_NS).max(1) as u64 + 60,
+            winner_conn_id: 0,
+        },
+        payload: MarketEvent::BookSnapshot { bids, asks },
+    }
+}
+
+fn make_book_delta(
+    venue: VenueId,
+    ts_ns: i64,
+    seq: u64,
+    side: Side,
+    price: i64,
+    qty: i64,
+) -> NormalizedEvent {
+    NormalizedEvent {
+        venue,
+        symbol: BTC,
+        seq,
+        timings: EventTimings {
+            exchange_ts_ns: ts_ns - NS_PER_MS,
+            wire_recv_mono_ns: (ts_ns - BASE_WALL_NS).max(1) as u64,
+            wire_recv_wall_ns: ts_ns,
+            parsed_mono_ns: (ts_ns - BASE_WALL_NS).max(1) as u64 + 50,
+            deduped_mono_ns: (ts_ns - BASE_WALL_NS).max(1) as u64 + 60,
+            winner_conn_id: 0,
+        },
+        payload: MarketEvent::BookDelta {
+            side,
+            price,
+            qty,
+            is_last_in_batch: true,
+        },
+    }
+}
+
+#[test]
+fn h1_out_of_order_book_deltas_are_clamped_not_dropped_preserving_l2book() {
+    // Regression test for H1: multi-connection racing can deliver a slightly earlier-stamped
+    // book delta (removing an old top bid) right after a lower ask arrives. Dropping that late
+    // delta would leave L2Book permanently crossed; clamping its timestamp causally to prev_ts
+    // keeps L2Book valid and uncorrupted.
+    let mut rng = DetRng::new(0x0001_0001_55AA);
+    let step_ns = 250 * NS_PER_MS;
+    let mut events = Vec::new();
+    let mut seq = 1u64;
+
+    let mut bid_px = 65_000 * SCALE;
+    let mut ask_px = 65_002 * SCALE;
+    events.push(make_book_snapshot(
+        VenueId::GateFutures,
+        BASE_WALL_NS,
+        seq,
+        vec![
+            BookLevel::new(bid_px, 10 * SCALE),
+            BookLevel::new(bid_px - 5 * SCALE, 20 * SCALE),
+        ],
+        vec![
+            BookLevel::new(ask_px, 10 * SCALE),
+            BookLevel::new(ask_px + 5 * SCALE, 20 * SCALE),
+        ],
+    ));
+    seq += 1;
+
+    for i in 1..400 {
+        let ts = BASE_WALL_NS + (i as i64) * step_ns;
+        let s1 = rng.next_normal().clamp(-2.0, 2.0);
+        let obi = (s1 / 2.5).clamp(-0.8, 0.8);
+        let new_bid_qty = ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64;
+        let new_ask_qty = ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64;
+
+        let old_bid = bid_px;
+        let old_ask = ask_px;
+        // Shift price down every 10th step by posting the new ask FIRST, then delivering the
+        // old bid removal with an out-of-order timestamp (ts - 15ms).
+        if i % 10 == 0 {
+            let new_bid = old_bid - 4 * SCALE;
+            let new_ask = old_bid - 2 * SCALE; // Below old_bid -> crosses if old_bid isn't removed!
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Ask,
+                old_ask,
+                0,
+            ));
+            seq += 1;
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Ask,
+                new_ask,
+                new_ask_qty.max(1),
+            ));
+            seq += 1;
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Bid,
+                new_bid,
+                new_bid_qty.max(1),
+            ));
+            seq += 1;
+            // Late removal of old_bid (15ms earlier stamp from slower racing connection).
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts - 15 * NS_PER_MS,
+                seq,
+                Side::Bid,
+                old_bid,
+                0,
+            ));
+            seq += 1;
+            bid_px = new_bid;
+            ask_px = new_ask;
+        } else {
+            // Normal BBO shift driven by previous step's signal.
+            let delta_px = if s1 >= 0.0 { 2 * SCALE } else { -2 * SCALE };
+            let new_bid = (old_bid + delta_px).max(1_000 * SCALE);
+            let new_ask = new_bid + 2 * SCALE;
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Bid,
+                old_bid,
+                0,
+            ));
+            seq += 1;
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Ask,
+                old_ask,
+                0,
+            ));
+            seq += 1;
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Bid,
+                new_bid,
+                new_bid_qty.max(1),
+            ));
+            seq += 1;
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts,
+                seq,
+                Side::Ask,
+                new_ask,
+                new_ask_qty.max(1),
+            ));
+            seq += 1;
+            bid_px = new_bid;
+            ask_px = new_ask;
+        }
+    }
+
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![250];
+    cfg.embargo_ms = Some(250);
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("clamped OOO deltas must not corrupt L2Book");
+
+    assert!(
+        report.diagnostics.ooo_clamped_events >= 39,
+        "expected >=39 clamped OOO deltas, got {}",
+        report.diagnostics.ooo_clamped_events
+    );
+    assert!(
+        report.diagnostics.max_ooo_inversion_ms >= 15,
+        "expected max_ooo_inversion_ms >= 15, got {}",
+        report.diagnostics.max_ooo_inversion_ms
+    );
+    // Almost all grid samples across the 100s recording should survive (book never stayed crossed).
+    assert!(
+        report.splits.train_samples + report.splits.val_samples + report.splits.test_samples > 300,
+        "L2Book stayed healthy across OOO deltas; got total split samples={}",
+        report.splits.train_samples + report.splits.val_samples + report.splits.test_samples
+    );
+}
+
+#[test]
+fn h2_forward_returns_use_in_force_mid_and_drop_stale_gap_targets() {
+    // Part A: Sparse quotes every 1000ms with alternating +-50bps moves.
+    // For h = 100ms at sample_ms = 250ms, t = 0, 250, 500, 750ms all have due_ts = 100, 350, 600,
+    // 850ms < 1000ms, where the in-force mid is UNCHANGED (0 bps return). Only h = 1000ms should
+    // observe the +-50bps moves!
+    let mut events_sparse = Vec::new();
+    let mut mid_e8 = 65_000 * SCALE;
+    for i in 0..200 {
+        let ts = BASE_WALL_NS + (i as i64) * 1_000 * NS_PER_MS;
+        let bid_q = if i % 2 == 0 { 15 * SCALE } else { 5 * SCALE };
+        let ask_q = if i % 2 == 0 { 5 * SCALE } else { 15 * SCALE };
+        events_sparse.push(make_bbo(
+            VenueId::GateFutures,
+            ts,
+            (i as u64) + 1,
+            mid_e8,
+            10 * SCALE,
+            bid_q,
+            ask_q,
+        ));
+        // Alternate +50bps / -50bps every 1000ms.
+        let step = if i % 2 == 0 { 325 * SCALE } else { -325 * SCALE };
+        mid_e8 += step;
+    }
+
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![100, 1_000];
+    cfg.embargo_ms = Some(1_000);
+    cfg.max_quote_staleness_ms = 2_000;
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events_sparse {
+        miner.on_event(ev);
+    }
+    let report_sparse = miner.finalize().expect("sparse report");
+    let h100 = report_sparse.horizon(100).expect("100ms horizon");
+    let h1000 = report_sparse.horizon(1_000).expect("1000ms horizon");
+    assert!(
+        h100.target_test_std_bps < 1e-6,
+        "100ms return on 1000ms-spaced quotes must use in-force mid (std=0), got {:.4}bps",
+        h100.target_test_std_bps
+    );
+    assert!(
+        h1000.target_test_std_bps > 20.0,
+        "1000ms return should capture the +-50bps quote moves, got {:.4}bps",
+        h1000.target_test_std_bps
+    );
+
+    // Part B: Target reconnect gap (20s gap + 500bps jump) in OOS Test must drop stale forward
+    // targets rather than turning a 500ms label into a +500bps multi-second move!
+    let mut rng = DetRng::new(0x0002_CAFE);
+    let mut events_gap = Vec::new();
+    let mut mid_f = 65_000.0_f64;
+    let mut ts = BASE_WALL_NS;
+    for i in 0..480 {
+        if i == 400 {
+            // 20-second reconnect gap + massive +500bps price jump.
+            ts += 20_000 * NS_PER_MS;
+            mid_f *= 1.05;
+        } else if i > 0 {
+            ts += 250 * NS_PER_MS;
+        }
+        let s = rng.next_normal().clamp(-2.0, 2.0);
+        let obi = (s / 2.5).clamp(-0.8, 0.8);
+        let mid_i = (mid_f * (SCALE as f64)).round() as i64;
+        events_gap.push(make_bbo(
+            VenueId::GateFutures,
+            ts,
+            (i as u64) + 1,
+            mid_i,
+            10 * SCALE,
+            ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64,
+            ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64,
+        ));
+        mid_f *= 1.0 + (2.0 * rng.next_normal()) / 10_000.0;
+    }
+
+    let mut gap_cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    gap_cfg.sample_ms = 250;
+    gap_cfg.horizons_ms = vec![500];
+    gap_cfg.embargo_ms = Some(500);
+    gap_cfg.max_quote_staleness_ms = 2_000;
+    let mut gap_miner = SignalMiner::new(gap_cfg).expect("valid gap config");
+    for ev in &events_gap {
+        gap_miner.on_event(ev);
+    }
+    let report_gap = gap_miner.finalize().expect("gap report");
+    assert!(
+        report_gap.diagnostics.dropped_stale_target_samples > 0,
+        "expected samples whose t+500ms fell in stale gap to be dropped and counted"
+    );
+    let h500 = report_gap.horizon(500).expect("500ms horizon");
+    assert!(
+        h500.target_test_std_bps < 25.0,
+        "post-gap +500bps jump must NOT leak into 500ms forward returns; got std={:.3}bps",
+        h500.target_test_std_bps
+    );
+}
+
+#[test]
+fn h3_strong_price_drift_does_not_create_fake_edge_or_taker_viability() {
+    // Regression test for H3: pure noise features + strong +15bps/step upward drift across
+    // Train/Val/Test. With zero-intercept directional edge (sign(w·z)), drift must NOT produce
+    // ~100% hit rate, +15bps gross edge, or taker_viable=true.
+    let mut rng = DetRng::new(0x0003_D1F7);
+    let step_ns = 250 * NS_PER_MS;
+    let mut events = Vec::new();
+    let mut mid_f = 50_000.0_f64;
+    let mut seq = 1u64;
+
+    for i in 0..800 {
+        let ts = BASE_WALL_NS + (i as i64) * step_ns;
+        let noise_obi = rng.next_normal().clamp(-2.0, 2.0);
+        let noise_lead = rng.next_normal().clamp(-2.0, 2.0);
+        let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+        let half_sp = ((mid_f * 0.0001) * (SCALE as f64)).round() as i64;
+        let obi = (noise_obi / 3.0).clamp(-0.8, 0.8);
+        events.push(make_bbo(
+            VenueId::Lighter, // 0 bps fees to make fake drift viability as easy to trigger as possible
+            ts,
+            seq,
+            mid_e8,
+            half_sp.max(1),
+            ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64,
+            ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64,
+        ));
+        seq += 1;
+
+        let lead_mid = (mid_f * (1.0 + (10.0 + 2.0 * noise_lead) / 10_000.0) * (SCALE as f64))
+            .round() as i64;
+        events.push(make_bbo(
+            VenueId::BinanceFutures,
+            ts,
+            seq,
+            lead_mid,
+            half_sp.max(1),
+            10 * SCALE,
+            10 * SCALE,
+        ));
+        seq += 1;
+
+        // Strong deterministic +15 bps drift per 250ms + pure noise (zero feature alpha!).
+        mid_f *= 1.0 + (15.0 + 3.0 * rng.next_normal()) / 10_000.0;
+    }
+
+    let mut cfg = SignalMinerConfig::new(VenueId::Lighter, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![250];
+    cfg.embargo_ms = Some(250);
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("drift report");
+    let h250 = report.horizon(250).expect("250ms horizon");
+
+    // Training intercept truly captured the +15bps drift:
+    assert!(
+        h250.ridge.intercept > 10.0,
+        "expected ridge intercept near +15bps drift, got {:.3}",
+        h250.ridge.intercept
+    );
+    // Yet directional hit rate & gross edge on zero-intercept w·z must NOT ride the drift!
+    assert!(
+        h250.ridge.test.hit_rate < 0.70,
+        "zero-intercept hit rate must not inherit drift (~100%), got {:.3}",
+        h250.ridge.test.hit_rate
+    );
+    assert!(
+        h250.ridge.test_edge.gross_edge_bps.abs() < 6.0,
+        "zero-intercept gross edge must be near 0 (not +15bps drift), got {:.3}bps",
+        h250.ridge.test_edge.gross_edge_bps
+    );
+    assert!(
+        !report.verdict.taker_viable,
+        "pure noise + drift must NEVER be flagged taker_viable"
+    );
+}
+
+#[test]
+fn m1_overlapping_horizon_excludes_undersampled_horizons_and_fails_when_none_qualify() {
+    // ~140s stream at 250ms cadence with 30s embargo -> ~80s usable -> ~160 train / ~80 val / ~80 test.
+    let events = generate_planted_weak_signal_stream(560, 0x0041_1234);
+
+    // 1. Mixed horizons: 250ms (req 20) & 500ms (req 20) qualify; 5000ms (req 200) & 30000ms (req 1200)
+    //    must be excluded explicitly with reason.
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![250, 500, 5_000, 30_000];
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("short horizons should still qualify");
+
+    assert_eq!(report.horizons_ms, vec![250, 500]);
+    assert_eq!(report.excluded_horizons.len(), 2);
+    assert_eq!(report.excluded_horizons[0].horizon_ms, 5_000);
+    assert_eq!(report.excluded_horizons[0].required, 200);
+    assert_eq!(report.excluded_horizons[1].horizon_ms, 30_000);
+    assert_eq!(report.excluded_horizons[1].required, 1_200);
+    assert!(
+        report.verdict.primary_horizon_ms == 250 || report.verdict.primary_horizon_ms == 500,
+        "excluded long horizon must not become primary verdict horizon"
+    );
+
+    // 2. When NO horizon qualifies, finalize() must fail loudly with InsufficientSplitSamples.
+    let mut cfg_fail = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg_fail.sample_ms = 250;
+    cfg_fail.horizons_ms = vec![30_000];
+    let mut miner_fail = SignalMiner::new(cfg_fail).expect("valid config");
+    for ev in &events {
+        miner_fail.on_event(ev);
+    }
+    assert!(matches!(
+        miner_fail.finalize(),
+        Err(SignalMinerError::InsufficientSplitSamples {
+            required: 1_200,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn m2_taker_edge_subtracts_mean_spread_and_fee_overrides_apply() {
+    let events = generate_planted_weak_signal_stream(800, 0x0042_ABCD);
+
+    // Invalid non-finite fee overrides must fail loudly.
+    let mut bad_fee = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    bad_fee.maker_fee_bps = Some(f64::NAN);
+    assert!(matches!(
+        SignalMiner::new(bad_fee),
+        Err(SignalMinerError::InvalidFeeBps { kind: "maker", .. })
+    ));
+
+    // Explicit overrides (including negative maker rebate -0.5bps) propagate into exact edge math.
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![250];
+    cfg.embargo_ms = Some(250);
+    cfg.maker_fee_bps = Some(-0.5);
+    cfg.taker_fee_bps = Some(3.5);
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("report with fee overrides");
+
+    assert_eq!(report.maker_fee_bps, -0.5);
+    assert_eq!(report.taker_fee_bps, 3.5);
+
+    let h250 = report.horizon(250).expect("250ms horizon");
+    let edge = h250.ridge.test_edge;
+    // Stream has ~4 bps full spread (half_spread_bps ~= 2.0).
+    assert!(
+        edge.test_mean_spread_bps > 3.0 && edge.test_mean_spread_bps < 5.0,
+        "expected mean target spread ~4 bps, got {:.3}",
+        edge.test_mean_spread_bps
+    );
+    let expected_maker_ub = edge.gross_edge_bps - 2.0 * (-0.5);
+    let expected_taker_net = edge.gross_edge_bps - edge.test_mean_spread_bps - 2.0 * 3.5;
+    assert!(
+        (edge.maker_upper_bound_bps - expected_maker_ub).abs() < 1e-9,
+        "maker_upper_bound_bps mismatch: got {}, expected {}",
+        edge.maker_upper_bound_bps,
+        expected_maker_ub
+    );
+    assert!(
+        (edge.taker_net_edge_bps - expected_taker_net).abs() < 1e-9,
+        "taker_net_edge_bps must subtract test_mean_spread_bps + 2*taker_fee: got {}, expected {}",
+        edge.taker_net_edge_bps,
+        expected_taker_net
+    );
+    // Taker net edge is strictly lower than naive gross - 2*taker_fee by full spread.
+    assert!(edge.taker_net_edge_bps < edge.gross_edge_bps - 2.0 * 3.5 - 3.0);
+}
+
+#[test]
+fn m3_quote_imb_1s_retains_signal_under_frequent_deep_book_deltas() {
+    // Regression test for M3: drive target venue via BookSnapshot + BookDelta where BBO size
+    // additions/cancellations carry a planted directional signal (`quote_imb_1s`), and compare:
+    //   (a) clean stream with no deep deltas, vs
+    //   (b) identical stream bombarded with 40 deep L3/L4 BookDeltas over 160ms between every BBO.
+    // Promise: deep deltas strictly below BBO must NOT over-decay `quote_imb_1s` — both streams
+    // must yield the same `quote_imb_1s` statistics (within float rounding) and positive OOS IC!
+    let build_stream = |inject_deep_deltas: bool| -> Vec<NormalizedEvent> {
+        let mut rng = DetRng::new(0x0043_9999);
+        let step_ns = 250 * NS_PER_MS;
+        let mut events = Vec::new();
+        let mut seq = 1u64;
+        let mut mid_f = 65_000.0_f64;
+
+        let init_bid = 64_995 * SCALE;
+        let init_ask = 65_005 * SCALE;
+        events.push(make_book_snapshot(
+            VenueId::GateFutures,
+            BASE_WALL_NS,
+            seq,
+            vec![
+                BookLevel::new(init_bid, 10 * SCALE),
+                BookLevel::new(init_bid - 50 * SCALE, 10 * SCALE),
+            ],
+            vec![
+                BookLevel::new(init_ask, 10 * SCALE),
+                BookLevel::new(init_ask + 50 * SCALE, 10 * SCALE),
+            ],
+        ));
+        seq += 1;
+
+        for i in 0..600 {
+            let ts = BASE_WALL_NS + (i as i64) * step_ns;
+            let signal = rng.next_normal().clamp(-2.0, 2.0);
+            let mid_i = (mid_f * (SCALE as f64)).round() as i64;
+            let new_bid = mid_i - 5 * SCALE;
+            let new_ask = mid_i + 5 * SCALE;
+
+            // At `ts + 10ms`: reset book to `mid_i` with symmetric 10-lot BBO, then at `ts + 20ms`
+            // apply a pure BBO size-addition BookDelta on the signal side. The next grid sample at
+            // `ts + 250ms` observes `mid_i` and `quote_imb_1s` decayed over 230ms (and predicts
+            // `mid_{i+1}` arriving at `ts + 260ms`, in force at `ts + 500ms`).
+            events.push(make_book_snapshot(
+                VenueId::GateFutures,
+                ts + 10 * NS_PER_MS,
+                seq,
+                vec![
+                    BookLevel::new(new_bid, 10 * SCALE),
+                    BookLevel::new(new_bid - 50 * SCALE, 10 * SCALE),
+                ],
+                vec![
+                    BookLevel::new(new_ask, 10 * SCALE),
+                    BookLevel::new(new_ask + 50 * SCALE, 10 * SCALE),
+                ],
+            ));
+            seq += 1;
+
+            let delta_lot = ((5.0 + 30.0 * signal.abs()) * (SCALE as f64)).round() as i64;
+            let (side, px, qty) = if signal >= 0.0 {
+                (Side::Bid, new_bid, 10 * SCALE + delta_lot)
+            } else {
+                (Side::Ask, new_ask, 10 * SCALE + delta_lot)
+            };
+            events.push(make_book_delta(
+                VenueId::GateFutures,
+                ts + 20 * NS_PER_MS,
+                seq,
+                side,
+                px,
+                qty,
+            ));
+            seq += 1;
+
+            if inject_deep_deltas {
+                // Hammer L3 depth strictly below BBO with 40 deltas over [ts+24ms..ts+180ms].
+                // Under the old M3 bug, each delta re-decayed over the full elapsed dt from ts+20ms!
+                let deep_bid_px = new_bid - 100 * SCALE;
+                for d in 1..=40_i64 {
+                    let d_ts = ts + 20 * NS_PER_MS + d * 4 * NS_PER_MS;
+                    events.push(make_book_delta(
+                        VenueId::GateFutures,
+                        d_ts,
+                        seq,
+                        Side::Bid,
+                        deep_bid_px,
+                        (5 + (d % 3)) * SCALE,
+                    ));
+                    seq += 1;
+                }
+            }
+
+            // Next step's mid return is driven by the planted BBO quote-flow signal.
+            mid_f *= 1.0 + (3.0 * signal + 3.0 * rng.next_normal()) / 10_000.0;
+        }
+        events
+    };
+
+    let run = |evts: &[NormalizedEvent]| -> SignalMineReport {
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+        cfg.sample_ms = 250;
+        cfg.horizons_ms = vec![250];
+        cfg.embargo_ms = Some(250);
+        let mut miner = SignalMiner::new(cfg).expect("valid config");
+        for ev in evts {
+            miner.on_event(ev);
+        }
+        miner.finalize().expect("book-delta-driven report")
+    };
+
+    let clean = run(&build_stream(false));
+    let noisy = run(&build_stream(true));
+
+    let q_clean = clean
+        .signals
+        .iter()
+        .find(|s| s.name == "quote_imb_1s")
+        .expect("quote_imb_1s clean");
+    let q_noisy = noisy
+        .signals
+        .iter()
+        .find(|s| s.name == "quote_imb_1s")
+        .expect("quote_imb_1s noisy");
+
+    assert!(
+        !q_noisy.constant_in_train && q_noisy.train_std > 0.1,
+        "quote_imb_1s must not collapse under deep book deltas; std={}",
+        q_noisy.train_std
+    );
+    assert!(
+        (q_clean.train_std - q_noisy.train_std).abs() < 1e-9,
+        "deep book deltas must NOT alter quote_imb_1s decay: clean_std={} vs noisy_std={}",
+        q_clean.train_std,
+        q_noisy.train_std
+    );
+    let ic_clean = clean
+        .horizon(250)
+        .unwrap()
+        .leaderboard
+        .iter()
+        .find(|s| s.name == "quote_imb_1s")
+        .unwrap()
+        .test
+        .pearson_ic;
+    let ic_noisy = noisy
+        .horizon(250)
+        .unwrap()
+        .leaderboard
+        .iter()
+        .find(|s| s.name == "quote_imb_1s")
+        .unwrap()
+        .test
+        .pearson_ic;
+    assert!(
+        (ic_clean - ic_noisy).abs() < 1e-9,
+        "deep book deltas must NOT distort quote_imb_1s IC: clean={} vs noisy={}",
+        ic_clean,
+        ic_noisy
+    );
+    assert!(
+        ic_noisy > 0.15,
+        "expected strong positive OOS IC for quote_imb_1s on book-delta-driven target, got {:.4}",
+        ic_noisy
+    );
+}
+
+#[test]
+fn l2_l6_basis_recovers_after_long_gap_and_guards_overflow_and_future_jumps() {
+    // 1. L6: Checked u64 -> i64 duration conversion rejects overflow cleanly.
+    let mut overflow_cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    overflow_cfg.horizons_ms = vec![u64::MAX / 2];
+    assert!(matches!(
+        SignalMiner::new(overflow_cfg),
+        Err(SignalMinerError::DurationOverflow {
+            field: "horizons_ms",
+            ..
+        })
+    ));
+
+    // 2. L6 + L2: Inject a pathological +365-day timestamp jump AND a legitimate 120s gap
+    //    (6x basis_halflife_ms = 20s) early in Train where static leader basis shifts +100bps
+    //    (from +20bps to +120bps).
+    //    - The +365-day jump must be rejected (`future_jump_rejected_events == 1`) without
+    //      hanging `flush_grid_before` or poisoning subsequent normal timestamps.
+    //    - After the 120s gap, with alpha cap raised to 1.0, the demeaned basis mean adapts
+    //      nearly completely (~98.4%) on the first post-gap quote instead of stalling at 50%.
+    let mut rng = DetRng::new(0x0046_2026);
+    let mut events = Vec::new();
+    let mut seq = 1u64;
+    let mut ts = BASE_WALL_NS;
+    let mut mid_f = 65_000.0_f64;
+
+    for i in 0..1_200 {
+        if i == 30 {
+            // Pathological far-future event (+365 days) that must be rejected cleanly.
+            let bad_ts = ts + 365 * 24 * 60 * 60 * 1_000 * NS_PER_MS;
+            events.push(make_bbo(
+                VenueId::GateFutures,
+                bad_ts,
+                999_001,
+                65_000 * SCALE,
+                10 * SCALE,
+                10 * SCALE,
+                10 * SCALE,
+            ));
+        }
+        if i == 40 {
+            // Legitimate 120-second gap (6x basis_halflife_ms=20s) + +100bps basis regime shift.
+            ts += 120_000 * NS_PER_MS;
+        } else if i > 0 {
+            ts += 250 * NS_PER_MS;
+        }
+
+        let s = rng.next_normal().clamp(-2.0, 2.0);
+        let obi = (s / 2.5).clamp(-0.8, 0.8);
+        let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+        events.push(make_bbo(
+            VenueId::GateFutures,
+            ts,
+            seq,
+            mid_e8,
+            10 * SCALE,
+            ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64,
+            ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64,
+        ));
+        seq += 1;
+
+        let static_basis = if i < 40 { 20.0 } else { 120.0 };
+        let lead_mid_e8 =
+            (mid_f * (1.0 + (static_basis + 2.0 * rng.next_normal()) / 10_000.0) * (SCALE as f64))
+                .round() as i64;
+        events.push(make_bbo(
+            VenueId::BinanceFutures,
+            ts,
+            seq,
+            lead_mid_e8,
+            10 * SCALE,
+            10 * SCALE,
+            10 * SCALE,
+        ));
+        seq += 1;
+
+        mid_f *= 1.0 + (1.5 * s + 3.0 * rng.next_normal()) / 10_000.0;
+    }
+
+    let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+    cfg.sample_ms = 250;
+    cfg.horizons_ms = vec![250];
+    cfg.embargo_ms = Some(250);
+    let mut miner = SignalMiner::new(cfg).expect("valid config");
+    for ev in &events {
+        miner.on_event(ev);
+    }
+    let report = miner.finalize().expect("report after future jump & 120s gap");
+
+    assert_eq!(report.diagnostics.future_jump_rejected_events, 1);
+    assert_eq!(
+        report.diagnostics.ooo_clamped_events, 0,
+        "rejected future jump must NOT poison last_event_ts_ns"
+    );
+    let basis_meta = report
+        .signals
+        .iter()
+        .find(|s| s.name == "basis_demeaned_binance_futures")
+        .expect("binance basis metadata");
+    assert!(
+        basis_meta.train_mean.abs() < 3.0,
+        "demeaned basis mean should stay close to 0 after gap regime shift, got {:.3}",
+        basis_meta.train_mean
+    );
 }

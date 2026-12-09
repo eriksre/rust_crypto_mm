@@ -1,26 +1,55 @@
 # Long-Tail Crypto Venue Candidate Catalog (Beyond the 18 Venues in `crates/core/src/venue.rs`)
 #
-# Generated from live read-only DNS + AWS ip-ranges.json prefix matching + TCP/TLS RTT +
-# HTTP HEAD probes (bounded 4s timeout, zero auth) from Sydney, AU vantage.
+# Generated from live read-only DNS + AWS ip-ranges.json prefix matching + TCP/TLS RTT (N=3, no CI)
+# + unauthenticated HTTP HEAD / probes (bounded 4s timeout, zero auth) from Sydney, AU vantage.
 # No secrets belong in this file.
 #
-# Epistemic tags:
-#   MEASURED   - Directly observed live DNS + TCP/TLS/HTTP reachability (or direct AWS/Azure region IP).
-#   ASSUMPTION - Public docs / community estimate (all fee schedules & CDN-masked origin regions).
-#   DEAD       - Verified NXDOMAIN / TCP-dead / officially shut down; preserved to prevent wasted work.
+# Epistemic tags (per `knowledge/README.md`):
+#   MEASURED   - Strictly Sydney-vantage DNS, AWS/Azure origin match, TCP/TLS p50 (N=3, no CI),
+#                and HTTP HEAD / status. For CDN-fronted hosts (Cloudflare/CloudFront/GCP/etc.),
+#                this proves ONLY CDN edge reachability from Sydney — NOT origin region, NOT a
+#                successful WebSocket upgrade, and NOT a healthy authenticated API.
+#   ASSUMPTION - All unmeasured claims: endpoint URL paths, auth_type, fee schedules, batch order
+#                support/notes, CDN-masked origin regions, inferred Tokyo/Seoul RTTs, competition
+#                density / flow narratives, and uncited venue shutdown dates/volumes.
+#   DEAD       - Strictly measured DNS NXDOMAIN / verified unreachable on probed hosts.
 
 schema_version: 1
 generated_utc: "2026-12-09T05:33:09.517514+00:00"
-probe_vantage: "Sydney, NSW, Australia (read-only DNS + TCP/TLS + HTTP HEAD, 4s timeout, zero auth)"
+probe_vantage: "Sydney, NSW, Australia (read-only DNS + TCP/TLS + HTTP HEAD /, 4s timeout, zero auth)"
+probe_sample_count_n: 3
+probe_limitations: "N=3 samples per host from Sydney only (no confidence interval, no WebSocket upgrade handshake, no authenticated API call, raw probe logs not committed). Re-run `mm probe endpoints` from Tokyo EC2 before promoting RTTs or API health to knowledge/measured.md."
+field_epistemic_tags:
+  measured_sydney_only:
+    - probe.dns_ok
+    - probe.resolved_provider
+    - probe.cname
+    - probe.tcp_p50_ms_syd
+    - probe.tls_p50_ms_syd
+    - probe.http_head_status
+    - probe.edge_pop
+    - suspected_region (ONLY when region_status == MEASURED)
+  assumption_unverified:
+    - ws_endpoints (paths unverified; no WS handshake run)
+    - rest_endpoints (paths unverified; only root HEAD / probed)
+    - auth_type
+    - maker_fee_bps_est
+    - taker_fee_bps_est
+    - has_batch_orders
+    - batch_order_notes
+    - suspected_region (when region_status == ASSUMPTION)
+    - probe.notes (all Tokyo/Seoul RTT inferences, competition density, flow, and uncited shutdown claims)
 aws_ip_ranges_sync_token: "1796780825"
 aws_ipv4_prefixes_checked: 10831
 
 summary:
   total_candidates: 50
-  live_probed_measured: 48
-  verified_dead: 2
-  unprobed_assumption: 0
+  sydney_tcp_reachable_measured: 48
   direct_cloud_region_measured: 8
+  cdn_edge_only_measured: 37
+  degraded_or_partial_measured: 3   # bluefin (403/503), coinex (502/503), bitmart (REST NXDOMAIN)
+  verified_dead_dns_measured: 1     # rabbitx (all 4 hosts NXDOMAIN)
+  reported_sunset_assumption: 1     # arkham-exchange (arkm.com HTTP 200; shutdown unverified by probe)
   by_category:
     perp_dex: 17
     spot_dex: 3
@@ -114,7 +143,7 @@ venues:
           resolved_provider: "AWS:EC2:ap-northeast-1"
           tcp_p50_ms_syd: 111.29
           http_head_status: 404
-      notes: "Direct AWS ap-northeast-1 (Tokyo) EC2/ALB confirmed on both Starknet and legacy hosts (111-115ms TCP from Sydney = Tokyo subsea floor)."
+      notes: "[MEASURED from Sydney] Direct AWS ap-northeast-1 (Tokyo) EC2/ALB IPs confirmed on both Starknet and legacy hosts (111-115ms TCP p50 from Sydney, N=3). [ASSUMPTION] Tokyo EC2 RTT and API/WS health unverified."
 
   - id: ethereal
     name: "Ethereal"
@@ -183,7 +212,7 @@ venues:
           resolved_provider: "Cloudflare"
           tcp_p50_ms_syd: 11.15
           http_head_status: 403
-      notes: "Active successor to Vertex Protocol (legacy gateway.prod.vertexprotocol.com verified dead/TCP-timeout after July 2025 Ink L2 migration). Cloudflare-fronted."
+      notes: "[MEASURED from Sydney] Cloudflare SYD edge reachable on gateway/archive hosts (403 on root HEAD; origin & WS unverified). [ASSUMPTION] Successor to Vertex Protocol / July 2025 Ink L2 migration (legacy gateway.prod.vertexprotocol.com timeout was not recorded in this catalog's probe output)."
 
   - id: orderly
     name: "Orderly Network (WOOFi Pro)"
@@ -368,6 +397,7 @@ venues:
     has_batch_orders: true
     batch_order_notes: "Off-chain matching with Sui settlement; supports batch cancel and Pro API order placement (verify Pro vs v2 endpoint migration)."
     status_tag: MEASURED
+    reachability_note: "DEGRADED_503_CDN_EDGE_ONLY"
     probe:
       primary_host: "dapi.api.sui-prod.bluefin.io"
       dns_ok: true
@@ -383,7 +413,7 @@ venues:
           resolved_provider: "Cloudflare"
           tcp_p50_ms_syd: 18.47
           http_head_status: 503
-      notes: "Sui ecosystem perp CLOB; root HEAD returned 403/503 behind Cloudflare WAF (requires explicit API path & non-bot headers)."
+      notes: "[MEASURED from Sydney] Cloudflare SYD edge answered, but dapi returned HTTP 403 and WS host notifications.api.sui-prod.bluefin.io returned HTTP 503 Service Unavailable on root HEAD. Do NOT treat as a verified healthy API — origin health and WS handshake remain [ASSUMPTION] until verified on live API paths."
 
   - id: vest
     name: "Vest Exchange (Vest Markets)"
@@ -906,6 +936,7 @@ venues:
     has_batch_orders: true
     batch_order_notes: "V2 API supports `POST /v2/futures/batch-order` and `batch-cancel-order`; GZIP-compressed WS frames; `awselb/2.0` origin behind CloudFront."
     status_tag: MEASURED
+    reachability_note: "DEGRADED_502_503_CDN_EDGE_ONLY"
     probe:
       primary_host: "socket.coinex.com"
       dns_ok: true
@@ -921,7 +952,7 @@ venues:
           resolved_provider: "AWS:CLOUDFRONT:GLOBAL"
           tcp_p50_ms_syd: 30.68
           http_head_status: 503
-      notes: "Long-tail altcoin specialist (hundreds of obscure mid/micro-cap perps & spots). Note root HEAD returned 502/503 from CloudFront->ALB (requires /v2 path)."
+      notes: "[MEASURED from Sydney] CloudFront BNE50 edge answered, but root HEAD returned HTTP 502 on socket.coinex.com and HTTP 503 on api.coinex.com. API/WS health on /v2 paths is NOT verified ([ASSUMPTION] until live WS/REST check)."
 
   - id: flipster
     name: "Flipster"
@@ -1111,6 +1142,7 @@ venues:
     has_batch_orders: true
     batch_order_notes: "Supports spot/futures batch order endpoints; deflate-compressed WS frames (`ws-manager-compress`)."
     status_tag: MEASURED
+    reachability_note: "PARTIAL_WS_CDN_EDGE_ONLY_REST_NXDOMAIN"
     probe:
       primary_host: "openapi-ws-v2.bitmart.com"
       dns_ok: true
@@ -1136,7 +1168,7 @@ venues:
           resolved_provider: "NXDOMAIN_OR_FAIL"
           tcp_p50_ms_syd: null
           http_head_status: null
-      notes: "WS hosts LIVE on Cloudflare (`openapi-ws-v2` & `ws-manager-compress`), but REST `api-cloud-v2.bitmart.com` & `api-cloud.bitmart.com` failed DNS from AU vantage — MUST re-test REST DNS from Tokyo EC2."
+      notes: "[MEASURED from Sydney] PARTIAL/BROKEN REACHABILITY: WS hosts reached Cloudflare SYD edge only (no WS handshake run), while BOTH REST hostnames (api-cloud-v2.bitmart.com and api-cloud.bitmart.com) returned NXDOMAIN from Sydney. Do NOT treat as a healthy API — REST is unreachable from AU vantage and must be verified from Tokyo EC2."
 
   - id: xt
     name: "XT.com"
@@ -1460,8 +1492,9 @@ venues:
     taker_fee_bps_est: 5.0
     fee_status: ASSUMPTION
     has_batch_orders: false
-    batch_order_notes: "Exchange trading shut down in Feb 2026; `api.arkm.com` remains active ONLY for Arkham Intelligence blockchain analytics, not exchange orderbooks."
-    status_tag: DEAD
+    batch_order_notes: "[ASSUMPTION] Exchange trading reportedly shut down in Feb 2026 (unverified by HEAD / probe; no primary source committed)."
+    status_tag: ASSUMPTION
+    reachability_note: "HTTP_200_ON_ROOT_SHUTDOWN_UNVERIFIED"
     probe:
       primary_host: "arkm.com"
       dns_ok: true
@@ -1477,7 +1510,7 @@ venues:
           resolved_provider: "Cloudflare"
           tcp_p50_ms_syd: 38.56
           http_head_status: 405
-      notes: "EXCHANGE SHUT DOWN (Feb 2026) due to <$1M daily volume. Host `arkm.com` still returns HTTP 200 for the Intel platform, NOT active exchange trading."
+      notes: "[MEASURED from Sydney] arkm.com returned HTTP 200 and api.arkm.com returned HTTP 405 behind Cloudflare SYD. [ASSUMPTION] Claim that Arkham Exchange shut down in Feb 2026 due to <$1M daily volume (and that arkm.com serves only Intel analytics) is NOT proven by this HEAD / probe and has no committed primary source — verify against live exchange orderbook API before excluding or building."
 
   - id: upbit
     name: "Upbit (KRW / SG / ID / TH)"
@@ -1637,7 +1670,7 @@ venues:
           resolved_provider: "OTHER"
           tcp_p50_ms_syd: 26.78
           http_head_status: 200
-      notes: "Direct Azure Japan East (Tokyo) confirmed (`horizon-f5-lspejpv4.japaneast.cloudapp.azure.com`, 112.82ms TCP from SYD — single-digit ms from AWS Tokyo!)."
+      notes: "[MEASURED from Sydney] Direct Azure Japan East CNAME confirmed (`horizon-f5-lspejpv4.japaneast.cloudapp.azure.com`, 112.82ms TCP p50 from Sydney, N=3). [ASSUMPTION] Single-digit ms RTT from AWS Tokyo is inferred from Tokyo metro colocation, NOT yet measured from Tokyo EC2."
 
   - id: gmocoin
     name: "GMO Coin (JPY)"
