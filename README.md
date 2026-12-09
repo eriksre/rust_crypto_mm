@@ -25,7 +25,8 @@ Designed around a strict **2-plane architecture**:
 Supporting directories:
 - [`config/`](config/) — Clean YAML config templates (`risk.example.yaml`, `ingest.example.yaml`, `engine.example.yaml`; zero secrets).
 - [`infra/aws/`](infra/aws/) — Terraform IaC, `tune_linux.sh`, systemd units, and zero-SSH SSM deployment scripts.
-- [`infra/cloudflare/`](infra/cloudflare/) — Cloudflare Worker + D1 + R2 telemetry/knowledge control plane and dark-mode operator UI.
+- [`infra/cloudflare/`](infra/cloudflare/) — Cloudflare Worker + D1 + R2 telemetry/knowledge/probe/experiment control plane and dark-mode operator UI.
+- [`scripts/`](scripts/) — Repeatable research-loop scripts: `sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh` (tests: `scripts/tests/run_tests.sh`).
 - [`knowledge/`](knowledge/) — Epistemic Knowledge Base (`MEASURED`, `ASSUMPTION`, `HYPOTHESIS`, `REFUTED`).
 - [`docs/`](docs/) — AWS Linux topology, venue WS wire specs, fair-value learnings, legacy protocol notes.
 
@@ -179,6 +180,7 @@ Fill models: `pessimistic` (default conservative trade-through) | `touch` (optim
 2. **Deploy Cloudflare Telemetry & Knowledge Control Plane** — Worker + D1 (`mm-telemetry`) + R2 (`mm-ticks`) with fail-closed Bearer auth and dark-mode operator dashboard:
    - See [`infra/cloudflare/README.md`](infra/cloudflare/README.md).
 3. **Run heavy offline research locally on M4 Pro** — pull `.mmtick.zst` segments from R2, run `mm profile`, `mm lead-lag`, `mm replay --stress`, or `mm export` into DuckDB/Polars without ever contending with the live EC2 trading host.
+   - The repeatable loop (R2 sync → zoom → signal-mine → stress replay → ledger → dashboard) and its anti-overfitting and capital-gate rules are in [`docs/agent_research_loop.md`](docs/agent_research_loop.md).
 
 ---
 

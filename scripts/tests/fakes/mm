@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Test double for the mm CLI: canned JSON per subcommand, shaped like the real reports
+# (ReplaySuite PromotionVerdict "Pass" / {"Reject": [...]}, SignalMineReport.verdict, ledger entries).
+#   FAKE_MM_LOG       append argv per call
+#   FAKE_MM_MISSING   comma list of subcommands this "build" lacks
+#   FAKE_MM_FAIL      comma list of subcommands that exit 2
+#   FAKE_MM_VERDICT   pass | reject (replay --stress)
+set -euo pipefail
+
+sub="${1:-}"
+shift || true
+echo "$sub $*" >> "${FAKE_MM_LOG:-/dev/null}"
+
+if [[ ",${FAKE_MM_MISSING:-}," == *",$sub,"* ]]; then
+  echo "error: unrecognized subcommand '$sub'" >&2
+  exit 2
+fi
+for a in "$@"; do
+  [[ "$a" == --help ]] && { echo "usage: mm $sub"; exit 0; }
+done
+if [[ ",${FAKE_MM_FAIL:-}," == *",$sub,"* ]]; then
+  echo "fake $sub: insufficient samples after embargo" >&2
+  exit 2
+fi
+
+case "$sub" in
+  inspect) echo '{"segments":2,"total_events":12345,"compressed_bytes":1000,"uncompressed_bytes":4200,"compression_ratio":4.2}' ;;
+  profile) echo '{"stages":[],"stalls":[]}' ;;
+  zoom) echo '{"latency_spikes":[],"stalls":[],"crossed_books":[],"moves":[]}' ;;
+  lead-lag) echo '{"leaderboard":[],"pairs":[]}' ;;
+  signal-mine)
+    echo '{"target_venue":"GateFutures","verdict":{"primary_horizon_ms":1000,"best_single_signal":"obi_l1","best_single_oos_ic":0.021,"best_single_maker_edge_bps":0.1,"best_single_taker_edge_bps":-2.0,"stacked_kind":"ridge","stacked_oos_ic":0.034,"stacked_oos_tstat":2.4,"stacked_gross_edge_bps":0.9,"stacked_maker_edge_bps":0.4,"stacked_taker_edge_bps":-1.1,"stacking_lift_ic":0.013,"stacking_helps":true,"maker_viable":true,"taker_viable":false,"summary":"stacking helps"}}'
+    ;;
+  replay)
+    if [[ "${FAKE_MM_VERDICT:-reject}" == pass ]]; then
+      verdict='"Pass"'
+    else
+      verdict='{"Reject":["stressed net pnl <= 0","baseline t-stat 0.9 < 1.5"]}'
+    fi
+    printf '{"strategy_name":"lead-lag-maker","stress_gate":{"baseline":{"trade_count":40,"mean_trade_return_bps":0.8,"net_pnl_e8":123456789,"annualized_sharpe":1.1,"max_drawdown_pct":3.0},"stressed":{"mean_trade_return_bps":-0.6,"net_pnl_e8":-5000000}},"verdict":%s}\n' "$verdict"
+    ;;
+  ledger)
+    [[ "${1:-}" == log ]] || { echo "fake mm: only 'ledger log' is supported" >&2; exit 2; }
+    shift
+    ledger="experiments/ledger.jsonl" command="" verdict="" dataset="" venue="" symbol="" metrics="{}" notes=""
+    while (( $# > 0 )); do
+      case "$1" in
+        --ledger) ledger="$2" ;;
+        --command) command="$2" ;;
+        --verdict) verdict="$2" ;;
+        --dataset) dataset="$2" ;;
+        --venue) venue="$2" ;;
+        --symbol) symbol="$2" ;;
+        --metrics-json) metrics="$2" ;;
+        --notes) notes="$2" ;;
+        *) echo "fake mm ledger log: unexpected argument $1" >&2; exit 2 ;;
+      esac
+      shift 2
+    done
+    case "$verdict" in
+      confirmed|refuted|inconclusive|baseline|invalid) ;;
+      *) echo "error: invalid value '$verdict' for '--verdict'" >&2; exit 2 ;;
+    esac
+    jq -e 'type == "object"' <<< "$metrics" >/dev/null || { echo "metrics_json must be an object" >&2; exit 2; }
+    run_id="0193$(od -An -N14 -tx1 /dev/urandom | tr -d ' \n' | sed 's/^\(.\{4\}\)\(.\{4\}\)\(.\{4\}\)\(.\{4\}\)\(.*\)$/\1-\2-\3-\4-\5/')"
+    entry="$(jq -nc --arg run_id "$run_id" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      --arg sha "$(git rev-parse HEAD)" --arg command "$command" --arg dataset "$dataset" \
+      --arg venue "$venue" --arg symbol "$symbol" --argjson metrics "$metrics" \
+      --arg verdict "$verdict" --arg notes "$notes" \
+      '{run_id: $run_id, ts_utc: $ts, git_sha: $sha, git_dirty: false, command: $command,
+        dataset: $dataset, venue: $venue, symbol: $symbol, metrics_json: $metrics,
+        verdict: $verdict, notes: $notes}')"
+    mkdir -p "$(dirname "$ledger")"
+    printf '%s\n' "$entry" >> "$ledger"
+    printf '%s\n' "$entry"
+    ;;
+  *)
+    echo "error: unrecognized subcommand '$sub'" >&2
+    exit 2
+    ;;
+esac

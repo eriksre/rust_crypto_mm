@@ -8,6 +8,7 @@ Keeps all operator dashboards, historical telemetry storage (D1), tick archive l
   - **Fail-closed constant-time auth:** Every `/api/*` route checks `Authorization: Bearer <token>` against `env.MM_API_TOKEN` using SHA-256 + `crypto.subtle.timingSafeEqual`. If `MM_API_TOKEN` is unset or `< 16` characters, all API routes fail closed with **`503 Service Unavailable`**.
   - **Bounded boundary validation:** Enforces explicit payload byte limits (`256 KiB` telemetry, `512 KiB` knowledge sync), batch size caps, enum validation, and finite numeric bounds before touching D1.
   - **Parameterized atomic D1 batches:** `POST /api/telemetry` writes append-only history (`telemetry_snapshots`, `markout_summaries`, `risk_state`) and updates O(1) materialized current-state tables (`latest_venue_telemetry`, `latest_host_risk`) atomically so `GET /api/overview` never scans growing historical tables.
+  - **Probe & experiment history (`migrations/0002_experiments_and_probes.sql`):** `POST /api/probes` writes one probe run (up to 500 per-IP rows) as a single two-statement D1 batch (`json_each` expansion): insert-once history in `endpoint_probes` plus a forward-only upsert of `latest_endpoint_probes`. `POST /api/experiments` inserts immutable `experiment_runs` rows; a re-posted `run_id` is reported as a duplicate and never overwrites the original verdict. History lists page newest-first with keyset cursors (`before_ts_ms` + `before_id`), and every filter/sort combination is index-backed.
   - **Epistemic permanence & zero TTL:** No D1 retention/TTL jobs and no R2 lifecycle expiration rules. `POST /api/knowledge/sync` is upsert-only so `REFUTED` entries are preserved permanently.
   - **Zero-bloat operator UI (`GET /`):** Self-contained dark-mode dashboard (strict CSP, zero external CDN assets, auth-gated via `sessionStorage` bearer token, renders all API strings via `textContent`).
 
@@ -15,12 +16,17 @@ Keeps all operator dashboards, historical telemetry storage (D1), tick archive l
 
 | Method & Path | Auth | Purpose |
 |---|---|---|
-| `GET /` | UI token gate | Dark-mode operator dashboard (risk banner, venue health & dedup savings, markout attribution, R2 recordings, Knowledge Base tabs). |
+| `GET /` | UI token gate | Dark-mode operator dashboard with three tabs: **Overview** (risk banner, venue health & dedup savings, markout attribution, R2 recordings, Knowledge Base), **Endpoints & Latency** (latest per-IP TCP/TLS/origin RTT, HTTP status, edge POP, dead IPs with their error, WS race win % / lead) and **Experiments & Signals** (ledger runs, OOS IC, net bps, `PromotionVerdict` badges, per-run summary). |
 | `GET /healthz` | Public | Lightweight liveness check (`{ ok, auth_configured }`; leaks no operational data). |
 | `POST /api/telemetry` | Bearer | Ingests batched `{ snapshots, markouts, risk }` arrays idempotently into D1. |
 | `POST /api/knowledge/sync` | Bearer | Upserts parsed `knowledge/*.md` entries (`MEASURED`, `ASSUMPTION`, `HYPOTHESIS`, `REFUTED`). |
-| `GET /api/overview` | Bearer | Concurrent D1 + R2 read returning latest per-venue ingest health, recent markouts, host risk states, knowledge counts, and recent R2 recordings. |
+| `GET /api/overview` | Bearer | Concurrent D1 + R2 read returning latest per-venue ingest health, recent markouts, host risk states, knowledge counts, recent R2 recordings, latest endpoint probes (`probes.latest`, ≤ 300 + `truncated`) and the 50 most recent experiments (`experiments.recent` + `next_cursor`). |
 | `GET /api/knowledge` | Bearer | Paginated knowledge entries, optionally filtered by `?status=MEASURED|ASSUMPTION|HYPOTHESIS|REFUTED&limit=100&offset=0`. |
+| `POST /api/probes` | Bearer | One `mm probe endpoints` / `ws-race` run: `{run_id, kind: endpoints|ws_race, probed_at_ms, host, aws_region, probes: [{venue, endpoint, ip, tcp_p50_ms?, tls_p50_ms?, origin_p50_ms?, status_code?, edge_pop?, ws_win_pct?, ws_lead_p50_us?, error?}]}`. Each row needs a measurement or an explicit `error`. Idempotent per run. |
+| `GET /api/probes` | Bearer | `?view=history` (default; newest first, `limit` ≤ 500, cursor `before_ts_ms`+`before_id`) or `?view=latest` (latest per host/kind/venue/endpoint/IP, `limit` ≤ 1000 + `truncated`). Filters: `venue`, `aws_region`, `kind`. |
+| `POST /api/experiments` | Bearer | `{runs: [...]}` (≤ 50) from `scripts/run_research_cycle.sh`: `run_id` (the `mm ledger` run id), `kind` (`research_cycle`, `signal_mine`, `replay_stress`), `verdict` (`PASS`/`REJECT`/`UNGATED`/`ERROR`), `verdict_reasons` (required for REJECT/ERROR), `oos_ic?`, `net_bps?`, `summary` (≤ 64 KiB). Insert-once. |
+| `GET /api/experiments` | Bearer | Newest-first ledger mirror, filters `verdict`, `kind`, `venue`, `symbol`; `limit` ≤ 200; cursor `before_ts_ms`+`before_id`. |
+| `GET /api/experiments/:run_id` | Bearer | One run including its full `summary`. |
 
 ## Provisioning Workflow (Using `cf` CLI)
 
@@ -43,10 +49,14 @@ Always specify `--profile <name>` and `CLOUDFLARE_ACCOUNT_ID=<id>` explicitly (e
    # Paste the database_id returned by `cf d1 create` into wrangler.toml
    ```
 
-3. **Apply the D1 schema migration (`migrations/0001_init.sql`):**
+3. **Apply the D1 schema migrations in order (`0001_init.sql`, then `0002_experiments_and_probes.sql`):**
    ```bash
-   # Using cf CLI (or `pnpm run d1:migrate:remote` via wrangler):
-   cf --profile "$CF_PROFILE" d1 query <database_id> --file migrations/0001_init.sql
+   # `cf d1 query` has no --file flag; pass the SQL with full-line comments stripped and the
+   # `--sql=` form (a leading "--" would otherwise be parsed as a CLI flag). Both files are
+   # idempotent (CREATE ... IF NOT EXISTS), so re-applying is harmless.
+   for f in migrations/0001_init.sql migrations/0002_experiments_and_probes.sql; do
+     cf -q --profile "$CF_PROFILE" d1 query <database_id> --sql="$(grep -v '^[[:space:]]*--' "$f")"
+   done
    ```
 
 4. **Generate and store `MM_API_TOKEN` as a Worker secret (never commit it):**
@@ -56,10 +66,11 @@ Always specify `--profile <name>` and `CLOUDFLARE_ACCOUNT_ID=<id>` explicitly (e
    # Save $TOKEN in your password manager and in /etc/mm/*.env on the EC2 host
    ```
 
-5. **Typecheck and deploy:**
+5. **Typecheck, test and deploy:**
    ```bash
    pnpm install
-   pnpm run typecheck
+   pnpm run typecheck   # src and test/
+   pnpm run test        # Worker routes against a local D1 + R2 (Miniflare), using migrations/
    pnpm run deploy
    ```
 
@@ -100,7 +111,16 @@ curl -fsS -X POST "${CONTROL_PLANE_URL}/api/telemetry" \
     }]
   }'
 
-# 3. Query overview & knowledge
+# 3. Push one probe row and one experiment run, then read them back
+curl -fsS -X POST "${CONTROL_PLANE_URL}/api/probes" \
+  -H "Authorization: Bearer ${MM_API_TOKEN}" -H "Content-Type: application/json" \
+  -d '{"run_id":"probe-smoke-1","kind":"endpoints","probed_at_ms":1796800000000,"host":"mm-tokyo-1",
+       "aws_region":"ap-northeast-1","probes":[{"venue":"binance-futures","endpoint":"fstream.binance.com",
+       "ip":"13.112.155.21","tcp_p50_ms":0.41,"status_code":200}]}'
+curl -fsS -H "Authorization: Bearer ${MM_API_TOKEN}" "${CONTROL_PLANE_URL}/api/probes?view=latest" | jq .
+curl -fsS -H "Authorization: Bearer ${MM_API_TOKEN}" "${CONTROL_PLANE_URL}/api/experiments?verdict=PASS" | jq .
+
+# 4. Query overview & knowledge
 curl -fsS -H "Authorization: Bearer ${MM_API_TOKEN}" "${CONTROL_PLANE_URL}/api/overview" | jq .
 curl -fsS -H "Authorization: Bearer ${MM_API_TOKEN}" "${CONTROL_PLANE_URL}/api/knowledge?status=MEASURED" | jq .
 ```

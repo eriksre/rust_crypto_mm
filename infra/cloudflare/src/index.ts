@@ -2,7 +2,8 @@
  * rust_crypto_mm Cloudflare Control Plane Worker
  *
  * Offloads all telemetry ingestion, R2 recording visibility, epistemic knowledge base browsing,
- * and operator dashboards off the latency-sensitive EC2 trading host.
+ * endpoint probe history, the research experiment ledger, and operator dashboards off the
+ * latency-sensitive EC2 trading host.
  *
  * Security invariants:
  * - Fail-closed authentication: all /api/* routes return 503 if MM_API_TOKEN is unset or < 16 chars.
@@ -84,10 +85,50 @@ const VALID_MARKOUT_SIDES: ReadonlySet<string> = new Set<MarkoutSide>([
   "BOTH",
 ]);
 
+type ProbeKind = "endpoints" | "ws_race";
+type ExperimentVerdict = "PASS" | "REJECT" | "UNGATED" | "ERROR";
+
+const VALID_PROBE_KINDS: ReadonlySet<string> = new Set<ProbeKind>(["endpoints", "ws_race"]);
+
+/** PASS / REJECT mirror `mm_metrics::PromotionVerdict`; UNGATED = no gate evaluated; ERROR = run failed. */
+const VALID_EXPERIMENT_VERDICTS: ReadonlySet<string> = new Set<ExperimentVerdict>([
+  "PASS",
+  "REJECT",
+  "UNGATED",
+  "ERROR",
+]);
+
+/**
+ * Producers of experiment rows. `research_cycle` rows reuse the `mm ledger` run_id (UUIDv7) of the
+ * cycle that produced them; `signal_mine` / `replay_stress` rows are that cycle's per-step results.
+ */
+const VALID_EXPERIMENT_KINDS: ReadonlySet<string> = new Set([
+  "research_cycle",
+  "signal_mine",
+  "replay_stress",
+]);
+
 const LIMITS = {
   MIN_TOKEN_LEN: 16,
   TELEMETRY_MAX_BYTES: 256 * 1024,
   KNOWLEDGE_MAX_BYTES: 512 * 1024,
+  PROBES_MAX_BYTES: 512 * 1024,
+  EXPERIMENTS_MAX_BYTES: 1024 * 1024,
+  MAX_PROBES_PER_BATCH: 500,
+  MAX_EXPERIMENTS_PER_BATCH: 50,
+  MAX_VERDICT_REASONS: 32,
+  MAX_SUMMARY_JSON_BYTES: 64 * 1024,
+  DEFAULT_PROBE_HISTORY_LIMIT: 100,
+  MAX_PROBE_HISTORY_LIMIT: 500,
+  DEFAULT_PROBE_LATEST_LIMIT: 500,
+  MAX_PROBE_LATEST_LIMIT: 1000,
+  DEFAULT_EXPERIMENT_LIMIT: 50,
+  MAX_EXPERIMENT_LIMIT: 200,
+  OVERVIEW_PROBE_LIMIT: 300,
+  OVERVIEW_EXPERIMENT_LIMIT: 50,
+  // Rejects second-resolution timestamps (a common producer bug) and far-future clocks.
+  MIN_EPOCH_MS: 1_500_000_000_000,
+  MAX_FUTURE_SKEW_MS: 24 * 60 * 60 * 1000,
   MAX_SNAPSHOTS_PER_BATCH: 200,
   MAX_MARKOUTS_PER_BATCH: 200,
   MAX_RISK_PER_BATCH: 50,
@@ -721,8 +762,15 @@ async function listNewestRecordings(
 
 async function handleGetOverview(env: Env): Promise<Response> {
   // Run all independent D1 and R2 reads concurrently.
-  const [venuesResult, markoutsResult, riskResult, knowledgeCountsResult, r2Recordings] =
-    await Promise.all([
+  const [
+    venuesResult,
+    markoutsResult,
+    riskResult,
+    knowledgeCountsResult,
+    r2Recordings,
+    probesResult,
+    experimentsResult,
+  ] = await Promise.all([
       env.DB.prepare(
         `SELECT host, venue, ts_ms, accepted, dups, dedup_pct, parse_errors,
                 parse_p50_us, saved_p95_us, exchange_lag_p50_ms
@@ -757,6 +805,23 @@ async function handleGetOverview(env: Env): Promise<Response> {
         LIMITS.OVERVIEW_R2_LIMIT,
         LIMITS.OVERVIEW_R2_MAX_PAGES
       ),
+      // Latest table is bounded by distinct (host, kind, venue, endpoint, ip), not by history.
+      env.DB.prepare(
+        `SELECT ${PROBE_COLUMNS}
+         FROM latest_endpoint_probes
+         ORDER BY venue ASC, kind ASC, tcp_p50_ms ASC
+         LIMIT ?`
+      )
+        .bind(LIMITS.OVERVIEW_PROBE_LIMIT + 1)
+        .all(),
+      env.DB.prepare(
+        `SELECT ${EXPERIMENT_LIST_COLUMNS}
+         FROM experiment_runs
+         ORDER BY ts_ms DESC, id DESC
+         LIMIT ?`
+      )
+        .bind(LIMITS.OVERVIEW_EXPERIMENT_LIMIT + 1)
+        .all<ExperimentDbRow>(),
     ]);
 
   const knowledgeCounts: Record<KnowledgeStatus, number> = {
@@ -791,6 +856,12 @@ async function handleGetOverview(env: Env): Promise<Response> {
     daily_pnl_usd: r.daily_pnl_usd,
   }));
 
+  const recentExperiments = nextCursor(
+    experimentsResult.results,
+    LIMITS.OVERVIEW_EXPERIMENT_LIMIT,
+    (r) => r.ts_ms
+  );
+
   return jsonResponse({
     generated_at_ms: Date.now(),
     venues: venuesResult.results,
@@ -800,6 +871,14 @@ async function handleGetOverview(env: Env): Promise<Response> {
     recordings: {
       truncated: r2Recordings.truncated,
       items: r2Recordings.items,
+    },
+    probes: {
+      truncated: probesResult.results.length > LIMITS.OVERVIEW_PROBE_LIMIT,
+      latest: probesResult.results.slice(0, LIMITS.OVERVIEW_PROBE_LIMIT),
+    },
+    experiments: {
+      recent: recentExperiments.page.map(toExperimentRow),
+      next_cursor: recentExperiments.next_cursor,
     },
   });
 }
@@ -850,6 +929,612 @@ async function handleGetKnowledge(url: URL, env: Env): Promise<Response> {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Endpoint probes & experiment ledger
+// ---------------------------------------------------------------------------
+
+/** Identifier-like values (venue, host, region, run_id, git sha, edge POP): no spaces or quotes. */
+const TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._:@\/+=-]*$/;
+/** Endpoint hostnames or URLs: printable ASCII without whitespace. */
+const ENDPOINT_RE = /^[\x21-\x7e]+$/;
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const IPV6_RE = /^[0-9A-Fa-f:.]+$/;
+const GIT_SHA_RE = /^[0-9a-f]{7,64}$/;
+
+function requireToken(obj: Record<string, unknown>, field: string, maxLen: number): string {
+  const value = requireString(obj, field, 1, maxLen);
+  if (!TOKEN_RE.test(value)) {
+    throw new ValidationError(`Field '${field}' contains unsupported characters`);
+  }
+  return value;
+}
+
+function optionalToken(obj: Record<string, unknown>, field: string, maxLen: number): string | null {
+  const value = optionalNullableString(obj, field, maxLen);
+  if (value !== null && !TOKEN_RE.test(value)) {
+    throw new ValidationError(`Field '${field}' contains unsupported characters`);
+  }
+  return value;
+}
+
+/** Absent or null means "not measured" and is stored as NULL — never coerced to 0. */
+function optionalFiniteNumber(obj: Record<string, unknown>, field: string, min: number, max: number): number | null {
+  const val = obj[field];
+  if (val === undefined || val === null) {
+    return null;
+  }
+  return requireFiniteNumber(obj, field, min, max);
+}
+
+function optionalInt(obj: Record<string, unknown>, field: string, min: number, max: number): number | null {
+  const val = obj[field];
+  if (val === undefined || val === null) {
+    return null;
+  }
+  return requireInt(obj, field, min, max);
+}
+
+function requireEpochMs(obj: Record<string, unknown>, field: string, nowMs: number): number {
+  return requireInt(obj, field, LIMITS.MIN_EPOCH_MS, nowMs + LIMITS.MAX_FUTURE_SKEW_MS);
+}
+
+function requireIp(obj: Record<string, unknown>, field: string): string {
+  const value = requireString(obj, field, 2, 45);
+  const isV4 = IPV4_RE.test(value);
+  const isV6 = value.includes(":") && IPV6_RE.test(value);
+  if (!isV4 && !isV6) {
+    throw new ValidationError(`Field '${field}' must be an IPv4 or IPv6 address`);
+  }
+  return value;
+}
+
+interface ProbeRowInput {
+  venue: string;
+  endpoint: string;
+  ip: string;
+  tcp_p50_ms: number | null;
+  tls_p50_ms: number | null;
+  origin_p50_ms: number | null;
+  status_code: number | null;
+  edge_pop: string | null;
+  ws_win_pct: number | null;
+  ws_lead_p50_us: number | null;
+  error: string | null;
+}
+
+interface ProbeBatchPayload {
+  run_id: string;
+  kind: ProbeKind;
+  probed_at_ms: number;
+  host: string;
+  aws_region: string;
+  probes: ProbeRowInput[];
+}
+
+/**
+ * Validates a `POST /api/probes` payload: one probe run (shared run_id/kind/host/region/time)
+ * with up to MAX_PROBES_PER_BATCH per-IP rows. Every row must carry either a measurement or an
+ * explicit `error`, so a failed IP is recorded rather than silently dropped.
+ */
+function parseProbeBatch(raw: unknown, nowMs: number): ProbeBatchPayload {
+  if (!isRecord(raw)) {
+    throw new ValidationError("Probe payload must be a JSON object");
+  }
+  const kind = requireString(raw, "kind", 1, 16);
+  if (!VALID_PROBE_KINDS.has(kind)) {
+    throw new ValidationError("Field 'kind' must be 'endpoints' or 'ws_race'");
+  }
+  const rawProbes = raw.probes;
+  if (!Array.isArray(rawProbes) || rawProbes.length === 0) {
+    throw new ValidationError("'probes' must be a non-empty array");
+  }
+  if (rawProbes.length > LIMITS.MAX_PROBES_PER_BATCH) {
+    throw new ValidationError(`'probes' exceeds max batch size ${LIMITS.MAX_PROBES_PER_BATCH}`);
+  }
+
+  const probes = rawProbes.map((item, idx): ProbeRowInput => {
+    if (!isRecord(item)) {
+      throw new ValidationError(`probes[${idx}] must be an object`);
+    }
+    const endpoint = requireString(item, "endpoint", 1, 256);
+    if (!ENDPOINT_RE.test(endpoint)) {
+      throw new ValidationError(`probes[${idx}].endpoint must be printable ASCII without whitespace`);
+    }
+    const row: ProbeRowInput = {
+      venue: requireToken(item, "venue", 64),
+      endpoint,
+      ip: requireIp(item, "ip"),
+      tcp_p50_ms: optionalFiniteNumber(item, "tcp_p50_ms", 0, 600_000),
+      tls_p50_ms: optionalFiniteNumber(item, "tls_p50_ms", 0, 600_000),
+      origin_p50_ms: optionalFiniteNumber(item, "origin_p50_ms", 0, 600_000),
+      status_code: optionalInt(item, "status_code", 100, 599),
+      edge_pop: optionalToken(item, "edge_pop", 64),
+      ws_win_pct: optionalFiniteNumber(item, "ws_win_pct", 0, 100),
+      ws_lead_p50_us: optionalFiniteNumber(item, "ws_lead_p50_us", -60_000_000, 60_000_000),
+      error: optionalNullableString(item, "error", 512),
+    };
+    if (row.error === null && row.tcp_p50_ms === null && row.ws_win_pct === null) {
+      throw new ValidationError(
+        `probes[${idx}] must include a measurement (tcp_p50_ms or ws_win_pct) or an explicit 'error'`
+      );
+    }
+    return row;
+  });
+
+  return {
+    run_id: requireToken(raw, "run_id", 128),
+    kind: kind as ProbeKind,
+    probed_at_ms: requireEpochMs(raw, "probed_at_ms", nowMs),
+    host: requireToken(raw, "host", 128),
+    aws_region: requireToken(raw, "aws_region", 32),
+    probes,
+  };
+}
+
+interface ExperimentRunInput {
+  run_id: string;
+  ts_ms: number;
+  git_sha: string;
+  kind: string;
+  venue: string | null;
+  symbol: string | null;
+  dataset: string;
+  oos_ic: number | null;
+  net_bps: number | null;
+  verdict: ExperimentVerdict;
+  verdict_reasons: string[];
+  summary_json: string;
+}
+
+/**
+ * Validates a `POST /api/experiments` payload (`{ runs: [...] }`). REJECT and ERROR runs must say
+ * why (non-empty `verdict_reasons`); PASS and UNGATED runs must not carry reasons.
+ */
+function parseExperimentBatch(raw: unknown, nowMs: number): ExperimentRunInput[] {
+  if (!isRecord(raw) || !Array.isArray(raw.runs)) {
+    throw new ValidationError("Experiment payload must be an object with a 'runs' array");
+  }
+  if (raw.runs.length === 0) {
+    throw new ValidationError("'runs' must not be empty");
+  }
+  if (raw.runs.length > LIMITS.MAX_EXPERIMENTS_PER_BATCH) {
+    throw new ValidationError(`'runs' exceeds max batch size ${LIMITS.MAX_EXPERIMENTS_PER_BATCH}`);
+  }
+
+  const encoder = new TextEncoder();
+  const seenRunIds = new Set<string>();
+
+  return raw.runs.map((item, idx): ExperimentRunInput => {
+    if (!isRecord(item)) {
+      throw new ValidationError(`runs[${idx}] must be an object`);
+    }
+    const runId = requireToken(item, "run_id", 128);
+    if (seenRunIds.has(runId)) {
+      throw new ValidationError(`runs[${idx}].run_id '${runId}' is duplicated within the batch`);
+    }
+    seenRunIds.add(runId);
+
+    const kind = requireString(item, "kind", 1, 32);
+    if (!VALID_EXPERIMENT_KINDS.has(kind)) {
+      throw new ValidationError(
+        `runs[${idx}].kind must be one of ${Array.from(VALID_EXPERIMENT_KINDS).join(", ")}`
+      );
+    }
+    const verdict = requireString(item, "verdict", 1, 16).toUpperCase();
+    if (!VALID_EXPERIMENT_VERDICTS.has(verdict)) {
+      throw new ValidationError(`runs[${idx}].verdict must be PASS, REJECT, UNGATED, or ERROR`);
+    }
+    const gitSha = requireString(item, "git_sha", 7, 64).toLowerCase();
+    if (!GIT_SHA_RE.test(gitSha)) {
+      throw new ValidationError(`runs[${idx}].git_sha must be a hex git commit sha`);
+    }
+
+    const rawReasons = item.verdict_reasons ?? [];
+    if (!Array.isArray(rawReasons) || rawReasons.length > LIMITS.MAX_VERDICT_REASONS) {
+      throw new ValidationError(
+        `runs[${idx}].verdict_reasons must be an array of at most ${LIMITS.MAX_VERDICT_REASONS} strings`
+      );
+    }
+    const reasons = rawReasons.map((reason, rIdx) => {
+      if (typeof reason !== "string" || reason.trim().length === 0 || reason.length > 512) {
+        throw new ValidationError(`runs[${idx}].verdict_reasons[${rIdx}] must be a 1..512 char string`);
+      }
+      return reason.trim();
+    });
+    const needsReasons = verdict === "REJECT" || verdict === "ERROR";
+    if (needsReasons && reasons.length === 0) {
+      throw new ValidationError(`runs[${idx}] with verdict ${verdict} must include verdict_reasons`);
+    }
+    if (!needsReasons && reasons.length > 0) {
+      throw new ValidationError(`runs[${idx}] with verdict ${verdict} must not include verdict_reasons`);
+    }
+
+    if (!isRecord(item.summary)) {
+      throw new ValidationError(`runs[${idx}].summary must be a JSON object`);
+    }
+    const summaryJson = JSON.stringify(item.summary);
+    if (encoder.encode(summaryJson).byteLength > LIMITS.MAX_SUMMARY_JSON_BYTES) {
+      throw new ValidationError(`runs[${idx}].summary exceeds ${LIMITS.MAX_SUMMARY_JSON_BYTES} bytes`);
+    }
+
+    return {
+      run_id: runId,
+      ts_ms: requireEpochMs(item, "ts_ms", nowMs),
+      git_sha: gitSha,
+      kind,
+      venue: optionalToken(item, "venue", 64),
+      symbol: optionalToken(item, "symbol", 64),
+      dataset: requireString(item, "dataset", 1, 512),
+      oos_ic: optionalFiniteNumber(item, "oos_ic", -1, 1),
+      net_bps: optionalFiniteNumber(item, "net_bps", -100_000, 100_000),
+      verdict: verdict as ExperimentVerdict,
+      verdict_reasons: reasons,
+      summary_json: summaryJson,
+    };
+  });
+}
+
+/**
+ * Writes one probe run atomically: a single D1 batch holding exactly two statements that expand
+ * the validated rows with `json_each`, so a 500-row run is still one transaction.
+ * History is insert-once per (run_id, kind, venue, endpoint, ip); the latest table only moves forward.
+ */
+async function handlePostProbes(request: Request, env: Env): Promise<Response> {
+  const raw = await readBoundedJson(request, LIMITS.PROBES_MAX_BYTES);
+  const payload = parseProbeBatch(raw, Date.now());
+  const rowsJson = JSON.stringify(payload.probes);
+
+  const rowColumns = `
+      json_extract(value, '$.venue'),
+      json_extract(value, '$.endpoint'),
+      json_extract(value, '$.ip'),
+      json_extract(value, '$.tcp_p50_ms'),
+      json_extract(value, '$.tls_p50_ms'),
+      json_extract(value, '$.origin_p50_ms'),
+      json_extract(value, '$.status_code'),
+      json_extract(value, '$.edge_pop'),
+      json_extract(value, '$.ws_win_pct'),
+      json_extract(value, '$.ws_lead_p50_us'),
+      json_extract(value, '$.error')`;
+
+  // `WHERE true` disambiguates INSERT ... SELECT ... ON CONFLICT in SQLite's grammar.
+  const insertHistory = env.DB.prepare(
+    `INSERT INTO endpoint_probes (
+       run_id, kind, probed_at_ms, host, aws_region,
+       venue, endpoint, ip, tcp_p50_ms, tls_p50_ms, origin_p50_ms,
+       status_code, edge_pop, ws_win_pct, ws_lead_p50_us, error
+     )
+     SELECT ?1, ?2, ?3, ?4, ?5, ${rowColumns}
+     FROM json_each(?6)
+     WHERE true
+     ON CONFLICT (run_id, kind, venue, endpoint, ip) DO NOTHING`
+  ).bind(payload.run_id, payload.kind, payload.probed_at_ms, payload.host, payload.aws_region, rowsJson);
+
+  const upsertLatest = env.DB.prepare(
+    `INSERT INTO latest_endpoint_probes (
+       run_id, kind, probed_at_ms, host, aws_region,
+       venue, endpoint, ip, tcp_p50_ms, tls_p50_ms, origin_p50_ms,
+       status_code, edge_pop, ws_win_pct, ws_lead_p50_us, error
+     )
+     SELECT ?1, ?2, ?3, ?4, ?5, ${rowColumns}
+     FROM json_each(?6)
+     WHERE true
+     ON CONFLICT (host, kind, venue, endpoint, ip) DO UPDATE SET
+       run_id = excluded.run_id,
+       probed_at_ms = excluded.probed_at_ms,
+       aws_region = excluded.aws_region,
+       tcp_p50_ms = excluded.tcp_p50_ms,
+       tls_p50_ms = excluded.tls_p50_ms,
+       origin_p50_ms = excluded.origin_p50_ms,
+       status_code = excluded.status_code,
+       edge_pop = excluded.edge_pop,
+       ws_win_pct = excluded.ws_win_pct,
+       ws_lead_p50_us = excluded.ws_lead_p50_us,
+       error = excluded.error
+     WHERE excluded.probed_at_ms >= latest_endpoint_probes.probed_at_ms`
+  ).bind(payload.run_id, payload.kind, payload.probed_at_ms, payload.host, payload.aws_region, rowsJson);
+
+  const [historyResult] = await env.DB.batch([insertHistory, upsertLatest]);
+  const inserted = Number(historyResult?.meta.changes ?? 0);
+
+  return jsonResponse({
+    ok: true,
+    run_id: payload.run_id,
+    kind: payload.kind,
+    received: payload.probes.length,
+    inserted,
+    duplicates: payload.probes.length - inserted,
+  });
+}
+
+/** Insert-once experiment rows; a re-posted run_id is reported as a duplicate, never overwritten. */
+async function handlePostExperiments(request: Request, env: Env): Promise<Response> {
+  const raw = await readBoundedJson(request, LIMITS.EXPERIMENTS_MAX_BYTES);
+  const runs = parseExperimentBatch(raw, Date.now());
+  const rowsJson = JSON.stringify(runs);
+
+  const insertRuns = env.DB.prepare(
+    `INSERT INTO experiment_runs (
+       run_id, ts_ms, git_sha, kind, venue, symbol, dataset,
+       oos_ic, net_bps, verdict, verdict_reasons, summary_json
+     )
+     SELECT
+       json_extract(value, '$.run_id'),
+       json_extract(value, '$.ts_ms'),
+       json_extract(value, '$.git_sha'),
+       json_extract(value, '$.kind'),
+       json_extract(value, '$.venue'),
+       json_extract(value, '$.symbol'),
+       json_extract(value, '$.dataset'),
+       json_extract(value, '$.oos_ic'),
+       json_extract(value, '$.net_bps'),
+       json_extract(value, '$.verdict'),
+       json(json_extract(value, '$.verdict_reasons')),
+       json_extract(value, '$.summary_json')
+     FROM json_each(?1)
+     WHERE true
+     ON CONFLICT (run_id) DO NOTHING`
+  ).bind(rowsJson);
+
+  const [result] = await env.DB.batch([insertRuns]);
+  const inserted = Number(result?.meta.changes ?? 0);
+
+  return jsonResponse({
+    ok: true,
+    received: runs.length,
+    inserted,
+    duplicates: runs.length - inserted,
+  });
+}
+
+function parseLimitParam(url: URL, defaultLimit: number, maxLimit: number): number {
+  const raw = url.searchParams.get("limit");
+  const limit = raw === null ? defaultLimit : Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
+    throw new ValidationError(`Query parameter 'limit' must be an integer in 1..${maxLimit}`);
+  }
+  return limit;
+}
+
+interface KeysetCursor {
+  before_ts_ms: number;
+  before_id: number;
+}
+
+/** Keyset cursor for newest-first history: both `before_ts_ms` and `before_id` or neither. */
+function parseCursorParams(url: URL): KeysetCursor | null {
+  const tsRaw = url.searchParams.get("before_ts_ms");
+  const idRaw = url.searchParams.get("before_id");
+  if (tsRaw === null && idRaw === null) {
+    return null;
+  }
+  const ts = Number(tsRaw);
+  const id = Number(idRaw);
+  if (tsRaw === null || idRaw === null || !Number.isSafeInteger(ts) || !Number.isSafeInteger(id) || ts < 1 || id < 1) {
+    throw new ValidationError("Cursor requires both 'before_ts_ms' and 'before_id' as positive integers");
+  }
+  return { before_ts_ms: ts, before_id: id };
+}
+
+function optionalTokenParam(url: URL, name: string, maxLen: number): string | null {
+  const value = url.searchParams.get(name)?.trim() ?? "";
+  if (value === "") {
+    return null;
+  }
+  if (value.length > maxLen || !TOKEN_RE.test(value)) {
+    throw new ValidationError(`Query parameter '${name}' is invalid`);
+  }
+  return value;
+}
+
+/**
+ * Builds `WHERE` from fixed SQL fragments (never user text) and binds the values in order.
+ * Fragments must reference columns covered by an index listed in 0002_experiments_and_probes.sql.
+ */
+function buildWhere(
+  filters: Array<[fragment: string, value: string | null]>,
+  cursor: KeysetCursor | null,
+  tsColumn: string
+): { clause: string; binds: Array<string | number> } {
+  const parts: string[] = [];
+  const binds: Array<string | number> = [];
+  for (const [fragment, value] of filters) {
+    if (value !== null) {
+      parts.push(fragment);
+      binds.push(value);
+    }
+  }
+  if (cursor !== null) {
+    parts.push(`(${tsColumn}, id) < (?, ?)`);
+    binds.push(cursor.before_ts_ms, cursor.before_id);
+  }
+  return { clause: parts.length > 0 ? `WHERE ${parts.join(" AND ")}` : "", binds };
+}
+
+function nextCursor<T extends { id: number }>(
+  rows: T[],
+  limit: number,
+  tsOf: (row: T) => number
+): { page: T[]; next_cursor: KeysetCursor | null } {
+  if (rows.length <= limit) {
+    return { page: rows, next_cursor: null };
+  }
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    page,
+    next_cursor: last === undefined ? null : { before_ts_ms: tsOf(last), before_id: last.id },
+  };
+}
+
+const PROBE_COLUMNS = `host, kind, venue, endpoint, ip, run_id, probed_at_ms, aws_region,
+  tcp_p50_ms, tls_p50_ms, origin_p50_ms, status_code, edge_pop, ws_win_pct, ws_lead_p50_us, error`;
+
+interface ProbeHistoryRow {
+  id: number;
+  probed_at_ms: number;
+}
+
+async function handleGetProbes(url: URL, env: Env): Promise<Response> {
+  const view = url.searchParams.get("view")?.trim() ?? "history";
+  if (view !== "history" && view !== "latest") {
+    throw new ValidationError("Query parameter 'view' must be 'history' or 'latest'");
+  }
+  const kind = optionalTokenParam(url, "kind", 16);
+  if (kind !== null && !VALID_PROBE_KINDS.has(kind)) {
+    throw new ValidationError("Query parameter 'kind' must be 'endpoints' or 'ws_race'");
+  }
+  const venue = optionalTokenParam(url, "venue", 64);
+  const awsRegion = optionalTokenParam(url, "aws_region", 32);
+  const filters: Array<[string, string | null]> = [
+    ["aws_region = ?", awsRegion],
+    ["venue = ?", venue],
+    ["kind = ?", kind],
+  ];
+
+  if (view === "latest") {
+    if (url.searchParams.has("before_ts_ms") || url.searchParams.has("before_id")) {
+      throw new ValidationError("view=latest is not paginated; use 'limit' and the 'truncated' flag");
+    }
+    const limit = parseLimitParam(url, LIMITS.DEFAULT_PROBE_LATEST_LIMIT, LIMITS.MAX_PROBE_LATEST_LIMIT);
+    const { clause, binds } = buildWhere(filters, null, "probed_at_ms");
+    const result = await env.DB.prepare(
+      `SELECT ${PROBE_COLUMNS}
+       FROM latest_endpoint_probes
+       ${clause}
+       ORDER BY venue ASC, kind ASC, tcp_p50_ms ASC
+       LIMIT ?`
+    )
+      .bind(...binds, limit + 1)
+      .all();
+    const rows = result.results;
+    return jsonResponse({
+      view,
+      filters: { aws_region: awsRegion, venue, kind },
+      limit,
+      truncated: rows.length > limit,
+      rows: rows.slice(0, limit),
+    });
+  }
+
+  const limit = parseLimitParam(url, LIMITS.DEFAULT_PROBE_HISTORY_LIMIT, LIMITS.MAX_PROBE_HISTORY_LIMIT);
+  const cursor = parseCursorParams(url);
+  const { clause, binds } = buildWhere(filters, cursor, "probed_at_ms");
+  const result = await env.DB.prepare(
+    `SELECT id, ${PROBE_COLUMNS}
+     FROM endpoint_probes
+     ${clause}
+     ORDER BY probed_at_ms DESC, id DESC
+     LIMIT ?`
+  )
+    .bind(...binds, limit + 1)
+    .all<ProbeHistoryRow>();
+  const { page, next_cursor } = nextCursor(result.results, limit, (r) => r.probed_at_ms);
+
+  return jsonResponse({
+    view,
+    filters: { aws_region: awsRegion, venue, kind },
+    limit,
+    rows: page,
+    next_cursor,
+  });
+}
+
+interface ExperimentDbRow {
+  id: number;
+  run_id: string;
+  ts_ms: number;
+  git_sha: string;
+  kind: string;
+  venue: string | null;
+  symbol: string | null;
+  dataset: string;
+  oos_ic: number | null;
+  net_bps: number | null;
+  verdict: string;
+  verdict_reasons: string;
+  summary_json?: string;
+}
+
+const EXPERIMENT_LIST_COLUMNS = `id, run_id, ts_ms, git_sha, kind, venue, symbol, dataset,
+  oos_ic, net_bps, verdict, verdict_reasons`;
+
+/** verdict_reasons is constrained to a JSON array by the schema, so a parse failure is a real bug. */
+function toExperimentRow(row: ExperimentDbRow): Record<string, unknown> {
+  const { verdict_reasons, summary_json, ...rest } = row;
+  const out: Record<string, unknown> = { ...rest, verdict_reasons: JSON.parse(verdict_reasons) as unknown };
+  if (summary_json !== undefined) {
+    out.summary = JSON.parse(summary_json) as unknown;
+  }
+  return out;
+}
+
+async function handleGetExperiments(url: URL, env: Env): Promise<Response> {
+  const verdictRaw = url.searchParams.get("verdict")?.trim().toUpperCase() ?? "";
+  if (verdictRaw !== "" && !VALID_EXPERIMENT_VERDICTS.has(verdictRaw)) {
+    throw new ValidationError("Query parameter 'verdict' must be PASS, REJECT, UNGATED, or ERROR");
+  }
+  const kind = optionalTokenParam(url, "kind", 32);
+  if (kind !== null && !VALID_EXPERIMENT_KINDS.has(kind)) {
+    throw new ValidationError(`Query parameter 'kind' must be one of ${Array.from(VALID_EXPERIMENT_KINDS).join(", ")}`);
+  }
+  const venue = optionalTokenParam(url, "venue", 64);
+  const symbol = optionalTokenParam(url, "symbol", 64);
+  const limit = parseLimitParam(url, LIMITS.DEFAULT_EXPERIMENT_LIMIT, LIMITS.MAX_EXPERIMENT_LIMIT);
+  const cursor = parseCursorParams(url);
+
+  const { clause, binds } = buildWhere(
+    [
+      ["verdict = ?", verdictRaw === "" ? null : verdictRaw],
+      ["kind = ?", kind],
+      ["venue = ?", venue],
+      ["symbol = ?", symbol],
+    ],
+    cursor,
+    "ts_ms"
+  );
+  const result = await env.DB.prepare(
+    `SELECT ${EXPERIMENT_LIST_COLUMNS}
+     FROM experiment_runs
+     ${clause}
+     ORDER BY ts_ms DESC, id DESC
+     LIMIT ?`
+  )
+    .bind(...binds, limit + 1)
+    .all<ExperimentDbRow>();
+  const { page, next_cursor } = nextCursor(result.results, limit, (r) => r.ts_ms);
+
+  return jsonResponse({
+    filters: { verdict: verdictRaw || null, kind, venue, symbol },
+    limit,
+    rows: page.map(toExperimentRow),
+    next_cursor,
+  });
+}
+
+async function handleGetExperimentDetail(runIdRaw: string, env: Env): Promise<Response> {
+  let runId: string;
+  try {
+    runId = decodeURIComponent(runIdRaw);
+  } catch {
+    throw new ValidationError("run_id path segment is not valid percent-encoding");
+  }
+  if (runId.length === 0 || runId.length > 128 || !TOKEN_RE.test(runId)) {
+    throw new ValidationError("run_id path segment is invalid");
+  }
+  const row = await env.DB.prepare(
+    `SELECT ${EXPERIMENT_LIST_COLUMNS}, summary_json
+     FROM experiment_runs
+     WHERE run_id = ?`
+  )
+    .bind(runId)
+    .first<ExperimentDbRow>();
+  if (row === null) {
+    return jsonResponse({ error: "not_found", message: `No experiment run '${runId}'` }, 404);
+  }
+  return jsonResponse({ run: toExperimentRow(row) });
+}
+
 const DASHBOARD_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -875,6 +1560,7 @@ const DASHBOARD_HTML = `<!doctype html>
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     * { box-sizing: border-box; }
+    html { scrollbar-gutter: stable; }
     body {
       margin: 0;
       font-family: var(--sans);
@@ -1025,6 +1711,36 @@ const DASHBOARD_HTML = `<!doctype html>
     .kb-ref { font-family: var(--mono); font-size: 11px; color: var(--muted); }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .hidden { display: none !important; }
+    .main-tabs { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .main-tabs button { font-size: 13px; padding: 7px 14px; }
+    .tab-panel { display: grid; gap: 16px; }
+    .card-foot {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .pill-PASS { background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+    .pill-REJECT { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }
+    .pill-UNGATED { background: rgba(139, 155, 180, 0.14); color: #cbd5e1; border: 1px solid rgba(139, 155, 180, 0.4); }
+    .pill-ERROR { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover td { background: var(--panel-2); }
+    tr.selected td { background: #1e293b; }
+    tr.stale td { opacity: 0.55; }
+    td.best { color: var(--ok); font-weight: 700; }
+    .detail-pre {
+      margin: 0;
+      padding: 14px;
+      max-height: 520px;
+      overflow: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      white-space: pre;
+    }
   </style>
 </head>
 <body>
@@ -1051,6 +1767,13 @@ const DASHBOARD_HTML = `<!doctype html>
   </div>
 
   <main id="dashboard" class="hidden">
+    <nav id="main-tabs" class="tabs main-tabs">
+      <button type="button" data-tab="overview" class="active">Overview</button>
+      <button type="button" data-tab="endpoints">Endpoints &amp; Latency</button>
+      <button type="button" data-tab="experiments">Experiments &amp; Signals</button>
+    </nav>
+
+    <div id="tab-overview" class="tab-panel">
     <div id="risk-banner" class="banner empty"></div>
 
     <div class="kpi-grid">
@@ -1145,6 +1868,120 @@ const DASHBOARD_HTML = `<!doctype html>
       </div>
       <div id="kb-list" class="kb-list"></div>
     </section>
+    </div>
+
+    <div id="tab-endpoints" class="tab-panel hidden">
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">Probed IPs</div><div id="kpi-probe-ips" class="kpi-val">-</div></div>
+        <div class="kpi"><div class="kpi-label">Venues Probed</div><div id="kpi-probe-venues" class="kpi-val">-</div></div>
+        <div class="kpi"><div class="kpi-label">Failing IPs</div><div id="kpi-probe-failed" class="kpi-val">-</div></div>
+        <div class="kpi"><div class="kpi-label">Fastest TCP p50 (ms)</div><div id="kpi-probe-best" class="kpi-val">-</div></div>
+        <div class="kpi"><div class="kpi-label">Newest Probe</div><div id="kpi-probe-age" class="kpi-val">-</div></div>
+      </div>
+      <section class="card">
+        <div class="card-head">
+          <h2>Endpoint RTT (latest per host / venue / endpoint / IP)</h2>
+          <div id="probe-region-tabs" class="tabs"></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Venue</th>
+                <th>Endpoint</th>
+                <th>IP</th>
+                <th>Host</th>
+                <th class="num">TCP p50 (ms)</th>
+                <th class="num">TLS p50 (ms)</th>
+                <th class="num">Origin p50 (ms)</th>
+                <th class="num">HTTP</th>
+                <th>Edge POP</th>
+                <th class="num">Age</th>
+              </tr>
+            </thead>
+            <tbody id="probes-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card-foot muted">
+          <span>Green = fastest measured IP per venue. Dimmed rows are older than 24h.</span>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>WS Race (which IP delivers the same frame first)</h2>
+          <span class="muted">mm probe ws-race</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Venue</th>
+                <th>Stream</th>
+                <th>IP</th>
+                <th>Host</th>
+                <th class="num">Win %</th>
+                <th class="num">Lead p50 (us)</th>
+                <th class="num">TCP p50 (ms)</th>
+                <th class="num">Age</th>
+              </tr>
+            </thead>
+            <tbody id="race-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div id="tab-experiments" class="tab-panel hidden">
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">Runs In View</div><div id="kpi-exp-count" class="kpi-val">-</div></div>
+        <div class="kpi"><div class="kpi-label">PASS</div><div id="kpi-exp-pass" class="kpi-val pos">-</div></div>
+        <div class="kpi"><div class="kpi-label">REJECT</div><div id="kpi-exp-reject" class="kpi-val neg">-</div></div>
+        <div class="kpi"><div class="kpi-label">Best OOS IC</div><div id="kpi-exp-ic" class="kpi-val">-</div></div>
+        <div class="kpi"><div class="kpi-label">Newest Run</div><div id="kpi-exp-age" class="kpi-val">-</div></div>
+      </div>
+      <section class="card">
+        <div class="card-head">
+          <h2>Experiment Ledger</h2>
+          <div id="exp-verdict-tabs" class="tabs">
+            <button type="button" data-verdict="" class="active">ALL</button>
+            <button type="button" data-verdict="PASS">PASS</button>
+            <button type="button" data-verdict="REJECT">REJECT</button>
+            <button type="button" data-verdict="UNGATED">UNGATED</button>
+            <button type="button" data-verdict="ERROR">ERROR</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Kind</th>
+                <th>Venue</th>
+                <th>Symbol</th>
+                <th>Dataset</th>
+                <th class="num">OOS IC</th>
+                <th class="num">Net (bps)</th>
+                <th>Verdict</th>
+                <th>Git</th>
+                <th>Reasons</th>
+              </tr>
+            </thead>
+            <tbody id="exp-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card-foot">
+          <button id="btn-exp-more" type="button">Load older</button>
+          <span id="exp-note" class="muted">Click a run to inspect its full summary. Live capital requires PASS.</span>
+        </div>
+      </section>
+      <section id="exp-detail-card" class="card hidden">
+        <div class="card-head">
+          <h2 id="exp-detail-title">Run detail</h2>
+          <button id="btn-exp-detail-close" type="button">Close</button>
+        </div>
+        <pre id="exp-detail-body" class="detail-pre"></pre>
+      </section>
+    </div>
   </main>
 
   <script>
@@ -1152,6 +1989,12 @@ const DASHBOARD_HTML = `<!doctype html>
       const TOKEN_KEY = "mm_control_plane_token";
       let activeKbStatus = "";
       let pollHandle = null;
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      let probeRows = [];
+      let probeRegion = "";
+      // "paged" = the operator loaded older pages or picked a verdict filter, so polling must not
+      // replace the list with the overview's first page.
+      const expState = { verdict: "", rows: [], cursor: null, paged: false, selectedRunId: "" };
 
       const el = (id) => document.getElementById(id);
       const getToken = () => sessionStorage.getItem(TOKEN_KEY) || "";
@@ -1370,6 +2213,218 @@ const DASHBOARD_HTML = `<!doctype html>
         }
       }
 
+      function emptyRow(tbody, colSpan, message) {
+        const tr = document.createElement("tr");
+        const cell = td(message, "muted");
+        cell.colSpan = colSpan;
+        tr.appendChild(cell);
+        tbody.appendChild(tr);
+      }
+
+      function fmtUtc(tsMs) {
+        return new Date(tsMs).toISOString().slice(0, 19).replace("T", " ");
+      }
+
+      function truncate(text, max) {
+        const s = String(text);
+        return s.length > max ? s.slice(0, max - 1) + "\u2026" : s;
+      }
+
+      function renderProbeRegionTabs() {
+        const tabs = el("probe-region-tabs");
+        clearChildren(tabs);
+        const regions = Array.from(new Set(probeRows.map((r) => r.aws_region))).sort();
+        if (probeRegion && !regions.includes(probeRegion)) probeRegion = "";
+        for (const region of [""].concat(regions)) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = region || "ALL REGIONS";
+          btn.setAttribute("data-region", region);
+          if (region === probeRegion) btn.className = "active";
+          tabs.appendChild(btn);
+        }
+      }
+
+      function probeCells(tr, r) {
+        tr.appendChild(td(r.venue));
+        const endpointCell = td(truncate(r.endpoint, 40));
+        endpointCell.title = r.endpoint;
+        tr.appendChild(endpointCell);
+        tr.appendChild(td(r.ip));
+        tr.appendChild(td(r.host, "muted"));
+      }
+
+      function fastestByVenue(rows, metric, pickMax) {
+        const best = new Map();
+        for (const r of rows) {
+          const v = r[metric];
+          if (typeof v !== "number") continue;
+          const cur = best.get(r.venue);
+          if (cur === undefined || (pickMax ? v > cur : v < cur)) best.set(r.venue, v);
+        }
+        return best;
+      }
+
+      function renderProbes() {
+        renderProbeRegionTabs();
+        const inRegion = probeRows.filter((r) => !probeRegion || r.aws_region === probeRegion);
+        // Measured rows fastest-first within each venue; failures last.
+        inRegion.sort((a, b) =>
+          a.venue.localeCompare(b.venue) || ((a.tcp_p50_ms ?? Infinity) - (b.tcp_p50_ms ?? Infinity))
+        );
+        const rttRows = inRegion.filter((r) => r.kind === "endpoints");
+        const raceRows = inRegion.filter((r) => r.kind === "ws_race");
+
+        const failed = rttRows.filter((r) => r.error);
+        const measured = rttRows.filter((r) => typeof r.tcp_p50_ms === "number");
+        el("kpi-probe-ips").textContent = String(new Set(inRegion.map((r) => r.ip)).size);
+        el("kpi-probe-venues").textContent = String(new Set(inRegion.map((r) => r.venue)).size);
+        el("kpi-probe-failed").textContent = String(failed.length);
+        el("kpi-probe-failed").className = "kpi-val" + (failed.length > 0 ? " neg" : "");
+        el("kpi-probe-best").textContent = measured.length > 0
+          ? fmtNum(Math.min(...measured.map((r) => r.tcp_p50_ms)), 3)
+          : "-";
+        el("kpi-probe-age").textContent = inRegion.length > 0
+          ? fmtAge(Math.max(...inRegion.map((r) => r.probed_at_ms))) + " ago"
+          : "-";
+
+        const now = Date.now();
+        const rttBody = el("probes-tbody");
+        clearChildren(rttBody);
+        if (rttRows.length === 0) {
+          emptyRow(rttBody, 10, "No endpoint probes ingested yet. Run scripts/run_tokyo_probe.sh endpoints --post.");
+        }
+        const bestRtt = fastestByVenue(rttRows, "tcp_p50_ms", false);
+        for (const r of rttRows) {
+          const tr = document.createElement("tr");
+          if (now - r.probed_at_ms > DAY_MS) tr.className = "stale";
+          probeCells(tr, r);
+          if (r.error && typeof r.tcp_p50_ms !== "number") {
+            // A dead IP has no latency: show why across the latency, HTTP and POP columns.
+            const errCell = td("FAILED: " + truncate(r.error, 90), "neg");
+            errCell.colSpan = 5;
+            errCell.title = r.error;
+            tr.appendChild(errCell);
+          } else {
+            const isBest = bestRtt.get(r.venue) === r.tcp_p50_ms;
+            tr.appendChild(td(fmtNum(r.tcp_p50_ms, 3), "num" + (isBest ? " best" : "")));
+            tr.appendChild(td(fmtNum(r.tls_p50_ms, 3), "num"));
+            tr.appendChild(td(fmtNum(r.origin_p50_ms, 3), "num"));
+            tr.appendChild(td(r.status_code ?? "-", "num" + (r.status_code >= 400 ? " neg" : "")));
+            tr.appendChild(td(r.edge_pop ?? "-", "muted"));
+          }
+          tr.appendChild(td(fmtAge(r.probed_at_ms), "num muted"));
+          rttBody.appendChild(tr);
+        }
+
+        const raceBody = el("race-tbody");
+        clearChildren(raceBody);
+        if (raceRows.length === 0) {
+          emptyRow(raceBody, 8, "No WS race results yet. Run scripts/run_tokyo_probe.sh ws-race --post.");
+        }
+        const bestWin = fastestByVenue(raceRows, "ws_win_pct", true);
+        raceRows.sort((a, b) => a.venue.localeCompare(b.venue) || ((b.ws_win_pct ?? -1) - (a.ws_win_pct ?? -1)));
+        for (const r of raceRows) {
+          const tr = document.createElement("tr");
+          if (now - r.probed_at_ms > DAY_MS) tr.className = "stale";
+          probeCells(tr, r);
+          if (r.error && typeof r.ws_win_pct !== "number") {
+            const errCell = td("FAILED: " + truncate(r.error, 90), "neg");
+            errCell.colSpan = 3;
+            errCell.title = r.error;
+            tr.appendChild(errCell);
+          } else {
+            const isBest = bestWin.get(r.venue) === r.ws_win_pct;
+            tr.appendChild(td(fmtNum(r.ws_win_pct, 1), "num" + (isBest ? " best" : "")));
+            tr.appendChild(td(fmtNum(r.ws_lead_p50_us, 1), "num"));
+            tr.appendChild(td(fmtNum(r.tcp_p50_ms, 3), "num"));
+          }
+          tr.appendChild(td(fmtAge(r.probed_at_ms), "num muted"));
+          raceBody.appendChild(tr);
+        }
+      }
+
+      function renderExperiments() {
+        const tbody = el("exp-tbody");
+        clearChildren(tbody);
+        const rows = expState.rows;
+        el("kpi-exp-count").textContent = String(rows.length);
+        el("kpi-exp-pass").textContent = String(rows.filter((r) => r.verdict === "PASS").length);
+        el("kpi-exp-reject").textContent = String(rows.filter((r) => r.verdict === "REJECT").length);
+        const ics = rows.map((r) => r.oos_ic).filter((v) => typeof v === "number");
+        el("kpi-exp-ic").textContent = ics.length > 0 ? fmtSigned(Math.max(...ics), 4) : "-";
+        el("kpi-exp-age").textContent = rows.length > 0 ? fmtAge(rows[0].ts_ms) + " ago" : "-";
+        el("btn-exp-more").disabled = expState.cursor === null;
+
+        if (rows.length === 0) {
+          emptyRow(tbody, 10, "No experiment runs for this filter. Run scripts/run_research_cycle.sh --post.");
+          return;
+        }
+        for (const r of rows) {
+          const tr = document.createElement("tr");
+          tr.className = "clickable" + (r.run_id === expState.selectedRunId ? " selected" : "");
+          tr.setAttribute("data-run-id", r.run_id);
+          tr.title = r.run_id;
+          tr.appendChild(td(fmtUtc(r.ts_ms).slice(0, 16), "muted"));
+          tr.appendChild(td(r.kind));
+          tr.appendChild(td(r.venue ?? "-"));
+          tr.appendChild(td(r.symbol ?? "-"));
+          const ds = td(truncate(r.dataset, 26), "muted");
+          ds.title = r.dataset;
+          tr.appendChild(ds);
+          tr.appendChild(td(fmtSigned(r.oos_ic, 4), "num" + (typeof r.oos_ic === "number" ? (r.oos_ic > 0 ? " pos" : " neg") : "")));
+          tr.appendChild(td(fmtSigned(r.net_bps, 2), "num" + (typeof r.net_bps === "number" ? (r.net_bps > 0 ? " pos" : " neg") : "")));
+          const verdictCell = document.createElement("td");
+          const pill = document.createElement("span");
+          pill.className = "pill pill-" + r.verdict;
+          pill.textContent = r.verdict;
+          verdictCell.appendChild(pill);
+          tr.appendChild(verdictCell);
+          tr.appendChild(td(r.git_sha.slice(0, 7), "muted"));
+          const reasons = (r.verdict_reasons || []).join("; ");
+          const reasonCell = td(truncate(reasons, 30), "muted");
+          reasonCell.title = reasons;
+          tr.appendChild(reasonCell);
+          tbody.appendChild(tr);
+        }
+      }
+
+      function experimentsQuery(withCursor) {
+        const params = new URLSearchParams({ limit: "50" });
+        if (expState.verdict) params.set("verdict", expState.verdict);
+        if (withCursor && expState.cursor) {
+          params.set("before_ts_ms", String(expState.cursor.before_ts_ms));
+          params.set("before_id", String(expState.cursor.before_id));
+        }
+        return "/api/experiments?" + params.toString();
+      }
+
+      async function loadExperiments(append) {
+        const data = await apiFetch(experimentsQuery(append));
+        expState.rows = append ? expState.rows.concat(data.rows) : data.rows;
+        expState.cursor = data.next_cursor;
+        expState.paged = append || expState.verdict !== "";
+        renderExperiments();
+      }
+
+      async function showExperimentDetail(runId) {
+        expState.selectedRunId = runId;
+        renderExperiments();
+        const data = await apiFetch("/api/experiments/" + encodeURIComponent(runId));
+        el("exp-detail-title").textContent = "Run detail \u00b7 " + data.run.run_id;
+        el("exp-detail-body").textContent = JSON.stringify(data.run, null, 2);
+        el("exp-detail-card").classList.remove("hidden");
+      }
+
+      function showTab(name) {
+        for (const btn of el("main-tabs").querySelectorAll("button")) {
+          btn.classList.toggle("active", btn.getAttribute("data-tab") === name);
+        }
+        for (const tab of ["overview", "endpoints", "experiments"]) {
+          el("tab-" + tab).classList.toggle("hidden", tab !== name);
+        }
+      }
+
       async function loadKnowledge() {
         const qs = activeKbStatus ? ("?status=" + encodeURIComponent(activeKbStatus)) : "";
         const data = await apiFetch("/api/knowledge" + qs);
@@ -1404,6 +2459,14 @@ const DASHBOARD_HTML = `<!doctype html>
         el("kpi-pnl").className = "kpi-val " + (totalPnl >= 0 ? "pos" : "neg");
 
         el("kpi-r2").textContent = String((overview.recordings && overview.recordings.items.length) || 0);
+
+        probeRows = (overview.probes && overview.probes.latest) || [];
+        renderProbes();
+        if (!expState.paged) {
+          expState.rows = (overview.experiments && overview.experiments.recent) || [];
+          expState.cursor = (overview.experiments && overview.experiments.next_cursor) || null;
+          renderExperiments();
+        }
         el("last-updated").textContent = "Updated " + new Date(overview.generated_at_ms).toISOString().slice(11, 19) + " UTC";
       }
 
@@ -1466,6 +2529,47 @@ const DASHBOARD_HTML = `<!doctype html>
         loadKnowledge().catch((err) => showLocked(err.message));
       });
 
+      el("main-tabs").addEventListener("click", (ev) => {
+        const target = ev.target;
+        if (!(target instanceof HTMLButtonElement)) return;
+        showTab(target.getAttribute("data-tab") || "overview");
+      });
+
+      el("probe-region-tabs").addEventListener("click", (ev) => {
+        const target = ev.target;
+        if (!(target instanceof HTMLButtonElement)) return;
+        probeRegion = target.getAttribute("data-region") || "";
+        renderProbes();
+      });
+
+      el("exp-verdict-tabs").addEventListener("click", (ev) => {
+        const target = ev.target;
+        if (!(target instanceof HTMLButtonElement)) return;
+        expState.verdict = target.getAttribute("data-verdict") || "";
+        for (const btn of el("exp-verdict-tabs").querySelectorAll("button")) {
+          btn.classList.toggle("active", btn === target);
+        }
+        loadExperiments(false).catch((err) => showLocked(err.message));
+      });
+
+      el("btn-exp-more").addEventListener("click", () => {
+        loadExperiments(true).catch((err) => showLocked(err.message));
+      });
+
+      el("exp-tbody").addEventListener("click", (ev) => {
+        const target = ev.target;
+        if (!(target instanceof Element)) return;
+        const row = target.closest("tr[data-run-id]");
+        if (!row) return;
+        showExperimentDetail(row.getAttribute("data-run-id") || "").catch((err) => showLocked(err.message));
+      });
+
+      el("btn-exp-detail-close").addEventListener("click", () => {
+        expState.selectedRunId = "";
+        el("exp-detail-card").classList.add("hidden");
+        renderExperiments();
+      });
+
       if (getToken()) {
         unlock();
       }
@@ -1510,6 +2614,21 @@ export default {
         }
         if (method === "GET" && pathname === "/api/knowledge") {
           return await handleGetKnowledge(url, env);
+        }
+        if (method === "POST" && pathname === "/api/probes") {
+          return await handlePostProbes(request, env);
+        }
+        if (method === "GET" && pathname === "/api/probes") {
+          return await handleGetProbes(url, env);
+        }
+        if (method === "POST" && pathname === "/api/experiments") {
+          return await handlePostExperiments(request, env);
+        }
+        if (method === "GET" && pathname === "/api/experiments") {
+          return await handleGetExperiments(url, env);
+        }
+        if (method === "GET" && pathname.startsWith("/api/experiments/")) {
+          return await handleGetExperimentDetail(pathname.slice("/api/experiments/".length), env);
         }
 
         return jsonResponse({ error: "not_found", message: `No route for ${method} ${pathname}` }, 404);
