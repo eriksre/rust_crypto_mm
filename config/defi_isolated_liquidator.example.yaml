@@ -1,0 +1,246 @@
+# Strategy 1: Isolated & Modular Lending Atomic Flash-Loan Liquidator
+# Chains: HyperEVM (999) Morpho Blue + HyperLend & Monad (143) Morpho Blue + Euler v2 Reverse Dutch Auction
+#
+# ZERO SECRETS IN CONFIG:
+#   - Signer key comes strictly from env var `DEFI_LIQUIDATOR_PRIVATE_KEY`.
+#   - Optional paid RPC URLs come from `DEFI_HYPEREVM_WS_URLS`, `DEFI_HYPEREVM_HTTP_URLS`, `DEFI_MONAD_HTTP_URLS`.
+#   - Replace `executor_contract` with your deployed `contracts/FlashLiquidator.sol` address before live runs.
+
+min_debt_usd_e8: 50000000000            # $500.00 dust floor (eliminates <$150 71%-102% dust gas overpay)
+min_net_profit_usd_e8: 500000000        # $5.00 minimum expected net profit after flash fee & gas
+max_gas_share_of_net_profit_bps: 1500   # 15% cap: gas_cost_usd_e8 <= expected_net_profit_usd_e8 * 15 / 100
+slippage_buffer_bps: 30                 # 30 bps conservative min_out_guard buffer
+
+chains:
+  - chain: HyperEvm
+    executor_contract: "0x1111111111111111111111111111111111111111"
+    morpho_blue: "0x68e37dE8d93d3496ae143F2E900490f6280C57cD"
+    hyperlend_pool: "0x00a89d7a5a02160f20150ebea7a2b5e4879a1a8b"
+    hyperlend_oracle: "0xc9fb4fbe842d57eac1df3e641a281827493a630e"
+    native_token_price_usd_e8: 6266225269  # $62.66 live WHYPE oracle fallback (refreshed from OraclePrice events)
+    native_price_oracle_token: "0x5555555555555555555555555555555555555555"
+    max_gas_limit: 1800000                 # Hard HyperEVM 1s small-block ceiling (<= 1.8M of 2.0M protocol cap)
+    estimated_gas_morpho: 1580000          # Measured winning 3-hop kHYPE/USDT0 tx (blk 51257130): 1.58M gas
+    estimated_gas_hyperlend: 900000        # Measured HyperLend winning range: 512k - 1.64M gas
+    estimated_gas_euler: 1200000
+    max_fee_per_gas_wei: 300000000000      # 300 gwei max fee cap
+    priority_fee_wei: 2000000000           # 2 gwei default priority tip
+    max_valid_blocks_ahead: 1              # Tight 1-block expiry on HyperEVM atomic races
+    ws_urls:
+      - "wss://rpc.purroofgroup.com"
+      - "wss://hyperliquid.drpc.org"
+    http_urls:
+      - "https://rpc.hyperliquid.xyz/evm"
+      - "https://rpc.purroofgroup.com"
+
+  - chain: Monad
+    executor_contract: "0x1111111111111111111111111111111111111111"
+    morpho_blue: "0xD5D960E8C380B724a48AC59E2DfF1b2CB4a1eAee"
+    euler_evc: "0x7a9324E8f270413fa2E458f5831226d99C7477CD"
+    native_token_price_usd_e8: 15000000    # $0.15 MON fallback
+    max_gas_limit: 1800000
+    estimated_gas_morpho: 1100000
+    estimated_gas_hyperlend: 950000
+    estimated_gas_euler: 1250000
+    max_fee_per_gas_wei: 250000000000      # 250 gwei max fee cap (Monad base_fee ~100 gwei)
+    priority_fee_wei: 1000000000           # 1 gwei priority tip
+    max_valid_blocks_ahead: 3              # Euler v2 reverse Dutch auction survives multi-block delay
+    ws_urls: []
+    http_urls:
+      - "https://rpc.monad.xyz"
+      - "https://monad.drpc.org"
+      - "https://rpc1.monad.xyz"
+      - "https://rpc3.monad.xyz"
+
+# Strict `listed: true` allowlist — unlisted Morpho spam/bad-debt markets are unconditionally rejected.
+allowed_markets:
+  - chain: HyperEvm
+    protocol: morpho_blue
+    market_id: "0x78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976"
+    label: "HyperEVM Morpho kHYPE/USDT0 62.5%"
+    listed: true
+    collateral_token: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+    collateral_decimals: 18
+    debt_token: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+    debt_decimals: 6
+    morpho_oracle: "0x5f5272eCaf3C9ef83697c7A0f560a8B8286108C7"
+    morpho_irm: "0xd4a426f010986dcad727e8dd6eed44ca4a9b7483"
+    morpho_lltv_wad: "625000000000000000"
+    max_valid_blocks_ahead_override: 1
+
+  - chain: HyperEvm
+    protocol: morpho_blue
+    market_id: "0x96c47d3797394dd25e33f814216793a89d2e6edcc54d1dac3ab4c2b2d82a73b9"
+    label: "HyperEVM Morpho kHYPE/USDC 77%"
+    listed: true
+    collateral_token: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+    collateral_decimals: 18
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    debt_decimals: 6
+    morpho_oracle: "0x3939328B1Ca39683eF2C5EFBbEd14798F58c5283"
+    morpho_irm: "0xd4a426f010986dcad727e8dd6eed44ca4a9b7483"
+    morpho_lltv_wad: "770000000000000000"
+    max_valid_blocks_ahead_override: 1
+
+  - chain: HyperEvm
+    protocol: hyper_lend
+    market_id: "0x0000000000000000000000000000000000000000000000000000000000000901"
+    label: "HyperEVM HyperLend UBTC/USDC"
+    listed: true
+    collateral_token: "0x9FDBdA0A5e284c32744D2f17Ee5c74B284993463"
+    collateral_decimals: 8
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    debt_decimals: 6
+    hyperlend_liq_bonus_bps: 12000
+    max_valid_blocks_ahead_override: 1
+
+  - chain: HyperEvm
+    protocol: hyper_lend
+    market_id: "0x0000000000000000000000000000000000000000000000000000000000000902"
+    label: "HyperEVM HyperLend WHYPE/USDC"
+    listed: true
+    collateral_token: "0x5555555555555555555555555555555555555555"
+    collateral_decimals: 18
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    debt_decimals: 6
+    hyperlend_liq_bonus_bps: 11000
+    max_valid_blocks_ahead_override: 1
+
+  - chain: HyperEvm
+    protocol: hyper_lend
+    market_id: "0x0000000000000000000000000000000000000000000000000000000000000903"
+    label: "HyperEVM HyperLend wstHYPE/USDC"
+    listed: true
+    collateral_token: "0x94e8396e0869c9F2200760aF0621aFd240E1CF38"
+    collateral_decimals: 18
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    debt_decimals: 6
+    hyperlend_liq_bonus_bps: 11500
+    max_valid_blocks_ahead_override: 1
+
+  - chain: Monad
+    protocol: euler_v2
+    market_id: "0x000000000000000000000000502e4a0b61deba3015eb9e51116b832003b22c2c"
+    label: "Monad Euler v2 eWETH-3 / ewstETH-2"
+    listed: true
+    collateral_token: "0x10Aeaf63194db8d453d4D85a06E5eFE1dd0b5417"
+    collateral_decimals: 18
+    debt_token: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
+    debt_decimals: 18
+    euler_liability_vault: "0x502e4a0b61deba3015eb9e51116b832003b22c2c"
+    euler_collateral_vault: "0x61788859b923989dfeb995b8de5cbbcd719475e9"
+    euler_max_discount_bps: 1500
+    max_valid_blocks_ahead_override: 3
+
+  - chain: Monad
+    protocol: morpho_blue
+    market_id: "0x8bdb7d2c5024d349772884afb3c5c409bc8de58ed63d79618bf48fb57b595060"
+    label: "Monad Morpho wstETH/WETH 94.5%"
+    listed: true
+    collateral_token: "0x10Aeaf63194db8d453d4D85a06E5eFE1dd0b5417"
+    collateral_decimals: 18
+    debt_token: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
+    debt_decimals: 18
+    morpho_oracle: "0xBB16f6B3c5422209ee1d9b0f63761F159C136694"
+    morpho_irm: "0x0000000000000000000000000000000000000001"
+    morpho_lltv_wad: "945000000000000000"
+    max_valid_blocks_ahead_override: 2
+
+unwind_routes:
+  # Verified HyperEVM 3-hop route: kHYPE -> WHYPE (Algebra) -> USDC (UniV3) -> USDT0 (Algebra)
+  - chain: HyperEvm
+    collateral_token: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+    debt_token: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+    hops:
+      - pool: "0xa83d60b1a9ca6dd1d0d2d9275c700114f2f3a8d6"
+        token_in: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+        token_out: "0x5555555555555555555555555555555555555555"
+        fee_ppm: 100
+        zero_for_one: false
+        pool_kind: algebra
+      - pool: "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285"
+        token_in: "0x5555555555555555555555555555555555555555"
+        token_out: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+        fee_ppm: 500
+        zero_for_one: true
+        pool_kind: uni_v3
+      - pool: "0x613bc619741354a6171692b04228c9640373e54b"
+        token_in: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+        token_out: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+        fee_ppm: 20
+        zero_for_one: true
+        pool_kind: algebra
+
+  # Verified HyperEVM 2-hop route: kHYPE -> WHYPE -> USDC
+  - chain: HyperEvm
+    collateral_token: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    hops:
+      - pool: "0xa83d60b1a9ca6dd1d0d2d9275c700114f2f3a8d6"
+        token_in: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+        token_out: "0x5555555555555555555555555555555555555555"
+        fee_ppm: 100
+        zero_for_one: false
+        pool_kind: algebra
+      - pool: "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285"
+        token_in: "0x5555555555555555555555555555555555555555"
+        token_out: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+        fee_ppm: 500
+        zero_for_one: true
+        pool_kind: uni_v3
+
+  # Verified HyperEVM 1-hop route: WHYPE -> USDC
+  - chain: HyperEvm
+    collateral_token: "0x5555555555555555555555555555555555555555"
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    hops:
+      - pool: "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285"
+        token_in: "0x5555555555555555555555555555555555555555"
+        token_out: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+        fee_ppm: 500
+        zero_for_one: true
+        pool_kind: uni_v3
+
+  # HyperEVM 1-hop route: UBTC -> USDC
+  - chain: HyperEvm
+    collateral_token: "0x9FDBdA0A5e284c32744D2f17Ee5c74B284993463"
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    hops:
+      - pool: "0x3333333333333333333333333333333333333333"
+        token_in: "0x9FDBdA0A5e284c32744D2f17Ee5c74B284993463"
+        token_out: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+        fee_ppm: 500
+        zero_for_one: true
+        pool_kind: uni_v3
+
+  # HyperEVM 2-hop route: wstHYPE -> WHYPE -> USDC
+  - chain: HyperEvm
+    collateral_token: "0x94e8396e0869c9F2200760aF0621aFd240E1CF38"
+    debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+    hops:
+      - pool: "0x4444444444444444444444444444444444444444"
+        token_in: "0x94e8396e0869c9F2200760aF0621aFd240E1CF38"
+        token_out: "0x5555555555555555555555555555555555555555"
+        fee_ppm: 100
+        zero_for_one: false
+        pool_kind: algebra
+      - pool: "0x6c9a33e3b592c0d65b3ba59355d5be0d38259285"
+        token_in: "0x5555555555555555555555555555555555555555"
+        token_out: "0xb88339cb7199b77e23db6e890353e22632ba630f"
+        fee_ppm: 500
+        zero_for_one: true
+        pool_kind: uni_v3
+
+  # Monad 1-hop route: wstETH -> WETH
+  - chain: Monad
+    collateral_token: "0x10Aeaf63194db8d453d4D85a06E5eFE1dd0b5417"
+    debt_token: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
+    hops:
+      - pool: "0x2222222222222222222222222222222222222222"
+        token_in: "0x10Aeaf63194db8d453d4D85a06E5eFE1dd0b5417"
+        token_out: "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
+        fee_ppm: 100
+        zero_for_one: true
+        pool_kind: uni_v3
+
+watched_borrowers: []

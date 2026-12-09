@@ -4,6 +4,7 @@
 //! 1. Their isolated module file `src/<strategy>.rs`
 //! 2. One alphabetical `pub mod <strategy>;` + `StrategyId` variant + `build_strategy` match arm here.
 
+pub mod isolated_liquidator;
 pub mod noop_smoke;
 
 use std::fmt;
@@ -16,21 +17,29 @@ use thiserror::Error;
 /// Canonical identifiers for registered DeFi strategies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyId {
+    IsolatedLiquidator,
     NoopSmoke,
 }
 
 impl StrategyId {
-    pub const ALL: &'static [Self] = &[Self::NoopSmoke];
+    pub const ALL: &'static [Self] = &[Self::IsolatedLiquidator, Self::NoopSmoke];
 
     #[inline]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::IsolatedLiquidator => "isolated_liquidator",
             Self::NoopSmoke => "noop_smoke",
         }
     }
 
     pub fn meta(self) -> StrategyMeta {
         match self {
+            Self::IsolatedLiquidator => StrategyMeta {
+                id: "isolated_liquidator",
+                name: "Modular Lending Atomic Flash-Loan Liquidator",
+                summary: "HyperEVM (Morpho Blue + HyperLend) and Monad (Morpho Blue + Euler v2 Reverse Dutch Auction) atomic flash-loan liquidator.",
+                chains: &[ChainId::HyperEvm, ChainId::Monad],
+            },
             Self::NoopSmoke => StrategyMeta {
                 id: "noop_smoke",
                 name: "No-op Smoke Strategy",
@@ -52,6 +61,9 @@ impl FromStr for StrategyId {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "isolated_liquidator" | "isolated-liquidator" | "liquidator" => {
+                Ok(Self::IsolatedLiquidator)
+            }
             "noop_smoke" | "noop-smoke" | "smoke" => Ok(Self::NoopSmoke),
             other => Err(StrategyBuildError::UnknownStrategy(other.to_string())),
         }
@@ -95,6 +107,23 @@ pub fn build_strategy(
 ) -> Result<Box<dyn DefiStrategy>, StrategyBuildError> {
     let id = StrategyId::from_str(name)?;
     match id {
+        StrategyId::IsolatedLiquidator => {
+            let cfg = match config_path {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(path).map_err(|source| {
+                        StrategyBuildError::ConfigIo {
+                            path: path.display().to_string(),
+                            source,
+                        }
+                    })?;
+                    serde_yaml::from_str(&raw)?
+                }
+                None => isolated_liquidator::IsolatedLiquidatorConfig::default(),
+            };
+            let strat = isolated_liquidator::IsolatedLiquidatorStrategy::new(cfg)
+                .map_err(|e| StrategyBuildError::InvalidConfig(e.to_string()))?;
+            Ok(Box::new(strat))
+        }
         StrategyId::NoopSmoke => {
             let cfg = match config_path {
                 Some(path) => {
