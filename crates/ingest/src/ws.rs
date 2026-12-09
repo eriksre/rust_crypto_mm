@@ -13,11 +13,16 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
 #[cfg(target_os = "linux")]
 use tracing::warn;
 use url::Url;
+
+pub use crate::ws_deflate::DeflateTransport;
+use crate::ws_deflate::PERMESSAGE_DEFLATE_OFFER;
 
 /// Low-latency TCP/TLS/WS socket configuration.
 #[derive(Debug, Clone)]
@@ -30,6 +35,10 @@ pub struct SocketConfig {
     pub connect_timeout: Duration,
     pub handshake_timeout: Duration,
     pub max_frame_size: usize,
+    /// Offer RFC 7692 `permessage-deflate` in the upgrade request and inflate compressed server
+    /// messages (see [`DeflateTransport`]). Set per adapter from
+    /// [`crate::VenueAdapter::requires_permessage_deflate`].
+    pub offer_permessage_deflate: bool,
 }
 
 impl Default for SocketConfig {
@@ -42,6 +51,7 @@ impl Default for SocketConfig {
             connect_timeout: Duration::from_secs(5),
             handshake_timeout: Duration::from_secs(5),
             max_frame_size: 8 * 1024 * 1024,
+            offer_permessage_deflate: false,
         }
     }
 }
@@ -87,8 +97,8 @@ const MAX_HTTP_ERR_BODY_BYTES: usize = 256;
 
 impl WsError {
     /// Returns `true` when the server rejected the WebSocket upgrade with HTTP 426 Upgrade
-    /// Required (e.g. Cloudflare endpoints requiring RFC 7692 `permessage-deflate`, which
-    /// `tokio-tungstenite 0.26` does not implement).
+    /// Required (e.g. a Cloudflare POP requiring RFC 7692 `permessage-deflate` from a client that
+    /// did not offer it; the adapter must return `true` from `requires_permessage_deflate`).
     pub fn is_upgrade_required_426(&self) -> bool {
         matches!(
             self,
@@ -133,7 +143,7 @@ fn format_ws_handshake_error(err: &tokio_tungstenite::tungstenite::Error) -> Str
 
             if is_426 || mentions_deflate {
                 format!(
-                    "{base}; endpoint requires WebSocket upgrade/extension (e.g. RFC 7692 permessage-deflate, which this tokio-tungstenite client does not implement)"
+                    "{base}; endpoint requires a WebSocket extension (e.g. RFC 7692 permessage-deflate: set the adapter's requires_permessage_deflate)"
                 )
             } else {
                 base
@@ -147,6 +157,8 @@ fn format_ws_handshake_error(err: &tokio_tungstenite::tungstenite::Error) -> Str
 pub enum WsTransport {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
+    /// `Plain` or `Tls` with `permessage-deflate` offered; inflates compressed server messages.
+    Deflate(Box<DeflateTransport>),
 }
 
 impl AsyncRead for WsTransport {
@@ -159,6 +171,7 @@ impl AsyncRead for WsTransport {
         match self.get_mut() {
             Self::Plain(s) => Pin::new(s).poll_read(cx, buf),
             Self::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
+            Self::Deflate(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
         }
     }
 }
@@ -173,6 +186,7 @@ impl AsyncWrite for WsTransport {
         match self.get_mut() {
             Self::Plain(s) => Pin::new(s).poll_write(cx, buf),
             Self::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
+            Self::Deflate(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
         }
     }
 
@@ -181,6 +195,7 @@ impl AsyncWrite for WsTransport {
         match self.get_mut() {
             Self::Plain(s) => Pin::new(s).poll_flush(cx),
             Self::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
+            Self::Deflate(s) => Pin::new(s.as_mut()).poll_flush(cx),
         }
     }
 
@@ -189,6 +204,7 @@ impl AsyncWrite for WsTransport {
         match self.get_mut() {
             Self::Plain(s) => Pin::new(s).poll_shutdown(cx),
             Self::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
+            Self::Deflate(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
         }
     }
 }
@@ -199,6 +215,7 @@ impl WsTransport {
         match self {
             Self::Plain(s) => s.peer_addr(),
             Self::Tls(s) => s.get_ref().0.peer_addr(),
+            Self::Deflate(s) => s.peer_addr(),
         }
     }
 }
@@ -406,16 +423,31 @@ async fn finish_ws_handshake(
     ws_cfg.max_frame_size = Some(cfg.max_frame_size);
     ws_cfg.max_message_size = Some(cfg.max_frame_size);
 
+    let handshake_err = |e| WsError::WsHandshake {
+        url: url_str.to_string(),
+        source: Box::new(e),
+    };
+    let mut request = url_str.into_client_request().map_err(handshake_err)?;
+    let transport = if cfg.offer_permessage_deflate {
+        request.headers_mut().insert(
+            "Sec-WebSocket-Extensions",
+            HeaderValue::from_static(PERMESSAGE_DEFLATE_OFFER),
+        );
+        WsTransport::Deflate(Box::new(DeflateTransport::new(
+            transport,
+            cfg.max_frame_size,
+        )))
+    } else {
+        transport
+    };
+
     let (ws_stream, _resp) = timeout(
         cfg.handshake_timeout,
-        client_async_with_config(url_str, transport, Some(ws_cfg)),
+        client_async_with_config(request, transport, Some(ws_cfg)),
     )
     .await
     .map_err(|_| WsError::HandshakeTimeout(cfg.handshake_timeout))?
-    .map_err(|e| WsError::WsHandshake {
-        url: url_str.to_string(),
-        source: Box::new(e),
-    })?;
+    .map_err(handshake_err)?;
 
     Ok(ws_stream)
 }
@@ -769,8 +801,8 @@ mod tests {
             "expected HTTP response body in error: {msg}"
         );
         assert!(
-            msg.contains("tokio-tungstenite"),
-            "expected actionable deflate hint in error: {msg}"
+            msg.contains("requires_permessage_deflate"),
+            "expected the hint to name the adapter opt-in that fixes it: {msg}"
         );
     }
 }

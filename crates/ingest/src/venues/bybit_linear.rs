@@ -1,8 +1,11 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, Side, SymbolRegistry, VenueId, parse_fixed_e8,
+    EventTimings, MarketEvent, NormalizedEvent, Side, SymbolId, SymbolRegistry, VenueId,
+    parse_fixed_e8,
 };
+use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -12,7 +15,89 @@ use crate::venues::json_fast::{FastJsonErr, JsonCursor};
 const BYBIT_LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
 
 /// Bybit v5 USDT Linear Perpetuals adapter (`orderbook.1` + `publicTrade`).
-pub struct BybitLinearAdapter;
+///
+/// `orderbook.1` is turned into complete [`MarketEvent::Bbo`] events only. Bybit documents
+/// `snapshot` and one-sided `delta` frames for it (live 2026-12-09: 85,591 frames over 4 minutes
+/// on 18 symbols were all two-sided snapshots). A delta carries forward the side it does not
+/// mention from the same connection's last top of book; a BBO that would be one-sided or crossed
+/// is withheld and reported as a parse error instead.
+///
+/// The top of book is kept per `(conn_id, symbol)`: each racing socket is an independent replica
+/// of the feed, and sharing state would let a lagging socket's older update overwrite a newer one.
+/// Entries exist only for registry symbols, so the map is bounded by `256 × registry size`.
+#[derive(Default)]
+pub struct BybitLinearAdapter {
+    tops: Mutex<HashMap<(u8, SymbolId), TopOfBook>>,
+}
+
+/// Last known best level of each side, `(price, qty)` in fixed-point `1e-8`.
+#[derive(Debug, Default, Clone, Copy)]
+struct TopOfBook {
+    bid: Option<(i64, i64)>,
+    ask: Option<(i64, i64)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BookFrameKind {
+    Snapshot,
+    Delta,
+}
+
+impl BookFrameKind {
+    fn parse(raw: &[u8]) -> Option<Self> {
+        match raw {
+            b"snapshot" => Some(Self::Snapshot),
+            b"delta" => Some(Self::Delta),
+            _ => None,
+        }
+    }
+}
+
+/// One side of an `orderbook.1` frame.
+#[derive(Debug, Default, Clone, Copy)]
+struct SideUpdate {
+    /// The frame listed at least one level for this side.
+    present: bool,
+    /// Last level with a non-zero size: the side's new best.
+    best: Option<(i64, i64)>,
+    /// Price of the first zero-size level: that level was removed.
+    removed_px: Option<i64>,
+}
+
+impl SideUpdate {
+    #[inline]
+    fn push(&mut self, px: i64, qty: i64) {
+        self.present = true;
+        if qty > 0 {
+            self.best = Some((px, qty));
+        } else if self.removed_px.is_none() {
+            self.removed_px = Some(px);
+        }
+    }
+
+    /// Applies a delta to the cached best level of this side.
+    #[inline]
+    fn apply_delta(self, side: &mut Option<(i64, i64)>) {
+        if let Some(px) = self.removed_px
+            && side.is_some_and(|(cur_px, _)| cur_px == px)
+        {
+            *side = None;
+        }
+        if let Some(best) = self.best {
+            *side = Some(best);
+        }
+    }
+}
+
+/// Fields of one `orderbook.1` frame, shared by the fast and `serde` parsers.
+struct BookFrame<'a> {
+    kind: BookFrameKind,
+    venue_symbol: &'a str,
+    symbol: SymbolId,
+    seq: u64,
+    bid: SideUpdate,
+    ask: SideUpdate,
+}
 
 #[derive(Deserialize)]
 struct BybitEnvelope<'a> {
@@ -23,6 +108,8 @@ struct BybitEnvelope<'a> {
     ret_msg: Option<&'a str>,
     #[serde(borrow)]
     topic: Option<&'a str>,
+    #[serde(borrow, rename = "type")]
+    frame_type: Option<&'a str>,
     ts: Option<i64>,
     cts: Option<i64>,
     data: Option<&'a RawValue>,
@@ -82,6 +169,13 @@ impl VenueAdapter for BybitLinearAdapter {
         vec![BYBIT_LINEAR_WS.to_string()]
     }
 
+    /// `stream.bytick.com` is a distinct CloudFront distribution (`long_tail_venues.md`) serving
+    /// the identical feed: live 2026-12-09, 3,887 shared `orderbook.1` seqs had 0 payload
+    /// mismatches against `stream.bybit.com` and the trade sets matched.
+    fn alt_ws_hosts(&self) -> &'static [&'static str] {
+        &["stream.bytick.com"]
+    }
+
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {
         let mut args = Vec::with_capacity(symbols.len() * 2);
         for sym in symbols {
@@ -89,7 +183,10 @@ impl VenueAdapter for BybitLinearAdapter {
             args.push(format!("\"orderbook.1.{compact}\""));
             args.push(format!("\"publicTrade.{compact}\""));
         }
-        vec![format!(r#"{{"op":"subscribe","args":[{}]}}"#, args.join(","))]
+        vec![format!(
+            r#"{{"op":"subscribe","args":[{}]}}"#,
+            args.join(",")
+        )]
     }
 
     fn heartbeat_interval(&self) -> Option<Duration> {
@@ -108,19 +205,90 @@ impl VenueAdapter for BybitLinearAdapter {
         out: &mut Vec<NormalizedEvent>,
     ) -> ParseOutcome {
         let start_len = out.len();
-        match parse_bybit_orderbook1_fast(bytes, registry, timings, out) {
+        match parse_bybit_orderbook1_fast(self, bytes, registry, timings, out) {
             Ok(outcome) => outcome,
             Err(FastJsonErr::NeedsFallback | FastJsonErr::Syntax) => {
                 out.truncate(start_len);
-                parse_bybit_serde(bytes, registry, timings, out)
+                parse_bybit_serde(self, bytes, registry, timings, out)
             }
         }
+    }
+}
+
+impl BybitLinearAdapter {
+    /// Applies one `orderbook.1` frame to this connection's top of book and emits a complete BBO.
+    fn emit_top_of_book(
+        &self,
+        frame: &BookFrame<'_>,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        let conn_id = timings.winner_conn_id;
+        let mut tops = self.tops.lock();
+        let top = tops.entry((conn_id, frame.symbol)).or_default();
+        match frame.kind {
+            BookFrameKind::Snapshot => {
+                top.bid = frame.bid.best;
+                top.ask = frame.ask.best;
+            }
+            BookFrameKind::Delta => {
+                frame.bid.apply_delta(&mut top.bid);
+                frame.ask.apply_delta(&mut top.ask);
+            }
+        }
+
+        let (Some((bid_px, bid_qty)), Some((ask_px, ask_qty))) = (top.bid, top.ask) else {
+            let unknown = match (top.bid, top.ask) {
+                (None, None) => "both sides",
+                (None, Some(_)) => "bid side",
+                _ => "ask side",
+            };
+            return ParseOutcome::Error(format!(
+                "bybit orderbook.1 {:?} for '{}' on conn {conn_id} leaves the {unknown} unknown; BBO withheld",
+                frame.kind, frame.venue_symbol
+            ));
+        };
+        if bid_px >= ask_px {
+            // The side this frame did not mention is the stale one; drop it until it updates.
+            let stale = match (frame.bid.present, frame.ask.present) {
+                (true, false) => {
+                    top.ask = None;
+                    "ask"
+                }
+                (false, true) => {
+                    top.bid = None;
+                    "bid"
+                }
+                _ => {
+                    *top = TopOfBook::default();
+                    "neither (venue sent it)"
+                }
+            };
+            return ParseOutcome::Error(format!(
+                "bybit orderbook.1 {:?} for '{}' on conn {conn_id} would cross (bid {bid_px} >= ask {ask_px}); stale side: {stale}; BBO withheld",
+                frame.kind, frame.venue_symbol
+            ));
+        }
+        out.push(NormalizedEvent {
+            venue: VenueId::BybitLinear,
+            symbol: frame.symbol,
+            seq: frame.seq,
+            timings,
+            payload: MarketEvent::Bbo {
+                bid_px,
+                bid_qty,
+                ask_px,
+                ask_qty,
+            },
+        });
+        ParseOutcome::Events(1)
     }
 }
 
 /// Zero-allocation single-pass fast path for Bybit `orderbook.1.*` frames.
 #[inline]
 fn parse_bybit_orderbook1_fast(
+    adapter: &BybitLinearAdapter,
     bytes: &[u8],
     registry: &SymbolRegistry,
     mut timings: EventTimings,
@@ -128,6 +296,7 @@ fn parse_bybit_orderbook1_fast(
 ) -> Result<ParseOutcome, FastJsonErr> {
     let mut cur = JsonCursor::new(bytes);
     let mut topic: Option<&[u8]> = None;
+    let mut frame_type: Option<&[u8]> = None;
     let mut ts: Option<i64> = None;
     let mut cts: Option<i64> = None;
     let mut saw_data = false;
@@ -135,10 +304,8 @@ fn parse_bybit_orderbook1_fast(
     let mut sym_str: Option<&str> = None;
     let mut seq: u64 = 0;
     let mut u_val: u64 = 0;
-    let mut best_bid: Option<(i64, i64)> = None;
-    let mut first_bid_zero: Option<(i64, i64)> = None;
-    let mut best_ask: Option<(i64, i64)> = None;
-    let mut first_ask_zero: Option<(i64, i64)> = None;
+    let mut bid = SideUpdate::default();
+    let mut ask = SideUpdate::default();
     let mut num_error: Option<ParseOutcome> = None;
 
     cur.read_object(|key, c| match key {
@@ -149,6 +316,10 @@ fn parse_bybit_orderbook1_fast(
                 return Err(FastJsonErr::NeedsFallback);
             }
             topic = Some(t);
+            Ok(())
+        }
+        b"type" => {
+            frame_type = Some(c.read_raw_str()?);
             Ok(())
         }
         b"ts" => {
@@ -177,56 +348,33 @@ fn parse_bybit_orderbook1_fast(
                     u_val = dc.read_u64()?;
                     Ok(())
                 }
-                b"b" => dc.read_array(|ac| {
-                    ac.expect_byte(b'[')?;
-                    let px_b = ac.read_raw_str()?;
-                    ac.expect_byte(b',')?;
-                    let qty_b = ac.read_raw_str()?;
-                    ac.expect_byte(b']')?;
-                    if num_error.is_none() {
-                        if let (Some(px), Some(qty)) =
-                            (parse_fixed_e8(px_b), parse_fixed_e8(qty_b))
-                        {
-                            if qty > 0 {
-                                best_bid = Some((px, qty));
-                            } else if first_bid_zero.is_none() {
-                                first_bid_zero = Some((px, qty));
+                b"b" | b"a" => {
+                    let (side, label) = if dk == b"b" {
+                        (&mut bid, "bid")
+                    } else {
+                        (&mut ask, "ask")
+                    };
+                    dc.read_array(|ac| {
+                        ac.expect_byte(b'[')?;
+                        let px_b = ac.read_raw_str()?;
+                        ac.expect_byte(b',')?;
+                        let qty_b = ac.read_raw_str()?;
+                        ac.expect_byte(b']')?;
+                        if num_error.is_none() {
+                            match (parse_fixed_e8(px_b), parse_fixed_e8(qty_b)) {
+                                (Some(px), Some(qty)) => side.push(px, qty),
+                                _ => {
+                                    num_error = Some(ParseOutcome::Error(format!(
+                                        "invalid bybit {label} level [{}, {}]",
+                                        String::from_utf8_lossy(px_b),
+                                        String::from_utf8_lossy(qty_b),
+                                    )));
+                                }
                             }
-                        } else {
-                            num_error = Some(ParseOutcome::Error(format!(
-                                "invalid bybit bid level [{}, {}]",
-                                String::from_utf8_lossy(px_b),
-                                String::from_utf8_lossy(qty_b),
-                            )));
                         }
-                    }
-                    Ok(())
-                }),
-                b"a" => dc.read_array(|ac| {
-                    ac.expect_byte(b'[')?;
-                    let px_b = ac.read_raw_str()?;
-                    ac.expect_byte(b',')?;
-                    let qty_b = ac.read_raw_str()?;
-                    ac.expect_byte(b']')?;
-                    if num_error.is_none() {
-                        if let (Some(px), Some(qty)) =
-                            (parse_fixed_e8(px_b), parse_fixed_e8(qty_b))
-                        {
-                            if qty > 0 {
-                                best_ask = Some((px, qty));
-                            } else if first_ask_zero.is_none() {
-                                first_ask_zero = Some((px, qty));
-                            }
-                        } else {
-                            num_error = Some(ParseOutcome::Error(format!(
-                                "invalid bybit ask level [{}, {}]",
-                                String::from_utf8_lossy(px_b),
-                                String::from_utf8_lossy(qty_b),
-                            )));
-                        }
-                    }
-                    Ok(())
-                }),
+                        Ok(())
+                    })
+                }
                 _ => dc.skip_value(),
             })
         }
@@ -244,97 +392,31 @@ fn parse_bybit_orderbook1_fast(
     let Some(s) = sym_str else {
         return Err(FastJsonErr::NeedsFallback);
     };
+    let Some(kind) = frame_type.and_then(BookFrameKind::parse) else {
+        return Ok(ParseOutcome::Error(format!(
+            "bybit orderbook.1 frame for '{s}' has missing or unknown type {:?}",
+            frame_type.map(String::from_utf8_lossy)
+        )));
+    };
     let Some(symbol) = registry.resolve_venue_symbol(s) else {
         return Ok(ParseOutcome::Error(format!("unknown bybit symbol '{s}'")));
     };
     let ts_ms = cts.or(ts).unwrap_or(0);
     timings.exchange_ts_ns = ts_ms.saturating_mul(1_000_000);
-    let final_seq = if seq > 0 { seq } else { u_val };
-
-    match (best_bid, best_ask) {
-        (Some((bid_px, bid_qty)), Some((ask_px, ask_qty))) => {
-            out.push(NormalizedEvent {
-                venue: VenueId::BybitLinear,
-                symbol,
-                seq: final_seq,
-                timings,
-                payload: MarketEvent::Bbo {
-                    bid_px,
-                    bid_qty,
-                    ask_px,
-                    ask_qty,
-                },
-            });
-            Ok(ParseOutcome::Events(1))
-        }
-        (Some((price, qty)), None) => {
-            out.push(NormalizedEvent {
-                venue: VenueId::BybitLinear,
-                symbol,
-                seq: final_seq,
-                timings,
-                payload: MarketEvent::BookDelta {
-                    side: Side::Bid,
-                    price,
-                    qty,
-                    is_last_in_batch: true,
-                },
-            });
-            Ok(ParseOutcome::Events(1))
-        }
-        (None, Some((price, qty))) => {
-            out.push(NormalizedEvent {
-                venue: VenueId::BybitLinear,
-                symbol,
-                seq: final_seq,
-                timings,
-                payload: MarketEvent::BookDelta {
-                    side: Side::Ask,
-                    price,
-                    qty,
-                    is_last_in_batch: true,
-                },
-            });
-            Ok(ParseOutcome::Events(1))
-        }
-        (None, None) => {
-            if let Some((price, qty)) = first_bid_zero {
-                out.push(NormalizedEvent {
-                    venue: VenueId::BybitLinear,
-                    symbol,
-                    seq: final_seq,
-                    timings,
-                    payload: MarketEvent::BookDelta {
-                        side: Side::Bid,
-                        price,
-                        qty,
-                        is_last_in_batch: true,
-                    },
-                });
-                Ok(ParseOutcome::Events(1))
-            } else if let Some((price, qty)) = first_ask_zero {
-                out.push(NormalizedEvent {
-                    venue: VenueId::BybitLinear,
-                    symbol,
-                    seq: final_seq,
-                    timings,
-                    payload: MarketEvent::BookDelta {
-                        side: Side::Ask,
-                        price,
-                        qty,
-                        is_last_in_batch: true,
-                    },
-                });
-                Ok(ParseOutcome::Events(1))
-            } else {
-                Ok(ParseOutcome::Control)
-            }
-        }
-    }
+    let frame = BookFrame {
+        kind,
+        venue_symbol: s,
+        symbol,
+        seq: if seq > 0 { seq } else { u_val },
+        bid,
+        ask,
+    };
+    Ok(adapter.emit_top_of_book(&frame, timings, out))
 }
 
 #[cold]
 fn parse_bybit_serde(
+    adapter: &BybitLinearAdapter,
     bytes: &[u8],
     registry: &SymbolRegistry,
     mut timings: EventTimings,
@@ -370,125 +452,44 @@ fn parse_bybit_serde(
             Ok(d) => d,
             Err(err) => return ParseOutcome::Error(format!("bybit orderbook.1: {err}")),
         };
+        let Some(kind) = env
+            .frame_type
+            .and_then(|t| BookFrameKind::parse(t.as_bytes()))
+        else {
+            return ParseOutcome::Error(format!(
+                "bybit orderbook.1 frame for '{}' has missing or unknown type {:?}",
+                ob.s, env.frame_type
+            ));
+        };
         let Some(symbol) = registry.resolve_venue_symbol(ob.s) else {
             return ParseOutcome::Error(format!("unknown bybit symbol '{}'", ob.s));
         };
         let ts_ms = env.cts.or(env.ts).unwrap_or(0);
         timings.exchange_ts_ns = ts_ms.saturating_mul(1_000_000);
-        let seq = if ob.seq > 0 { ob.seq } else { ob.u };
 
-        let mut best_bid: Option<(i64, i64)> = None;
-        let mut first_bid_zero: Option<(i64, i64)> = None;
-        for [px_s, qty_s] in &ob.b {
-            let (Some(px), Some(qty)) = (
-                parse_fixed_e8(px_s.as_bytes()),
-                parse_fixed_e8(qty_s.as_bytes()),
-            ) else {
-                return ParseOutcome::Error(format!("invalid bybit bid level [{px_s}, {qty_s}]"));
-            };
-            if qty > 0 {
-                best_bid = Some((px, qty));
-            } else if first_bid_zero.is_none() {
-                first_bid_zero = Some((px, qty));
+        let mut sides = [SideUpdate::default(); 2];
+        for (side, levels, label) in [(0, &ob.b, "bid"), (1, &ob.a, "ask")] {
+            for [px_s, qty_s] in levels {
+                let (Some(px), Some(qty)) = (
+                    parse_fixed_e8(px_s.as_bytes()),
+                    parse_fixed_e8(qty_s.as_bytes()),
+                ) else {
+                    return ParseOutcome::Error(format!(
+                        "invalid bybit {label} level [{px_s}, {qty_s}]"
+                    ));
+                };
+                sides[side].push(px, qty);
             }
         }
-
-        let mut best_ask: Option<(i64, i64)> = None;
-        let mut first_ask_zero: Option<(i64, i64)> = None;
-        for [px_s, qty_s] in &ob.a {
-            let (Some(px), Some(qty)) = (
-                parse_fixed_e8(px_s.as_bytes()),
-                parse_fixed_e8(qty_s.as_bytes()),
-            ) else {
-                return ParseOutcome::Error(format!("invalid bybit ask level [{px_s}, {qty_s}]"));
-            };
-            if qty > 0 {
-                best_ask = Some((px, qty));
-            } else if first_ask_zero.is_none() {
-                first_ask_zero = Some((px, qty));
-            }
-        }
-
-        match (best_bid, best_ask) {
-            (Some((bid_px, bid_qty)), Some((ask_px, ask_qty))) => {
-                out.push(NormalizedEvent {
-                    venue: VenueId::BybitLinear,
-                    symbol,
-                    seq,
-                    timings,
-                    payload: MarketEvent::Bbo {
-                        bid_px,
-                        bid_qty,
-                        ask_px,
-                        ask_qty,
-                    },
-                });
-                ParseOutcome::Events(1)
-            }
-            (Some((price, qty)), None) => {
-                out.push(NormalizedEvent {
-                    venue: VenueId::BybitLinear,
-                    symbol,
-                    seq,
-                    timings,
-                    payload: MarketEvent::BookDelta {
-                        side: Side::Bid,
-                        price,
-                        qty,
-                        is_last_in_batch: true,
-                    },
-                });
-                ParseOutcome::Events(1)
-            }
-            (None, Some((price, qty))) => {
-                out.push(NormalizedEvent {
-                    venue: VenueId::BybitLinear,
-                    symbol,
-                    seq,
-                    timings,
-                    payload: MarketEvent::BookDelta {
-                        side: Side::Ask,
-                        price,
-                        qty,
-                        is_last_in_batch: true,
-                    },
-                });
-                ParseOutcome::Events(1)
-            }
-            (None, None) => {
-                if let Some((price, qty)) = first_bid_zero {
-                    out.push(NormalizedEvent {
-                        venue: VenueId::BybitLinear,
-                        symbol,
-                        seq,
-                        timings,
-                        payload: MarketEvent::BookDelta {
-                            side: Side::Bid,
-                            price,
-                            qty,
-                            is_last_in_batch: true,
-                        },
-                    });
-                    ParseOutcome::Events(1)
-                } else if let Some((price, qty)) = first_ask_zero {
-                    out.push(NormalizedEvent {
-                        venue: VenueId::BybitLinear,
-                        symbol,
-                        seq,
-                        timings,
-                        payload: MarketEvent::BookDelta {
-                            side: Side::Ask,
-                            price,
-                            qty,
-                            is_last_in_batch: true,
-                        },
-                    });
-                    ParseOutcome::Events(1)
-                } else {
-                    ParseOutcome::Control
-                }
-            }
-        }
+        let frame = BookFrame {
+            kind,
+            venue_symbol: ob.s,
+            symbol,
+            seq: if ob.seq > 0 { ob.seq } else { ob.u },
+            bid: sides[0],
+            ask: sides[1],
+        };
+        adapter.emit_top_of_book(&frame, timings, out)
     } else if topic.starts_with("publicTrade.") {
         let trades: Vec<BybitTrade<'_>> = match serde_json::from_str(raw_data.get()) {
             Ok(t) => t,

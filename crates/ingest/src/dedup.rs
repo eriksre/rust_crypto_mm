@@ -284,6 +284,8 @@ pub struct RaceStats {
     pub parse_errors: u64,
     pub control_frames: u64,
     pub channel_dropped: u64,
+    /// Slow load-balancer shard reconnects triggered by adaptive shard churn.
+    pub shard_churns: u64,
     pub conn_wins: [u64; MAX_CONNS],
     pub latency_saved_ns: Histogram<u64>,
     pub parse_latency_ns: Histogram<u64>,
@@ -304,6 +306,7 @@ impl RaceStats {
             parse_errors: 0,
             control_frames: 0,
             channel_dropped: 0,
+            shard_churns: 0,
             conn_wins: [0; MAX_CONNS],
             latency_saved_ns: Histogram::new_with_bounds(1, MAX_SAVED_NS, 3)
                 .expect("valid hdrhistogram bounds"),
@@ -330,6 +333,7 @@ impl RaceStats {
             parse_errors: self.parse_errors,
             control_frames: self.control_frames,
             channel_dropped: self.channel_dropped,
+            shard_churns: self.shard_churns,
             dedup_ratio,
             conn_wins: self.conn_wins[..n].to_vec(),
             saved_samples: saved.len(),
@@ -376,6 +380,8 @@ pub struct RaceStatsSnapshot {
     pub parse_errors: u64,
     pub control_frames: u64,
     pub channel_dropped: u64,
+    /// Slow load-balancer shard reconnects triggered by adaptive shard churn.
+    pub shard_churns: u64,
     pub dedup_ratio: f64,
     pub conn_wins: Vec<u64>,
     pub saved_samples: u64,
@@ -515,6 +521,10 @@ impl PacketDeduplicator {
 
     pub fn record_channel_drop(&mut self, venue: VenueId) {
         self.stats_mut(venue).channel_dropped += 1;
+    }
+
+    pub fn record_shard_churn(&mut self, venue: VenueId) {
+        self.stats_mut(venue).shard_churns += 1;
     }
 
     pub fn stats_for(&self, venue: VenueId, num_conns: u8) -> Option<RaceStatsSnapshot> {

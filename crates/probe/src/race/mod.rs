@@ -198,6 +198,8 @@ pub async fn run_race(
     });
 
     let symbols = Arc::new(cfg.symbols.clone());
+    let mut cfg = cfg;
+    cfg.socket.offer_permessage_deflate = adapter.requires_permessage_deflate();
     let mut tasks = Vec::with_capacity(n);
     for (idx, spec) in specs.iter().enumerate() {
         let p = ContenderTask {

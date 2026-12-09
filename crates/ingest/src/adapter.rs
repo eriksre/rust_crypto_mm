@@ -41,6 +41,23 @@ pub trait VenueAdapter: Send + Sync {
     /// JSON/text subscription frames sent immediately after WS handshake.
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String>;
 
+    /// Alternate hostnames that serve a byte-identical feed to the hosts in the resolved
+    /// connection plan (for example a second CDN distribution of the same origin).
+    ///
+    /// Racing sockets rotate over `[plan host, alt hosts...]` by `conn_id`, so with one alternate
+    /// even connections dial the plan host and odd connections the alternate. Only list hosts
+    /// verified live to carry the same streams with the same sequence numbers: dedup relies on it.
+    fn alt_ws_hosts(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// True if the endpoint rejects WebSocket upgrades that do not offer RFC 7692
+    /// `permessage-deflate` (e.g. Cloudflare answering `426 Upgrade Required`). The connection
+    /// then offers the extension and inflates compressed server messages below the WS parser.
+    fn requires_permessage_deflate(&self) -> bool {
+        false
+    }
+
     /// Optional application-level heartbeat interval.
     fn heartbeat_interval(&self) -> Option<Duration> {
         None

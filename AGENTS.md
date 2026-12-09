@@ -40,9 +40,9 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 > **Discoverability rule:** Whenever you measure a non-obvious latency, AZ, LB, protocol, or market-structure finding (or refute an assumption), record full evidence in `knowledge/` AND add a **single ≤15-word nugget + pointer** below so every future agent sees it before editing code.
 
 - **Same-AZ Tokyo colo:** `ap-northeast-1a` (`apne1-az4`) is 0.20–0.36 ms TCP to Binance Spot/Futures (`M-010`).
-- **Same-IP WS LB lottery:** Two sockets on identical `fstream.binance.com` IP had 27.9% vs 0.7% win rate (`M-011`).
-- **Gate.io alternate hosts:** `fx-api.gateio.ws` (0.65 ms) beats `api.gateio.ws` (14.34 ms) 22×; `ws.gateio.ws` is 0.36 ms TCP (`M-011`).
-- **HTX & Bybit alternates:** `api-aws.huobi.pro` beats `api.hbdm.com` 2.7× (`M-011`); `stream.bytick.com` uses a distinct CloudFront CDN (`long_tail_venues.md`).
+- **Same-IP WS LB lottery:** Two sockets on identical `fstream.binance.com` IP had 27.9% vs 0.7% win rate (`M-011`); `RacerConfig::shard_churn` redraws the loser.
+- **Gate.io alternate hosts:** `fx-api.gateio.ws` (0.65 ms) beats `api.gateio.ws` (14.34 ms) 22× (`M-011`); `ws.gateio.ws` is legacy RPC, no futures (`M-013`).
+- **HTX & Bybit alternates:** `api-aws.huobi.pro` beats `api.hbdm.com` 2.7× (`M-011`); `stream.bytick.com` mirrors `stream.bybit.com` byte-for-byte via another CDN (`M-013`).
 - **Tokyo APAC origins:** Paradex (3.95 ms WS), Bybit (5.9 ms), Hyperliquid (5.3 ms WS), Lighter (14.4 ms WS) are Tokyo/APAC (`M-010`, `M-011`).
 - **Binance Futures WS split:** Book/BBO lives on `/public/stream`; `aggTrade`/`markPrice` silently drop unless on `/market/stream` (`M-002`).
 - **OKX & Paradex wire quirks:** Use OKX port `443` (`8443` retiring, `M-003`); Paradex `/v1` mandates SBE `?sbeSchemaId=1&sbeSchemaVersion=3` (`M-004`).
@@ -51,7 +51,8 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Basis de-meaning required:** Cross-venue mids carry persistent basis offsets; always de-mean per feed, never raw mids (`M-007`).
 - **Multi-conn out-of-order writes:** Recordings arrive slightly out of `wire_recv_ns` order across tasks; reorder/clamp, never drop deltas (`M-010`, `signal_miner.rs`).
 - **Direct-Tokyo long-tail DEXs:** Aevo (0.28 ms), Ethereal (0.30 ms), Extended/x10 (0.41 ms), Pacifica (3.99 ms WS) live in Tokyo (`M-012`).
-- **2-way WS race savings:** Live Tokyo racing saves 0.6 ms (Binance) to 95–972 ms p95 (Lighter/Gate/MEXC); `dydx-v4` hits 426 from Tokyo AWS (`M-012`).
+- **2-way WS race savings:** Live Tokyo racing saves 0.6 ms (Binance) to 95–972 ms p95 (Lighter/Gate/MEXC) (`M-012`).
+- **dYdX `426` from Tokyo:** Cloudflare NRT demands `permessage-deflate`; adapters opt in via `requires_permessage_deflate` (`M-013`).
 
 ## Operator & Trading Constraints (Hard Rules)
 

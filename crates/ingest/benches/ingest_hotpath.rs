@@ -171,7 +171,7 @@ fn bench_venue_parsers(c: &mut Criterion) {
     });
 
     // 3. Bybit Linear orderbook.1 (verbatim captured frame)
-    let bybit_adapter = BybitLinearAdapter;
+    let bybit_adapter = BybitLinearAdapter::default();
     let bybit_ob1 = br#"{"topic":"orderbook.1.BTCUSDT","ts":1796744680246,"type":"snapshot","data":{"s":"BTCUSDT","b":[["46589.5","2.236"]],"a":[["46589.6","0.241"]],"u":61860861,"seq":866168356915},"cts":1796744680244}"#;
     group.bench_function("bybit_linear_orderbook_1", |b| {
         let mut out = Vec::with_capacity(8);

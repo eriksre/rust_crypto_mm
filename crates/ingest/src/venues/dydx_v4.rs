@@ -22,19 +22,14 @@ const DYDX_V4_WS: &str = "wss://indexer.dydx.trade/v4/ws";
 ///   and NO global sequence -> emit `seq = 0`, `exchange_ts_ns = 0` for content-hash dedup.
 /// - `v4_trades` carry global hex `id` and ISO-8601 `createdAt` (ms precision).
 ///
-/// ## Known Transport Limitation (`HTTP 426 Upgrade Required` / `permessage-deflate`)
-/// The public Cloudflare-fronted endpoint (`wss://indexer.dydx.trade/v4/ws`) requires RFC 7692
-/// `permessage-deflate` WebSocket compression and rejects clients that do not negotiate it with
-/// `HTTP 426 Upgrade Required` (`"This WebSocket endpoint requires permessage-deflate compression"`).
-///
-/// `tokio-tungstenite 0.26` / `tungstenite 0.26` does **not** implement RFC 7692
-/// `permessage-deflate`: it never negotiates `Sec-WebSocket-Extensions: permessage-deflate`, has no
-/// per-message inflate decompression state, and unconditionally rejects any frame with `RSV1` set
-/// (`ProtocolError::NonZeroReservedBits`). Connecting to the public `indexer.dydx.trade` endpoint
-/// therefore fails during WS upgrade (surfaced loudly with the HTTP 426 body and explanation by
-/// [`crate::ws::WsError::WsHandshake`]) until either a `permessage-deflate`-capable WS transport /
-/// local proxy is used or a self-hosted dYdX v4 indexer without the Cloudflare deflate gate is
-/// configured.
+/// ## `permessage-deflate` gate (`HTTP 426 Upgrade Required`)
+/// Cloudflare's Tokyo POP (`CF-RAY …-NRT`) answers an upgrade that does not offer RFC 7692
+/// `permessage-deflate` with `426 Upgrade Required` and the body "This WebSocket endpoint requires
+/// permessage-deflate compression", and accepts the same request with the offer (`101`,
+/// `Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover`). The Sydney POP
+/// accepted both (measured 2026-12-09; geo status `ok` for both JP and AU). The adapter therefore
+/// opts into [`VenueAdapter::requires_permessage_deflate`], and the connection inflates the
+/// compressed server messages below the WS parser (`crate::ws_deflate`).
 pub struct DydxV4Adapter;
 
 #[derive(Deserialize)]
@@ -106,6 +101,10 @@ impl VenueAdapter for DydxV4Adapter {
 
     fn ws_urls(&self, _symbols: &[String]) -> Vec<String> {
         vec![DYDX_V4_WS.to_string()]
+    }
+
+    fn requires_permessage_deflate(&self) -> bool {
+        true
     }
 
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {

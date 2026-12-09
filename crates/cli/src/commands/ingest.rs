@@ -155,7 +155,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
         total_events as f64 / elapsed_s
     );
     println!(
-        "{:<16} {:>8} {:>8} {:>8} {:>8} {:>7} {:>6} {:>16} {:>26} {:>10}",
+        "{:<16} {:>8} {:>8} {:>8} {:>8} {:>7} {:>6} {:>16} {:>6} {:>26} {:>10}",
         "VENUE",
         "ACCEPTED",
         "BBO/BK",
@@ -164,10 +164,11 @@ pub async fn run(args: IngestArgs) -> Result<()> {
         "DEDUP%",
         "P_ERR",
         "CONN_WINS",
+        "CHURNS",
         "SAVED p50/p95/p99 (us)",
         "PARSE p50"
     );
-    println!("{}", "-".repeat(126));
+    println!("{}", "-".repeat(133));
 
     for venue in &venues {
         let Some(s) = final_stats.get(venue) else {
@@ -192,7 +193,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
             "-".to_string()
         };
         println!(
-            "{:<16} {:>8} {:>8} {:>8} {:>8} {:>6.1}% {:>6} {:>16} {:>26} {:>8.1}us",
+            "{:<16} {:>8} {:>8} {:>8} {:>8} {:>6.1}% {:>6} {:>16} {:>6} {:>26} {:>8.1}us",
             venue.as_str(),
             s.accepted,
             bbo_bk,
@@ -201,6 +202,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
             s.dedup_ratio * 100.0,
             s.parse_errors,
             wins_str,
+            s.shard_churns,
             saved_str,
             s.parse_p50_us
         );
