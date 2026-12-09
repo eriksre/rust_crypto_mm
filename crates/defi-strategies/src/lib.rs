@@ -4,6 +4,7 @@
 //! 1. Their isolated module file `src/<strategy>.rs`
 //! 2. One alphabetical `pub mod <strategy>;` + `StrategyId` variant + `build_strategy` match arm here.
 
+pub mod hip3_cross_dex;
 pub mod noop_smoke;
 
 use std::fmt;
@@ -16,21 +17,29 @@ use thiserror::Error;
 /// Canonical identifiers for registered DeFi strategies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyId {
+    Hip3CrossDex,
     NoopSmoke,
 }
 
 impl StrategyId {
-    pub const ALL: &'static [Self] = &[Self::NoopSmoke];
+    pub const ALL: &'static [Self] = &[Self::Hip3CrossDex, Self::NoopSmoke];
 
     #[inline]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Hip3CrossDex => "hip3_cross_dex",
             Self::NoopSmoke => "noop_smoke",
         }
     }
 
     pub fn meta(self) -> StrategyMeta {
         match self {
+            Self::Hip3CrossDex => StrategyMeta {
+                id: "hip3_cross_dex",
+                name: "Hyperliquid Cross-HIP-3-DEX Basis & Funding Carry",
+                summary: "Isolated cross-DEX (xyz/io/para) equity basis, funding carry, growth-mode passive making, and liquidation shield.",
+                chains: &[ChainId::HyperEvm],
+            },
             Self::NoopSmoke => StrategyMeta {
                 id: "noop_smoke",
                 name: "No-op Smoke Strategy",
@@ -52,6 +61,7 @@ impl FromStr for StrategyId {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "hip3_cross_dex" | "hip3-cross-dex" | "hip3" => Ok(Self::Hip3CrossDex),
             "noop_smoke" | "noop-smoke" | "smoke" => Ok(Self::NoopSmoke),
             other => Err(StrategyBuildError::UnknownStrategy(other.to_string())),
         }
@@ -95,6 +105,23 @@ pub fn build_strategy(
 ) -> Result<Box<dyn DefiStrategy>, StrategyBuildError> {
     let id = StrategyId::from_str(name)?;
     match id {
+        StrategyId::Hip3CrossDex => {
+            let cfg = match config_path {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(path).map_err(|source| {
+                        StrategyBuildError::ConfigIo {
+                            path: path.display().to_string(),
+                            source,
+                        }
+                    })?;
+                    serde_yaml::from_str(&raw)?
+                }
+                None => hip3_cross_dex::Hip3CrossDexConfig::default(),
+            };
+            let strat = hip3_cross_dex::Hip3CrossDexStrategy::new(cfg)
+                .map_err(|e| StrategyBuildError::InvalidConfig(e.to_string()))?;
+            Ok(Box::new(strat))
+        }
         StrategyId::NoopSmoke => {
             let cfg = match config_path {
                 Some(path) => {

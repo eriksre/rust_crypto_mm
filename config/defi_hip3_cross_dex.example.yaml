@@ -1,0 +1,63 @@
+# Hyperliquid L1 Cross-HIP-3-DEX (xyz <-> io <-> para) Strategy Configuration Example
+# ZERO SECRETS IN CONFIG — supply signing credentials strictly via environment variables:
+#   DEFI_HIP3_AGENT_KEY      = trade-only Hyperliquid API Agent secp256k1 private key (cannot withdraw!)
+#   DEFI_HIP3_MAIN_ADDRESS   = main Hyperliquid L1 account address
+
+dexes:
+  - xyz
+  - io
+  - para
+
+# Canonical ticker aliases across HIP-3 deployers.
+# NOTE: Every aliased pair is still gated by the hard <= 15 bps oracle parity check,
+# so xyz:ANT (~$116) matches para:ANTH (~$116) while io:ANTH (~$2,045) is hard-rejected.
+symbol_aliases:
+  ANTH: ANT
+
+# Baseline deployer fee scales in bps (10_000 = 1.0x). Updated live from metaAndAssetCtxs;
+# any DEX or coin exceeding max_deployer_fee_scale_bps fails closed.
+dex_fee_scales_bps:
+  xyz: 10000
+  io: 10000
+  para: 10000
+
+# Preferred deeper-liquidity DEX for the IOC hedge leg during maker-taker passive making.
+deep_hedge_dex: xyz
+
+# Credential environment variable names (NEVER inline private keys or addresses here).
+agent_key_env: DEFI_HIP3_AGENT_KEY
+main_address_env: DEFI_HIP3_MAIN_ADDRESS
+
+# Hard safety & fee gates (integer bps / ppm — zero f64).
+max_oracle_diff_bps: 15             # Hard <= 15 bps oracle parity guard
+max_deployer_fee_scale_bps: 10000   # Fail-closed above 1.0x deployerFeeScale
+require_growth_mode: true           # Fail-closed unless BOTH legs have growthMode == enabled
+growth_taker_fee_ppm: 90            # 0.90 bps taker at 1.0x deployerFeeScale + growthMode
+growth_maker_fee_ppm: 30            # 0.30 bps maker at 1.0x deployerFeeScale + growthMode
+
+# Cross-DEX basis, passive making & funding carry entry thresholds (ppm: 100 ppm = 1.00 bps).
+min_taker_edge_ppm: 150             # >= 1.50 bps net above both taker fees (90 + 90 + 150 = 3.30 bps cross)
+min_maker_edge_ppm: 200             # >= 2.00 bps net above maker + taker fees
+min_maker_spread_ppm: 1000          # >= 10.00 bps thinner-DEX spread to engage ALO passive making
+min_24h_funding_carry_ppm: 0        # Require non-negative expected 24h net funding carry
+expected_hold_hours: 24             # Conservative 24h funding attribution window
+exit_funding_carry_ppm: -100        # Normal exit when 24h funding flips below -1.00 bps
+
+# Isolated-Margin Liquidation Shield (UsdE8: $1.00 = 100_000_000).
+total_capital_usd_e8: 2000000000000 # $20,000 USDC allocated across xyz / io / para
+idle_usdc_reserve_bps: 3000         # Strictly reserve 30% ($6,000) idle USDC for margin top-ups
+max_isolated_leverage_bps: 25000    # Hard cap: 2.5x isolated leverage
+effective_leverage_bps: 20000       # Target: 2.0x isolated leverage (50% initial margin)
+min_margin_ratio_bps: 2500          # Emit UpdateIsolatedMargin top-up if margin ratio < 25%
+target_margin_ratio_bps: 4000       # Restore topped-up isolated leg to 40% margin ratio
+max_basis_blowout_bps: 100          # Emergency flatten BOTH legs if basis diverges > 100 bps
+
+# Position sizing & pacing bounds.
+max_leg_notional_usd_e8: 100000000000  # $1,000 max per leg ($2,000 pair notional)
+min_leg_notional_usd_e8: 10000000000   # $100 min per leg
+max_tob_fill_fraction_bps: 5000        # Never take > 50% of displayed top-of-book depth
+max_open_pairs: 6                      # Bounded simultaneous open pairs
+max_leg_skew_ns: 30000000000           # 30s max quote skew between paired legs
+basis_blowout_sync_window_ns: 250000000 # 250ms sync window before triggering basis-blowout flatten
+intent_ttl_ns: 60000000000             # 60s monotonic intent deadline (survives +5s..+30s delay)
+entry_cooldown_ns: 30000000000         # 30s re-entry cooldown per pair
