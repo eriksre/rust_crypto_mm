@@ -36,31 +36,58 @@ select_build_tool() {
 }
 
 docker_build() {
-  local arch="$1" target="$2" platform out_dir
+  local arch="$1" target="$2" native platform builder out_dir
   require_cmds docker
-  docker info >/dev/null 2>&1 || die "Docker daemon is not reachable (start Docker Desktop or 'colima start')"
-  case "$arch" in
-    x86_64) platform="linux/amd64" ;;
-    arm64) platform="linux/arm64" ;;
+  native="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)" \
+    || die "Docker daemon is not reachable (start Docker Desktop or 'colima start')"
+  case "$native" in
+    amd64|arm64) ;;
+    *) die "unsupported Docker daemon architecture '${native}'" ;;
   esac
-  if [[ "$(host_arch)" != "$arch" ]]; then
-    warn "building ${arch} in an emulated ${platform} container; without Rosetta this is slow (colima start --vm-type vz --vz-rosetta, or Docker Desktop > Use Rosetta)"
-  fi
+  # Always build on the daemon's own architecture and cross-compile to the target. Emulated
+  # builds (--platform linux/amd64 on Apple Silicon without Rosetta) segfault gcc in QEMU while
+  # compiling ring, and are many times slower even when they work.
+  platform="linux/${native}"
+  builder="mm-linux-builder:${native}"
+
+  log "Preparing ${builder} (from ${DOCKER_IMAGE} + gcc cross toolchains; cached after the first run)"
+  docker build --quiet --platform "$platform" --build-arg "BASE=${DOCKER_IMAGE}" -t "$builder" - >/dev/null <<'DOCKERFILE' \
+    || die "docker build of ${builder} failed"
+ARG BASE
+FROM ${BASE}
+RUN set -eux; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) cross="gcc-x86-64-linux-gnu libc6-dev-amd64-cross" ;; \
+      amd64) cross="gcc-aarch64-linux-gnu libc6-dev-arm64-cross" ;; \
+      *) echo "unsupported builder architecture" >&2; exit 1 ;; \
+    esac; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends $cross; \
+    rm -rf /var/lib/apt/lists/*; \
+    rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+DOCKERFILE
 
   out_dir="${REPO_ROOT}/target/${target}/release"
   mkdir -p "$out_dir"
   # Repo mounted read-only; cargo registry and target dir live in named volumes so repeated builds
-  # are incremental and macOS target/ is never mixed with Linux artifacts.
+  # are incremental and macOS target/ is never mixed with Linux artifacts. bookworm's glibc 2.36
+  # is older than Ubuntu 24.04's 2.39, so the binary runs on the hosts.
   # shellcheck disable=SC2016 # $1/$2 expand inside the container.
   docker run --rm --platform "$platform" \
     -v "${REPO_ROOT}:/work:ro" \
     -v "${out_dir}:/out" \
     -v mm-cargo-registry:/usr/local/cargo/registry \
     -v mm-cargo-git:/usr/local/cargo/git \
-    -v "mm-cargo-target-${arch}:/cargo-target" \
+    -v mm-cargo-target:/cargo-target \
     -e CARGO_TARGET_DIR=/cargo-target \
+    -e CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
+    -e CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
+    -e AR_x86_64_unknown_linux_gnu=x86_64-linux-gnu-ar \
+    -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+    -e CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
+    -e AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar \
     -w /work \
-    "$DOCKER_IMAGE" \
+    "$builder" \
     bash -euo pipefail -c '
       cargo build --locked --release --target "$1" -p mm-cli --bin mm
       install -m 0755 "/cargo-target/$1/release/mm" /out/mm
