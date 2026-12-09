@@ -1,0 +1,282 @@
+use alloy_primitives::{Address, B256, Bytes, U256};
+use mm_core::{EventTimings, NormalizedEvent, OrderIntent};
+use serde::{Deserialize, Serialize};
+
+use crate::amount::{ChainId, RawAmount, TokenMeta, UsdE8, Wei};
+
+/// Routing mode for on-chain transaction submission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BroadcastMode {
+    /// Concurrent multi-RPC fanout (L2s / HyperEVM where private builder relays don't apply).
+    PublicFanout,
+    /// Strictly requires a configured MEV-protected RPC (e.g. Flashbots Protect); refuses public fallback.
+    MevProtectOnly,
+    /// Flashbots / builder bundle submission endpoint; refuses public fallback.
+    FlashbotsBundle,
+}
+
+/// RPC provider health state transitions propagated to strategies and risk guards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RpcStatusKind {
+    Connected,
+    Disconnected,
+    Lagging { behind_blocks: u64 },
+    Quarantined { cooldown_ms: u64 },
+    Recovered,
+}
+
+/// Single Multicall3 read call specification requested by a strategy on each new head.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MulticallReadSpec {
+    /// Strategy-local tag correlating response items back to logical pool/vault/oracle reads.
+    pub tag: u32,
+    pub target: Address,
+    pub allow_failure: bool,
+    pub calldata: Bytes,
+}
+
+/// Decoded or raw state update item within `DefiPayload::StateBatch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StateUpdate {
+    /// Raw Multicall3 `aggregate3` call outcome paired with its [`MulticallReadSpec::tag`].
+    RawCallResult {
+        tag: u32,
+        target: Address,
+        success: bool,
+        return_data: Bytes,
+    },
+    UniV2Reserves {
+        pool: Address,
+        reserve0: U256,
+        reserve1: U256,
+        block_timestamp_last: u32,
+    },
+    UniV3Slot0 {
+        pool: Address,
+        sqrt_price_x96: U256,
+        tick: i32,
+        liquidity: u128,
+        fee_ppm: u32,
+    },
+    Erc20Balance {
+        token: Address,
+        owner: Address,
+        balance: RawAmount,
+    },
+    OraclePrice {
+        oracle: Address,
+        asset: Address,
+        price_e8: i64,
+        updated_at_s: u64,
+    },
+    /// Protocol-specific snapshot payload for Wave 3B strategies without altering `defi-core`.
+    CustomJson {
+        kind: String,
+        data_json: String,
+    },
+}
+
+/// Normalized event payload fed into synchronous [`crate::DefiStrategy::on_event`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DefiPayload {
+    NewHead {
+        parent_hash: B256,
+        gas_used: u64,
+        gas_limit: u64,
+    },
+    StateBatch {
+        updates: Vec<StateUpdate>,
+    },
+    LogEvent {
+        address: Address,
+        topics: Vec<B256>,
+        data: Bytes,
+        tx_hash: B256,
+        log_index: u64,
+    },
+    /// Live or replayed CEX / Hyperliquid reference tick from `mm-ingest`.
+    CexRef(NormalizedEvent),
+    /// Synchronized Hyperliquid HIP-3 DEX market/funding snapshot (Strategy #2).
+    HyperliquidDexSnapshot {
+        dex: String,
+        coin: String,
+        bid_e8: i64,
+        ask_e8: i64,
+        bid_sz_e8: i64,
+        ask_sz_e8: i64,
+        oracle_e8: i64,
+        funding_hourly_e8: i64,
+        growth_mode: bool,
+        only_isolated: bool,
+    },
+    /// deBridge DLN `CreatedOrder` normalized intent (Strategy #4).
+    DlnOrderCreated {
+        order_id: B256,
+        src_chain: ChainId,
+        dst_chain: ChainId,
+        give_token: Address,
+        give_amount: RawAmount,
+        take_token: Address,
+        take_amount: RawAmount,
+        allowed_taker_dst: Option<Address>,
+        has_external_call: bool,
+        created_ts_s: u64,
+        raw_order_data: Bytes,
+    },
+    RpcHealth {
+        provider_id: u8,
+        status: RpcStatusKind,
+    },
+}
+
+/// Normalized DeFi event carrying monotonic `EventTimings` stamped BEFORE JSON parsing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DefiEvent {
+    pub chain: ChainId,
+    pub block_number: u64,
+    pub block_hash: B256,
+    pub block_timestamp_s: u64,
+    pub base_fee_wei: Wei,
+    pub timings: EventTimings,
+    pub payload: DefiPayload,
+}
+
+/// Candidate on-chain EVM transaction intent emitted by a strategy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefiTxIntent {
+    pub strategy_id: String,
+    pub chain: ChainId,
+    pub target_block: u64,
+    /// Expiry block: risk guard rejects unconditionally if `current_head_block > max_valid_block`.
+    pub max_valid_block: u64,
+    pub to: Address,
+    pub calldata: Bytes,
+    pub value_wei: Wei,
+    pub gas_limit: u64,
+    pub max_fee_per_gas: Wei,
+    pub max_priority_fee_per_gas: Wei,
+    pub expected_gross_profit_usd_e8: UsdE8,
+    /// All-in estimated gas cost (L2 execution + L1 data fee + priority tip) rounded UP.
+    pub estimated_gas_cost_usd_e8: UsdE8,
+    pub estimated_flash_fee_usd_e8: UsdE8,
+    pub notional_usd_e8: UsdE8,
+    pub min_out_guard: Option<(Address, RawAmount)>,
+    pub broadcast_mode: BroadcastMode,
+    /// Tokens touched by this transaction; checked by Gate 10 for FoT / rebasing / decimals.
+    #[serde(default)]
+    pub involved_tokens: Vec<TokenMeta>,
+    /// Optional explicit ERC-20 approval amount; Gate 10 rejects `U256::MAX`.
+    #[serde(default)]
+    pub approval_amount: Option<RawAmount>,
+    /// True if this tx adds non-atomic directional/inventory exposure subject to inventory cap.
+    #[serde(default)]
+    pub is_inventory_expanding: bool,
+    /// Optional waiver of Gate 7 pre-broadcast `eth_call` sim (honored ONLY if risk config allows).
+    #[serde(default)]
+    pub waive_eth_call_sim: bool,
+}
+
+/// Action kind targeting Hyperliquid L1 exchange API (Strategy #2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HyperliquidActionKind {
+    PlaceOrder {
+        dex: String,
+        coin: String,
+        is_buy: bool,
+        price_e8: i64,
+        size_e8: i64,
+        post_only: bool,
+        reduce_only: bool,
+    },
+    CancelOrder {
+        dex: String,
+        coin: String,
+        oid: u64,
+    },
+    UpdateLeverage {
+        dex: String,
+        coin: String,
+        leverage: u32,
+        is_cross: bool,
+    },
+    UpdateIsolatedMargin {
+        dex: String,
+        coin: String,
+        delta_usd_e8: UsdE8,
+    },
+}
+
+/// Strategy-emitted Hyperliquid L1 action intent (EIP-712 signed by executor).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HyperliquidOrderAction {
+    pub strategy_id: String,
+    pub action: HyperliquidActionKind,
+    pub expected_gross_profit_usd_e8: UsdE8,
+    pub estimated_fee_usd_e8: UsdE8,
+    pub notional_usd_e8: UsdE8,
+    /// Optional monotonic expiry deadline (`0` = no extra deadline beyond state freshness).
+    pub max_valid_mono_ns: u64,
+    #[serde(default)]
+    pub is_inventory_expanding: bool,
+}
+
+/// Unified intent union emitted by any [`crate::DefiStrategy`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DefiIntent {
+    EvmTx(DefiTxIntent),
+    CexOrder(OrderIntent),
+    HyperliquidAction(HyperliquidOrderAction),
+}
+
+impl DefiIntent {
+    pub fn strategy_id(&self) -> &str {
+        match self {
+            Self::EvmTx(tx) => &tx.strategy_id,
+            Self::CexOrder(_) => "cex-hedge",
+            Self::HyperliquidAction(act) => &act.strategy_id,
+        }
+    }
+}
+
+/// Result of pre-broadcast `eth_call` or shadow simulation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimOutcome {
+    pub success: bool,
+    pub gas_used: u64,
+    pub simulated_net_profit_usd_e8: UsdE8,
+    pub return_data: Bytes,
+    pub revert_reason: Option<String>,
+}
+
+/// Synchronous acknowledgment returned immediately when an executor accepts/broadcasts an intent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TxSubmissionAck {
+    pub chain: ChainId,
+    pub tx_hash: B256,
+    pub nonce: Option<u64>,
+    pub submitted_mono_ns: u64,
+    pub provider_name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TxStatus {
+    Confirmed,
+    Reverted,
+    Dropped,
+}
+
+/// Final or terminal execution outcome delivered back to `DefiStrategy::on_tx_outcome` and risk ledger.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TxOutcome {
+    pub strategy_id: String,
+    pub chain: ChainId,
+    pub tx_hash: B256,
+    pub status: TxStatus,
+    pub block_number: Option<u64>,
+    pub gas_used: u64,
+    pub realized_gas_cost_usd_e8: UsdE8,
+    pub realized_pnl_usd_e8: UsdE8,
+    /// Inventory released (negative) or added (positive) upon finality.
+    pub inventory_delta_usd_e8: UsdE8,
+    pub reason: Option<String>,
+}

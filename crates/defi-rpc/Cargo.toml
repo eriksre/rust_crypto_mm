@@ -1,0 +1,27 @@
+[package]
+name = "mm-defi-rpc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mm-core.workspace = true
+mm-ingest.workspace = true
+mm-defi-core.workspace = true
+mm-defi-evm.workspace = true
+alloy-primitives.workspace = true
+alloy-sol-types.workspace = true
+futures-util.workspace = true
+hdrhistogram.workspace = true
+hex.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
