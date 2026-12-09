@@ -1,0 +1,4733 @@
+{
+  "source_file": "experiments/probes/20261209T115148Z-markets.json",
+  "started_utc_ns": 1796817110110528287,
+  "finished_utc_ns": 1796817111512761903,
+  "total_markets_scanned": 8216,
+  "clean_markets_count": 3196,
+  "unique_clean_bases": 1045,
+  "trap_reason_counts": {
+    "low_volume_<250k": 4891,
+    "extreme_or_missing_spread": 570,
+    "missing_bbo": 359,
+    "missing_mid": 359,
+    "extreme_leader_basis_>500bps": 26
+  },
+  "raw_flag_counts": {
+    "no_leader_reference": 1730,
+    "no_bbo": 359,
+    "low_price_precision": 239,
+    "wide_spread": 211,
+    "leader_basis_outlier": 26
+  },
+  "venue_warnings": {
+    "OkxSwap": [
+      "skipped 4 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "GateFutures": [
+      "skipped 6 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "MexcFutures": [
+      "skipped 7 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "BitgetFutures": [
+      "skipped 2 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "KucoinFutures": [
+      "skipped 6 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "HtxLinear": [
+      "skipped 4 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "KrakenFutures": [
+      "skipped 4 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "Hyperliquid": [
+      "l2Book: fetched books for top 60 of 179 markets by volume (raise --book-limit for more)",
+      "l2Book: 2 book requests failed (first: Throttled https://api.hyperliquid.xyz/info: HTTP 429 Too Many Requests (retry-after -))",
+      "l2Book: throttled; 51 book requests not sent"
+    ],
+    "Lighter": [
+      "orderBookOrders: fetched books for top 60 of 217 markets by volume (raise --book-limit for more)"
+    ],
+    "DydxV4": [
+      "skipped 2 markets whose tick is non-positive or outside the 1e-8 fixed-point range"
+    ],
+    "Backpack": [
+      "depth: fetched books for top 60 of 88 markets by volume (raise --book-limit for more)"
+    ]
+  },
+  "venue_stats": {
+    "Backpack": {
+      "total_markets": 88,
+      "clean_markets": 31,
+      "spread_bps_p50": 0.87,
+      "spread_bps_p90": 2.549,
+      "funding_8h_bps_p50": null,
+      "funding_8h_bps_abs_max": null,
+      "funding_intervals_h": {
+        "None": 88
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "BinanceFutures": {
+      "total_markets": 562,
+      "clean_markets": 559,
+      "spread_bps_p50": 6.083,
+      "spread_bps_p90": 12.555,
+      "funding_8h_bps_p50": 0.97,
+      "funding_8h_bps_abs_max": 311.49,
+      "funding_intervals_h": {
+        "1": 5,
+        "8": 126,
+        "4": 431
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "BingxSwap": {
+      "total_markets": 981,
+      "clean_markets": 278,
+      "spread_bps_p50": 2.904,
+      "spread_bps_p90": 12.262,
+      "funding_8h_bps_p50": null,
+      "funding_8h_bps_abs_max": null,
+      "funding_intervals_h": {
+        "None": 981
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "BitgetFutures": {
+      "total_markets": 920,
+      "clean_markets": 345,
+      "spread_bps_p50": 6.362,
+      "spread_bps_p90": 19.555,
+      "funding_8h_bps_p50": 0.12,
+      "funding_8h_bps_abs_max": 315.92,
+      "funding_intervals_h": {
+        "4": 373,
+        "8": 542,
+        "1": 5
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0
+    },
+    "BybitLinear": {
+      "total_markets": 915,
+      "clean_markets": 460,
+      "spread_bps_p50": 7.404,
+      "spread_bps_p90": 19.449,
+      "funding_8h_bps_p50": 0.092,
+      "funding_8h_bps_abs_max": 366.796,
+      "funding_intervals_h": {
+        "1": 6,
+        "8": 499,
+        "4": 410
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.5
+    },
+    "Deribit": {
+      "total_markets": 153,
+      "clean_markets": 84,
+      "spread_bps_p50": 5.231,
+      "spread_bps_p90": 15.649,
+      "funding_8h_bps_p50": -0.09,
+      "funding_8h_bps_abs_max": 50.034,
+      "funding_intervals_h": {
+        "8": 153
+      },
+      "maker_fee_bps": 0.0,
+      "taker_fee_bps": 5.0
+    },
+    "DydxV4": {
+      "total_markets": 45,
+      "clean_markets": 3,
+      "spread_bps_p50": 11.063,
+      "spread_bps_p90": 11.063,
+      "funding_8h_bps_p50": 0.0,
+      "funding_8h_bps_abs_max": 3.328,
+      "funding_intervals_h": {
+        "1": 45
+      },
+      "maker_fee_bps": 1.0,
+      "taker_fee_bps": 5.0
+    },
+    "GateFutures": {
+      "total_markets": 1038,
+      "clean_markets": 235,
+      "spread_bps_p50": 4.044,
+      "spread_bps_p90": 17.953,
+      "funding_8h_bps_p50": 0.0,
+      "funding_8h_bps_abs_max": 379.216,
+      "funding_intervals_h": {
+        "4": 358,
+        "1": 6,
+        "8": 673,
+        "2": 1
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "HtxLinear": {
+      "total_markets": 434,
+      "clean_markets": 44,
+      "spread_bps_p50": 6.332,
+      "spread_bps_p90": 38.407,
+      "funding_8h_bps_p50": null,
+      "funding_8h_bps_abs_max": null,
+      "funding_intervals_h": {
+        "None": 434
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "Hyperliquid": {
+      "total_markets": 179,
+      "clean_markets": 7,
+      "spread_bps_p50": 0.652,
+      "spread_bps_p90": 0.782,
+      "funding_8h_bps_p50": 0.927,
+      "funding_8h_bps_abs_max": 1.53,
+      "funding_intervals_h": {
+        "1": 179
+      },
+      "maker_fee_bps": 1.5,
+      "taker_fee_bps": 4.5
+    },
+    "KrakenFutures": {
+      "total_markets": 191,
+      "clean_markets": 74,
+      "spread_bps_p50": 6.629,
+      "spread_bps_p90": 16.511,
+      "funding_8h_bps_p50": null,
+      "funding_8h_bps_abs_max": null,
+      "funding_intervals_h": {
+        "None": 191
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "KucoinFutures": {
+      "total_markets": 724,
+      "clean_markets": 395,
+      "spread_bps_p50": 22.712,
+      "spread_bps_p90": 65.226,
+      "funding_8h_bps_p50": 0.0,
+      "funding_8h_bps_abs_max": 369.68,
+      "funding_intervals_h": {
+        "4": 425,
+        "1": 4,
+        "8": 295
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0
+    },
+    "Lighter": {
+      "total_markets": 217,
+      "clean_markets": 59,
+      "spread_bps_p50": 1.784,
+      "spread_bps_p90": 4.996,
+      "funding_8h_bps_p50": null,
+      "funding_8h_bps_abs_max": null,
+      "funding_intervals_h": {
+        "None": 217
+      },
+      "maker_fee_bps": 0.0,
+      "taker_fee_bps": 0.0
+    },
+    "MexcFutures": {
+      "total_markets": 1155,
+      "clean_markets": 275,
+      "spread_bps_p50": 3.108,
+      "spread_bps_p90": 11.492,
+      "funding_8h_bps_p50": null,
+      "funding_8h_bps_abs_max": null,
+      "funding_intervals_h": {
+        "None": 1155
+      },
+      "maker_fee_bps": 0.0,
+      "taker_fee_bps": 2.0
+    },
+    "OkxSwap": {
+      "total_markets": 540,
+      "clean_markets": 345,
+      "spread_bps_p50": 4.426,
+      "spread_bps_p90": 12.565,
+      "funding_8h_bps_p50": 0.0,
+      "funding_8h_bps_abs_max": 376.082,
+      "funding_intervals_h": {
+        "1": 2,
+        "2": 2,
+        "4": 211,
+        "8": 325
+      },
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0
+    },
+    "Paradex": {
+      "total_markets": 74,
+      "clean_markets": 2,
+      "spread_bps_p50": 3.15,
+      "spread_bps_p90": 2.49,
+      "funding_8h_bps_p50": 0.374,
+      "funding_8h_bps_abs_max": 0.629,
+      "funding_intervals_h": {
+        "8": 74
+      },
+      "maker_fee_bps": 0.0,
+      "taker_fee_bps": 3.0
+    }
+  },
+  "basis_traps_top25": [
+    {
+      "venue": "Deribit",
+      "symbol": "OPENAI_USDC-PERPETUAL",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": 88812.23,
+      "volume_24h_usd": 273995,
+      "spread_bps": 3.03,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "BBUSDT",
+      "base": "BB",
+      "base_multiplier": 1,
+      "leader_basis_bps": -9992.67,
+      "volume_24h_usd": 15010695,
+      "spread_bps": 4.95,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "BybitLinear",
+      "symbol": "BBUSDT",
+      "base": "BB",
+      "base_multiplier": 1,
+      "leader_basis_bps": -9992.66,
+      "volume_24h_usd": 1350904,
+      "spread_bps": 4.94,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "ONUSDT",
+      "base": "ON",
+      "base_multiplier": 1,
+      "leader_basis_bps": -9987.57,
+      "volume_24h_usd": 3252819,
+      "spread_bps": 11.79,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "BingxSwap",
+      "symbol": "ON-USDT",
+      "base": "ON",
+      "base_multiplier": 1,
+      "leader_basis_bps": -9987.57,
+      "volume_24h_usd": 253964,
+      "spread_bps": 1.31,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "OPENAI",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": 9205.98,
+      "volume_24h_usd": 1636802,
+      "spread_bps": 3.1,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "OkxSwap",
+      "symbol": "OPENAI-USDT-SWAP",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": -8987.98,
+      "volume_24h_usd": 754225,
+      "spread_bps": 7.28,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "GateFutures",
+      "symbol": "OPENAI_USDT",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": 8931.47,
+      "volume_24h_usd": 12862867,
+      "spread_bps": 21.91,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "BitgetFutures",
+      "symbol": "OPENAIUSDT",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": 8668.1,
+      "volume_24h_usd": 11468533,
+      "spread_bps": 0.96,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "KucoinFutures",
+      "symbol": "OPENAIUSDTM",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": 8446.52,
+      "volume_24h_usd": 933123,
+      "spread_bps": 26.68,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "MexcFutures",
+      "symbol": "OPENAI_USDT",
+      "base": "OPENAI",
+      "base_multiplier": 1,
+      "leader_basis_bps": 8335.09,
+      "volume_24h_usd": 2173249,
+      "spread_bps": 1.78,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    },
+    {
+      "venue": "OkxSwap",
+      "symbol": "QNT-USDT-SWAP",
+      "base": "QNT",
+      "base_multiplier": 1,
+      "leader_basis_bps": -5681.23,
+      "volume_24h_usd": 796725,
+      "spread_bps": 33.24,
+      "flags": [
+        "leader_basis_outlier"
+      ]
+    }
+  ],
+  "funding_1h_vs_8h_top30": [],
+  "funding_all_pairs_top30": [
+    {
+      "base": "ZETA",
+      "n_clean_venues": 6,
+      "min_venue": "GateFutures",
+      "min_interval_h": 1,
+      "min_funding_8h_bps": -379.216,
+      "min_vol_usd": 68753030,
+      "min_basis_bps": 67.69,
+      "max_venue": "BitgetFutures",
+      "max_interval_h": 1,
+      "max_funding_8h_bps": -150.32,
+      "max_vol_usd": 131508321,
+      "max_basis_bps": -112.34,
+      "funding_spread_8h_bps": 228.896,
+      "all_venues_funding_8h": {
+        "GateFutures": {
+          "f8": -379.22,
+          "ih": 1,
+          "basis": 67.7,
+          "vol_m": 68.75
+        },
+        "KucoinFutures": {
+          "f8": -369.68,
+          "ih": 1,
+          "basis": 256.4,
+          "vol_m": 23.49
+        },
+        "BybitLinear": {
+          "f8": -366.8,
+          "ih": 1,
+          "basis": 74.4,
+          "vol_m": 285.32
+        },
+        "OkxSwap": {
+          "f8": -304.91,
+          "ih": 1,
+          "basis": -1.4,
+          "vol_m": 86.5
+        },
+        "BinanceFutures": {
+          "f8": -163.55,
+          "ih": 1,
+          "basis": -72.6,
+          "vol_m": 1029.2
+        },
+        "BitgetFutures": {
+          "f8": -150.32,
+          "ih": 1,
+          "basis": -112.3,
+          "vol_m": 131.51
+        }
+      }
+    },
+    {
+      "base": "IOTX",
+      "n_clean_venues": 5,
+      "min_venue": "GateFutures",
+      "min_interval_h": 8,
+      "min_funding_8h_bps": -200.0,
+      "min_vol_usd": 2643764,
+      "min_basis_bps": 258.84,
+      "max_venue": "KucoinFutures",
+      "max_interval_h": 8,
+      "max_funding_8h_bps": -72.02,
+      "max_vol_usd": 1254375,
+      "max_basis_bps": -23.04,
+      "funding_spread_8h_bps": 127.98,
+      "all_venues_funding_8h": {
+        "GateFutures": {
+          "f8": -200.0,
+          "ih": 8,
+          "basis": 258.8,
+          "vol_m": 2.64
+        },
+        "BybitLinear": {
+          "f8": -145.11,
+          "ih": 8,
+          "basis": 19.0,
+          "vol_m": 3.44
+        },
+        "BitgetFutures": {
+          "f8": -109.52,
+          "ih": 8,
+          "basis": -75.9,
+          "vol_m": 2.6
+        },
+        "BinanceFutures": {
+          "f8": -89.95,
+          "ih": 8,
+          "basis": -19.0,
+          "vol_m": 21.21
+        },
+        "KucoinFutures": {
+          "f8": -72.02,
+          "ih": 8,
+          "basis": -23.0,
+          "vol_m": 1.25
+        }
+      }
+    },
+    {
+      "base": "KAT",
+      "n_clean_venues": 5,
+      "min_venue": "OkxSwap",
+      "min_interval_h": 2,
+      "min_funding_8h_bps": -376.082,
+      "min_vol_usd": 47787691,
+      "min_basis_bps": -44.26,
+      "max_venue": "BybitLinear",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": -289.842,
+      "max_vol_usd": 9409659,
+      "max_basis_bps": 31.32,
+      "funding_spread_8h_bps": 86.24,
+      "all_venues_funding_8h": {
+        "OkxSwap": {
+          "f8": -376.08,
+          "ih": 2,
+          "basis": -44.3,
+          "vol_m": 47.79
+        },
+        "BitgetFutures": {
+          "f8": -315.92,
+          "ih": 4,
+          "basis": -1.7,
+          "vol_m": 7.14
+        },
+        "GateFutures": {
+          "f8": -315.12,
+          "ih": 4,
+          "basis": -13.9,
+          "vol_m": 0.95
+        },
+        "BinanceFutures": {
+          "f8": -311.49,
+          "ih": 4,
+          "basis": 13.0,
+          "vol_m": 56.75
+        },
+        "BybitLinear": {
+          "f8": -289.84,
+          "ih": 4,
+          "basis": 31.3,
+          "vol_m": 9.41
+        }
+      }
+    },
+    {
+      "base": "NMR",
+      "n_clean_venues": 6,
+      "min_venue": "GateFutures",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": -145.518,
+      "min_vol_usd": 2750942,
+      "min_basis_bps": 28.06,
+      "max_venue": "BybitLinear",
+      "max_interval_h": 1,
+      "max_funding_8h_bps": -86.559,
+      "max_vol_usd": 20434589,
+      "max_basis_bps": -32.22,
+      "funding_spread_8h_bps": 58.959,
+      "all_venues_funding_8h": {
+        "GateFutures": {
+          "f8": -145.52,
+          "ih": 4,
+          "basis": 28.1,
+          "vol_m": 2.75
+        },
+        "BinanceFutures": {
+          "f8": -138.75,
+          "ih": 4,
+          "basis": 38.3,
+          "vol_m": 78.49
+        },
+        "BitgetFutures": {
+          "f8": -137.78,
+          "ih": 4,
+          "basis": 9.1,
+          "vol_m": 9.5
+        },
+        "OkxSwap": {
+          "f8": -123.7,
+          "ih": 2,
+          "basis": -6.0,
+          "vol_m": 26.33
+        },
+        "KucoinFutures": {
+          "f8": -115.46,
+          "ih": 4,
+          "basis": 54.7,
+          "vol_m": 2.68
+        },
+        "BybitLinear": {
+          "f8": -86.56,
+          "ih": 1,
+          "basis": -32.2,
+          "vol_m": 20.43
+        }
+      }
+    },
+    {
+      "base": "FRHC",
+      "n_clean_venues": 3,
+      "min_venue": "KucoinFutures",
+      "min_interval_h": 8,
+      "min_funding_8h_bps": -48.45,
+      "min_vol_usd": 1285173,
+      "min_basis_bps": null,
+      "max_venue": "GateFutures",
+      "max_interval_h": 8,
+      "max_funding_8h_bps": 0.0,
+      "max_vol_usd": 675887,
+      "max_basis_bps": null,
+      "funding_spread_8h_bps": 48.45,
+      "all_venues_funding_8h": {
+        "KucoinFutures": {
+          "f8": -48.45,
+          "ih": 8,
+          "basis": null,
+          "vol_m": 1.29
+        },
+        "BitgetFutures": {
+          "f8": 0.0,
+          "ih": 8,
+          "basis": null,
+          "vol_m": 4.62
+        },
+        "GateFutures": {
+          "f8": 0.0,
+          "ih": 8,
+          "basis": null,
+          "vol_m": 0.68
+        }
+      }
+    },
+    {
+      "base": "TRUST",
+      "n_clean_venues": 6,
+      "min_venue": "OkxSwap",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": 1.0,
+      "min_vol_usd": 44632558,
+      "min_basis_bps": -12.6,
+      "max_venue": "KucoinFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": 46.98,
+      "max_vol_usd": 23909915,
+      "max_basis_bps": 59.02,
+      "funding_spread_8h_bps": 45.98,
+      "all_venues_funding_8h": {
+        "OkxSwap": {
+          "f8": 1.0,
+          "ih": 4,
+          "basis": -12.6,
+          "vol_m": 44.63
+        },
+        "BitgetFutures": {
+          "f8": 1.0,
+          "ih": 4,
+          "basis": -4.9,
+          "vol_m": 25.06
+        },
+        "GateFutures": {
+          "f8": 1.87,
+          "ih": 8,
+          "basis": 30.1,
+          "vol_m": 8.98
+        },
+        "BybitLinear": {
+          "f8": 3.43,
+          "ih": 4,
+          "basis": 8.6,
+          "vol_m": 54.66
+        },
+        "BinanceFutures": {
+          "f8": 8.33,
+          "ih": 4,
+          "basis": 4.0,
+          "vol_m": 201.26
+        },
+        "KucoinFutures": {
+          "f8": 46.98,
+          "ih": 4,
+          "basis": 59.0,
+          "vol_m": 23.91
+        }
+      }
+    },
+    {
+      "base": "FET",
+      "n_clean_venues": 7,
+      "min_venue": "OkxSwap",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": -54.399,
+      "min_vol_usd": 7488456,
+      "min_basis_bps": 12.26,
+      "max_venue": "BybitLinear",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": -19.922,
+      "max_vol_usd": 2853394,
+      "max_basis_bps": -29.42,
+      "funding_spread_8h_bps": 34.477,
+      "all_venues_funding_8h": {
+        "OkxSwap": {
+          "f8": -54.4,
+          "ih": 4,
+          "basis": 12.3,
+          "vol_m": 7.49
+        },
+        "GateFutures": {
+          "f8": -50.47,
+          "ih": 8,
+          "basis": 9.8,
+          "vol_m": 12.91
+        },
+        "KucoinFutures": {
+          "f8": -26.38,
+          "ih": 8,
+          "basis": -8.6,
+          "vol_m": 7.53
+        },
+        "BinanceFutures": {
+          "f8": -25.73,
+          "ih": 8,
+          "basis": -4.9,
+          "vol_m": 58.07
+        },
+        "Deribit": {
+          "f8": -22.67,
+          "ih": 8,
+          "basis": 4.9,
+          "vol_m": 4.43
+        },
+        "BitgetFutures": {
+          "f8": -21.15,
+          "ih": 8,
+          "basis": -2.5,
+          "vol_m": 5.31
+        },
+        "BybitLinear": {
+          "f8": -19.92,
+          "ih": 4,
+          "basis": -29.4,
+          "vol_m": 2.85
+        }
+      }
+    },
+    {
+      "base": "TREE",
+      "n_clean_venues": 3,
+      "min_venue": "BinanceFutures",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": -51.955,
+      "min_vol_usd": 9011777,
+      "min_basis_bps": 20.39,
+      "max_venue": "BitgetFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": -18.54,
+      "max_vol_usd": 651365,
+      "max_basis_bps": -21.5,
+      "funding_spread_8h_bps": 33.415,
+      "all_venues_funding_8h": {
+        "BinanceFutures": {
+          "f8": -51.95,
+          "ih": 4,
+          "basis": 20.4,
+          "vol_m": 9.01
+        },
+        "BybitLinear": {
+          "f8": -42.15,
+          "ih": 4,
+          "basis": -20.3,
+          "vol_m": 1.94
+        },
+        "BitgetFutures": {
+          "f8": -18.54,
+          "ih": 4,
+          "basis": -21.5,
+          "vol_m": 0.65
+        }
+      }
+    },
+    {
+      "base": "AXIS",
+      "n_clean_venues": 4,
+      "min_venue": "BybitLinear",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": -94.387,
+      "min_vol_usd": 4004048,
+      "min_basis_bps": 12.8,
+      "max_venue": "KucoinFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": -62.58,
+      "max_vol_usd": 1874187,
+      "max_basis_bps": 5.64,
+      "funding_spread_8h_bps": 31.807,
+      "all_venues_funding_8h": {
+        "BybitLinear": {
+          "f8": -94.39,
+          "ih": 4,
+          "basis": 12.8,
+          "vol_m": 4.0
+        },
+        "BitgetFutures": {
+          "f8": -91.78,
+          "ih": 4,
+          "basis": 10.9,
+          "vol_m": 1.54
+        },
+        "OkxSwap": {
+          "f8": -78.9,
+          "ih": 4,
+          "basis": -12.8,
+          "vol_m": 8.49
+        },
+        "KucoinFutures": {
+          "f8": -62.58,
+          "ih": 4,
+          "basis": 5.6,
+          "vol_m": 1.87
+        }
+      }
+    },
+    {
+      "base": "EVAA",
+      "n_clean_venues": 5,
+      "min_venue": "BinanceFutures",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": 3.982,
+      "min_vol_usd": 66489723,
+      "min_basis_bps": 78.32,
+      "max_venue": "BitgetFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": 35.02,
+      "max_vol_usd": 4656349,
+      "max_basis_bps": 4.08,
+      "funding_spread_8h_bps": 31.038,
+      "all_venues_funding_8h": {
+        "BinanceFutures": {
+          "f8": 3.98,
+          "ih": 4,
+          "basis": 78.3,
+          "vol_m": 66.49
+        },
+        "BybitLinear": {
+          "f8": 4.96,
+          "ih": 4,
+          "basis": -77.7,
+          "vol_m": 10.18
+        },
+        "KucoinFutures": {
+          "f8": 11.54,
+          "ih": 4,
+          "basis": 34.3,
+          "vol_m": 9.57
+        },
+        "GateFutures": {
+          "f8": 16.67,
+          "ih": 2,
+          "basis": 51.8,
+          "vol_m": 5.35
+        },
+        "BitgetFutures": {
+          "f8": 35.02,
+          "ih": 4,
+          "basis": 4.1,
+          "vol_m": 4.66
+        }
+      }
+    },
+    {
+      "base": "BTW",
+      "n_clean_venues": 6,
+      "min_venue": "KucoinFutures",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": -48.58,
+      "min_vol_usd": 2688657,
+      "min_basis_bps": 25.92,
+      "max_venue": "GateFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": -23.714,
+      "max_vol_usd": 13869931,
+      "max_basis_bps": 25.9,
+      "funding_spread_8h_bps": 24.866,
+      "all_venues_funding_8h": {
+        "KucoinFutures": {
+          "f8": -48.58,
+          "ih": 4,
+          "basis": 25.9,
+          "vol_m": 2.69
+        },
+        "BybitLinear": {
+          "f8": -48.08,
+          "ih": 4,
+          "basis": 16.9,
+          "vol_m": 22.67
+        },
+        "BinanceFutures": {
+          "f8": -40.43,
+          "ih": 4,
+          "basis": -7.7,
+          "vol_m": 129.74
+        },
+        "BitgetFutures": {
+          "f8": -36.46,
+          "ih": 4,
+          "basis": -10.9,
+          "vol_m": 8.23
+        },
+        "OkxSwap": {
+          "f8": -36.29,
+          "ih": 4,
+          "basis": -9.2,
+          "vol_m": 58.8
+        },
+        "GateFutures": {
+          "f8": -23.71,
+          "ih": 4,
+          "basis": 25.9,
+          "vol_m": 13.87
+        }
+      }
+    },
+    {
+      "base": "RUNE",
+      "n_clean_venues": 3,
+      "min_venue": "BybitLinear",
+      "min_interval_h": 8,
+      "min_funding_8h_bps": -25.986,
+      "min_vol_usd": 2570274,
+      "min_basis_bps": 40.52,
+      "max_venue": "BinanceFutures",
+      "max_interval_h": 8,
+      "max_funding_8h_bps": -6.152,
+      "max_vol_usd": 4904523,
+      "max_basis_bps": -39.86,
+      "funding_spread_8h_bps": 19.833,
+      "all_venues_funding_8h": {
+        "BybitLinear": {
+          "f8": -25.99,
+          "ih": 8,
+          "basis": 40.5,
+          "vol_m": 2.57
+        },
+        "BitgetFutures": {
+          "f8": -6.86,
+          "ih": 8,
+          "basis": -6.6,
+          "vol_m": 0.64
+        },
+        "BinanceFutures": {
+          "f8": -6.15,
+          "ih": 8,
+          "basis": -39.9,
+          "vol_m": 4.9
+        }
+      }
+    },
+    {
+      "base": "MINIMAX",
+      "n_clean_venues": 5,
+      "min_venue": "GateFutures",
+      "min_interval_h": 8,
+      "min_funding_8h_bps": 1.005,
+      "min_vol_usd": 2910245,
+      "min_basis_bps": -7.63,
+      "max_venue": "KucoinFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": 19.58,
+      "max_vol_usd": 987661,
+      "max_basis_bps": -7.63,
+      "funding_spread_8h_bps": 18.575,
+      "all_venues_funding_8h": {
+        "GateFutures": {
+          "f8": 1.0,
+          "ih": 8,
+          "basis": -7.6,
+          "vol_m": 2.91
+        },
+        "OkxSwap": {
+          "f8": 13.08,
+          "ih": 8,
+          "basis": -6.5,
+          "vol_m": 15.29
+        },
+        "BitgetFutures": {
+          "f8": 15.76,
+          "ih": 8,
+          "basis": -4.6,
+          "vol_m": 15.59
+        },
+        "BybitLinear": {
+          "f8": 18.45,
+          "ih": 8,
+          "basis": 6.5,
+          "vol_m": 0.76
+        },
+        "KucoinFutures": {
+          "f8": 19.58,
+          "ih": 4,
+          "basis": -7.6,
+          "vol_m": 0.99
+        }
+      }
+    },
+    {
+      "base": "LYN",
+      "n_clean_venues": 3,
+      "min_venue": "BybitLinear",
+      "min_interval_h": 4,
+      "min_funding_8h_bps": 5.981,
+      "min_vol_usd": 1652917,
+      "min_basis_bps": 2.43,
+      "max_venue": "BinanceFutures",
+      "max_interval_h": 4,
+      "max_funding_8h_bps": 22.178,
+      "max_vol_usd": 10432849,
+      "max_basis_bps": -2.43,
+      "funding_spread_8h_bps": 16.198,
+      "all_venues_funding_8h": {
+        "BybitLinear": {
+          "f8": 5.98,
+          "ih": 4,
+          "basis": 2.4,
+          "vol_m": 1.65
+        },
+        "BitgetFutures": {
+          "f8": 6.7,
+          "ih": 4,
+          "basis": 54.7,
+          "vol_m": 0.77
+        },
+        "BinanceFutures": {
+          "f8": 22.18,
+          "ih": 4,
+          "basis": -2.4,
+          "vol_m": 10.43
+        }
+      }
+    },
+    {
+      "base": "BIGTIME",
+      "n_clean_venues": 5,
+      "min_venue": "GateFutures",
+      "min_interval_h": 1,
+      "min_funding_8h_bps": -28.792,
+      "min_vol_usd": 536854,
+      "min_basis_bps": -11.72,
+      "max_venue": "BitgetFutures",
+      "max_interval_h": 1,
+      "max_funding_8h_bps": -13.04,
+      "max_vol_usd": 698794,
+      "max_basis_bps": -5.86,
+      "funding_spread_8h_bps": 15.752,
+      "all_venues_funding_8h": {
+        "GateFutures": {
+          "f8": -28.79,
+          "ih": 1,
+          "basis": -11.7,
+          "vol_m": 0.54
+        },
+        "OkxSwap": {
+          "f8": -17.08,
+          "ih": 4,
+          "basis": 1.8,
+          "vol_m": 1.46
+        },
+        "BybitLinear": {
+          "f8": -15.82,
+          "ih": 4,
+          "basis": 0.0,
+          "vol_m": 3.66
+        },
+        "BinanceFutures": {
+          "f8": -15.29,
+          "ih": 1,
+          "basis": -1.8,
+          "vol_m": 10.18
+        },
+        "BitgetFutures": {
+          "f8": -13.04,
+          "ih": 1,
+          "basis": -5.9,
+          "vol_m": 0.7
+        }
+      }
+    }
+  ],
+  "funding_cap_clamp_candidates_top25": [
+    {
+      "base": "ZETA",
+      "intervals_h": [
+        1
+      ],
+      "f8_min_bps": -379.22,
+      "f8_max_bps": -150.32,
+      "f8_range_bps": 228.9,
+      "clamp_hits": [
+        {
+          "venue": "OkxSwap",
+          "raw_bps": -38.114,
+          "cap": 37.5,
+          "interval_h": 1
+        }
+      ],
+      "venues": [
+        {
+          "venue": "GateFutures",
+          "ih": 1,
+          "raw_bps": -47.4,
+          "f8_bps": -379.22,
+          "basis_bps": 67.7,
+          "vol_m": 68.75
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 1,
+          "raw_bps": -46.21,
+          "f8_bps": -369.68,
+          "basis_bps": 256.4,
+          "vol_m": 23.49
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 1,
+          "raw_bps": -45.85,
+          "f8_bps": -366.8,
+          "basis_bps": 74.4,
+          "vol_m": 285.32
+        },
+        {
+          "venue": "OkxSwap",
+          "ih": 1,
+          "raw_bps": -38.11,
+          "f8_bps": -304.91,
+          "basis_bps": -1.4,
+          "vol_m": 86.5
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 1,
+          "raw_bps": -20.44,
+          "f8_bps": -163.55,
+          "basis_bps": -72.6,
+          "vol_m": 1029.2
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 1,
+          "raw_bps": -18.79,
+          "f8_bps": -150.32,
+          "basis_bps": -112.3,
+          "vol_m": 131.51
+        }
+      ]
+    },
+    {
+      "base": "IOTX",
+      "intervals_h": [
+        8
+      ],
+      "f8_min_bps": -200.0,
+      "f8_max_bps": -72.02,
+      "f8_range_bps": 127.98,
+      "clamp_hits": [
+        {
+          "venue": "GateFutures",
+          "raw_bps": -200.0,
+          "cap": 200.0,
+          "interval_h": 8
+        }
+      ],
+      "venues": [
+        {
+          "venue": "GateFutures",
+          "ih": 8,
+          "raw_bps": -200.0,
+          "f8_bps": -200.0,
+          "basis_bps": 258.8,
+          "vol_m": 2.64
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 8,
+          "raw_bps": -145.11,
+          "f8_bps": -145.11,
+          "basis_bps": 19.0,
+          "vol_m": 3.44
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 8,
+          "raw_bps": -109.52,
+          "f8_bps": -109.52,
+          "basis_bps": -75.9,
+          "vol_m": 2.6
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 8,
+          "raw_bps": -89.95,
+          "f8_bps": -89.95,
+          "basis_bps": -19.0,
+          "vol_m": 21.21
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 8,
+          "raw_bps": -72.02,
+          "f8_bps": -72.02,
+          "basis_bps": -23.0,
+          "vol_m": 1.25
+        }
+      ]
+    },
+    {
+      "base": "KAT",
+      "intervals_h": [
+        2,
+        4
+      ],
+      "f8_min_bps": -376.08,
+      "f8_max_bps": -289.84,
+      "f8_range_bps": 86.24,
+      "clamp_hits": [],
+      "venues": [
+        {
+          "venue": "OkxSwap",
+          "ih": 2,
+          "raw_bps": -94.02,
+          "f8_bps": -376.08,
+          "basis_bps": -44.3,
+          "vol_m": 47.79
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 4,
+          "raw_bps": -157.96,
+          "f8_bps": -315.92,
+          "basis_bps": -1.7,
+          "vol_m": 7.14
+        },
+        {
+          "venue": "GateFutures",
+          "ih": 4,
+          "raw_bps": -157.56,
+          "f8_bps": -315.12,
+          "basis_bps": -13.9,
+          "vol_m": 0.95
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 4,
+          "raw_bps": -155.74,
+          "f8_bps": -311.49,
+          "basis_bps": 13.0,
+          "vol_m": 56.75
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 4,
+          "raw_bps": -144.92,
+          "f8_bps": -289.84,
+          "basis_bps": 31.3,
+          "vol_m": 9.41
+        }
+      ]
+    },
+    {
+      "base": "NMR",
+      "intervals_h": [
+        1,
+        2,
+        4
+      ],
+      "f8_min_bps": -145.52,
+      "f8_max_bps": -86.56,
+      "f8_range_bps": 58.96,
+      "clamp_hits": [],
+      "venues": [
+        {
+          "venue": "GateFutures",
+          "ih": 4,
+          "raw_bps": -72.76,
+          "f8_bps": -145.52,
+          "basis_bps": 28.1,
+          "vol_m": 2.75
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 4,
+          "raw_bps": -69.38,
+          "f8_bps": -138.75,
+          "basis_bps": 38.3,
+          "vol_m": 78.49
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 4,
+          "raw_bps": -68.89,
+          "f8_bps": -137.78,
+          "basis_bps": 9.1,
+          "vol_m": 9.5
+        },
+        {
+          "venue": "OkxSwap",
+          "ih": 2,
+          "raw_bps": -30.93,
+          "f8_bps": -123.7,
+          "basis_bps": -6.0,
+          "vol_m": 26.33
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 4,
+          "raw_bps": -57.73,
+          "f8_bps": -115.46,
+          "basis_bps": 54.7,
+          "vol_m": 2.68
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 1,
+          "raw_bps": -10.82,
+          "f8_bps": -86.56,
+          "basis_bps": -32.2,
+          "vol_m": 20.43
+        }
+      ]
+    },
+    {
+      "base": "TRUST",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "f8_min_bps": 1.0,
+      "f8_max_bps": 46.98,
+      "f8_range_bps": 45.98,
+      "clamp_hits": [],
+      "venues": [
+        {
+          "venue": "OkxSwap",
+          "ih": 4,
+          "raw_bps": 0.5,
+          "f8_bps": 1.0,
+          "basis_bps": -12.6,
+          "vol_m": 44.63
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 4,
+          "raw_bps": 0.5,
+          "f8_bps": 1.0,
+          "basis_bps": -4.9,
+          "vol_m": 25.06
+        },
+        {
+          "venue": "GateFutures",
+          "ih": 8,
+          "raw_bps": 1.87,
+          "f8_bps": 1.87,
+          "basis_bps": 30.1,
+          "vol_m": 8.98
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 4,
+          "raw_bps": 1.71,
+          "f8_bps": 3.43,
+          "basis_bps": 8.6,
+          "vol_m": 54.66
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 4,
+          "raw_bps": 4.17,
+          "f8_bps": 8.33,
+          "basis_bps": 4.0,
+          "vol_m": 201.26
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 4,
+          "raw_bps": 23.49,
+          "f8_bps": 46.98,
+          "basis_bps": 59.0,
+          "vol_m": 23.91
+        }
+      ]
+    },
+    {
+      "base": "APE",
+      "intervals_h": [
+        8
+      ],
+      "f8_min_bps": -50.03,
+      "f8_max_bps": -8.24,
+      "f8_range_bps": 41.79,
+      "clamp_hits": [
+        {
+          "venue": "Deribit",
+          "raw_bps": -50.034,
+          "cap": 50.0,
+          "interval_h": 8
+        }
+      ],
+      "venues": [
+        {
+          "venue": "Deribit",
+          "ih": 8,
+          "raw_bps": -50.03,
+          "f8_bps": -50.03,
+          "basis_bps": -41.8,
+          "vol_m": 0.61
+        },
+        {
+          "venue": "GateFutures",
+          "ih": 8,
+          "raw_bps": -20.73,
+          "f8_bps": -20.73,
+          "basis_bps": 13.2,
+          "vol_m": 1.24
+        },
+        {
+          "venue": "OkxSwap",
+          "ih": 8,
+          "raw_bps": -18.43,
+          "f8_bps": -18.43,
+          "basis_bps": 26.3,
+          "vol_m": 9.11
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 8,
+          "raw_bps": -14.12,
+          "f8_bps": -14.12,
+          "basis_bps": 27.5,
+          "vol_m": 6.34
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 8,
+          "raw_bps": -10.99,
+          "f8_bps": -10.99,
+          "basis_bps": -13.2,
+          "vol_m": 7.85
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 8,
+          "raw_bps": -10.17,
+          "f8_bps": -10.17,
+          "basis_bps": -26.3,
+          "vol_m": 28.21
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 8,
+          "raw_bps": -8.24,
+          "f8_bps": -8.24,
+          "basis_bps": 10.8,
+          "vol_m": 1.58
+        }
+      ]
+    },
+    {
+      "base": "FET",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "f8_min_bps": -54.4,
+      "f8_max_bps": -19.92,
+      "f8_range_bps": 34.48,
+      "clamp_hits": [
+        {
+          "venue": "GateFutures",
+          "raw_bps": -50.473,
+          "cap": 50.0,
+          "interval_h": 8
+        }
+      ],
+      "venues": [
+        {
+          "venue": "OkxSwap",
+          "ih": 4,
+          "raw_bps": -27.2,
+          "f8_bps": -54.4,
+          "basis_bps": 12.3,
+          "vol_m": 7.49
+        },
+        {
+          "venue": "GateFutures",
+          "ih": 8,
+          "raw_bps": -50.47,
+          "f8_bps": -50.47,
+          "basis_bps": 9.8,
+          "vol_m": 12.91
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 8,
+          "raw_bps": -26.38,
+          "f8_bps": -26.38,
+          "basis_bps": -8.6,
+          "vol_m": 7.53
+        },
+        {
+          "venue": "BinanceFutures",
+          "ih": 8,
+          "raw_bps": -25.73,
+          "f8_bps": -25.73,
+          "basis_bps": -4.9,
+          "vol_m": 58.07
+        },
+        {
+          "venue": "Deribit",
+          "ih": 8,
+          "raw_bps": -22.67,
+          "f8_bps": -22.67,
+          "basis_bps": 4.9,
+          "vol_m": 4.43
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 8,
+          "raw_bps": -21.15,
+          "f8_bps": -21.15,
+          "basis_bps": -2.5,
+          "vol_m": 5.31
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 4,
+          "raw_bps": -9.96,
+          "f8_bps": -19.92,
+          "basis_bps": -29.4,
+          "vol_m": 2.85
+        }
+      ]
+    },
+    {
+      "base": "NES",
+      "intervals_h": [
+        4
+      ],
+      "f8_min_bps": -77.05,
+      "f8_max_bps": -43.0,
+      "f8_range_bps": 34.05,
+      "clamp_hits": [
+        {
+          "venue": "OkxSwap",
+          "raw_bps": -38.527,
+          "cap": 37.5,
+          "interval_h": 4
+        }
+      ],
+      "venues": [
+        {
+          "venue": "OkxSwap",
+          "ih": 4,
+          "raw_bps": -38.53,
+          "f8_bps": -77.05,
+          "basis_bps": null,
+          "vol_m": 2.52
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 4,
+          "raw_bps": -21.5,
+          "f8_bps": -43.0,
+          "basis_bps": -49.7,
+          "vol_m": 1.75
+        }
+      ]
+    },
+    {
+      "base": "EVAA",
+      "intervals_h": [
+        2,
+        4
+      ],
+      "f8_min_bps": 3.98,
+      "f8_max_bps": 35.02,
+      "f8_range_bps": 31.04,
+      "clamp_hits": [],
+      "venues": [
+        {
+          "venue": "BinanceFutures",
+          "ih": 4,
+          "raw_bps": 1.99,
+          "f8_bps": 3.98,
+          "basis_bps": 78.3,
+          "vol_m": 66.49
+        },
+        {
+          "venue": "BybitLinear",
+          "ih": 4,
+          "raw_bps": 2.48,
+          "f8_bps": 4.96,
+          "basis_bps": -77.7,
+          "vol_m": 10.18
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 4,
+          "raw_bps": 5.77,
+          "f8_bps": 11.54,
+          "basis_bps": 34.3,
+          "vol_m": 9.57
+        },
+        {
+          "venue": "GateFutures",
+          "ih": 2,
+          "raw_bps": 4.17,
+          "f8_bps": 16.67,
+          "basis_bps": 51.8,
+          "vol_m": 5.35
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 4,
+          "raw_bps": 17.51,
+          "f8_bps": 35.02,
+          "basis_bps": 4.1,
+          "vol_m": 4.66
+        }
+      ]
+    },
+    {
+      "base": "NG",
+      "intervals_h": [
+        8
+      ],
+      "f8_min_bps": -98.86,
+      "f8_max_bps": -96.57,
+      "f8_range_bps": 2.29,
+      "clamp_hits": [
+        {
+          "venue": "OkxSwap",
+          "raw_bps": -98.863,
+          "cap": 100.0,
+          "interval_h": 8
+        }
+      ],
+      "venues": [
+        {
+          "venue": "OkxSwap",
+          "ih": 8,
+          "raw_bps": -98.86,
+          "f8_bps": -98.86,
+          "basis_bps": null,
+          "vol_m": 13.53
+        },
+        {
+          "venue": "GateFutures",
+          "ih": 8,
+          "raw_bps": -96.57,
+          "f8_bps": -96.57,
+          "basis_bps": -80.6,
+          "vol_m": 9.91
+        }
+      ]
+    },
+    {
+      "base": "JOE",
+      "intervals_h": [
+        8
+      ],
+      "f8_min_bps": -37.79,
+      "f8_max_bps": -36.54,
+      "f8_range_bps": 1.25,
+      "clamp_hits": [
+        {
+          "venue": "BitgetFutures",
+          "raw_bps": -36.54,
+          "cap": 37.5,
+          "interval_h": 8
+        },
+        {
+          "venue": "BinanceFutures",
+          "raw_bps": -37.788,
+          "cap": 37.5,
+          "interval_h": 8
+        }
+      ],
+      "venues": [
+        {
+          "venue": "BinanceFutures",
+          "ih": 8,
+          "raw_bps": -37.79,
+          "f8_bps": -37.79,
+          "basis_bps": null,
+          "vol_m": 7.43
+        },
+        {
+          "venue": "BitgetFutures",
+          "ih": 8,
+          "raw_bps": -36.54,
+          "f8_bps": -36.54,
+          "basis_bps": -3.0,
+          "vol_m": 0.64
+        }
+      ]
+    },
+    {
+      "base": "NATGAS",
+      "intervals_h": [
+        4
+      ],
+      "f8_min_bps": -100.0,
+      "f8_max_bps": -100.0,
+      "f8_range_bps": 0.0,
+      "clamp_hits": [
+        {
+          "venue": "BitgetFutures",
+          "raw_bps": -50.0,
+          "cap": 50.0,
+          "interval_h": 4
+        },
+        {
+          "venue": "KucoinFutures",
+          "raw_bps": -50.0,
+          "cap": 50.0,
+          "interval_h": 4
+        }
+      ],
+      "venues": [
+        {
+          "venue": "BitgetFutures",
+          "ih": 4,
+          "raw_bps": -50.0,
+          "f8_bps": -100.0,
+          "basis_bps": null,
+          "vol_m": 8.27
+        },
+        {
+          "venue": "KucoinFutures",
+          "ih": 4,
+          "raw_bps": -50.0,
+          "f8_bps": -100.0,
+          "basis_bps": null,
+          "vol_m": 1.48
+        }
+      ]
+    }
+  ],
+  "clean_basis_outliers_top30": [
+    {
+      "venue": "GateFutures",
+      "symbol": "IOTX_USDT",
+      "base": "IOTX",
+      "leader_basis_bps": 258.84,
+      "spread_bps": 10.57,
+      "volume_24h_usd": 2643764,
+      "funding_8h_bps": -200.0,
+      "funding_interval_h": 8,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BitgetFutures",
+      "symbol": "ZETAUSDT",
+      "base": "ZETA",
+      "leader_basis_bps": -112.34,
+      "spread_bps": 2.91,
+      "volume_24h_usd": 131508321,
+      "funding_8h_bps": -150.32,
+      "funding_interval_h": 1,
+      "leader_overlap": 4,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BitgetFutures",
+      "symbol": "MOONSHOTUSDT",
+      "base": "MOONSHOT",
+      "leader_basis_bps": 108.68,
+      "spread_bps": 3.71,
+      "volume_24h_usd": 895880,
+      "funding_8h_bps": 0.5,
+      "funding_interval_h": 8,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "GateFutures",
+      "symbol": "NG_USDT",
+      "base": "NG",
+      "leader_basis_bps": -80.63,
+      "spread_bps": 3.01,
+      "volume_24h_usd": 9909368,
+      "funding_8h_bps": -96.57,
+      "funding_interval_h": 8,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "EVAAUSDT",
+      "base": "EVAA",
+      "leader_basis_bps": 78.32,
+      "spread_bps": 4.64,
+      "volume_24h_usd": 66489723,
+      "funding_8h_bps": 3.98,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BybitLinear",
+      "symbol": "EVAAUSDT",
+      "base": "EVAA",
+      "leader_basis_bps": -77.71,
+      "spread_bps": 7.01,
+      "volume_24h_usd": 10183724,
+      "funding_8h_bps": 4.96,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.5,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BitgetFutures",
+      "symbol": "IOTXUSDT",
+      "base": "IOTX",
+      "leader_basis_bps": -75.89,
+      "spread_bps": 2.73,
+      "volume_24h_usd": 2601535,
+      "funding_8h_bps": -109.52,
+      "funding_interval_h": 8,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BybitLinear",
+      "symbol": "ZETAUSDT",
+      "base": "ZETA",
+      "leader_basis_bps": 74.35,
+      "spread_bps": 5.73,
+      "volume_24h_usd": 285322335,
+      "funding_8h_bps": -366.8,
+      "funding_interval_h": 1,
+      "leader_overlap": 3,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.5,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "ZETAUSDT",
+      "base": "ZETA",
+      "leader_basis_bps": -72.55,
+      "spread_bps": 5.79,
+      "volume_24h_usd": 1029203633,
+      "funding_8h_bps": -163.55,
+      "funding_interval_h": 1,
+      "leader_overlap": 3,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "GateFutures",
+      "symbol": "ZETA_USDT",
+      "base": "ZETA",
+      "leader_basis_bps": 67.69,
+      "spread_bps": 5.72,
+      "volume_24h_usd": 68753030,
+      "funding_8h_bps": -379.22,
+      "funding_interval_h": 1,
+      "leader_overlap": 4,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BingxSwap",
+      "symbol": "ZETA-USDT",
+      "base": "ZETA",
+      "leader_basis_bps": -63.37,
+      "spread_bps": 2.9,
+      "volume_24h_usd": 41346730,
+      "funding_8h_bps": null,
+      "funding_interval_h": null,
+      "leader_overlap": 4,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": null
+    },
+    {
+      "venue": "BybitLinear",
+      "symbol": "ACTUSDT",
+      "base": "ACT",
+      "leader_basis_bps": 61.18,
+      "spread_bps": 2.55,
+      "volume_24h_usd": 1549166,
+      "funding_8h_bps": -13.99,
+      "funding_interval_h": 4,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.5,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "KucoinFutures",
+      "symbol": "TRUSTUSDTM",
+      "base": "TRUST",
+      "leader_basis_bps": 59.02,
+      "spread_bps": 25.67,
+      "volume_24h_usd": 23909915,
+      "funding_8h_bps": 46.98,
+      "funding_interval_h": 4,
+      "leader_overlap": 3,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "KucoinFutures",
+      "symbol": "NMRUSDTM",
+      "base": "NMR",
+      "leader_basis_bps": 54.72,
+      "spread_bps": 8.37,
+      "volume_24h_usd": 2682599,
+      "funding_8h_bps": -115.46,
+      "funding_interval_h": 4,
+      "leader_overlap": 3,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BitgetFutures",
+      "symbol": "LYNUSDT",
+      "base": "LYN",
+      "leader_basis_bps": 54.7,
+      "spread_bps": 29.01,
+      "volume_24h_usd": 768181,
+      "funding_8h_bps": 6.7,
+      "funding_interval_h": 4,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "TWTUSDT",
+      "base": "TWT",
+      "leader_basis_bps": 53.46,
+      "spread_bps": 12.51,
+      "volume_24h_usd": 825719,
+      "funding_8h_bps": -0.33,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "DRIFTUSDT",
+      "base": "DRIFT",
+      "leader_basis_bps": 53.02,
+      "spread_bps": 13.18,
+      "volume_24h_usd": 2016160,
+      "funding_8h_bps": 4.51,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BybitLinear",
+      "symbol": "DRIFTUSDT",
+      "base": "DRIFT",
+      "leader_basis_bps": -52.74,
+      "spread_bps": 13.25,
+      "volume_24h_usd": 1113890,
+      "funding_8h_bps": 1.0,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.5,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "GateFutures",
+      "symbol": "EVAA_USDT",
+      "base": "EVAA",
+      "leader_basis_bps": 51.81,
+      "spread_bps": 2.32,
+      "volume_24h_usd": 5351817,
+      "funding_8h_bps": 16.67,
+      "funding_interval_h": 2,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "MexcFutures",
+      "symbol": "EVAA_USDT",
+      "base": "EVAA",
+      "leader_basis_bps": 47.16,
+      "spread_bps": 2.32,
+      "volume_24h_usd": 9515463,
+      "funding_8h_bps": null,
+      "funding_interval_h": null,
+      "leader_overlap": 2,
+      "maker_fee_bps": 0.0,
+      "taker_fee_bps": 2.0,
+      "funding_same_sign_as_basis": null
+    },
+    {
+      "venue": "MexcFutures",
+      "symbol": "ZETA_USDT",
+      "base": "ZETA",
+      "leader_basis_bps": -46.09,
+      "spread_bps": 2.89,
+      "volume_24h_usd": 88074381,
+      "funding_8h_bps": null,
+      "funding_interval_h": null,
+      "leader_overlap": 4,
+      "maker_fee_bps": 0.0,
+      "taker_fee_bps": 2.0,
+      "funding_same_sign_as_basis": null
+    },
+    {
+      "venue": "OkxSwap",
+      "symbol": "KAT-USDT-SWAP",
+      "base": "KAT",
+      "leader_basis_bps": -44.26,
+      "spread_bps": 6.97,
+      "volume_24h_usd": 47787691,
+      "funding_8h_bps": -376.08,
+      "funding_interval_h": 2,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "BUSDT",
+      "base": "B",
+      "leader_basis_bps": 43.42,
+      "spread_bps": 11.23,
+      "volume_24h_usd": 913262,
+      "funding_8h_bps": 1.0,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BybitLinear",
+      "symbol": "RUNEUSDT",
+      "base": "RUNE",
+      "leader_basis_bps": 40.52,
+      "spread_bps": 2.18,
+      "volume_24h_usd": 2570274,
+      "funding_8h_bps": -25.99,
+      "funding_interval_h": 8,
+      "leader_overlap": 3,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.5,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "RUNEUSDT",
+      "base": "RUNE",
+      "leader_basis_bps": -39.86,
+      "spread_bps": 4.39,
+      "volume_24h_usd": 4904523,
+      "funding_8h_bps": -6.15,
+      "funding_interval_h": 8,
+      "leader_overlap": 3,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "MYXUSDT",
+      "base": "MYX",
+      "leader_basis_bps": 39.48,
+      "spread_bps": 14.3,
+      "volume_24h_usd": 2142801,
+      "funding_8h_bps": 1.0,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "NMRUSDT",
+      "base": "NMR",
+      "leader_basis_bps": 38.27,
+      "spread_bps": 2.8,
+      "volume_24h_usd": 78492099,
+      "funding_8h_bps": -138.75,
+      "funding_interval_h": 4,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BingxSwap",
+      "symbol": "EVAA-USDT",
+      "base": "EVAA",
+      "leader_basis_bps": 36.68,
+      "spread_bps": 4.64,
+      "volume_24h_usd": 3612372,
+      "funding_8h_bps": null,
+      "funding_interval_h": null,
+      "leader_overlap": 2,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": null
+    },
+    {
+      "venue": "KucoinFutures",
+      "symbol": "AVNTUSDTM",
+      "base": "AVNT",
+      "leader_basis_bps": 35.77,
+      "spread_bps": 13.86,
+      "volume_24h_usd": 2660228,
+      "funding_8h_bps": -4.44,
+      "funding_interval_h": 4,
+      "leader_overlap": 5,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 6.0,
+      "funding_same_sign_as_basis": false
+    },
+    {
+      "venue": "BinanceFutures",
+      "symbol": "BLUAIUSDT",
+      "base": "BLUAI",
+      "leader_basis_bps": 35.67,
+      "spread_bps": 9.11,
+      "volume_24h_usd": 2414490,
+      "funding_8h_bps": 9.62,
+      "funding_interval_h": 4,
+      "leader_overlap": 1,
+      "maker_fee_bps": 2.0,
+      "taker_fee_bps": 5.0,
+      "funding_same_sign_as_basis": true
+    }
+  ],
+  "wide_spread_vs_tight_leader_top35": [
+    {
+      "base": "WET",
+      "venue": "KucoinFutures",
+      "symbol": "WETUSDTM",
+      "spread_bps": 53.91,
+      "leader_min_spread_bps": 17.03,
+      "spread_ratio": 3.17,
+      "tick_bps": 2.84,
+      "spread_ticks": 19.0,
+      "volume_24h_usd": 1861747,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 24.95,
+      "maker_capacity_usd_day": 46.46
+    },
+    {
+      "base": "TRADOOR",
+      "venue": "KucoinFutures",
+      "symbol": "TRADOORUSDTM",
+      "spread_bps": 45.97,
+      "leader_min_spread_bps": 6.34,
+      "spread_ratio": 7.25,
+      "tick_bps": 1.59,
+      "spread_ticks": 29.0,
+      "volume_24h_usd": 7865919,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 20.98,
+      "maker_capacity_usd_day": 165.07
+    },
+    {
+      "base": "ARC",
+      "venue": "KucoinFutures",
+      "symbol": "ARCUSDTM",
+      "spread_bps": 43.15,
+      "leader_min_spread_bps": 6.98,
+      "spread_ratio": 6.18,
+      "tick_bps": 0.35,
+      "spread_ticks": 123.0,
+      "volume_24h_usd": 7174671,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 19.58,
+      "maker_capacity_usd_day": 140.46
+    },
+    {
+      "base": "BTW",
+      "venue": "HtxLinear",
+      "symbol": "BTW-USDT",
+      "spread_bps": 45.72,
+      "leader_min_spread_bps": 0.52,
+      "spread_ratio": 88.07,
+      "tick_bps": 0.01,
+      "spread_ticks": 8805.0,
+      "volume_24h_usd": 2534768,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 20.86,
+      "maker_capacity_usd_day": 52.88
+    },
+    {
+      "base": "MOVR",
+      "venue": "KucoinFutures",
+      "symbol": "MOVRUSDTM",
+      "spread_bps": 44.74,
+      "leader_min_spread_bps": 8.96,
+      "spread_ratio": 4.99,
+      "tick_bps": 22.37,
+      "spread_ticks": 2.0,
+      "volume_24h_usd": 1055704,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 20.37,
+      "maker_capacity_usd_day": 21.51
+    },
+    {
+      "base": "DATA",
+      "venue": "KucoinFutures",
+      "symbol": "DATAUSDTM",
+      "spread_bps": 44.18,
+      "leader_min_spread_bps": 5.78,
+      "spread_ratio": 7.64,
+      "tick_bps": 1.92,
+      "spread_ticks": 23.0,
+      "volume_24h_usd": 1263827,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 20.09,
+      "maker_capacity_usd_day": 25.39
+    },
+    {
+      "base": "FHE",
+      "venue": "KucoinFutures",
+      "symbol": "FHEUSDTM",
+      "spread_bps": 35.22,
+      "leader_min_spread_bps": 5.04,
+      "spread_ratio": 6.99,
+      "tick_bps": 5.03,
+      "spread_ticks": 7.0,
+      "volume_24h_usd": 35663660,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 15.61,
+      "maker_capacity_usd_day": 556.71
+    },
+    {
+      "base": "ICNT",
+      "venue": "KucoinFutures",
+      "symbol": "ICNTUSDTM",
+      "spread_bps": 35.42,
+      "leader_min_spread_bps": 6.9,
+      "spread_ratio": 5.13,
+      "tick_bps": 0.34,
+      "spread_ticks": 103.0,
+      "volume_24h_usd": 7371766,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 15.71,
+      "maker_capacity_usd_day": 115.82
+    },
+    {
+      "base": "STAR",
+      "venue": "KucoinFutures",
+      "symbol": "STARUSDTM",
+      "spread_bps": 38.35,
+      "leader_min_spread_bps": 8.22,
+      "spread_ratio": 4.67,
+      "tick_bps": 2.74,
+      "spread_ticks": 14.0,
+      "volume_24h_usd": 1770695,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 17.17,
+      "maker_capacity_usd_day": 30.41
+    },
+    {
+      "base": "FARTCOIN",
+      "venue": "KucoinFutures",
+      "symbol": "FARTCOINUSDTM",
+      "spread_bps": 35.27,
+      "leader_min_spread_bps": 1.76,
+      "spread_ratio": 20.0,
+      "tick_bps": 17.64,
+      "spread_ticks": 2.0,
+      "volume_24h_usd": 5393072,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 15.64,
+      "maker_capacity_usd_day": 84.33
+    },
+    {
+      "base": "ZK",
+      "venue": "KucoinFutures",
+      "symbol": "ZKUSDTM",
+      "spread_bps": 33.84,
+      "leader_min_spread_bps": 1.69,
+      "spread_ratio": 20.0,
+      "tick_bps": 16.92,
+      "spread_ticks": 2.0,
+      "volume_24h_usd": 7671493,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 14.92,
+      "maker_capacity_usd_day": 114.46
+    },
+    {
+      "base": "RIVER",
+      "venue": "KrakenFutures",
+      "symbol": "PF_RIVERUSD",
+      "spread_bps": 33.5,
+      "leader_min_spread_bps": 1.53,
+      "spread_ratio": 21.94,
+      "tick_bps": 1.52,
+      "spread_ticks": 22.0,
+      "volume_24h_usd": 5575282,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 14.75,
+      "maker_capacity_usd_day": 82.24
+    },
+    {
+      "base": "ZETA",
+      "venue": "KucoinFutures",
+      "symbol": "ZETAUSDTM",
+      "spread_bps": 30.89,
+      "leader_min_spread_bps": 5.73,
+      "spread_ratio": 5.39,
+      "tick_bps": 2.81,
+      "spread_ticks": 11.0,
+      "volume_24h_usd": 23488250,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 13.45,
+      "maker_capacity_usd_day": 315.85
+    },
+    {
+      "base": "EIGEN",
+      "venue": "KucoinFutures",
+      "symbol": "EIGENUSDTM",
+      "spread_bps": 30.82,
+      "leader_min_spread_bps": 1.54,
+      "spread_ratio": 19.99,
+      "tick_bps": 15.41,
+      "spread_ticks": 2.0,
+      "volume_24h_usd": 8144224,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 13.41,
+      "maker_capacity_usd_day": 109.2
+    },
+    {
+      "base": "ZRO",
+      "venue": "GateFutures",
+      "symbol": "ZRO_USDT",
+      "spread_bps": 30.91,
+      "leader_min_spread_bps": 1.54,
+      "spread_ratio": 20.03,
+      "tick_bps": 15.46,
+      "spread_ticks": 2.0,
+      "volume_24h_usd": 7229462,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 13.46,
+      "maker_capacity_usd_day": 97.28
+    },
+    {
+      "base": "UVXY",
+      "venue": "KucoinFutures",
+      "symbol": "UVXYUSDTM",
+      "spread_bps": 33.86,
+      "leader_min_spread_bps": 4.84,
+      "spread_ratio": 6.99,
+      "tick_bps": 4.84,
+      "spread_ticks": 7.0,
+      "volume_24h_usd": 1347175,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 14.93,
+      "maker_capacity_usd_day": 20.11
+    },
+    {
+      "base": "CP",
+      "venue": "BitgetFutures",
+      "symbol": "CPUSDT",
+      "spread_bps": 30.36,
+      "leader_min_spread_bps": 4.67,
+      "spread_ratio": 6.5,
+      "tick_bps": 2.34,
+      "spread_ticks": 13.0,
+      "volume_24h_usd": 1802799,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 13.18,
+      "maker_capacity_usd_day": 23.76
+    },
+    {
+      "base": "IREN",
+      "venue": "KucoinFutures",
+      "symbol": "IRENUSDTM",
+      "spread_bps": 30.65,
+      "leader_min_spread_bps": 7.66,
+      "spread_ratio": 4.0,
+      "tick_bps": 7.66,
+      "spread_ticks": 4.0,
+      "volume_24h_usd": 1016362,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 13.33,
+      "maker_capacity_usd_day": 13.54
+    },
+    {
+      "base": "TRUST",
+      "venue": "KucoinFutures",
+      "symbol": "TRUSTUSDTM",
+      "spread_bps": 25.67,
+      "leader_min_spread_bps": 4.92,
+      "spread_ratio": 5.22,
+      "tick_bps": 1.22,
+      "spread_ticks": 21.0,
+      "volume_24h_usd": 23909915,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 10.83,
+      "maker_capacity_usd_day": 259.04
+    },
+    {
+      "base": "PRL",
+      "venue": "KucoinFutures",
+      "symbol": "PRLUSDTM",
+      "spread_bps": 29.05,
+      "leader_min_spread_bps": 5.45,
+      "spread_ratio": 5.33,
+      "tick_bps": 1.82,
+      "spread_ticks": 16.0,
+      "volume_24h_usd": 1797912,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 12.52,
+      "maker_capacity_usd_day": 22.52
+    },
+    {
+      "base": "NIGHT",
+      "venue": "KucoinFutures",
+      "symbol": "NIGHTUSDTM",
+      "spread_bps": 26.11,
+      "leader_min_spread_bps": 2.47,
+      "spread_ratio": 10.58,
+      "tick_bps": 0.02,
+      "spread_ticks": 1163.0,
+      "volume_24h_usd": 10343169,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 11.05,
+      "maker_capacity_usd_day": 114.33
+    },
+    {
+      "base": "OPG",
+      "venue": "KucoinFutures",
+      "symbol": "OPGUSDTM",
+      "spread_bps": 28.66,
+      "leader_min_spread_bps": 6.98,
+      "spread_ratio": 4.11,
+      "tick_bps": 0.7,
+      "spread_ticks": 41.0,
+      "volume_24h_usd": 1869048,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 12.33,
+      "maker_capacity_usd_day": 23.04
+    },
+    {
+      "base": "APE",
+      "venue": "MexcFutures",
+      "symbol": "APE_USDT",
+      "spread_bps": 23.95,
+      "leader_min_spread_bps": 4.78,
+      "spread_ratio": 5.01,
+      "tick_bps": 23.95,
+      "spread_ticks": 1.0,
+      "volume_24h_usd": 1727865,
+      "maker_fee_bps": 0.0,
+      "half_spread_net_maker_bps": 11.98,
+      "maker_capacity_usd_day": 20.69
+    },
+    {
+      "base": "PORTAL",
+      "venue": "KrakenFutures",
+      "symbol": "PF_PORTALUSD",
+      "spread_bps": 27.97,
+      "leader_min_spread_bps": 4.47,
+      "spread_ratio": 6.26,
+      "tick_bps": 5.59,
+      "spread_ticks": 5.0,
+      "volume_24h_usd": 1091867,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 11.99,
+      "maker_capacity_usd_day": 13.09
+    },
+    {
+      "base": "CASHCAT",
+      "venue": "KucoinFutures",
+      "symbol": "CASHCATUSDTM",
+      "spread_bps": 27.14,
+      "leader_min_spread_bps": 4.18,
+      "spread_ratio": 6.5,
+      "tick_bps": 2.09,
+      "spread_ticks": 13.0,
+      "volume_24h_usd": 1777693,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 11.57,
+      "maker_capacity_usd_day": 20.57
+    },
+    {
+      "base": "AGT",
+      "venue": "KucoinFutures",
+      "symbol": "AGTUSDTM",
+      "spread_bps": 27.12,
+      "leader_min_spread_bps": 9.01,
+      "spread_ratio": 3.01,
+      "tick_bps": 0.3,
+      "spread_ticks": 90.0,
+      "volume_24h_usd": 1214784,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 11.56,
+      "maker_capacity_usd_day": 14.04
+    },
+    {
+      "base": "DOS",
+      "venue": "KucoinFutures",
+      "symbol": "DOSUSDTM",
+      "spread_bps": 26.68,
+      "leader_min_spread_bps": 10.63,
+      "spread_ratio": 2.51,
+      "tick_bps": 1.78,
+      "spread_ticks": 15.0,
+      "volume_24h_usd": 1230812,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 11.34,
+      "maker_capacity_usd_day": 13.96
+    },
+    {
+      "base": "APE",
+      "venue": "KucoinFutures",
+      "symbol": "APEUSDTM",
+      "spread_bps": 23.95,
+      "leader_min_spread_bps": 4.78,
+      "spread_ratio": 5.01,
+      "tick_bps": 23.95,
+      "spread_ticks": 1.0,
+      "volume_24h_usd": 7846532,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 9.98,
+      "maker_capacity_usd_day": 78.28
+    },
+    {
+      "base": "H",
+      "venue": "KucoinFutures",
+      "symbol": "HUSDTM",
+      "spread_bps": 23.67,
+      "leader_min_spread_bps": 4.73,
+      "spread_ratio": 5.0,
+      "tick_bps": 23.67,
+      "spread_ticks": 1.0,
+      "volume_24h_usd": 8518609,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 9.83,
+      "maker_capacity_usd_day": 83.77
+    },
+    {
+      "base": "NET",
+      "venue": "KucoinFutures",
+      "symbol": "NETUSDTM",
+      "spread_bps": 25.7,
+      "leader_min_spread_bps": 7.54,
+      "spread_ratio": 3.41,
+      "tick_bps": 0.28,
+      "spread_ticks": 92.0,
+      "volume_24h_usd": 1730346,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 10.85,
+      "maker_capacity_usd_day": 18.77
+    },
+    {
+      "base": "APE",
+      "venue": "BingxSwap",
+      "symbol": "APE-USDT",
+      "spread_bps": 23.89,
+      "leader_min_spread_bps": 4.78,
+      "spread_ratio": 5.0,
+      "tick_bps": 23.89,
+      "spread_ticks": 1.0,
+      "volume_24h_usd": 4438302,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 9.95,
+      "maker_capacity_usd_day": 44.15
+    },
+    {
+      "base": "BTW",
+      "venue": "KucoinFutures",
+      "symbol": "BTWUSDTM",
+      "spread_bps": 24.01,
+      "leader_min_spread_bps": 0.52,
+      "spread_ratio": 46.25,
+      "tick_bps": 0.01,
+      "spread_ticks": 4637.0,
+      "volume_24h_usd": 2688657,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 10.01,
+      "maker_capacity_usd_day": 26.9
+    },
+    {
+      "base": "XPL",
+      "venue": "KucoinFutures",
+      "symbol": "XPLUSDTM",
+      "spread_bps": 24.77,
+      "leader_min_spread_bps": 4.13,
+      "spread_ratio": 6.0,
+      "tick_bps": 4.13,
+      "spread_ticks": 6.0,
+      "volume_24h_usd": 1265335,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 10.39,
+      "maker_capacity_usd_day": 13.14
+    },
+    {
+      "base": "H",
+      "venue": "GateFutures",
+      "symbol": "H_USDT",
+      "spread_bps": 23.67,
+      "leader_min_spread_bps": 4.73,
+      "spread_ratio": 5.0,
+      "tick_bps": 23.67,
+      "spread_ticks": 1.0,
+      "volume_24h_usd": 2390395,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 9.83,
+      "maker_capacity_usd_day": 23.51
+    },
+    {
+      "base": "BEAT",
+      "venue": "GateFutures",
+      "symbol": "BEAT_USDT",
+      "spread_bps": 23.95,
+      "leader_min_spread_bps": 2.4,
+      "spread_ratio": 10.0,
+      "tick_bps": 23.95,
+      "spread_ticks": 1.0,
+      "volume_24h_usd": 1667719,
+      "maker_fee_bps": 2.0,
+      "half_spread_net_maker_bps": 9.98,
+      "maker_capacity_usd_day": 16.64
+    }
+  ],
+  "zero_fee_dex_pockets_top30": [
+    {
+      "venue": "Lighter",
+      "symbol": "ETH",
+      "base": "ETH",
+      "spread_bps": 0.48,
+      "tick_bps": 0.07,
+      "volume_24h_usd": 258637064,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 2.28,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 62.66
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "US100",
+      "base": "US100",
+      "spread_bps": 1.13,
+      "tick_bps": 0.38,
+      "volume_24h_usd": 81548009,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -5.67,
+      "leader_overlap": 1,
+      "maker_capacity_usd_day": 46.27
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "NVDA",
+      "base": "NVDA",
+      "spread_bps": 1.24,
+      "tick_bps": 0.08,
+      "volume_24h_usd": 41212804,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -2.25,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 25.58
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "ANT",
+      "base": "ANT",
+      "spread_bps": 1.74,
+      "tick_bps": 0.87,
+      "volume_24h_usd": 25432178,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -5.65,
+      "leader_overlap": 2,
+      "maker_capacity_usd_day": 22.11
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "ZEC",
+      "base": "ZEC",
+      "spread_bps": 1.24,
+      "tick_bps": 0.01,
+      "volume_24h_usd": 31194383,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 3.05,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 19.3
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "NET",
+      "base": "NET",
+      "spread_bps": 8.37,
+      "tick_bps": 0.28,
+      "volume_24h_usd": 4383607,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 16.84,
+      "leader_overlap": 2,
+      "maker_capacity_usd_day": 18.34
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "XAU",
+      "base": "XAU",
+      "spread_bps": 1.03,
+      "tick_bps": 0.03,
+      "volume_24h_usd": 30590632,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -9.57,
+      "leader_overlap": 2,
+      "maker_capacity_usd_day": 15.79
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "SPCX",
+      "base": "SPCX",
+      "spread_bps": 2.26,
+      "tick_bps": 0.75,
+      "volume_24h_usd": 12538507,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -4.53,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 14.2
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "SOXL",
+      "base": "SOXL",
+      "spread_bps": 3.23,
+      "tick_bps": 3.23,
+      "volume_24h_usd": 8535156,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -3.23,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 13.8
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "HYPE",
+      "base": "HYPE",
+      "spread_bps": 0.73,
+      "tick_bps": 0.02,
+      "volume_24h_usd": 36907338,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 2.32,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 13.53
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "NATGAS",
+      "base": "NATGAS",
+      "spread_bps": 8.72,
+      "tick_bps": 0.3,
+      "volume_24h_usd": 3013474,
+      "funding_8h_bps": null,
+      "leader_basis_bps": null,
+      "leader_overlap": 0,
+      "maker_capacity_usd_day": 13.13
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "BTC",
+      "base": "BTC",
+      "spread_bps": 0.02,
+      "tick_bps": 0.02,
+      "volume_24h_usd": 1022481635,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 0.43,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 10.52
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "AMZN",
+      "base": "AMZN",
+      "spread_bps": 2.21,
+      "tick_bps": 0.04,
+      "volume_24h_usd": 8960244,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -3.54,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 9.89
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "LIT",
+      "base": "LIT",
+      "spread_bps": 2.27,
+      "tick_bps": 0.57,
+      "volume_24h_usd": 8412777,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 0.31,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 9.56
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "NEAR",
+      "base": "NEAR",
+      "spread_bps": 1.82,
+      "tick_bps": 0.04,
+      "volume_24h_usd": 10354902,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 4.38,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 9.44
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "GOOGL",
+      "base": "GOOGL",
+      "spread_bps": 1.41,
+      "tick_bps": 0.35,
+      "volume_24h_usd": 11923023,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -2.65,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 8.41
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "DRV",
+      "base": "DRV",
+      "spread_bps": 15.62,
+      "tick_bps": 0.32,
+      "volume_24h_usd": 1045737,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -4.62,
+      "leader_overlap": 1,
+      "maker_capacity_usd_day": 8.17
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "XMR",
+      "base": "XMR",
+      "spread_bps": 5.09,
+      "tick_bps": 0.03,
+      "volume_24h_usd": 3209573,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 4.54,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 8.17
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "QQQ",
+      "base": "QQQ",
+      "spread_bps": 0.93,
+      "tick_bps": 0.16,
+      "volume_24h_usd": 16700143,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -12.18,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 7.79
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "TSLA",
+      "base": "TSLA",
+      "spread_bps": 1.4,
+      "tick_bps": 0.28,
+      "volume_24h_usd": 11097324,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -8.12,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 7.78
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "SOXS",
+      "base": "SOXS",
+      "spread_bps": 12.78,
+      "tick_bps": 0.18,
+      "volume_24h_usd": 1161515,
+      "funding_8h_bps": null,
+      "leader_basis_bps": 1.77,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 7.42
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "SNDK",
+      "base": "SNDK",
+      "spread_bps": 2.34,
+      "tick_bps": 1.17,
+      "volume_24h_usd": 6330890,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -6.42,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 7.4
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "MSFT",
+      "base": "MSFT",
+      "spread_bps": 1.71,
+      "tick_bps": 0.21,
+      "volume_24h_usd": 8390422,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -9.72,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 7.18
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "META",
+      "base": "META",
+      "spread_bps": 1.53,
+      "tick_bps": 0.15,
+      "volume_24h_usd": 8238403,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -11.89,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 6.29
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "STRK",
+      "base": "STRK",
+      "spread_bps": 4.72,
+      "tick_bps": 2.36,
+      "volume_24h_usd": 2565683,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -5.9,
+      "leader_overlap": 5,
+      "maker_capacity_usd_day": 6.06
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "AAPL",
+      "base": "AAPL",
+      "spread_bps": 0.74,
+      "tick_bps": 0.03,
+      "volume_24h_usd": 13384924,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -6.01,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 4.93
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "MU",
+      "base": "MU",
+      "spread_bps": 1.22,
+      "tick_bps": 0.15,
+      "volume_24h_usd": 7816897,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -5.66,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 4.79
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "SPY",
+      "base": "SPY",
+      "spread_bps": 0.56,
+      "tick_bps": 0.14,
+      "volume_24h_usd": 16610321,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -16.7,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 4.61
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "SKHY",
+      "base": "SKHY",
+      "spread_bps": 1.58,
+      "tick_bps": 0.79,
+      "volume_24h_usd": 5692160,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -8.3,
+      "leader_overlap": 3,
+      "maker_capacity_usd_day": 4.5
+    },
+    {
+      "venue": "Lighter",
+      "symbol": "XAG",
+      "base": "XAG",
+      "spread_bps": 0.77,
+      "tick_bps": 0.02,
+      "volume_24h_usd": 11260757,
+      "funding_8h_bps": null,
+      "leader_basis_bps": -7.32,
+      "leader_overlap": 2,
+      "maker_capacity_usd_day": 4.35
+    }
+  ],
+  "recorded_symbols_snapshot": {
+    "BTC": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 0.02,
+        "vol_m": 15071.47,
+        "ih": 8,
+        "f8_bps": 0.21,
+        "basis_bps": -0.23
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 0.02,
+        "vol_m": 7805.35,
+        "ih": 8,
+        "f8_bps": -0.21,
+        "basis_bps": 1.02
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 0.02,
+        "vol_m": 5394.91,
+        "ih": 8,
+        "f8_bps": 0.02,
+        "basis_bps": 1.37
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 0.02,
+        "vol_m": 3579.44,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -1.07
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 0.02,
+        "vol_m": 3548.19,
+        "ih": 8,
+        "f8_bps": 0.06,
+        "basis_bps": -4.24
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 0.02,
+        "vol_m": 2779.35,
+        "ih": 8,
+        "f8_bps": -0.48,
+        "basis_bps": -4.67
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 0.02,
+        "vol_m": 2766.09,
+        "ih": 8,
+        "f8_bps": 0.03,
+        "basis_bps": -0.38
+      },
+      {
+        "venue": "Hyperliquid",
+        "spread_bps": 0.21,
+        "vol_m": 2751.43,
+        "ih": 1,
+        "f8_bps": -0.33,
+        "basis_bps": -0.28
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 0.02,
+        "vol_m": 1117.96,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.74
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 0.02,
+        "vol_m": 1022.48,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.43
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 0.1,
+        "vol_m": 726.27,
+        "ih": 8,
+        "f8_bps": -0.0,
+        "basis_bps": -0.29
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 0.02,
+        "vol_m": 680.25,
+        "ih": 8,
+        "f8_bps": 0.0,
+        "basis_bps": 1.72
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 0.02,
+        "vol_m": 455.09,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.84
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 0.21,
+        "vol_m": 409.72,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 1.71
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 0.02,
+        "vol_m": 381.59,
+        "ih": 8,
+        "f8_bps": 0.36,
+        "basis_bps": -1.01
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 0.02,
+        "vol_m": 70.28,
+        "ih": 8,
+        "f8_bps": 0.06,
+        "basis_bps": -4.67
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 0.02,
+        "vol_m": 25.68,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -6.16
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 0.02,
+        "vol_m": 22.45,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -3.52
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 4.28,
+        "vol_m": 17.39,
+        "ih": 8,
+        "f8_bps": 4.19,
+        "basis_bps": 8.58
+      },
+      {
+        "venue": "Paradex",
+        "spread_bps": 2.49,
+        "vol_m": 2.5,
+        "ih": 8,
+        "f8_bps": 0.12,
+        "basis_bps": -5.21
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 0.06,
+        "vol_m": 2.11,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -4.47
+      },
+      {
+        "venue": "DydxV4",
+        "spread_bps": 10.7,
+        "vol_m": 1.39,
+        "ih": 1,
+        "f8_bps": 0.0,
+        "basis_bps": -0.45
+      }
+    ],
+    "ETH": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 0.07,
+        "vol_m": 6495.32,
+        "ih": 8,
+        "f8_bps": -0.03,
+        "basis_bps": 1.11
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 0.07,
+        "vol_m": 4890.24,
+        "ih": 8,
+        "f8_bps": -0.22,
+        "basis_bps": 0.42
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 0.07,
+        "vol_m": 2688.06,
+        "ih": 8,
+        "f8_bps": -0.12,
+        "basis_bps": -1.11
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 0.07,
+        "vol_m": 1564.18,
+        "ih": 8,
+        "f8_bps": -0.23,
+        "basis_bps": 0.28
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 0.07,
+        "vol_m": 1555.0,
+        "ih": 8,
+        "f8_bps": -0.11,
+        "basis_bps": -2.77
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 0.07,
+        "vol_m": 902.64,
+        "ih": 8,
+        "f8_bps": -0.56,
+        "basis_bps": -0.9
+      },
+      {
+        "venue": "Hyperliquid",
+        "spread_bps": 0.69,
+        "vol_m": 804.03,
+        "ih": 1,
+        "f8_bps": 0.93,
+        "basis_bps": 1.9
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 0.07,
+        "vol_m": 789.13,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.35
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 0.07,
+        "vol_m": 656.58,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.62
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 0.07,
+        "vol_m": 403.92,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.63
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 0.07,
+        "vol_m": 315.85,
+        "ih": 8,
+        "f8_bps": -0.04,
+        "basis_bps": -0.42
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 0.07,
+        "vol_m": 308.06,
+        "ih": 8,
+        "f8_bps": -0.1,
+        "basis_bps": -0.8
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 0.48,
+        "vol_m": 258.64,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.28
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 0.69,
+        "vol_m": 104.79,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.31
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 0.35,
+        "vol_m": 72.56,
+        "ih": 8,
+        "f8_bps": -0.13,
+        "basis_bps": -0.45
+      },
+      {
+        "venue": "DydxV4",
+        "spread_bps": 11.06,
+        "vol_m": 47.09,
+        "ih": 1,
+        "f8_bps": 3.33,
+        "basis_bps": 12.43
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 0.07,
+        "vol_m": 16.87,
+        "ih": 8,
+        "f8_bps": 0.48,
+        "basis_bps": -4.71
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 0.07,
+        "vol_m": 13.19,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -2.77
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 9.35,
+        "vol_m": 12.78,
+        "ih": 8,
+        "f8_bps": -3.42,
+        "basis_bps": -3.46
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 0.07,
+        "vol_m": 11.15,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -3.39
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 0.9,
+        "vol_m": 1.03,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -3.67
+      },
+      {
+        "venue": "Paradex",
+        "spread_bps": 3.81,
+        "vol_m": 0.46,
+        "ih": 8,
+        "f8_bps": 0.63,
+        "basis_bps": -3.05
+      }
+    ],
+    "SOL": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.64,
+        "vol_m": 1343.49,
+        "ih": 8,
+        "f8_bps": -0.35,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 1.64,
+        "vol_m": 668.93,
+        "ih": 8,
+        "f8_bps": -0.1,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 0.16,
+        "vol_m": 514.36,
+        "ih": 8,
+        "f8_bps": 0.0,
+        "basis_bps": 2.39
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 1.64,
+        "vol_m": 420.9,
+        "ih": 8,
+        "f8_bps": -0.18,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.65,
+        "vol_m": 339.59,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -1.64
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 1.65,
+        "vol_m": 320.41,
+        "ih": 8,
+        "f8_bps": 0.02,
+        "basis_bps": -3.29
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.65,
+        "vol_m": 171.99,
+        "ih": 8,
+        "f8_bps": 0.31,
+        "basis_bps": -3.29
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 0.16,
+        "vol_m": 134.04,
+        "ih": 8,
+        "f8_bps": 0.46,
+        "basis_bps": 1.07
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 0.99,
+        "vol_m": 108.77,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -0.82
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 0.16,
+        "vol_m": 61.42,
+        "ih": 8,
+        "f8_bps": 0.0,
+        "basis_bps": 2.06
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 1.64,
+        "vol_m": 45.83,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 6.58
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 0.16,
+        "vol_m": 37.41,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.71
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 1.35,
+        "vol_m": 14.26,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 4.06
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 1.65,
+        "vol_m": 3.05,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -4.93
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 8.23,
+        "vol_m": 3.03,
+        "ih": 8,
+        "f8_bps": -0.25,
+        "basis_bps": -8.22
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 4.94,
+        "vol_m": 1.39,
+        "ih": 8,
+        "f8_bps": -0.11,
+        "basis_bps": -4.93
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.65,
+        "vol_m": 1.24,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -3.29
+      },
+      {
+        "venue": "DydxV4",
+        "spread_bps": 78.79,
+        "vol_m": 0.33,
+        "ih": 1,
+        "f8_bps": 0.0,
+        "basis_bps": 20.56
+      }
+    ],
+    "XRP": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.25,
+        "vol_m": 477.45,
+        "ih": 8,
+        "f8_bps": 0.74,
+        "basis_bps": 1.19
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 1.25,
+        "vol_m": 284.98,
+        "ih": 8,
+        "f8_bps": 0.31,
+        "basis_bps": -0.06
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 1.25,
+        "vol_m": 210.84,
+        "ih": 8,
+        "f8_bps": 0.66,
+        "basis_bps": 1.19
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 1.25,
+        "vol_m": 176.22,
+        "ih": 8,
+        "f8_bps": 1.0,
+        "basis_bps": 1.51
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.25,
+        "vol_m": 97.0,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 1.19
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 2.51,
+        "vol_m": 81.47,
+        "ih": 8,
+        "f8_bps": 0.6,
+        "basis_bps": 2.07
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 1.25,
+        "vol_m": 81.47,
+        "ih": 8,
+        "f8_bps": 0.57,
+        "basis_bps": 1.19
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.26,
+        "vol_m": 55.12,
+        "ih": 8,
+        "f8_bps": 0.33,
+        "basis_bps": -3.83
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 1.25,
+        "vol_m": 34.58,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.45
+      },
+      {
+        "venue": "Hyperliquid",
+        "spread_bps": 0.13,
+        "vol_m": 27.98,
+        "ih": 1,
+        "f8_bps": -1.53,
+        "basis_bps": -1.22
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 1.25,
+        "vol_m": 14.4,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 3.7
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 0.13,
+        "vol_m": 14.26,
+        "ih": 8,
+        "f8_bps": 0.0,
+        "basis_bps": -0.28
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.26,
+        "vol_m": 10.51,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -5.08
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 3.51,
+        "vol_m": 4.68,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 9.85
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 0.14,
+        "vol_m": 4.53,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -1.57
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.26,
+        "vol_m": 3.0,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -2.57
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 16.34,
+        "vol_m": 2.01,
+        "ih": 8,
+        "f8_bps": -2.03,
+        "basis_bps": -16.37
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 6.28,
+        "vol_m": 1.48,
+        "ih": 8,
+        "f8_bps": -1.13,
+        "basis_bps": -5.08
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 1.25,
+        "vol_m": 0.86,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -0.06
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 2.51,
+        "vol_m": 0.25,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -3.2
+      }
+    ],
+    "ZEC": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 0.13,
+        "vol_m": 1127.62,
+        "ih": 8,
+        "f8_bps": 0.58,
+        "basis_bps": 0.59
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 0.13,
+        "vol_m": 930.83,
+        "ih": 8,
+        "f8_bps": 0.16,
+        "basis_bps": 0.85
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 0.13,
+        "vol_m": 822.87,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -0.98
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 0.13,
+        "vol_m": 754.45,
+        "ih": 8,
+        "f8_bps": 0.32,
+        "basis_bps": -1.76
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 0.13,
+        "vol_m": 239.38,
+        "ih": 8,
+        "f8_bps": 0.64,
+        "basis_bps": -1.89
+      },
+      {
+        "venue": "Hyperliquid",
+        "spread_bps": 0.78,
+        "vol_m": 167.13,
+        "ih": 1,
+        "f8_bps": 1.0,
+        "basis_bps": -0.78
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 0.13,
+        "vol_m": 75.39,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.72
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 0.39,
+        "vol_m": 54.02,
+        "ih": 8,
+        "f8_bps": 0.62,
+        "basis_bps": -3.19
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.69,
+        "vol_m": 51.44,
+        "ih": 4,
+        "f8_bps": 1.0,
+        "basis_bps": -8.01
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 0.26,
+        "vol_m": 40.38,
+        "ih": 8,
+        "f8_bps": 0.74,
+        "basis_bps": -2.61
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 1.24,
+        "vol_m": 31.19,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 3.05
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 4.04,
+        "vol_m": 24.51,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 3.97
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 0.13,
+        "vol_m": 13.06,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -2.8
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 2.34,
+        "vol_m": 7.4,
+        "ih": 8,
+        "f8_bps": -0.0,
+        "basis_bps": 0.78
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 0.13,
+        "vol_m": 4.63,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.41
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.17,
+        "vol_m": 0.73,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -8.53
+      }
+    ],
+    "ZETA": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 5.79,
+        "vol_m": 1029.2,
+        "ih": 1,
+        "f8_bps": -163.55,
+        "basis_bps": -72.55
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 5.73,
+        "vol_m": 285.32,
+        "ih": 1,
+        "f8_bps": -366.8,
+        "basis_bps": 74.35
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 2.91,
+        "vol_m": 131.51,
+        "ih": 1,
+        "f8_bps": -150.32,
+        "basis_bps": -112.34
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 2.89,
+        "vol_m": 88.07,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -46.09
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 8.64,
+        "vol_m": 86.5,
+        "ih": 1,
+        "f8_bps": -304.91,
+        "basis_bps": -1.44
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 5.72,
+        "vol_m": 68.75,
+        "ih": 1,
+        "f8_bps": -379.22,
+        "basis_bps": 67.69
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 2.9,
+        "vol_m": 41.35,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -63.37
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 30.89,
+        "vol_m": 23.49,
+        "ih": 1,
+        "f8_bps": -369.68,
+        "basis_bps": 256.37
+      }
+    ],
+    "ADA": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 7.79,
+        "vol_m": 81.22,
+        "ih": 8,
+        "f8_bps": -1.32,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 7.79,
+        "vol_m": 36.94,
+        "ih": 8,
+        "f8_bps": -0.54,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 7.79,
+        "vol_m": 23.69,
+        "ih": 8,
+        "f8_bps": 1.0,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 7.79,
+        "vol_m": 14.15,
+        "ih": 8,
+        "f8_bps": -0.97,
+        "basis_bps": -7.79
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 7.79,
+        "vol_m": 13.8,
+        "ih": 8,
+        "f8_bps": -1.87,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 7.79,
+        "vol_m": 11.42,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 7.79,
+        "vol_m": 7.34,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 2.33,
+        "vol_m": 6.86,
+        "ih": 8,
+        "f8_bps": -0.71,
+        "basis_bps": 2.72
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 3.89,
+        "vol_m": 4.92,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 8.95
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 3.11,
+        "vol_m": 4.64,
+        "ih": 8,
+        "f8_bps": -0.29,
+        "basis_bps": 3.11
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 7.79,
+        "vol_m": 4.46,
+        "ih": 4,
+        "f8_bps": -2.0,
+        "basis_bps": -7.79
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 7.79,
+        "vol_m": 3.31,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 3.89,
+        "vol_m": 0.75,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -0.39
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 12.45,
+        "vol_m": 0.67,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.8
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 7.79,
+        "vol_m": 0.26,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -7.79
+      }
+    ],
+    "LTC": [
+      {
+        "venue": "GateFutures",
+        "spread_bps": 2.82,
+        "vol_m": 61.91,
+        "ih": 8,
+        "f8_bps": 0.88,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 2.82,
+        "vol_m": 44.54,
+        "ih": 8,
+        "f8_bps": -0.59,
+        "basis_bps": -1.41
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 2.82,
+        "vol_m": 19.75,
+        "ih": 8,
+        "f8_bps": 0.65,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 2.82,
+        "vol_m": 16.95,
+        "ih": 8,
+        "f8_bps": 0.44,
+        "basis_bps": 2.82
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 2.82,
+        "vol_m": 4.8,
+        "ih": 8,
+        "f8_bps": 0.08,
+        "basis_bps": -7.04
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 2.82,
+        "vol_m": 4.78,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 2.82,
+        "vol_m": 3.39,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 2.82,
+        "vol_m": 2.04,
+        "ih": 8,
+        "f8_bps": 0.05,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 2.81,
+        "vol_m": 1.97,
+        "ih": 8,
+        "f8_bps": 1.0,
+        "basis_bps": 5.63
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 5.63,
+        "vol_m": 1.04,
+        "ih": 8,
+        "f8_bps": -0.56,
+        "basis_bps": 4.22
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 5.63,
+        "vol_m": 1.03,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 9.86
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 8.44,
+        "vol_m": 0.42,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 5.63
+      }
+    ],
+    "WLD": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 4.92,
+        "vol_m": 48.99,
+        "ih": 8,
+        "f8_bps": -7.45,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 4.92,
+        "vol_m": 35.0,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 4.92,
+        "vol_m": 25.44,
+        "ih": 8,
+        "f8_bps": -6.71,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 4.92,
+        "vol_m": 18.33,
+        "ih": 8,
+        "f8_bps": -8.6,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 4.92,
+        "vol_m": 16.07,
+        "ih": 8,
+        "f8_bps": -9.13,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 4.92,
+        "vol_m": 6.67,
+        "ih": 8,
+        "f8_bps": -7.62,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 4.92,
+        "vol_m": 5.09,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 9.84,
+        "vol_m": 4.67,
+        "ih": 8,
+        "f8_bps": -6.44,
+        "basis_bps": 2.46
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 4.92,
+        "vol_m": 3.17,
+        "ih": 8,
+        "f8_bps": -8.31,
+        "basis_bps": -4.92
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 2.46,
+        "vol_m": 0.57,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.71
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 9.84,
+        "vol_m": 0.49,
+        "ih": 8,
+        "f8_bps": -7.62,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 9.83,
+        "vol_m": 0.31,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 12.31
+      }
+    ],
+    "TRUMP": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 13.71,
+        "vol_m": 47.49,
+        "ih": 4,
+        "f8_bps": -1.65,
+        "basis_bps": 5.83
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 1.37,
+        "vol_m": 45.18,
+        "ih": 4,
+        "f8_bps": -4.23,
+        "basis_bps": 15.79
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 13.73,
+        "vol_m": 15.93,
+        "ih": 4,
+        "f8_bps": -1.54,
+        "basis_bps": -14.73
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 13.71,
+        "vol_m": 9.53,
+        "ih": 4,
+        "f8_bps": -0.14,
+        "basis_bps": 6.86
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 13.71,
+        "vol_m": 8.77,
+        "ih": 4,
+        "f8_bps": -0.01,
+        "basis_bps": 6.86
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 2.74,
+        "vol_m": 4.09,
+        "ih": 4,
+        "f8_bps": -2.38,
+        "basis_bps": 10.97
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 13.73,
+        "vol_m": 3.34,
+        "ih": 4,
+        "f8_bps": -2.81,
+        "basis_bps": -7.89
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 27.4,
+        "vol_m": 0.36,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 13.72
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 5.48,
+        "vol_m": 0.31,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 6.86
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 41.18,
+        "vol_m": 0.26,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -6.86
+      }
+    ],
+    "FET": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 12.26,
+        "vol_m": 58.07,
+        "ih": 8,
+        "f8_bps": -25.73,
+        "basis_bps": -4.9
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 12.25,
+        "vol_m": 12.91,
+        "ih": 8,
+        "f8_bps": -50.47,
+        "basis_bps": 9.81
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 24.54,
+        "vol_m": 7.53,
+        "ih": 8,
+        "f8_bps": -26.38,
+        "basis_bps": -8.58
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 12.25,
+        "vol_m": 7.49,
+        "ih": 4,
+        "f8_bps": -54.4,
+        "basis_bps": 12.26
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 12.26,
+        "vol_m": 5.31,
+        "ih": 8,
+        "f8_bps": -21.15,
+        "basis_bps": -2.45
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 17.16,
+        "vol_m": 4.43,
+        "ih": 8,
+        "f8_bps": -22.67,
+        "basis_bps": 4.9
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 12.26,
+        "vol_m": 4.26,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -2.45
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 12.29,
+        "vol_m": 2.85,
+        "ih": 4,
+        "f8_bps": -19.92,
+        "basis_bps": -29.42
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 12.26,
+        "vol_m": 1.77,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -2.45
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 18.4,
+        "vol_m": 1.39,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -6.74
+      }
+    ],
+    "APE": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 23.95,
+        "vol_m": 28.21,
+        "ih": 8,
+        "f8_bps": -10.17,
+        "basis_bps": -26.28
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 4.78,
+        "vol_m": 9.11,
+        "ih": 8,
+        "f8_bps": -18.43,
+        "basis_bps": 26.35
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 23.95,
+        "vol_m": 7.85,
+        "ih": 8,
+        "f8_bps": -10.99,
+        "basis_bps": -13.16
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 7.17,
+        "vol_m": 6.34,
+        "ih": 8,
+        "f8_bps": -14.12,
+        "basis_bps": 27.54
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 23.89,
+        "vol_m": 4.44,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 10.76
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 23.95,
+        "vol_m": 1.73,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -13.16
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 23.89,
+        "vol_m": 1.58,
+        "ih": 8,
+        "f8_bps": -8.24,
+        "basis_bps": 10.76
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 4.78,
+        "vol_m": 1.24,
+        "ih": 8,
+        "f8_bps": -20.73,
+        "basis_bps": 13.16
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 50.38,
+        "vol_m": 0.61,
+        "ih": 8,
+        "f8_bps": -50.03,
+        "basis_bps": -41.81
+      }
+    ],
+    "DOGE": [
+      {
+        "venue": "GateFutures",
+        "spread_bps": 2.05,
+        "vol_m": 197.4,
+        "ih": 8,
+        "f8_bps": -0.26,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 2.05,
+        "vol_m": 179.29,
+        "ih": 8,
+        "f8_bps": -0.1,
+        "basis_bps": -0.51
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 2.05,
+        "vol_m": 141.5,
+        "ih": 8,
+        "f8_bps": 0.39,
+        "basis_bps": 2.05
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 2.05,
+        "vol_m": 58.76,
+        "ih": 8,
+        "f8_bps": 0.26,
+        "basis_bps": -0.51
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 4.11,
+        "vol_m": 23.85,
+        "ih": 8,
+        "f8_bps": -0.09,
+        "basis_bps": -5.64
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 2.05,
+        "vol_m": 20.27,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 2.05,
+        "vol_m": 17.4,
+        "ih": 8,
+        "f8_bps": -0.06,
+        "basis_bps": 0.0
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 2.05,
+        "vol_m": 11.29,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.05
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 4.1,
+        "vol_m": 10.7,
+        "ih": 8,
+        "f8_bps": 0.13,
+        "basis_bps": 1.03
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 2.05,
+        "vol_m": 8.01,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -8.21
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 0.21,
+        "vol_m": 5.57,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 2.56
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 4.1,
+        "vol_m": 3.05,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 3.08
+      },
+      {
+        "venue": "Lighter",
+        "spread_bps": 3.28,
+        "vol_m": 0.57,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -2.26
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 8.21,
+        "vol_m": 0.4,
+        "ih": 8,
+        "f8_bps": -0.08,
+        "basis_bps": 1.03
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 2.05,
+        "vol_m": 0.26,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -4.1
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 2.05,
+        "vol_m": 0.26,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -4.1
+      }
+    ],
+    "SUI": [
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.7,
+        "vol_m": 78.04,
+        "ih": 8,
+        "f8_bps": -0.71,
+        "basis_bps": 0.85
+      },
+      {
+        "venue": "GateFutures",
+        "spread_bps": 1.7,
+        "vol_m": 62.9,
+        "ih": 8,
+        "f8_bps": -0.55,
+        "basis_bps": -2.55
+      },
+      {
+        "venue": "OkxSwap",
+        "spread_bps": 1.7,
+        "vol_m": 25.48,
+        "ih": 8,
+        "f8_bps": -0.16,
+        "basis_bps": -1.7
+      },
+      {
+        "venue": "BybitLinear",
+        "spread_bps": 1.7,
+        "vol_m": 24.42,
+        "ih": 8,
+        "f8_bps": -0.11,
+        "basis_bps": 0.85
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.7,
+        "vol_m": 16.49,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.85
+      },
+      {
+        "venue": "BingxSwap",
+        "spread_bps": 1.7,
+        "vol_m": 13.71,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -0.85
+      },
+      {
+        "venue": "BitgetFutures",
+        "spread_bps": 1.7,
+        "vol_m": 9.66,
+        "ih": 8,
+        "f8_bps": 0.12,
+        "basis_bps": -2.55
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 1.7,
+        "vol_m": 8.69,
+        "ih": 8,
+        "f8_bps": 0.83,
+        "basis_bps": -0.85
+      },
+      {
+        "venue": "BinanceFutures",
+        "spread_bps": 1.7,
+        "vol_m": 6.29,
+        "ih": 8,
+        "f8_bps": 0.17,
+        "basis_bps": -5.95
+      },
+      {
+        "venue": "KrakenFutures",
+        "spread_bps": 5.1,
+        "vol_m": 4.96,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 7.65
+      },
+      {
+        "venue": "KucoinFutures",
+        "spread_bps": 17.02,
+        "vol_m": 2.84,
+        "ih": 8,
+        "f8_bps": -1.15,
+        "basis_bps": -5.1
+      },
+      {
+        "venue": "HtxLinear",
+        "spread_bps": 1.7,
+        "vol_m": 2.07,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": 0.85
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 3.4,
+        "vol_m": 0.53,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -5.1
+      },
+      {
+        "venue": "Backpack",
+        "spread_bps": 1.7,
+        "vol_m": 0.45,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -0.85
+      },
+      {
+        "venue": "MexcFutures",
+        "spread_bps": 1.7,
+        "vol_m": 0.42,
+        "ih": null,
+        "f8_bps": null,
+        "basis_bps": -7.65
+      },
+      {
+        "venue": "Deribit",
+        "spread_bps": 5.1,
+        "vol_m": 0.41,
+        "ih": 8,
+        "f8_bps": 0.02,
+        "basis_bps": 5.1
+      }
+    ]
+  }
+}

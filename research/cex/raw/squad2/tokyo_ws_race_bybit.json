@@ -1,0 +1,783 @@
+{
+  "tool": "mm-probe",
+  "version": "0.2.0",
+  "command": "ws-race",
+  "argv": [
+    "/opt/mm/bin/mm",
+    "probe",
+    "ws-race",
+    "--venue",
+    "bybit-linear",
+    "--symbols",
+    "BTC-USDT",
+    "--fanout-ips",
+    "--conns-per-endpoint",
+    "2",
+    "--alt-hosts",
+    "stream.bytick.com",
+    "--seconds",
+    "15",
+    "--vantage",
+    "tokyo-apne1a-c7a",
+    "--json"
+  ],
+  "vantage": "tokyo-apne1a-c7a",
+  "started_utc_ns": 1796826499587437709,
+  "finished_utc_ns": 1796826514595547871,
+  "report": {
+    "venue": "BybitLinear",
+    "symbols": [
+      "BTC-USDT"
+    ],
+    "duration_s": 15.003027055,
+    "contested_keys": 1734,
+    "uncontested_keys": 0,
+    "tied_keys": 0,
+    "evicted_incomplete": 0,
+    "same_contender_repeats": 0,
+    "late_arrivals": 0,
+    "leader": 11,
+    "contenders": [
+      {
+        "label": "stream.bybit.com@54.239.163.35#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.35:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.35:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 25800.619,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 0,
+          "keys_seen": 1734,
+          "wins": 107,
+          "losses": 1627,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.06170703575547866,
+          "lead": {
+            "n": 107,
+            "p50_us": 211.967,
+            "p95_us": 650.751,
+            "p99_us": 709.119,
+            "max_us": 763.391
+          },
+          "lag": {
+            "n": 1627,
+            "p50_us": 472.575,
+            "p95_us": 1013.759,
+            "p99_us": 1614.847,
+            "max_us": 4988.927
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.35#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.35:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.35:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 25493.329,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 1,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 1510.399,
+            "p95_us": 2260.991,
+            "p99_us": 4935.679,
+            "max_us": 6516.735
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.112#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.112:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.112:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 22603.934,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 2,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 895.999,
+            "p95_us": 7606.271,
+            "p99_us": 8122.367,
+            "max_us": 9109.503
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.112#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.112:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.112:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 25391.969,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 3,
+          "keys_seen": 1734,
+          "wins": 14,
+          "losses": 1720,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.008073817762399077,
+          "lead": {
+            "n": 14,
+            "p50_us": 54.111,
+            "p95_us": 335.871,
+            "p99_us": 335.871,
+            "max_us": 335.871
+          },
+          "lag": {
+            "n": 1720,
+            "p50_us": 751.103,
+            "p95_us": 1324.031,
+            "p99_us": 1722.367,
+            "max_us": 5885.951
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.98#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.98:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.98:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 33868.762,
+          "frames": 1167,
+          "events": 1733,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 4,
+          "keys_seen": 1733,
+          "wins": 0,
+          "losses": 1733,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1733,
+            "p50_us": 2889.727,
+            "p95_us": 6496.255,
+            "p99_us": 7786.495,
+            "max_us": 8134.655
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.98#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.98:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.98:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20961.092,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 5,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 917.503,
+            "p95_us": 1501.183,
+            "p99_us": 2314.239,
+            "max_us": 9314.303
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.61#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.61:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.61:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 25076.258,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 6,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 1677.311,
+            "p95_us": 8245.247,
+            "p99_us": 11845.631,
+            "max_us": 11935.743
+          }
+        }
+      },
+      {
+        "label": "stream.bybit.com@54.239.163.61#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "54.239.163.61:443",
+        "conn": {
+          "url": "wss://stream.bybit.com/v5/public/linear",
+          "peer_addrs": [
+            "54.239.163.61:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20706.392,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 7,
+          "keys_seen": 1734,
+          "wins": 26,
+          "losses": 1708,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.014994232987312572,
+          "lead": {
+            "n": 26,
+            "p50_us": 56.959,
+            "p95_us": 1129.471,
+            "p99_us": 1263.615,
+            "max_us": 1263.615
+          },
+          "lag": {
+            "n": 1708,
+            "p50_us": 571.391,
+            "p95_us": 5156.863,
+            "p99_us": 11436.031,
+            "max_us": 11550.719
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.12#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.12:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.12:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 25221.409,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 8,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 1661.951,
+            "p95_us": 5119.999,
+            "p99_us": 5824.511,
+            "max_us": 16130.047
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.12#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.12:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.12:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 24292.496,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 9,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 1494.015,
+            "p95_us": 4710.399,
+            "p99_us": 5017.599,
+            "max_us": 7438.335
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.95#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.95:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.95:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 27774.432,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 10,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 1054.719,
+            "p95_us": 7028.735,
+            "p99_us": 11927.551,
+            "max_us": 11927.551
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.95#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.95:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.95:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20849.941,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 11,
+          "keys_seen": 1734,
+          "wins": 1424,
+          "losses": 310,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.8212226066897347,
+          "lead": {
+            "n": 1424,
+            "p50_us": 320.255,
+            "p95_us": 606.719,
+            "p99_us": 725.503,
+            "max_us": 1053.695
+          },
+          "lag": {
+            "n": 310,
+            "p50_us": 533.503,
+            "p95_us": 6705.151,
+            "p99_us": 12042.239,
+            "max_us": 21708.799
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.120#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.120:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.120:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 23759.016,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 12,
+          "keys_seen": 1734,
+          "wins": 155,
+          "losses": 1579,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.08938869665513265,
+          "lead": {
+            "n": 155,
+            "p50_us": 128.191,
+            "p95_us": 440.063,
+            "p99_us": 502.271,
+            "max_us": 502.271
+          },
+          "lag": {
+            "n": 1579,
+            "p50_us": 369.919,
+            "p95_us": 1129.471,
+            "p99_us": 8257.535,
+            "max_us": 12812.287
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.120#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.120:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.120:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 23077.055,
+          "frames": 1168,
+          "events": 1734,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 13,
+          "keys_seen": 1734,
+          "wins": 0,
+          "losses": 1734,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1734,
+            "p50_us": 1079.295,
+            "p95_us": 1702.911,
+            "p99_us": 3268.607,
+            "max_us": 5251.071
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.39#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.39:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.39:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 28985.884,
+          "frames": 1167,
+          "events": 1733,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 14,
+          "keys_seen": 1733,
+          "wins": 0,
+          "losses": 1733,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 1733,
+            "p50_us": 1114.111,
+            "p95_us": 6057.983,
+            "p99_us": 7888.895,
+            "max_us": 9764.863
+          }
+        }
+      },
+      {
+        "label": "stream.bytick.com@3.175.227.39#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "stream.bytick.com"
+        },
+        "addr": "3.175.227.39:443",
+        "conn": {
+          "url": "wss://stream.bytick.com/v5/public/linear",
+          "peer_addrs": [
+            "3.175.227.39:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 29729.945,
+          "frames": 1167,
+          "events": 1733,
+          "parse_errors": 0,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 15,
+          "keys_seen": 1733,
+          "wins": 8,
+          "losses": 1725,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.004616272360069244,
+          "lead": {
+            "n": 8,
+            "p50_us": 137.855,
+            "p95_us": 137.855,
+            "p99_us": 137.855,
+            "max_us": 137.855
+          },
+          "lag": {
+            "n": 1725,
+            "p50_us": 1076.223,
+            "p95_us": 3606.527,
+            "p99_us": 4558.847,
+            "max_us": 14655.487
+          }
+        }
+      }
+    ]
+  }
+}

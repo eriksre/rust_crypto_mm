@@ -1,0 +1,2549 @@
+{
+  "source": "experiments/probes/20261209T115148Z-markets.json",
+  "dex_vs_cex_funding_top30": [
+    {
+      "base": "ZETA",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -382.111,
+      "dex_raw_bps": -47.764,
+      "dex_vol_m": 5.32,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "BitgetFutures",
+      "cex_ih": 1,
+      "cex_f8_bps": -150.32,
+      "cex_raw_bps": -18.79,
+      "cex_vol_m": 131.51,
+      "cex_spread_bps": 2.91,
+      "cex_basis_bps": -112.34,
+      "diff_8h_bps": -231.791,
+      "abs_diff_8h_bps": 231.791,
+      "ann_carry_pct": 2538.1,
+      "async_interval": false
+    },
+    {
+      "base": "FET",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -121.485,
+      "dex_raw_bps": -15.186,
+      "dex_vol_m": 5.87,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "BybitLinear",
+      "cex_ih": 4,
+      "cex_f8_bps": -19.922,
+      "cex_raw_bps": -9.961,
+      "cex_vol_m": 2.85,
+      "cex_spread_bps": 12.29,
+      "cex_basis_bps": -29.42,
+      "diff_8h_bps": -101.563,
+      "abs_diff_8h_bps": 101.563,
+      "ann_carry_pct": 1112.1,
+      "async_interval": true
+    },
+    {
+      "base": "APE",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -16.23,
+      "dex_raw_bps": -2.029,
+      "dex_vol_m": 2.04,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "Deribit",
+      "cex_ih": 8,
+      "cex_f8_bps": -50.034,
+      "cex_raw_bps": -50.034,
+      "cex_vol_m": 0.61,
+      "cex_spread_bps": 50.38,
+      "cex_basis_bps": -41.81,
+      "diff_8h_bps": 33.804,
+      "abs_diff_8h_bps": 33.804,
+      "ann_carry_pct": 370.1,
+      "async_interval": true
+    },
+    {
+      "base": "RUNE",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -5.387,
+      "dex_raw_bps": -0.673,
+      "dex_vol_m": 0.61,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "BybitLinear",
+      "cex_ih": 8,
+      "cex_f8_bps": -25.986,
+      "cex_raw_bps": -25.986,
+      "cex_vol_m": 2.57,
+      "cex_spread_bps": 2.18,
+      "cex_basis_bps": 40.52,
+      "diff_8h_bps": 20.599,
+      "abs_diff_8h_bps": 20.599,
+      "ann_carry_pct": 225.6,
+      "async_interval": true
+    },
+    {
+      "base": "MEME",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -16.489,
+      "dex_raw_bps": -2.061,
+      "dex_vol_m": 0.73,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "GateFutures",
+      "cex_ih": 1,
+      "cex_f8_bps": 1.0,
+      "cex_raw_bps": 0.125,
+      "cex_vol_m": 0.57,
+      "cex_spread_bps": 2.77,
+      "cex_basis_bps": 8.33,
+      "diff_8h_bps": -17.489,
+      "abs_diff_8h_bps": 17.489,
+      "ann_carry_pct": 191.5,
+      "async_interval": false
+    },
+    {
+      "base": "WLFI",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -6.705,
+      "dex_raw_bps": -0.838,
+      "dex_vol_m": 2.18,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "BinanceFutures",
+      "cex_ih": 4,
+      "cex_f8_bps": -21.194,
+      "cex_raw_bps": -10.597,
+      "cex_vol_m": 2.79,
+      "cex_spread_bps": 26.95,
+      "cex_basis_bps": -20.17,
+      "diff_8h_bps": 14.489,
+      "abs_diff_8h_bps": 14.489,
+      "ann_carry_pct": 158.7,
+      "async_interval": true
+    },
+    {
+      "base": "AZTEC",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -7.258,
+      "dex_raw_bps": -0.907,
+      "dex_vol_m": 1.04,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "GateFutures",
+      "cex_ih": 8,
+      "cex_f8_bps": -19.347,
+      "cex_raw_bps": -19.347,
+      "cex_vol_m": 0.75,
+      "cex_spread_bps": 11.86,
+      "cex_basis_bps": -7.11,
+      "diff_8h_bps": 12.089,
+      "abs_diff_8h_bps": 12.089,
+      "ann_carry_pct": 132.4,
+      "async_interval": true
+    },
+    {
+      "base": "INIT",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -4.259,
+      "dex_raw_bps": -0.532,
+      "dex_vol_m": 3.49,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "OkxSwap",
+      "cex_ih": 4,
+      "cex_f8_bps": 4.745,
+      "cex_raw_bps": 2.372,
+      "cex_vol_m": 24.97,
+      "cex_spread_bps": 3.35,
+      "cex_basis_bps": -12.39,
+      "diff_8h_bps": -9.004,
+      "abs_diff_8h_bps": 9.004,
+      "ann_carry_pct": 98.6,
+      "async_interval": true
+    },
+    {
+      "base": "EIGEN",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -5.838,
+      "dex_raw_bps": -0.73,
+      "dex_vol_m": 0.57,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "BybitLinear",
+      "cex_ih": 4,
+      "cex_f8_bps": 1.0,
+      "cex_raw_bps": 0.5,
+      "cex_vol_m": 0.69,
+      "cex_spread_bps": 15.42,
+      "cex_basis_bps": -3.85,
+      "diff_8h_bps": -6.838,
+      "abs_diff_8h_bps": 6.838,
+      "ann_carry_pct": 74.9,
+      "async_interval": true
+    },
+    {
+      "base": "ETH",
+      "dex": "DydxV4",
+      "dex_ih": 1,
+      "dex_f8_bps": 3.328,
+      "dex_raw_bps": 0.416,
+      "dex_vol_m": 47.09,
+      "dex_has_bbo": true,
+      "dex_spread_bps": 11.06,
+      "cex": "KucoinFutures",
+      "cex_ih": 8,
+      "cex_f8_bps": -3.42,
+      "cex_raw_bps": -3.42,
+      "cex_vol_m": 12.78,
+      "cex_spread_bps": 9.35,
+      "cex_basis_bps": -3.46,
+      "diff_8h_bps": 6.748,
+      "abs_diff_8h_bps": 6.748,
+      "ann_carry_pct": 73.9,
+      "async_interval": true
+    },
+    {
+      "base": "XPL",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -0.511,
+      "dex_raw_bps": -0.064,
+      "dex_vol_m": 4.22,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "GateFutures",
+      "cex_ih": 4,
+      "cex_f8_bps": -6.322,
+      "cex_raw_bps": -3.161,
+      "cex_vol_m": 1.01,
+      "cex_spread_bps": 8.26,
+      "cex_basis_bps": -2.07,
+      "diff_8h_bps": 5.811,
+      "abs_diff_8h_bps": 5.811,
+      "ann_carry_pct": 63.6,
+      "async_interval": true
+    },
+    {
+      "base": "MNT",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": 1.0,
+      "dex_raw_bps": 0.125,
+      "dex_vol_m": 0.54,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "BybitLinear",
+      "cex_ih": 8,
+      "cex_f8_bps": -4.419,
+      "cex_raw_bps": -4.419,
+      "cex_vol_m": 5.59,
+      "cex_spread_bps": 3.91,
+      "cex_basis_bps": null,
+      "diff_8h_bps": 5.419,
+      "abs_diff_8h_bps": 5.419,
+      "ann_carry_pct": 59.3,
+      "async_interval": true
+    },
+    {
+      "base": "CC",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -0.152,
+      "dex_raw_bps": -0.019,
+      "dex_vol_m": 0.9,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "OkxSwap",
+      "cex_ih": 4,
+      "cex_f8_bps": -5.43,
+      "cex_raw_bps": -2.715,
+      "cex_vol_m": 1.59,
+      "cex_spread_bps": 2.9,
+      "cex_basis_bps": 4.71,
+      "diff_8h_bps": 5.278,
+      "abs_diff_8h_bps": 5.278,
+      "ann_carry_pct": 57.8,
+      "async_interval": true
+    },
+    {
+      "base": "RENDER",
+      "dex": "Hyperliquid",
+      "dex_ih": 1,
+      "dex_f8_bps": -2.56,
+      "dex_raw_bps": -0.32,
+      "dex_vol_m": 0.56,
+      "dex_has_bbo": false,
+      "dex_spread_bps": null,
+      "cex": "KucoinFutures",
+      "cex_ih": 4,
+      "cex_f8_bps": -7.66,
+      "cex_raw_bps": -3.83,
+      "cex_vol_m": 7.91,
+      "cex_spread_bps": 18.73,
+      "cex_basis_bps": -4.68,
+      "diff_8h_bps": 5.1,
+      "abs_diff_8h_bps": 5.1,
+      "ann_carry_pct": 55.8,
+      "async_interval": true
+    }
+  ],
+  "dex_coverage_audit": {
+    "Hyperliquid": {
+      "total": 179,
+      "with_bbo": 7,
+      "with_funding": 179,
+      "vol_ge_500k": 75,
+      "top8_by_vol": [
+        {
+          "base": "BTC",
+          "symbol": "BTC",
+          "vol_usd": 2751425273,
+          "spread_bps": 0.21,
+          "f8_bps": -0.33,
+          "basis_bps": -0.28
+        },
+        {
+          "base": "ETH",
+          "symbol": "ETH",
+          "vol_usd": 804030624,
+          "spread_bps": 0.69,
+          "f8_bps": 0.93,
+          "basis_bps": 1.9
+        },
+        {
+          "base": "HYPE",
+          "symbol": "HYPE",
+          "vol_usd": 294827516,
+          "spread_bps": 0.65,
+          "f8_bps": 0.73,
+          "basis_bps": -4.24
+        },
+        {
+          "base": "ZEC",
+          "symbol": "ZEC",
+          "vol_usd": 167134309,
+          "spread_bps": 0.78,
+          "f8_bps": 1.0,
+          "basis_bps": -0.78
+        },
+        {
+          "base": "SOL",
+          "symbol": "SOL",
+          "vol_usd": 161685234,
+          "spread_bps": null,
+          "f8_bps": 0.47,
+          "basis_bps": null
+        },
+        {
+          "base": "ENA",
+          "symbol": "ENA",
+          "vol_usd": 68963490,
+          "spread_bps": 1.96,
+          "f8_bps": 1.0,
+          "basis_bps": 9.82
+        },
+        {
+          "base": "NEAR",
+          "symbol": "NEAR",
+          "vol_usd": 67460606,
+          "spread_bps": 0.36,
+          "f8_bps": 1.0,
+          "basis_bps": 2.32
+        },
+        {
+          "base": "XRP",
+          "symbol": "XRP",
+          "vol_usd": 27979600,
+          "spread_bps": 0.13,
+          "f8_bps": -1.53,
+          "basis_bps": -1.22
+        }
+      ]
+    },
+    "Lighter": {
+      "total": 217,
+      "with_bbo": 60,
+      "with_funding": 0,
+      "vol_ge_500k": 60,
+      "top8_by_vol": [
+        {
+          "base": "BTC",
+          "symbol": "BTC",
+          "vol_usd": 1022481635,
+          "spread_bps": 0.02,
+          "f8_bps": null,
+          "basis_bps": 0.43
+        },
+        {
+          "base": "ETH",
+          "symbol": "ETH",
+          "vol_usd": 258637064,
+          "spread_bps": 0.48,
+          "f8_bps": null,
+          "basis_bps": 2.28
+        },
+        {
+          "base": "US100",
+          "symbol": "US100",
+          "vol_usd": 81548009,
+          "spread_bps": 1.13,
+          "f8_bps": null,
+          "basis_bps": -5.67
+        },
+        {
+          "base": "NVDA",
+          "symbol": "NVDA",
+          "vol_usd": 41212804,
+          "spread_bps": 1.24,
+          "f8_bps": null,
+          "basis_bps": -2.25
+        },
+        {
+          "base": "SOL",
+          "symbol": "SOL",
+          "vol_usd": 37412773,
+          "spread_bps": 0.16,
+          "f8_bps": null,
+          "basis_bps": 2.71
+        },
+        {
+          "base": "HYPE",
+          "symbol": "HYPE",
+          "vol_usd": 36907338,
+          "spread_bps": 0.73,
+          "f8_bps": null,
+          "basis_bps": 2.32
+        },
+        {
+          "base": "ZEC",
+          "symbol": "ZEC",
+          "vol_usd": 31194383,
+          "spread_bps": 1.24,
+          "f8_bps": null,
+          "basis_bps": 3.05
+        },
+        {
+          "base": "XAU",
+          "symbol": "XAU",
+          "vol_usd": 30590632,
+          "spread_bps": 1.03,
+          "f8_bps": null,
+          "basis_bps": -9.57
+        }
+      ]
+    },
+    "Paradex": {
+      "total": 74,
+      "with_bbo": 74,
+      "with_funding": 74,
+      "vol_ge_500k": 1,
+      "top8_by_vol": [
+        {
+          "base": "BTC",
+          "symbol": "BTC-USD-PERP",
+          "vol_usd": 2503463,
+          "spread_bps": 2.49,
+          "f8_bps": 0.12,
+          "basis_bps": -5.21
+        },
+        {
+          "base": "ETH",
+          "symbol": "ETH-USD-PERP",
+          "vol_usd": 458354,
+          "spread_bps": 3.81,
+          "f8_bps": 0.63,
+          "basis_bps": -3.05
+        },
+        {
+          "base": "STRK",
+          "symbol": "STRK-USD-PERP",
+          "vol_usd": 79421,
+          "spread_bps": 23.61,
+          "f8_bps": -1.55,
+          "basis_bps": -1.18
+        },
+        {
+          "base": "US100",
+          "symbol": "US100-USD-PERP",
+          "vol_usd": 73589,
+          "spread_bps": 10.97,
+          "f8_bps": 0.5,
+          "basis_bps": -4.08
+        },
+        {
+          "base": "HYPE",
+          "symbol": "HYPE-USD-PERP",
+          "vol_usd": 19353,
+          "spread_bps": 11.57,
+          "f8_bps": 0.76,
+          "basis_bps": -3.58
+        },
+        {
+          "base": "SOL",
+          "symbol": "SOL-USD-PERP",
+          "vol_usd": 12177,
+          "spread_bps": 6.91,
+          "f8_bps": 0.33,
+          "basis_bps": -6.09
+        },
+        {
+          "base": "ANT",
+          "symbol": "ANT-USD-PERP",
+          "vol_usd": 9477,
+          "spread_bps": 7.39,
+          "f8_bps": -0.25,
+          "basis_bps": -5.26
+        },
+        {
+          "base": "ZEC",
+          "symbol": "ZEC-USD-PERP",
+          "vol_usd": 5314,
+          "spread_bps": 13.17,
+          "f8_bps": 0.81,
+          "basis_bps": -1.61
+        }
+      ]
+    },
+    "DydxV4": {
+      "total": 45,
+      "with_bbo": 45,
+      "with_funding": 45,
+      "vol_ge_500k": 2,
+      "top8_by_vol": [
+        {
+          "base": "ETH",
+          "symbol": "ETH-USD",
+          "vol_usd": 47086823,
+          "spread_bps": 11.06,
+          "f8_bps": 3.33,
+          "basis_bps": 12.43
+        },
+        {
+          "base": "BTC",
+          "symbol": "BTC-USD",
+          "vol_usd": 1388216,
+          "spread_bps": 10.7,
+          "f8_bps": 0.0,
+          "basis_bps": -0.45
+        },
+        {
+          "base": "SOL",
+          "symbol": "SOL-USD",
+          "vol_usd": 329493,
+          "spread_bps": 78.79,
+          "f8_bps": 0.0,
+          "basis_bps": 20.56
+        },
+        {
+          "base": "XRP",
+          "symbol": "XRP-USD",
+          "vol_usd": 70226,
+          "spread_bps": 37.69,
+          "f8_bps": 0.0,
+          "basis_bps": -13.24
+        },
+        {
+          "base": "DOGE",
+          "symbol": "DOGE-USD",
+          "vol_usd": 10248,
+          "spread_bps": 120.49,
+          "f8_bps": 0.0,
+          "basis_bps": 45.13
+        },
+        {
+          "base": "UNI",
+          "symbol": "UNI-USD",
+          "vol_usd": 9974,
+          "spread_bps": 252.2,
+          "f8_bps": 0.0,
+          "basis_bps": 38.28
+        },
+        {
+          "base": "BNB",
+          "symbol": "BNB-USD",
+          "vol_usd": 8737,
+          "spread_bps": 128.89,
+          "f8_bps": 0.0,
+          "basis_bps": -12.62
+        },
+        {
+          "base": "AVAX",
+          "symbol": "AVAX-USD",
+          "vol_usd": 6172,
+          "spread_bps": 199.68,
+          "f8_bps": 0.0,
+          "basis_bps": 21.94
+        }
+      ]
+    },
+    "Backpack": {
+      "total": 88,
+      "with_bbo": 60,
+      "with_funding": 0,
+      "vol_ge_500k": 22,
+      "top8_by_vol": [
+        {
+          "base": "BTC",
+          "symbol": "BTC_USDC_PERP",
+          "vol_usd": 22447774,
+          "spread_bps": 0.02,
+          "f8_bps": null,
+          "basis_bps": -3.52
+        },
+        {
+          "base": "ETH",
+          "symbol": "ETH_USDC_PERP",
+          "vol_usd": 11147914,
+          "spread_bps": 0.07,
+          "f8_bps": null,
+          "basis_bps": -3.39
+        },
+        {
+          "base": "HYPE",
+          "symbol": "HYPE_USDC_PERP",
+          "vol_usd": 5959102,
+          "spread_bps": 0.16,
+          "f8_bps": null,
+          "basis_bps": -0.98
+        },
+        {
+          "base": "ANT.US",
+          "symbol": "ANT.US_USDC_PERP",
+          "vol_usd": 5943777,
+          "spread_bps": 0.87,
+          "f8_bps": null,
+          "basis_bps": null
+        },
+        {
+          "base": "ZEC",
+          "symbol": "ZEC_USDC_PERP",
+          "vol_usd": 4625286,
+          "spread_bps": 0.13,
+          "f8_bps": null,
+          "basis_bps": 2.41
+        },
+        {
+          "base": "SOL",
+          "symbol": "SOL_USDC_PERP",
+          "vol_usd": 3049066,
+          "spread_bps": 1.65,
+          "f8_bps": null,
+          "basis_bps": -4.93
+        },
+        {
+          "base": "SPCX.US",
+          "symbol": "SPCX.US_USDC_PERP",
+          "vol_usd": 2235960,
+          "spread_bps": 0.75,
+          "f8_bps": null,
+          "basis_bps": null
+        },
+        {
+          "base": "SNDK.US",
+          "symbol": "SNDK.US_USDC_PERP",
+          "vol_usd": 1587993,
+          "spread_bps": 1.17,
+          "f8_bps": null,
+          "basis_bps": null
+        }
+      ]
+    }
+  },
+  "interval_mismatch_count": 117,
+  "interval_mismatches_top25": [
+    {
+      "base": "FET",
+      "intervals_h": [
+        1,
+        4,
+        8
+      ],
+      "n_venues": 8,
+      "f8_spread_bps": 101.56,
+      "f8_min_bps": -121.48,
+      "f8_max_bps": -19.92,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-121.5"
+        ],
+        "4": [
+          "OkxSwap:-54.4",
+          "BybitLinear:-19.9"
+        ],
+        "8": [
+          "BinanceFutures:-25.7",
+          "KucoinFutures:-26.4",
+          "GateFutures:-50.5",
+          "Deribit:-22.7",
+          "BitgetFutures:-21.1"
+        ]
+      }
+    },
+    {
+      "base": "KAT",
+      "intervals_h": [
+        2,
+        4
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 86.24,
+      "f8_min_bps": -376.08,
+      "f8_max_bps": -289.84,
+      "by_interval": {
+        "2": [
+          "OkxSwap:-376.1"
+        ],
+        "4": [
+          "BinanceFutures:-311.5",
+          "BybitLinear:-289.8",
+          "BitgetFutures:-315.9",
+          "GateFutures:-315.1"
+        ]
+      }
+    },
+    {
+      "base": "NMR",
+      "intervals_h": [
+        1,
+        2,
+        4
+      ],
+      "n_venues": 6,
+      "f8_spread_bps": 58.96,
+      "f8_min_bps": -145.52,
+      "f8_max_bps": -86.56,
+      "by_interval": {
+        "1": [
+          "BybitLinear:-86.6"
+        ],
+        "2": [
+          "OkxSwap:-123.7"
+        ],
+        "4": [
+          "BitgetFutures:-137.8",
+          "KucoinFutures:-115.5",
+          "GateFutures:-145.5",
+          "BinanceFutures:-138.8"
+        ]
+      }
+    },
+    {
+      "base": "TRUST",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 6,
+      "f8_spread_bps": 45.98,
+      "f8_min_bps": 1.0,
+      "f8_max_bps": 46.98,
+      "by_interval": {
+        "4": [
+          "KucoinFutures:+47.0",
+          "BinanceFutures:+8.3",
+          "OkxSwap:+1.0",
+          "BybitLinear:+3.4",
+          "BitgetFutures:+1.0"
+        ],
+        "8": [
+          "GateFutures:+1.9"
+        ]
+      }
+    },
+    {
+      "base": "APE",
+      "intervals_h": [
+        1,
+        8
+      ],
+      "n_venues": 8,
+      "f8_spread_bps": 41.79,
+      "f8_min_bps": -50.03,
+      "f8_max_bps": -8.24,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-16.2"
+        ],
+        "8": [
+          "BinanceFutures:-10.2",
+          "KucoinFutures:-11.0",
+          "BitgetFutures:-8.2",
+          "Deribit:-50.0",
+          "BybitLinear:-14.1",
+          "OkxSwap:-18.4",
+          "GateFutures:-20.7"
+        ]
+      }
+    },
+    {
+      "base": "EVAA",
+      "intervals_h": [
+        2,
+        4
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 31.04,
+      "f8_min_bps": 3.98,
+      "f8_max_bps": 35.02,
+      "by_interval": {
+        "2": [
+          "GateFutures:+16.7"
+        ],
+        "4": [
+          "KucoinFutures:+11.5",
+          "BinanceFutures:+4.0",
+          "BybitLinear:+5.0",
+          "BitgetFutures:+35.0"
+        ]
+      }
+    },
+    {
+      "base": "RUNE",
+      "intervals_h": [
+        1,
+        8
+      ],
+      "n_venues": 4,
+      "f8_spread_bps": 20.6,
+      "f8_min_bps": -25.99,
+      "f8_max_bps": -5.39,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-5.4"
+        ],
+        "8": [
+          "BitgetFutures:-6.9",
+          "BinanceFutures:-6.2",
+          "BybitLinear:-26.0"
+        ]
+      }
+    },
+    {
+      "base": "MINIMAX",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 18.57,
+      "f8_min_bps": 1.0,
+      "f8_max_bps": 19.58,
+      "by_interval": {
+        "4": [
+          "KucoinFutures:+19.6"
+        ],
+        "8": [
+          "OkxSwap:+13.1",
+          "BybitLinear:+18.5",
+          "GateFutures:+1.0",
+          "BitgetFutures:+15.8"
+        ]
+      }
+    },
+    {
+      "base": "MEME",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 6,
+      "f8_spread_bps": 17.49,
+      "f8_min_bps": -16.49,
+      "f8_max_bps": 1.0,
+      "by_interval": {
+        "1": [
+          "BybitLinear:-10.2",
+          "BitgetFutures:-5.4",
+          "BinanceFutures:-7.5",
+          "Hyperliquid:-16.5",
+          "GateFutures:+1.0"
+        ],
+        "4": [
+          "OkxSwap:-12.8"
+        ]
+      }
+    },
+    {
+      "base": "BIGTIME",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 15.75,
+      "f8_min_bps": -28.79,
+      "f8_max_bps": -13.04,
+      "by_interval": {
+        "1": [
+          "BitgetFutures:-13.0",
+          "GateFutures:-28.8",
+          "BinanceFutures:-15.3"
+        ],
+        "4": [
+          "OkxSwap:-17.1",
+          "BybitLinear:-15.8"
+        ]
+      }
+    },
+    {
+      "base": "WLFI",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 8,
+      "f8_spread_bps": 14.49,
+      "f8_min_bps": -21.19,
+      "f8_max_bps": -6.7,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-6.7"
+        ],
+        "4": [
+          "BinanceFutures:-17.8",
+          "OkxSwap:-9.5",
+          "BinanceFutures:-21.2",
+          "GateFutures:-13.8",
+          "BybitLinear:-9.5",
+          "BitgetFutures:-13.0",
+          "KucoinFutures:-14.5"
+        ]
+      }
+    },
+    {
+      "base": "EDEN",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 12.9,
+      "f8_min_bps": -11.9,
+      "f8_max_bps": 1.0,
+      "by_interval": {
+        "4": [
+          "KucoinFutures:+1.0",
+          "BinanceFutures:+0.8",
+          "OkxSwap:-9.5",
+          "BybitLinear:-0.3"
+        ],
+        "8": [
+          "GateFutures:-11.9"
+        ]
+      }
+    },
+    {
+      "base": "INIT",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 7,
+      "f8_spread_bps": 12.18,
+      "f8_min_bps": -7.44,
+      "f8_max_bps": 4.74,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-4.3"
+        ],
+        "4": [
+          "BinanceFutures:-0.8",
+          "KucoinFutures:-7.4",
+          "BybitLinear:+0.1",
+          "GateFutures:+1.4",
+          "BitgetFutures:+1.0",
+          "OkxSwap:+4.7"
+        ]
+      }
+    },
+    {
+      "base": "AZTEC",
+      "intervals_h": [
+        1,
+        4,
+        8
+      ],
+      "n_venues": 6,
+      "f8_spread_bps": 12.09,
+      "f8_min_bps": -19.35,
+      "f8_max_bps": -7.26,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-7.3"
+        ],
+        "4": [
+          "BybitLinear:-13.5",
+          "OkxSwap:-17.9",
+          "BinanceFutures:-16.6",
+          "BitgetFutures:-9.8"
+        ],
+        "8": [
+          "GateFutures:-19.3"
+        ]
+      }
+    },
+    {
+      "base": "POWER",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 12.01,
+      "f8_min_bps": -1.04,
+      "f8_max_bps": 10.97,
+      "by_interval": {
+        "4": [
+          "KucoinFutures:-1.0",
+          "BinanceFutures:+11.0",
+          "BybitLinear:+6.1",
+          "BitgetFutures:+1.0"
+        ],
+        "8": [
+          "GateFutures:+5.4"
+        ]
+      }
+    },
+    {
+      "base": "ZEN",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 9.36,
+      "f8_min_bps": -8.36,
+      "f8_max_bps": 1.0,
+      "by_interval": {
+        "4": [
+          "OkxSwap:+1.0"
+        ],
+        "8": [
+          "KucoinFutures:-8.4",
+          "BitgetFutures:+1.0",
+          "BybitLinear:+1.0",
+          "BinanceFutures:-0.0"
+        ]
+      }
+    },
+    {
+      "base": "EIGEN",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 8.94,
+      "f8_min_bps": -7.94,
+      "f8_max_bps": 1.0,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-5.8"
+        ],
+        "4": [
+          "KucoinFutures:-7.9",
+          "BybitLinear:+1.0",
+          "BinanceFutures:-6.4",
+          "OkxSwap:-4.2"
+        ]
+      }
+    },
+    {
+      "base": "INJ",
+      "intervals_h": [
+        1,
+        8
+      ],
+      "n_venues": 8,
+      "f8_spread_bps": 8.88,
+      "f8_min_bps": -8.32,
+      "f8_max_bps": 0.56,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-4.0"
+        ],
+        "8": [
+          "KucoinFutures:+0.6",
+          "Deribit:-8.3",
+          "BinanceFutures:-4.7",
+          "GateFutures:-1.7",
+          "BybitLinear:-1.6",
+          "OkxSwap:-4.1",
+          "BitgetFutures:-3.2"
+        ]
+      }
+    },
+    {
+      "base": "ICNT",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 8.81,
+      "f8_min_bps": -7.81,
+      "f8_max_bps": 1.0,
+      "by_interval": {
+        "4": [
+          "KucoinFutures:+1.0",
+          "BinanceFutures:+1.0",
+          "BybitLinear:+1.0",
+          "BitgetFutures:+1.0"
+        ],
+        "8": [
+          "GateFutures:-7.8"
+        ]
+      }
+    },
+    {
+      "base": "RENDER",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 6,
+      "f8_spread_bps": 8.66,
+      "f8_min_bps": -7.66,
+      "f8_max_bps": 1.0,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-2.6"
+        ],
+        "4": [
+          "KucoinFutures:-7.7",
+          "BinanceFutures:-0.6",
+          "BybitLinear:+1.0",
+          "OkxSwap:+1.0",
+          "BitgetFutures:-2.9"
+        ]
+      }
+    },
+    {
+      "base": "SAMSUNG",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 5,
+      "f8_spread_bps": 7.96,
+      "f8_min_bps": 0.0,
+      "f8_max_bps": 7.96,
+      "by_interval": {
+        "4": [
+          "KucoinFutures:+8.0",
+          "GateFutures:+0.1",
+          "BitgetFutures:+0.0"
+        ],
+        "8": [
+          "OkxSwap:+5.1",
+          "BybitLinear:+1.1"
+        ]
+      }
+    },
+    {
+      "base": "STRK",
+      "intervals_h": [
+        1,
+        4,
+        8
+      ],
+      "n_venues": 8,
+      "f8_spread_bps": 6.95,
+      "f8_min_bps": -6.62,
+      "f8_max_bps": 0.33,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-3.9"
+        ],
+        "4": [
+          "KucoinFutures:-1.5",
+          "BinanceFutures:-2.3",
+          "OkxSwap:-1.6",
+          "BybitLinear:+0.3",
+          "BitgetFutures:-1.8",
+          "GateFutures:-2.5"
+        ],
+        "8": [
+          "Deribit:-6.6"
+        ]
+      }
+    },
+    {
+      "base": "XPL",
+      "intervals_h": [
+        1,
+        4
+      ],
+      "n_venues": 7,
+      "f8_spread_bps": 6.84,
+      "f8_min_bps": -6.32,
+      "f8_max_bps": 0.52,
+      "by_interval": {
+        "1": [
+          "Hyperliquid:-0.5"
+        ],
+        "4": [
+          "KucoinFutures:+0.5",
+          "GateFutures:-6.3",
+          "BinanceFutures:-1.3",
+          "OkxSwap:-4.0",
+          "BybitLinear:-4.4",
+          "BitgetFutures:-2.4"
+        ]
+      }
+    },
+    {
+      "base": "ETH",
+      "intervals_h": [
+        1,
+        8
+      ],
+      "n_venues": 13,
+      "f8_spread_bps": 6.75,
+      "f8_min_bps": -3.42,
+      "f8_max_bps": 3.33,
+      "by_interval": {
+        "1": [
+          "DydxV4:+3.3",
+          "Hyperliquid:+0.9"
+        ],
+        "8": [
+          "KucoinFutures:-3.4",
+          "Deribit:-0.1",
+          "Deribit:-0.1",
+          "BinanceFutures:-0.0",
+          "OkxSwap:-0.2",
+          "GateFutures:-0.1",
+          "BybitLinear:-0.2",
+          "BinanceFutures:-0.1",
+          "BitgetFutures:-0.6",
+          "KucoinFutures:-0.0",
+          "BybitLinear:+0.5"
+        ]
+      }
+    },
+    {
+      "base": "BLUR",
+      "intervals_h": [
+        4,
+        8
+      ],
+      "n_venues": 3,
+      "f8_spread_bps": 5.71,
+      "f8_min_bps": -5.84,
+      "f8_max_bps": -0.13,
+      "by_interval": {
+        "4": [
+          "BinanceFutures:-0.1",
+          "OkxSwap:-5.8"
+        ],
+        "8": [
+          "BybitLinear:-1.7"
+        ]
+      }
+    }
+  ],
+  "spotlight_matrices": {
+    "ZETA": [
+      {
+        "venue": "Hyperliquid",
+        "symbol": "ZETA",
+        "ih": 1,
+        "raw_f_bps": -47.76,
+        "f8_bps": -382.11,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 5.32,
+        "flags": [
+          "no_bbo"
+        ]
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "ZETA_USDT",
+        "ih": 1,
+        "raw_f_bps": -47.4,
+        "f8_bps": -379.22,
+        "basis_bps": 67.69,
+        "spread_bps": 5.72,
+        "vol_m": 68.75,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "ZETAUSDTM",
+        "ih": 1,
+        "raw_f_bps": -46.21,
+        "f8_bps": -369.68,
+        "basis_bps": 256.37,
+        "spread_bps": 30.89,
+        "vol_m": 23.49,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "ZETAUSDT",
+        "ih": 1,
+        "raw_f_bps": -45.85,
+        "f8_bps": -366.8,
+        "basis_bps": 74.35,
+        "spread_bps": 5.73,
+        "vol_m": 285.32,
+        "flags": []
+      },
+      {
+        "venue": "OkxSwap",
+        "symbol": "ZETA-USDT-SWAP",
+        "ih": 1,
+        "raw_f_bps": -38.11,
+        "f8_bps": -304.91,
+        "basis_bps": -1.44,
+        "spread_bps": 8.64,
+        "vol_m": 86.5,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "ZETAUSDT",
+        "ih": 1,
+        "raw_f_bps": -20.44,
+        "f8_bps": -163.55,
+        "basis_bps": -72.55,
+        "spread_bps": 5.79,
+        "vol_m": 1029.2,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "ZETAUSDT",
+        "ih": 1,
+        "raw_f_bps": -18.79,
+        "f8_bps": -150.32,
+        "basis_bps": -112.34,
+        "spread_bps": 2.91,
+        "vol_m": 131.51,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "ZETA_USDT",
+        "ih": null,
+        "raw_f_bps": -21.39,
+        "f8_bps": null,
+        "basis_bps": -46.09,
+        "spread_bps": 2.89,
+        "vol_m": 88.07,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "ZETA-USDT",
+        "ih": null,
+        "raw_f_bps": -17.34,
+        "f8_bps": null,
+        "basis_bps": -63.37,
+        "spread_bps": 2.9,
+        "vol_m": 41.35,
+        "flags": []
+      }
+    ],
+    "IOTX": [
+      {
+        "venue": "GateFutures",
+        "symbol": "IOTX_USDT",
+        "ih": 8,
+        "raw_f_bps": -200.0,
+        "f8_bps": -200.0,
+        "basis_bps": 258.84,
+        "spread_bps": 10.57,
+        "vol_m": 2.64,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "IOTXUSDT",
+        "ih": 8,
+        "raw_f_bps": -145.11,
+        "f8_bps": -145.11,
+        "basis_bps": 18.99,
+        "spread_bps": 16.25,
+        "vol_m": 3.44,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "IOTXUSDT",
+        "ih": 8,
+        "raw_f_bps": -109.52,
+        "f8_bps": -109.52,
+        "basis_bps": -75.89,
+        "spread_bps": 2.73,
+        "vol_m": 2.6,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "IOTXUSDT",
+        "ih": 8,
+        "raw_f_bps": -89.95,
+        "f8_bps": -89.95,
+        "basis_bps": -18.95,
+        "spread_bps": 16.28,
+        "vol_m": 21.21,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "IOTXUSDTM",
+        "ih": 8,
+        "raw_f_bps": -72.02,
+        "f8_bps": -72.02,
+        "basis_bps": -23.04,
+        "spread_bps": 5.43,
+        "vol_m": 1.25,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "IOTX_USDT",
+        "ih": null,
+        "raw_f_bps": -89.94,
+        "f8_bps": null,
+        "basis_bps": 18.97,
+        "spread_bps": 29.76,
+        "vol_m": 0.59,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "IOTX-USDT",
+        "ih": null,
+        "raw_f_bps": -45.96,
+        "f8_bps": null,
+        "basis_bps": -25.75,
+        "spread_bps": 10.87,
+        "vol_m": 0.5,
+        "flags": []
+      }
+    ],
+    "KAT": [
+      {
+        "venue": "OkxSwap",
+        "symbol": "KAT-USDT-SWAP",
+        "ih": 2,
+        "raw_f_bps": -94.02,
+        "f8_bps": -376.08,
+        "basis_bps": -44.26,
+        "spread_bps": 6.97,
+        "vol_m": 47.79,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "KATUSDT",
+        "ih": 4,
+        "raw_f_bps": -157.96,
+        "f8_bps": -315.92,
+        "basis_bps": -1.74,
+        "spread_bps": 10.42,
+        "vol_m": 7.14,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "KAT_USDT",
+        "ih": 4,
+        "raw_f_bps": -157.56,
+        "f8_bps": -315.12,
+        "basis_bps": -13.89,
+        "spread_bps": 34.78,
+        "vol_m": 0.95,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "KATUSDT",
+        "ih": 4,
+        "raw_f_bps": -155.74,
+        "f8_bps": -311.49,
+        "basis_bps": 13.04,
+        "spread_bps": 6.95,
+        "vol_m": 56.75,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "KATUSDT",
+        "ih": 4,
+        "raw_f_bps": -144.92,
+        "f8_bps": -289.84,
+        "basis_bps": 31.32,
+        "spread_bps": 10.41,
+        "vol_m": 9.41,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "KAT_USDT",
+        "ih": null,
+        "raw_f_bps": -155.51,
+        "f8_bps": null,
+        "basis_bps": -3.47,
+        "spread_bps": 6.95,
+        "vol_m": 0.63,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "KAT-USDT",
+        "ih": null,
+        "raw_f_bps": -145.2,
+        "f8_bps": null,
+        "basis_bps": 0.0,
+        "spread_bps": 6.95,
+        "vol_m": 0.47,
+        "flags": []
+      }
+    ],
+    "NMR": [
+      {
+        "venue": "GateFutures",
+        "symbol": "NMR_USDT",
+        "ih": 4,
+        "raw_f_bps": -72.76,
+        "f8_bps": -145.52,
+        "basis_bps": 28.06,
+        "spread_bps": 5.6,
+        "vol_m": 2.75,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "NMRUSDT",
+        "ih": 4,
+        "raw_f_bps": -69.38,
+        "f8_bps": -138.75,
+        "basis_bps": 38.27,
+        "spread_bps": 2.8,
+        "vol_m": 78.49,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "NMRUSDT",
+        "ih": 4,
+        "raw_f_bps": -68.89,
+        "f8_bps": -137.78,
+        "basis_bps": 9.12,
+        "spread_bps": 7.01,
+        "vol_m": 9.5,
+        "flags": []
+      },
+      {
+        "venue": "OkxSwap",
+        "symbol": "NMR-USDT-SWAP",
+        "ih": 2,
+        "raw_f_bps": -30.93,
+        "f8_bps": -123.7,
+        "basis_bps": -5.96,
+        "spread_bps": 2.81,
+        "vol_m": 26.33,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "NMRUSDTM",
+        "ih": 4,
+        "raw_f_bps": -57.73,
+        "f8_bps": -115.46,
+        "basis_bps": 54.72,
+        "spread_bps": 8.37,
+        "vol_m": 2.68,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "NMRUSDT",
+        "ih": 1,
+        "raw_f_bps": -10.82,
+        "f8_bps": -86.56,
+        "basis_bps": -32.22,
+        "spread_bps": 4.22,
+        "vol_m": 20.43,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "NMR_USDT",
+        "ih": null,
+        "raw_f_bps": -70.32,
+        "f8_bps": null,
+        "basis_bps": 28.76,
+        "spread_bps": 4.2,
+        "vol_m": 4.23,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "NMR-USDT",
+        "ih": null,
+        "raw_f_bps": -72.14,
+        "f8_bps": null,
+        "basis_bps": 7.02,
+        "spread_bps": 5.61,
+        "vol_m": 0.94,
+        "flags": []
+      }
+    ],
+    "FET": [
+      {
+        "venue": "Hyperliquid",
+        "symbol": "FET",
+        "ih": 1,
+        "raw_f_bps": -15.19,
+        "f8_bps": -121.48,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 5.87,
+        "flags": [
+          "no_bbo"
+        ]
+      },
+      {
+        "venue": "OkxSwap",
+        "symbol": "FET-USDT-SWAP",
+        "ih": 4,
+        "raw_f_bps": -27.2,
+        "f8_bps": -54.4,
+        "basis_bps": 12.26,
+        "spread_bps": 12.25,
+        "vol_m": 7.49,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "FET_USDT",
+        "ih": 8,
+        "raw_f_bps": -50.47,
+        "f8_bps": -50.47,
+        "basis_bps": 9.81,
+        "spread_bps": 12.25,
+        "vol_m": 12.91,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "FETUSDTM",
+        "ih": 8,
+        "raw_f_bps": -26.38,
+        "f8_bps": -26.38,
+        "basis_bps": -8.58,
+        "spread_bps": 24.54,
+        "vol_m": 7.53,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "FETUSDT",
+        "ih": 8,
+        "raw_f_bps": -25.73,
+        "f8_bps": -25.73,
+        "basis_bps": -4.9,
+        "spread_bps": 12.26,
+        "vol_m": 58.07,
+        "flags": []
+      },
+      {
+        "venue": "Deribit",
+        "symbol": "FET_USDC-PERPETUAL",
+        "ih": 8,
+        "raw_f_bps": -22.67,
+        "f8_bps": -22.67,
+        "basis_bps": 4.9,
+        "spread_bps": 17.16,
+        "vol_m": 4.43,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "FETUSDT",
+        "ih": 8,
+        "raw_f_bps": -21.15,
+        "f8_bps": -21.15,
+        "basis_bps": -2.45,
+        "spread_bps": 12.26,
+        "vol_m": 5.31,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "FETUSDT",
+        "ih": 4,
+        "raw_f_bps": -9.96,
+        "f8_bps": -19.92,
+        "basis_bps": -29.42,
+        "spread_bps": 12.29,
+        "vol_m": 2.85,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "FET_USDT",
+        "ih": null,
+        "raw_f_bps": -25.73,
+        "f8_bps": null,
+        "basis_bps": -2.45,
+        "spread_bps": 12.26,
+        "vol_m": 4.26,
+        "flags": []
+      },
+      {
+        "venue": "KrakenFutures",
+        "symbol": "PF_FETUSD",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": -6.74,
+        "spread_bps": 18.4,
+        "vol_m": 1.39,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "FET-USDT",
+        "ih": null,
+        "raw_f_bps": -7.68,
+        "f8_bps": null,
+        "basis_bps": -2.45,
+        "spread_bps": 12.26,
+        "vol_m": 1.77,
+        "flags": []
+      }
+    ],
+    "TRUST": [
+      {
+        "venue": "OkxSwap",
+        "symbol": "TRUST-USDT-SWAP",
+        "ih": 4,
+        "raw_f_bps": 0.5,
+        "f8_bps": 1.0,
+        "basis_bps": -12.6,
+        "spread_bps": 6.15,
+        "vol_m": 44.63,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "TRUSTUSDT",
+        "ih": 4,
+        "raw_f_bps": 0.5,
+        "f8_bps": 1.0,
+        "basis_bps": -4.92,
+        "spread_bps": 1.23,
+        "vol_m": 25.06,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "TRUST_USDT",
+        "ih": 8,
+        "raw_f_bps": 1.87,
+        "f8_bps": 1.87,
+        "basis_bps": 30.12,
+        "spread_bps": 12.26,
+        "vol_m": 8.98,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "TRUSTUSDT",
+        "ih": 4,
+        "raw_f_bps": 1.71,
+        "f8_bps": 3.43,
+        "basis_bps": 8.61,
+        "spread_bps": 4.92,
+        "vol_m": 54.66,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "TRUSTUSDT",
+        "ih": 4,
+        "raw_f_bps": 4.17,
+        "f8_bps": 8.33,
+        "basis_bps": 4.0,
+        "spread_bps": 6.15,
+        "vol_m": 201.26,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "TRUSTUSDTM",
+        "ih": 4,
+        "raw_f_bps": 23.49,
+        "f8_bps": 46.98,
+        "basis_bps": 59.02,
+        "spread_bps": 25.67,
+        "vol_m": 23.91,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "TRUST_USDT",
+        "ih": null,
+        "raw_f_bps": 4.11,
+        "f8_bps": null,
+        "basis_bps": 2.46,
+        "spread_bps": 3.69,
+        "vol_m": 1.01,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "TRUST-USDT",
+        "ih": null,
+        "raw_f_bps": 0.35,
+        "f8_bps": null,
+        "basis_bps": -1.84,
+        "spread_bps": 4.92,
+        "vol_m": 2.88,
+        "flags": []
+      }
+    ],
+    "APE": [
+      {
+        "venue": "Deribit",
+        "symbol": "APE_USDC-PERPETUAL",
+        "ih": 8,
+        "raw_f_bps": -50.03,
+        "f8_bps": -50.03,
+        "basis_bps": -41.81,
+        "spread_bps": 50.38,
+        "vol_m": 0.61,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "APE_USDT",
+        "ih": 8,
+        "raw_f_bps": -20.73,
+        "f8_bps": -20.73,
+        "basis_bps": 13.16,
+        "spread_bps": 4.78,
+        "vol_m": 1.24,
+        "flags": []
+      },
+      {
+        "venue": "OkxSwap",
+        "symbol": "APE-USDT-SWAP",
+        "ih": 8,
+        "raw_f_bps": -18.43,
+        "f8_bps": -18.43,
+        "basis_bps": 26.35,
+        "spread_bps": 4.78,
+        "vol_m": 9.11,
+        "flags": []
+      },
+      {
+        "venue": "Hyperliquid",
+        "symbol": "APE",
+        "ih": 1,
+        "raw_f_bps": -2.03,
+        "f8_bps": -16.23,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 2.04,
+        "flags": [
+          "no_bbo"
+        ]
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "APEUSDT",
+        "ih": 8,
+        "raw_f_bps": -14.12,
+        "f8_bps": -14.12,
+        "basis_bps": 27.54,
+        "spread_bps": 7.17,
+        "vol_m": 6.34,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "APEUSDTM",
+        "ih": 8,
+        "raw_f_bps": -10.99,
+        "f8_bps": -10.99,
+        "basis_bps": -13.16,
+        "spread_bps": 23.95,
+        "vol_m": 7.85,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "APEUSDT",
+        "ih": 8,
+        "raw_f_bps": -10.17,
+        "f8_bps": -10.17,
+        "basis_bps": -26.28,
+        "spread_bps": 23.95,
+        "vol_m": 28.21,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "APEUSDT",
+        "ih": 8,
+        "raw_f_bps": -8.24,
+        "f8_bps": -8.24,
+        "basis_bps": 10.76,
+        "spread_bps": 23.89,
+        "vol_m": 1.58,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "APE-USDT",
+        "ih": null,
+        "raw_f_bps": -5.85,
+        "f8_bps": null,
+        "basis_bps": 10.76,
+        "spread_bps": 23.89,
+        "vol_m": 4.44,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "APE_USDT",
+        "ih": null,
+        "raw_f_bps": -10.17,
+        "f8_bps": null,
+        "basis_bps": -13.16,
+        "spread_bps": 23.95,
+        "vol_m": 1.73,
+        "flags": []
+      }
+    ],
+    "EVAA": [
+      {
+        "venue": "BinanceFutures",
+        "symbol": "EVAAUSDT",
+        "ih": 4,
+        "raw_f_bps": 1.99,
+        "f8_bps": 3.98,
+        "basis_bps": 78.32,
+        "spread_bps": 4.64,
+        "vol_m": 66.49,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "EVAAUSDT",
+        "ih": 4,
+        "raw_f_bps": 2.48,
+        "f8_bps": 4.96,
+        "basis_bps": -77.71,
+        "spread_bps": 7.01,
+        "vol_m": 10.18,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "EVAAUSDTM",
+        "ih": 4,
+        "raw_f_bps": 5.77,
+        "f8_bps": 11.54,
+        "basis_bps": 34.35,
+        "spread_bps": 9.28,
+        "vol_m": 9.57,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "EVAA_USDT",
+        "ih": 2,
+        "raw_f_bps": 4.17,
+        "f8_bps": 16.67,
+        "basis_bps": 51.81,
+        "spread_bps": 2.32,
+        "vol_m": 5.35,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "EVAAUSDT",
+        "ih": 4,
+        "raw_f_bps": 17.51,
+        "f8_bps": 35.02,
+        "basis_bps": 4.08,
+        "spread_bps": 9.31,
+        "vol_m": 4.66,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "EVAA_USDT",
+        "ih": null,
+        "raw_f_bps": 1.98,
+        "f8_bps": null,
+        "basis_bps": 47.16,
+        "spread_bps": 2.32,
+        "vol_m": 9.52,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "EVAA-USDT",
+        "ih": null,
+        "raw_f_bps": 16.69,
+        "f8_bps": null,
+        "basis_bps": 36.68,
+        "spread_bps": 4.64,
+        "vol_m": 3.61,
+        "flags": []
+      }
+    ],
+    "ZEC": [
+      {
+        "venue": "Deribit",
+        "symbol": "ZEC_USDC-PERPETUAL",
+        "ih": 8,
+        "raw_f_bps": -0.0,
+        "f8_bps": -0.0,
+        "basis_bps": 0.78,
+        "spread_bps": 2.34,
+        "vol_m": 7.4,
+        "flags": []
+      },
+      {
+        "venue": "OkxSwap",
+        "symbol": "ZEC-USDT-SWAP",
+        "ih": 8,
+        "raw_f_bps": 0.16,
+        "f8_bps": 0.16,
+        "basis_bps": 0.85,
+        "spread_bps": 0.13,
+        "vol_m": 930.83,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "ZEC_USDT",
+        "ih": 8,
+        "raw_f_bps": 0.32,
+        "f8_bps": 0.32,
+        "basis_bps": -1.76,
+        "spread_bps": 0.13,
+        "vol_m": 754.45,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "ZECUSDT",
+        "ih": 8,
+        "raw_f_bps": 0.58,
+        "f8_bps": 0.58,
+        "basis_bps": 0.59,
+        "spread_bps": 0.13,
+        "vol_m": 1127.62,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "ZECUSDT",
+        "ih": 8,
+        "raw_f_bps": 0.62,
+        "f8_bps": 0.62,
+        "basis_bps": -3.19,
+        "spread_bps": 0.39,
+        "vol_m": 54.02,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "ZECUSDT",
+        "ih": 8,
+        "raw_f_bps": 0.64,
+        "f8_bps": 0.64,
+        "basis_bps": -1.89,
+        "spread_bps": 0.13,
+        "vol_m": 239.38,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "ZECUSDTM",
+        "ih": 8,
+        "raw_f_bps": 0.74,
+        "f8_bps": 0.74,
+        "basis_bps": -2.61,
+        "spread_bps": 0.26,
+        "vol_m": 40.38,
+        "flags": []
+      },
+      {
+        "venue": "Hyperliquid",
+        "symbol": "ZEC",
+        "ih": 1,
+        "raw_f_bps": 0.12,
+        "f8_bps": 1.0,
+        "basis_bps": -0.78,
+        "spread_bps": 0.78,
+        "vol_m": 167.13,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "ZECUSDC",
+        "ih": 4,
+        "raw_f_bps": 0.5,
+        "f8_bps": 1.0,
+        "basis_bps": -8.01,
+        "spread_bps": 1.69,
+        "vol_m": 51.44,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "ZEC_USDT",
+        "ih": null,
+        "raw_f_bps": 0.57,
+        "f8_bps": null,
+        "basis_bps": -0.98,
+        "spread_bps": 0.13,
+        "vol_m": 822.87,
+        "flags": []
+      },
+      {
+        "venue": "Lighter",
+        "symbol": "ZEC",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": 3.05,
+        "spread_bps": 1.24,
+        "vol_m": 31.19,
+        "flags": []
+      },
+      {
+        "venue": "KrakenFutures",
+        "symbol": "PF_ZECUSD",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": 3.97,
+        "spread_bps": 4.04,
+        "vol_m": 24.51,
+        "flags": []
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "ZEC_USDC",
+        "ih": null,
+        "raw_f_bps": 0.5,
+        "f8_bps": null,
+        "basis_bps": -8.53,
+        "spread_bps": 1.17,
+        "vol_m": 0.73,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "ZEC-USDT",
+        "ih": null,
+        "raw_f_bps": 0.58,
+        "f8_bps": null,
+        "basis_bps": 0.72,
+        "spread_bps": 0.13,
+        "vol_m": 75.39,
+        "flags": []
+      },
+      {
+        "venue": "HtxLinear",
+        "symbol": "ZEC-USDT",
+        "ih": null,
+        "raw_f_bps": -1.13,
+        "f8_bps": null,
+        "basis_bps": -2.8,
+        "spread_bps": 0.13,
+        "vol_m": 13.06,
+        "flags": []
+      },
+      {
+        "venue": "Backpack",
+        "symbol": "ZEC_USDC_PERP",
+        "ih": null,
+        "raw_f_bps": 0.72,
+        "f8_bps": null,
+        "basis_bps": 2.41,
+        "spread_bps": 0.13,
+        "vol_m": 4.63,
+        "flags": []
+      }
+    ],
+    "TRUMP": [
+      {
+        "venue": "OkxSwap",
+        "symbol": "TRUMP-USDT-SWAP",
+        "ih": 4,
+        "raw_f_bps": -2.12,
+        "f8_bps": -4.23,
+        "basis_bps": 15.79,
+        "spread_bps": 1.37,
+        "vol_m": 45.18,
+        "flags": []
+      },
+      {
+        "venue": "Hyperliquid",
+        "symbol": "TRUMP",
+        "ih": 1,
+        "raw_f_bps": -0.51,
+        "f8_bps": -4.1,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 4.03,
+        "flags": [
+          "no_bbo"
+        ]
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "TRUMPUSDC",
+        "ih": 4,
+        "raw_f_bps": -1.4,
+        "f8_bps": -2.81,
+        "basis_bps": -7.89,
+        "spread_bps": 13.73,
+        "vol_m": 3.34,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "TRUMPUSDT",
+        "ih": 4,
+        "raw_f_bps": -1.19,
+        "f8_bps": -2.38,
+        "basis_bps": 10.97,
+        "spread_bps": 2.74,
+        "vol_m": 4.09,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "TRUMPUSDT",
+        "ih": 4,
+        "raw_f_bps": -0.83,
+        "f8_bps": -1.65,
+        "basis_bps": 5.83,
+        "spread_bps": 13.71,
+        "vol_m": 47.49,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "TRUMPUSDT",
+        "ih": 4,
+        "raw_f_bps": -0.77,
+        "f8_bps": -1.54,
+        "basis_bps": -14.73,
+        "spread_bps": 13.73,
+        "vol_m": 15.93,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "TRUMPUSDTM",
+        "ih": 4,
+        "raw_f_bps": -0.07,
+        "f8_bps": -0.14,
+        "basis_bps": 6.86,
+        "spread_bps": 13.71,
+        "vol_m": 9.53,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "TRUMP_USDT",
+        "ih": 4,
+        "raw_f_bps": -0.01,
+        "f8_bps": -0.01,
+        "basis_bps": 6.86,
+        "spread_bps": 13.71,
+        "vol_m": 8.77,
+        "flags": []
+      },
+      {
+        "venue": "HtxLinear",
+        "symbol": "TRUMP-USDT",
+        "ih": null,
+        "raw_f_bps": -1.75,
+        "f8_bps": null,
+        "basis_bps": -6.86,
+        "spread_bps": 41.18,
+        "vol_m": 0.26,
+        "flags": []
+      },
+      {
+        "venue": "KrakenFutures",
+        "symbol": "PF_TRUMPUSD",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": 13.72,
+        "spread_bps": 27.4,
+        "vol_m": 0.36,
+        "flags": []
+      },
+      {
+        "venue": "Backpack",
+        "symbol": "TRUMP_USDC_PERP",
+        "ih": null,
+        "raw_f_bps": -0.76,
+        "f8_bps": null,
+        "basis_bps": 6.86,
+        "spread_bps": 5.48,
+        "vol_m": 0.31,
+        "flags": []
+      },
+      {
+        "venue": "Lighter",
+        "symbol": "TRUMP",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 0.33,
+        "flags": [
+          "no_bbo"
+        ]
+      }
+    ],
+    "WLD": [
+      {
+        "venue": "GateFutures",
+        "symbol": "WLD_USDT",
+        "ih": 8,
+        "raw_f_bps": -9.13,
+        "f8_bps": -9.13,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 16.07,
+        "flags": []
+      },
+      {
+        "venue": "BybitLinear",
+        "symbol": "WLDUSDT",
+        "ih": 8,
+        "raw_f_bps": -8.6,
+        "f8_bps": -8.6,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 18.33,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "WLDUSDC",
+        "ih": 8,
+        "raw_f_bps": -8.31,
+        "f8_bps": -8.31,
+        "basis_bps": -4.92,
+        "spread_bps": 4.92,
+        "vol_m": 3.17,
+        "flags": []
+      },
+      {
+        "venue": "Deribit",
+        "symbol": "WLD_USDC-PERPETUAL",
+        "ih": 8,
+        "raw_f_bps": -7.62,
+        "f8_bps": -7.62,
+        "basis_bps": 0.0,
+        "spread_bps": 9.84,
+        "vol_m": 0.49,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "WLDUSDT",
+        "ih": 8,
+        "raw_f_bps": -7.62,
+        "f8_bps": -7.62,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 6.67,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "WLDUSDT",
+        "ih": 8,
+        "raw_f_bps": -7.45,
+        "f8_bps": -7.45,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 48.99,
+        "flags": []
+      },
+      {
+        "venue": "OkxSwap",
+        "symbol": "WLD-USDT-SWAP",
+        "ih": 8,
+        "raw_f_bps": -6.71,
+        "f8_bps": -6.71,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 25.44,
+        "flags": []
+      },
+      {
+        "venue": "KucoinFutures",
+        "symbol": "WLDUSDTM",
+        "ih": 8,
+        "raw_f_bps": -6.44,
+        "f8_bps": -6.44,
+        "basis_bps": 2.46,
+        "spread_bps": 9.84,
+        "vol_m": 4.67,
+        "flags": []
+      },
+      {
+        "venue": "Hyperliquid",
+        "symbol": "WLD",
+        "ih": 1,
+        "raw_f_bps": -0.6,
+        "f8_bps": -4.81,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 3.85,
+        "flags": [
+          "no_bbo"
+        ]
+      },
+      {
+        "venue": "MexcFutures",
+        "symbol": "WLD_USDT",
+        "ih": null,
+        "raw_f_bps": -7.44,
+        "f8_bps": null,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 35.0,
+        "flags": []
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "WLD-USDT",
+        "ih": null,
+        "raw_f_bps": -5.33,
+        "f8_bps": null,
+        "basis_bps": 0.0,
+        "spread_bps": 4.92,
+        "vol_m": 5.09,
+        "flags": []
+      },
+      {
+        "venue": "KrakenFutures",
+        "symbol": "PF_WLDUSD",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": 12.31,
+        "spread_bps": 9.83,
+        "vol_m": 0.31,
+        "flags": []
+      },
+      {
+        "venue": "Lighter",
+        "symbol": "WLD",
+        "ih": null,
+        "raw_f_bps": null,
+        "f8_bps": null,
+        "basis_bps": 2.71,
+        "spread_bps": 2.46,
+        "vol_m": 0.57,
+        "flags": []
+      }
+    ],
+    "RUNE": [
+      {
+        "venue": "BybitLinear",
+        "symbol": "RUNEUSDT",
+        "ih": 8,
+        "raw_f_bps": -25.99,
+        "f8_bps": -25.99,
+        "basis_bps": 40.52,
+        "spread_bps": 2.18,
+        "vol_m": 2.57,
+        "flags": []
+      },
+      {
+        "venue": "BitgetFutures",
+        "symbol": "RUNEUSDT",
+        "ih": 8,
+        "raw_f_bps": -6.86,
+        "f8_bps": -6.86,
+        "basis_bps": -6.56,
+        "spread_bps": 17.51,
+        "vol_m": 0.64,
+        "flags": []
+      },
+      {
+        "venue": "BinanceFutures",
+        "symbol": "RUNEUSDT",
+        "ih": 8,
+        "raw_f_bps": -6.15,
+        "f8_bps": -6.15,
+        "basis_bps": -39.86,
+        "spread_bps": 4.39,
+        "vol_m": 4.9,
+        "flags": []
+      },
+      {
+        "venue": "GateFutures",
+        "symbol": "RUNE_USDT",
+        "ih": 8,
+        "raw_f_bps": -5.93,
+        "f8_bps": -5.93,
+        "basis_bps": -5.47,
+        "spread_bps": 10.94,
+        "vol_m": 0.5,
+        "flags": []
+      },
+      {
+        "venue": "Hyperliquid",
+        "symbol": "RUNE",
+        "ih": 1,
+        "raw_f_bps": -0.67,
+        "f8_bps": -5.39,
+        "basis_bps": null,
+        "spread_bps": null,
+        "vol_m": 0.61,
+        "flags": [
+          "no_bbo"
+        ]
+      },
+      {
+        "venue": "BingxSwap",
+        "symbol": "RUNE-USDT",
+        "ih": null,
+        "raw_f_bps": -4.31,
+        "f8_bps": null,
+        "basis_bps": -3.28,
+        "spread_bps": 6.56,
+        "vol_m": 4.49,
+        "flags": []
+      }
+    ]
+  }
+}

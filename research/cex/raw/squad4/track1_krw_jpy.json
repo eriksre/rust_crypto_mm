@@ -1,0 +1,1556 @@
+{
+  "captured_utc": "2026-12-09T14:27:24Z",
+  "vantage": "Sydney AU (local macOS)",
+  "rest_catalogs": {
+    "upbit_markets_meta": {
+      "ok": true,
+      "status": 200,
+      "rtt_ms": 611.45,
+      "bytes": 262865,
+      "headers": {
+        "limit-by-ip": "Yes",
+        "remaining-req": "group=market; min=600; sec=9",
+        "x-cache": "Miss from cloudfront",
+        "via": "1.1 d744ff3afe2006d5bc2a55589f0a0344.cloudfront.net (CloudFront)",
+        "x-amz-cf-pop": "CGK61-P1",
+        "x-amz-cf-id": "hd4hUscHFELrMJIHtGVyLVkRQA6g5h61uztsc_wpyQXpKS43KNOt5w=="
+      },
+      "error": null
+    },
+    "upbit_krw_count": 306,
+    "upbit_caution_warning_count": 29,
+    "upbit_caution_samples": [
+      {
+        "market": "KRW-0G",
+        "event": {
+          "warning": true,
+          "caution": {
+            "PRICE_FLUCTUATIONS": false,
+            "TRADING_VOLUME_SOARING": false,
+            "DEPOSIT_AMOUNT_SOARING": false,
+            "GLOBAL_PRICE_DIFFERENCES": false,
+            "CONCENTRATION_OF_SMALL_ACCOUNTS": false
+          }
+        }
+      },
+      {
+        "market": "KRW-WAVES",
+        "event": {
+          "warning": true,
+          "caution": {
+            "PRICE_FLUCTUATIONS": false,
+            "TRADING_VOLUME_SOARING": false,
+            "DEPOSIT_AMOUNT_SOARING": false,
+            "GLOBAL_PRICE_DIFFERENCES": false,
+            "CONCENTRATION_OF_SMALL_ACCOUNTS": false
+          }
+        }
+      },
+      {
+        "market": "KRW-USDS",
+        "event": {
+          "warning": true,
+          "caution": {
+            "PRICE_FLUCTUATIONS": false,
+            "TRADING_VOLUME_SOARING": false,
+            "DEPOSIT_AMOUNT_SOARING": false,
+            "GLOBAL_PRICE_DIFFERENCES": true,
+            "CONCENTRATION_OF_SMALL_ACCOUNTS": false
+          }
+        }
+      },
+      {
+        "market": "KRW-LPT",
+        "event": {
+          "warning": false,
+          "caution": {
+            "PRICE_FLUCTUATIONS": false,
+            "TRADING_VOLUME_SOARING": true,
+            "DEPOSIT_AMOUNT_SOARING": false,
+            "GLOBAL_PRICE_DIFFERENCES": false,
+            "CONCENTRATION_OF_SMALL_ACCOUNTS": false
+          }
+        }
+      },
+      {
+        "market": "KRW-UP2",
+        "event": {
+          "warning": false,
+          "caution": {
+            "PRICE_FLUCTUATIONS": false,
+            "TRADING_VOLUME_SOARING": true,
+            "DEPOSIT_AMOUNT_SOARING": false,
+            "GLOBAL_PRICE_DIFFERENCES": false,
+            "CONCENTRATION_OF_SMALL_ACCOUNTS": false
+          }
+        }
+      }
+    ],
+    "upbit_ticker_all_meta": {
+      "ok": true,
+      "status": 200,
+      "rtt_ms": 684.92,
+      "bytes": 240487,
+      "headers": {
+        "limit-by-ip": "Yes",
+        "remaining-req": "group=ticker; min=600; sec=9",
+        "x-cache": "Miss from cloudfront",
+        "via": "1.1 33677f6eccfb06d0e60e651bd8f01a68.cloudfront.net (CloudFront)",
+        "x-amz-cf-pop": "CGK61-P1",
+        "x-amz-cf-id": "pHLSOHQnbGIzi59KIF8uybwBkaqDL_O0kkkm21CZvkoOTDStMhxq2w=="
+      },
+      "error": null
+    },
+    "upbit_top30_krw": [
+      {
+        "market": "KRW-BTC",
+        "base": "BTC",
+        "trade_price_krw": 66553000.0,
+        "vol_24h_krw_b": 200.49,
+        "vol_24h_usd_m_est": 143.2,
+        "chg_24h_pct": 4.33
+      },
+      {
+        "market": "KRW-USDT",
+        "base": "USDT",
+        "trade_price_krw": 1345.0,
+        "vol_24h_krw_b": 108.73,
+        "vol_24h_usd_m_est": 77.66,
+        "chg_24h_pct": -0.22
+      },
+      {
+        "market": "KRW-XRP",
+        "base": "XRP",
+        "trade_price_krw": 1086.0,
+        "vol_24h_krw_b": 85.31,
+        "vol_24h_usd_m_est": 60.93,
+        "chg_24h_pct": 2.07
+      },
+      {
+        "market": "KRW-ZETA",
+        "base": "ZETA",
+        "trade_price_krw": 54.9,
+        "vol_24h_krw_b": 71.8,
+        "vol_24h_usd_m_est": 51.29,
+        "chg_24h_pct": -23.75
+      },
+      {
+        "market": "KRW-ETH",
+        "base": "ETH",
+        "trade_price_krw": 1984000.0,
+        "vol_24h_krw_b": 67.12,
+        "vol_24h_usd_m_est": 47.94,
+        "chg_24h_pct": 2.9
+      },
+      {
+        "market": "KRW-TRUST",
+        "base": "TRUST",
+        "trade_price_krw": 106.0,
+        "vol_24h_krw_b": 58.26,
+        "vol_24h_usd_m_est": 41.62,
+        "chg_24h_pct": 12.53
+      },
+      {
+        "market": "KRW-FF",
+        "base": "FF",
+        "trade_price_krw": 70.7,
+        "vol_24h_krw_b": 50.53,
+        "vol_24h_usd_m_est": 36.09,
+        "chg_24h_pct": 3.51
+      },
+      {
+        "market": "KRW-IOTX",
+        "base": "IOTX",
+        "trade_price_krw": 7.14,
+        "vol_24h_krw_b": 38.68,
+        "vol_24h_usd_m_est": 27.63,
+        "chg_24h_pct": -48.63
+      },
+      {
+        "market": "KRW-KAT",
+        "base": "KAT",
+        "trade_price_krw": 3.38,
+        "vol_24h_krw_b": 34.05,
+        "vol_24h_usd_m_est": 24.32,
+        "chg_24h_pct": 12.29
+      },
+      {
+        "market": "KRW-STABLE",
+        "base": "STABLE",
+        "trade_price_krw": 21.7,
+        "vol_24h_krw_b": 32.81,
+        "vol_24h_usd_m_est": 23.44,
+        "chg_24h_pct": -7.66
+      },
+      {
+        "market": "KRW-AXIS",
+        "base": "AXIS",
+        "trade_price_krw": 86.6,
+        "vol_24h_krw_b": 32.49,
+        "vol_24h_usd_m_est": 23.21,
+        "chg_24h_pct": 9.34
+      },
+      {
+        "market": "KRW-NMR",
+        "base": "NMR",
+        "trade_price_krw": 9380.0,
+        "vol_24h_krw_b": 28.38,
+        "vol_24h_usd_m_est": 20.27,
+        "chg_24h_pct": -5.82
+      },
+      {
+        "market": "KRW-SOL",
+        "base": "SOL",
+        "trade_price_krw": 83200.0,
+        "vol_24h_krw_b": 22.64,
+        "vol_24h_usd_m_est": 16.17,
+        "chg_24h_pct": 3.35
+      },
+      {
+        "market": "KRW-ENA",
+        "base": "ENA",
+        "trade_price_krw": 144.0,
+        "vol_24h_krw_b": 21.55,
+        "vol_24h_usd_m_est": 15.4,
+        "chg_24h_pct": -2.7
+      },
+      {
+        "market": "KRW-WET",
+        "base": "WET",
+        "trade_price_krw": 49.2,
+        "vol_24h_krw_b": 20.4,
+        "vol_24h_usd_m_est": 14.57,
+        "chg_24h_pct": 19.71
+      },
+      {
+        "market": "KRW-NEAR",
+        "base": "NEAR",
+        "trade_price_krw": 3954.0,
+        "vol_24h_krw_b": 20.23,
+        "vol_24h_usd_m_est": 14.45,
+        "chg_24h_pct": -0.2
+      },
+      {
+        "market": "KRW-UP2",
+        "base": "UP2",
+        "trade_price_krw": 48.3,
+        "vol_24h_krw_b": 18.7,
+        "vol_24h_usd_m_est": 13.36,
+        "chg_24h_pct": 1.05
+      },
+      {
+        "market": "KRW-STRK",
+        "base": "STRK",
+        "trade_price_krw": 59.0,
+        "vol_24h_krw_b": 17.25,
+        "vol_24h_usd_m_est": 12.32,
+        "chg_24h_pct": -10.74
+      },
+      {
+        "market": "KRW-ONDO",
+        "base": "ONDO",
+        "trade_price_krw": 317.0,
+        "vol_24h_krw_b": 12.38,
+        "vol_24h_usd_m_est": 8.85,
+        "chg_24h_pct": 4.28
+      },
+      {
+        "market": "KRW-RITUAL",
+        "base": "RITUAL",
+        "trade_price_krw": 55.4,
+        "vol_24h_krw_b": 11.23,
+        "vol_24h_usd_m_est": 8.02,
+        "chg_24h_pct": -18.77
+      },
+      {
+        "market": "KRW-BLEND",
+        "base": "BLEND",
+        "trade_price_krw": 50.5,
+        "vol_24h_krw_b": 10.27,
+        "vol_24h_usd_m_est": 7.33,
+        "chg_24h_pct": 0.2
+      },
+      {
+        "market": "KRW-PUFFER",
+        "base": "PUFFER",
+        "trade_price_krw": 20.1,
+        "vol_24h_krw_b": 9.33,
+        "vol_24h_usd_m_est": 6.67,
+        "chg_24h_pct": 6.35
+      },
+      {
+        "market": "KRW-DOGE",
+        "base": "DOGE",
+        "trade_price_krw": 66.5,
+        "vol_24h_krw_b": 9.18,
+        "vol_24h_usd_m_est": 6.56,
+        "chg_24h_pct": 1.68
+      },
+      {
+        "market": "KRW-TREE",
+        "base": "TREE",
+        "trade_price_krw": 29.2,
+        "vol_24h_krw_b": 9.12,
+        "vol_24h_usd_m_est": 6.51,
+        "chg_24h_pct": 2.82
+      },
+      {
+        "market": "KRW-ALGO",
+        "base": "ALGO",
+        "trade_price_krw": 129.0,
+        "vol_24h_krw_b": 8.79,
+        "vol_24h_usd_m_est": 6.28,
+        "chg_24h_pct": -2.27
+      },
+      {
+        "market": "KRW-AUCTION",
+        "base": "AUCTION",
+        "trade_price_krw": 2744.0,
+        "vol_24h_krw_b": 8.26,
+        "vol_24h_usd_m_est": 5.9,
+        "chg_24h_pct": 3.47
+      },
+      {
+        "market": "KRW-CP",
+        "base": "CP",
+        "trade_price_krw": 5.75,
+        "vol_24h_krw_b": 7.64,
+        "vol_24h_usd_m_est": 5.46,
+        "chg_24h_pct": -4.17
+      },
+      {
+        "market": "KRW-WLFI",
+        "base": "WLFI",
+        "trade_price_krw": 10.0,
+        "vol_24h_krw_b": 7.57,
+        "vol_24h_usd_m_est": 5.41,
+        "chg_24h_pct": 0.7
+      },
+      {
+        "market": "KRW-SLX",
+        "base": "SLX",
+        "trade_price_krw": 30.8,
+        "vol_24h_krw_b": 7.07,
+        "vol_24h_usd_m_est": 5.05,
+        "chg_24h_pct": -3.75
+      },
+      {
+        "market": "KRW-BMT",
+        "base": "BMT",
+        "trade_price_krw": 18.2,
+        "vol_24h_krw_b": 7.06,
+        "vol_24h_usd_m_est": 5.04,
+        "chg_24h_pct": 4.6
+      }
+    ],
+    "bithumb_v1_markets_meta": {
+      "ok": true,
+      "status": 200,
+      "rtt_ms": 597.28,
+      "bytes": 50765,
+      "headers": {
+        "server": "nginx",
+        "x-ratelimit-remaining": "149",
+        "x-ratelimit-requested-tokens": "1",
+        "x-ratelimit-burst-capacity": "150",
+        "x-ratelimit-replenish-rate": "150"
+      },
+      "error": null
+    },
+    "bithumb_krw_count": 488,
+    "bithumb_ticker_meta": {
+      "ok": true,
+      "status": 200,
+      "rtt_ms": 615.16,
+      "bytes": 172677,
+      "headers": {
+        "server": "nginx",
+        "x-ratelimit-remaining": "149",
+        "x-ratelimit-requested-tokens": "1",
+        "x-ratelimit-burst-capacity": "150",
+        "x-ratelimit-replenish-rate": "150"
+      },
+      "error": null
+    },
+    "bithumb_top25_krw": [
+      {
+        "base": "BTC",
+        "close_krw": "66636000",
+        "vol_24h_usd_m_est": 72.78,
+        "chg_24h_pct": "3.91"
+      },
+      {
+        "base": "USDT",
+        "close_krw": "1346",
+        "vol_24h_usd_m_est": 53.31,
+        "chg_24h_pct": "-0.3"
+      },
+      {
+        "base": "XRP",
+        "close_krw": "1087",
+        "vol_24h_usd_m_est": 32.5,
+        "chg_24h_pct": "0.65"
+      },
+      {
+        "base": "EDEN",
+        "close_krw": "161",
+        "vol_24h_usd_m_est": 26.71,
+        "chg_24h_pct": "68.46"
+      },
+      {
+        "base": "ETH",
+        "close_krw": "1985000",
+        "vol_24h_usd_m_est": 23.17,
+        "chg_24h_pct": "1.69"
+      },
+      {
+        "base": "SOL",
+        "close_krw": "83300",
+        "vol_24h_usd_m_est": 11.63,
+        "chg_24h_pct": "3.29"
+      },
+      {
+        "base": "ENA",
+        "close_krw": "143",
+        "vol_24h_usd_m_est": 11.26,
+        "chg_24h_pct": "13.49"
+      },
+      {
+        "base": "BTW",
+        "close_krw": "2566",
+        "vol_24h_usd_m_est": 10.41,
+        "chg_24h_pct": "-7.33"
+      },
+      {
+        "base": "STRK",
+        "close_krw": "58.7",
+        "vol_24h_usd_m_est": 9.29,
+        "chg_24h_pct": "-16.02"
+      },
+      {
+        "base": "FF",
+        "close_krw": "70.25",
+        "vol_24h_usd_m_est": 8.36,
+        "chg_24h_pct": "12.15"
+      },
+      {
+        "base": "IOTX",
+        "close_krw": "6.229",
+        "vol_24h_usd_m_est": 8.29,
+        "chg_24h_pct": "140.32"
+      },
+      {
+        "base": "ZETA",
+        "close_krw": "54.45",
+        "vol_24h_usd_m_est": 7.72,
+        "chg_24h_pct": "-35.42"
+      },
+      {
+        "base": "WLD",
+        "close_krw": "279",
+        "vol_24h_usd_m_est": 6.4,
+        "chg_24h_pct": "0.36"
+      },
+      {
+        "base": "NEAR",
+        "close_krw": "3955",
+        "vol_24h_usd_m_est": 5.27,
+        "chg_24h_pct": "-1.1"
+      },
+      {
+        "base": "KAT",
+        "close_krw": "3.342",
+        "vol_24h_usd_m_est": 4.98,
+        "chg_24h_pct": "11.1"
+      },
+      {
+        "base": "TRUST",
+        "close_krw": "105",
+        "vol_24h_usd_m_est": 4.58,
+        "chg_24h_pct": "19.44"
+      },
+      {
+        "base": "ALGO",
+        "close_krw": "130",
+        "vol_24h_usd_m_est": 3.83,
+        "chg_24h_pct": "-7.14"
+      },
+      {
+        "base": "STRN",
+        "close_krw": "219",
+        "vol_24h_usd_m_est": 3.82,
+        "chg_24h_pct": "-39.84"
+      },
+      {
+        "base": "AXIS",
+        "close_krw": "85.87",
+        "vol_24h_usd_m_est": 3.67,
+        "chg_24h_pct": "13.67"
+      },
+      {
+        "base": "ONDO",
+        "close_krw": "317",
+        "vol_24h_usd_m_est": 3.42,
+        "chg_24h_pct": "3.93"
+      },
+      {
+        "base": "PIEVERSE",
+        "close_krw": "5675",
+        "vol_24h_usd_m_est": 3.25,
+        "chg_24h_pct": "4.42"
+      },
+      {
+        "base": "ICNT",
+        "close_krw": "369",
+        "vol_24h_usd_m_est": 3.15,
+        "chg_24h_pct": "19.81"
+      },
+      {
+        "base": "Q",
+        "close_krw": "33.39",
+        "vol_24h_usd_m_est": 3.09,
+        "chg_24h_pct": "1.92"
+      },
+      {
+        "base": "XLM",
+        "close_krw": "166",
+        "vol_24h_usd_m_est": 2.42,
+        "chg_24h_pct": "-0.6"
+      },
+      {
+        "base": "HYPE",
+        "close_krw": "85050",
+        "vol_24h_usd_m_est": 2.34,
+        "chg_24h_pct": "6.31"
+      }
+    ],
+    "bitflyer_markets_meta": {
+      "ok": true,
+      "status": 200,
+      "rtt_ms": 519.6,
+      "bytes": 435,
+      "error": null
+    },
+    "bitflyer_market_count": 9,
+    "bitflyer_markets_sample": [
+      {
+        "product_code": "BTC_JPY",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "XRP_JPY",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "ETH_JPY",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "XLM_JPY",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "MONA_JPY",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "ELF_JPY",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "ETH_BTC",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "BCH_BTC",
+        "market_type": "Spot"
+      },
+      {
+        "product_code": "FX_BTC_JPY",
+        "market_type": "FX"
+      }
+    ],
+    "bitbank_tickers_meta": {
+      "ok": true,
+      "status": 200,
+      "rtt_ms": 466.04,
+      "bytes": 7389,
+      "error": null
+    },
+    "bitbank_jpy_count": 47,
+    "bitbank_top10_jpy": [
+      {
+        "pair": "btc_jpy",
+        "last_jpy": "7987398",
+        "vol_24h_usd_m_est": 16.74
+      },
+      {
+        "pair": "xrp_jpy",
+        "last_jpy": "130.301",
+        "vol_24h_usd_m_est": 5.86
+      },
+      {
+        "pair": "eth_jpy",
+        "last_jpy": "238009",
+        "vol_24h_usd_m_est": 5.21
+      },
+      {
+        "pair": "sol_jpy",
+        "last_jpy": "9982.3",
+        "vol_24h_usd_m_est": 1.41
+      },
+      {
+        "pair": "doge_jpy",
+        "last_jpy": "7.976",
+        "vol_24h_usd_m_est": 0.98
+      },
+      {
+        "pair": "ada_jpy",
+        "last_jpy": "20.964",
+        "vol_24h_usd_m_est": 0.26
+      },
+      {
+        "pair": "sui_jpy",
+        "last_jpy": "97.025",
+        "vol_24h_usd_m_est": 0.2
+      },
+      {
+        "pair": "xlm_jpy",
+        "last_jpy": "19.984",
+        "vol_24h_usd_m_est": 0.2
+      },
+      {
+        "pair": "link_jpy",
+        "last_jpy": "1199.200",
+        "vol_24h_usd_m_est": 0.16
+      },
+      {
+        "pair": "trx_jpy",
+        "last_jpy": "43.5500",
+        "vol_24h_usd_m_est": 0.15
+      }
+    ],
+    "perp_ref_venue_counts": {
+      "Backpack": 88,
+      "BinanceFutures": 522,
+      "BingxSwap": 932,
+      "BitgetFutures": 920,
+      "BybitLinear": 915,
+      "Deribit": 151,
+      "DydxV4": 45,
+      "GateFutures": 1038,
+      "HtxLinear": 434,
+      "Hyperliquid": 179,
+      "KrakenFutures": 1,
+      "KucoinFutures": 719,
+      "Lighter": 217,
+      "MexcFutures": 1106,
+      "OkxSwap": 540,
+      "Paradex": 74
+    },
+    "upbit_top25_perp_overlap": [
+      {
+        "base": "BTC",
+        "upbit_vol_usd_m": 143.2,
+        "chg_24h_pct": 4.33,
+        "perp_venue_count": 14,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid"
+        ]
+      },
+      {
+        "base": "USDT",
+        "upbit_vol_usd_m": 77.66,
+        "chg_24h_pct": -0.22,
+        "perp_venue_count": 0,
+        "perp_venues": []
+      },
+      {
+        "base": "XRP",
+        "upbit_vol_usd_m": 60.93,
+        "chg_24h_pct": 2.07,
+        "perp_venue_count": 14,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid"
+        ]
+      },
+      {
+        "base": "ZETA",
+        "upbit_vol_usd_m": 51.29,
+        "chg_24h_pct": -23.75,
+        "perp_venue_count": 8,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "Hyperliquid",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "ETH",
+        "upbit_vol_usd_m": 47.94,
+        "chg_24h_pct": 2.9,
+        "perp_venue_count": 14,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid"
+        ]
+      },
+      {
+        "base": "TRUST",
+        "upbit_vol_usd_m": 41.62,
+        "chg_24h_pct": 12.53,
+        "perp_venue_count": 7,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "FF",
+        "upbit_vol_usd_m": 36.09,
+        "chg_24h_pct": 3.51,
+        "perp_venue_count": 7,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "Lighter",
+          "MexcFutures"
+        ]
+      },
+      {
+        "base": "IOTX",
+        "upbit_vol_usd_m": 27.63,
+        "chg_24h_pct": -48.63,
+        "perp_venue_count": 6,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures"
+        ]
+      },
+      {
+        "base": "KAT",
+        "upbit_vol_usd_m": 24.32,
+        "chg_24h_pct": 12.29,
+        "perp_venue_count": 7,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "STABLE",
+        "upbit_vol_usd_m": 23.44,
+        "chg_24h_pct": -7.66,
+        "perp_venue_count": 9,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "Hyperliquid",
+          "Lighter",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "AXIS",
+        "upbit_vol_usd_m": 23.21,
+        "chg_24h_pct": 9.34,
+        "perp_venue_count": 6,
+        "perp_venues": [
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "NMR",
+        "upbit_vol_usd_m": 20.27,
+        "chg_24h_pct": -5.82,
+        "perp_venue_count": 8,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "Lighter",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "SOL",
+        "upbit_vol_usd_m": 16.17,
+        "chg_24h_pct": 3.35,
+        "perp_venue_count": 14,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid"
+        ]
+      },
+      {
+        "base": "ENA",
+        "upbit_vol_usd_m": 15.4,
+        "chg_24h_pct": -2.7,
+        "perp_venue_count": 13,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid",
+          "Lighter"
+        ]
+      },
+      {
+        "base": "WET",
+        "upbit_vol_usd_m": 14.57,
+        "chg_24h_pct": 19.71,
+        "perp_venue_count": 7,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "NEAR",
+        "upbit_vol_usd_m": 14.45,
+        "chg_24h_pct": -0.2,
+        "perp_venue_count": 14,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid"
+        ]
+      },
+      {
+        "base": "UP2",
+        "upbit_vol_usd_m": 13.36,
+        "chg_24h_pct": 1.05,
+        "perp_venue_count": 0,
+        "perp_venues": []
+      },
+      {
+        "base": "STRK",
+        "upbit_vol_usd_m": 12.32,
+        "chg_24h_pct": -10.74,
+        "perp_venue_count": 12,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "GateFutures",
+          "Hyperliquid",
+          "Lighter",
+          "MexcFutures"
+        ]
+      },
+      {
+        "base": "ONDO",
+        "upbit_vol_usd_m": 8.85,
+        "chg_24h_pct": 4.28,
+        "perp_venue_count": 13,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid",
+          "Lighter"
+        ]
+      },
+      {
+        "base": "RITUAL",
+        "upbit_vol_usd_m": 8.02,
+        "chg_24h_pct": -18.77,
+        "perp_venue_count": 2,
+        "perp_venues": [
+          "GateFutures",
+          "MexcFutures"
+        ]
+      },
+      {
+        "base": "BLEND",
+        "upbit_vol_usd_m": 7.33,
+        "chg_24h_pct": 0.2,
+        "perp_venue_count": 5,
+        "perp_venues": [
+          "BingxSwap",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures",
+          "OkxSwap"
+        ]
+      },
+      {
+        "base": "PUFFER",
+        "upbit_vol_usd_m": 6.67,
+        "chg_24h_pct": 6.35,
+        "perp_venue_count": 1,
+        "perp_venues": [
+          "BybitLinear"
+        ]
+      },
+      {
+        "base": "DOGE",
+        "upbit_vol_usd_m": 6.56,
+        "chg_24h_pct": 1.68,
+        "perp_venue_count": 14,
+        "perp_venues": [
+          "Backpack",
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid"
+        ]
+      },
+      {
+        "base": "TREE",
+        "upbit_vol_usd_m": 6.51,
+        "chg_24h_pct": 2.82,
+        "perp_venue_count": 6,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "GateFutures",
+          "MexcFutures"
+        ]
+      },
+      {
+        "base": "ALGO",
+        "upbit_vol_usd_m": 6.28,
+        "chg_24h_pct": -2.27,
+        "perp_venue_count": 12,
+        "perp_venues": [
+          "BinanceFutures",
+          "BingxSwap",
+          "BitgetFutures",
+          "BybitLinear",
+          "Deribit",
+          "DydxV4",
+          "GateFutures",
+          "HtxLinear",
+          "Hyperliquid",
+          "Lighter"
+        ]
+      }
+    ],
+    "upbit_all_krw_perp_overlap_count": 258,
+    "bithumb_all_krw_perp_overlap_count": 380
+  },
+  "ws_probes": {
+    "upbit_ws_v1": {
+      "name": "upbit_ws_v1",
+      "url": "wss://api.upbit.com/websocket/v1",
+      "captured_utc": "2026-12-09T14:27:10Z",
+      "duration_target_s": 12.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://api.upbit.com/websocket/v1",
+        "peer": "54.192.164.97:443",
+        "tcp_tls_ms": 348.55,
+        "ws_upgrade_ms": 421.01,
+        "total_connect_ms": 769.55,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "limit-by-ip": "Yes",
+          "sec-websocket-accept": "+cqDaiPRVl8BV8RmrEv2gQAVu/8=",
+          "via": "1.1 d6caefab109baa48e5269d223db80a60.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "CGK61-P1",
+          "x-amz-cf-id": "u4FM2FFkzxJnanfeyOeLoOSg2eiBFXoKUxDMQdM9MWX-wxyuI6GZqg=="
+        }
+      },
+      "elapsed_s": 12.0,
+      "first_msg_ms": 261.61,
+      "frames": 479,
+      "hz": 39.92,
+      "bytes_per_sec": 22914.4,
+      "opcodes": {
+        "binary": 479
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "binary",
+          "bytes": 467,
+          "wall_ms": 1796826431961.7,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-BTC\",\"timestamp\":1796826426760,\"trade_date\":\"2026-12-09\",\"trade_time\":\"14:27:06\",\"trade_timestamp\":1796826426714,\"trade_price\":66553000.00000000,\"trade_volume\":0.00506559,\"ask_bid\":\"ASK\",\"prev_closing_price\":63791000.00000000,\"change\":\"RISE\",\"change_price\":2762000.00000000,\"sequential_id\":17968264267140005,\"best_ask_price\":66599000,\"best_ask_size\":0.02690121,\"best_bid_price\":66553000,\"best_bid_size\":0.05347307,\"stream_type\":\"SNAPSHOT\"}"
+        },
+        {
+          "idx": 2,
+          "opcode": "binary",
+          "bytes": 461,
+          "wall_ms": 1796826431961.8,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-ETH\",\"timestamp\":1796826429814,\"trade_date\":\"2026-12-09\",\"trade_time\":\"14:27:09\",\"trade_timestamp\":1796826429771,\"trade_price\":1984000.00000000,\"trade_volume\":0.65780899,\"ask_bid\":\"ASK\",\"prev_closing_price\":1928000.00000000,\"change\":\"RISE\",\"change_price\":56000.00000000,\"sequential_id\":17968264297710000,\"best_ask_price\":1985000,\"best_ask_size\":0.51539787,\"best_bid_price\":1984000,\"best_bid_size\":0.15951394,\"stream_type\":\"SNAPSHOT\"}"
+        },
+        {
+          "idx": 3,
+          "opcode": "binary",
+          "bytes": 454,
+          "wall_ms": 1796826431961.8,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-SOL\",\"timestamp\":1796826428242,\"trade_date\":\"2026-12-09\",\"trade_time\":\"14:27:08\",\"trade_timestamp\":1796826428200,\"trade_price\":83200.00000000,\"trade_volume\":0.24038461,\"ask_bid\":\"BID\",\"prev_closing_price\":80500.00000000,\"change\":\"RISE\",\"change_price\":2700.00000000,\"sequential_id\":17968264282000000,\"best_ask_price\":83200,\"best_ask_size\":125.19990646,\"best_bid_price\":83150,\"best_bid_size\":4.60132291,\"stream_type\":\"SNAPSHOT\"}"
+        },
+        {
+          "idx": 4,
+          "opcode": "binary",
+          "bytes": 453,
+          "wall_ms": 1796826431961.8,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-XRP\",\"timestamp\":1796826427519,\"trade_date\":\"2026-12-09\",\"trade_time\":\"14:27:07\",\"trade_timestamp\":1796826427488,\"trade_price\":1086.00000000,\"trade_volume\":5.51977920,\"ask_bid\":\"ASK\",\"prev_closing_price\":1064.00000000,\"change\":\"RISE\",\"change_price\":22.00000000,\"sequential_id\":17968264274880000,\"best_ask_price\":1087,\"best_ask_size\":53523.48635989,\"best_bid_price\":1086,\"best_bid_size\":8893.57791375,\"stream_type\":\"SNAPSHOT\"}"
+        }
+      ],
+      "custom_count": 0,
+      "subscribed_codes": [
+        "KRW-BTC",
+        "KRW-ETH",
+        "KRW-SOL",
+        "KRW-XRP",
+        "KRW-DOGE",
+        "KRW-ZETA",
+        "KRW-TRUST",
+        "KRW-FF",
+        "KRW-IOTX",
+        "KRW-KAT"
+      ],
+      "counts_by_type": {
+        "trade": 130,
+        "orderbook": 349
+      },
+      "counts_by_code_top15": {
+        "orderbook:KRW-BTC": 115,
+        "orderbook:KRW-ETH": 92,
+        "orderbook:KRW-XRP": 60,
+        "trade:KRW-IOTX": 47,
+        "orderbook:KRW-SOL": 44,
+        "orderbook:KRW-DOGE": 38,
+        "trade:KRW-FF": 24,
+        "trade:KRW-BTC": 16,
+        "trade:KRW-TRUST": 14,
+        "trade:KRW-SOL": 9,
+        "trade:KRW-XRP": 7,
+        "trade:KRW-ZETA": 6,
+        "trade:KRW-ETH": 3,
+        "trade:KRW-DOGE": 2,
+        "trade:KRW-KAT": 2
+      },
+      "wire_minus_exchange_ms": {
+        "n": 479,
+        "min": 120.765,
+        "p50": 128.95,
+        "p95": 204.419,
+        "max": 6646.821
+      },
+      "parsed_samples_by_type": {
+        "trade": {
+          "type": "trade",
+          "code": "KRW-BTC",
+          "timestamp": 1796826426760,
+          "trade_date": "2026-12-09",
+          "trade_time": "14:27:06",
+          "trade_timestamp": 1796826426714,
+          "trade_price": 66553000.0,
+          "trade_volume": 0.00506559,
+          "ask_bid": "ASK",
+          "prev_closing_price": 63791000.0,
+          "change": "RISE",
+          "change_price": 2762000.0,
+          "sequential_id": 17968264267140005,
+          "best_ask_price": 66599000,
+          "best_ask_size": 0.02690121,
+          "best_bid_price": 66553000,
+          "best_bid_size": 0.05347307,
+          "stream_type": "SNAPSHOT"
+        },
+        "orderbook": {
+          "type": "orderbook",
+          "code": "KRW-BTC",
+          "timestamp": 1796826431002,
+          "total_ask_size": 2.34443764,
+          "total_bid_size": 4.56971224,
+          "stream_type": "SNAPSHOT",
+          "level": 0,
+          "orderbook_units_len": 5,
+          "orderbook_unit_0": {
+            "ask_price": 66599000,
+            "bid_price": 66580000,
+            "ask_size": 0.02690121,
+            "bid_size": 0.00090116
+          }
+        }
+      }
+    },
+    "bithumb_legacy_pubwss": {
+      "name": "bithumb_legacy_pubwss",
+      "url": "wss://pubwss.bithumb.com/pub/ws",
+      "captured_utc": "2026-12-09T14:27:10Z",
+      "duration_target_s": 12.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://pubwss.bithumb.com/pub/ws",
+        "peer": "23.214.84.17:443",
+        "tcp_tls_ms": 187.34,
+        "ws_upgrade_ms": 1043.76,
+        "total_connect_ms": 1231.1,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "server": "nginx",
+          "sec-websocket-accept": "j9OCVvF3/3gMHGbLuaBD7OgP8p0="
+        }
+      },
+      "elapsed_s": 12.0,
+      "first_msg_ms": 9.09,
+      "frames": 212,
+      "hz": 17.66,
+      "bytes_per_sec": 14668.7,
+      "opcodes": {
+        "text": 212
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "text",
+          "bytes": 51,
+          "wall_ms": 1796826432176.0,
+          "raw": "{\"status\":\"0000\",\"resmsg\":\"Connected Successfully\"}"
+        },
+        {
+          "idx": 2,
+          "opcode": "text",
+          "bytes": 59,
+          "wall_ms": 1796826432573.1,
+          "raw": "{\"status\":\"0000\",\"resmsg\":\"Filter Registered Successfully\"}"
+        },
+        {
+          "idx": 3,
+          "opcode": "text",
+          "bytes": 59,
+          "wall_ms": 1796826432573.1,
+          "raw": "{\"status\":\"0000\",\"resmsg\":\"Filter Registered Successfully\"}"
+        },
+        {
+          "idx": 4,
+          "opcode": "text",
+          "bytes": 256,
+          "wall_ms": 1796826432597.6,
+          "raw": "{\"type\":\"orderbookdepth\",\"content\":{\"list\":[{\"total\":\"7\",\"orderType\":\"bid\",\"quantity\":\"41.6252\",\"price\":\"1985000\",\"symbol\":\"ETH_KRW\"},{\"total\":\"24\",\"orderType\":\"bid\",\"quantity\":\"1.7025\",\"price\":\"1886000\",\"symbol\":\"ETH_KRW\"}],\"datetime\":\"1796826432361291\"}}"
+        }
+      ],
+      "custom_count": 0,
+      "subscribed_symbols": [
+        "BTC_KRW",
+        "ETH_KRW",
+        "SOL_KRW",
+        "XRP_KRW",
+        "DOGE_KRW",
+        "ZETA_KRW",
+        "TRUST_KRW",
+        "FF_KRW",
+        "IOTX_KRW",
+        "KAT_KRW"
+      ],
+      "counts_by_type": {
+        "0000": 3,
+        "orderbookdepth": 184,
+        "transaction": 25
+      },
+      "event_counts_by_sym_top15": {
+        "orderbookdepth:BTC_KRW": 1211,
+        "orderbookdepth:ETH_KRW": 274,
+        "orderbookdepth:XRP_KRW": 122,
+        "orderbookdepth:SOL_KRW": 72,
+        "orderbookdepth:DOGE_KRW": 70,
+        "transaction:BTC_KRW": 11,
+        "transaction:IOTX_KRW": 11,
+        "transaction:TRUST_KRW": 4,
+        "transaction:ZETA_KRW": 4,
+        "transaction:SOL_KRW": 3,
+        "transaction:XRP_KRW": 2,
+        "transaction:ETH_KRW": 2
+      },
+      "parsed_samples_by_type": {
+        "orderbookdepth": "{\"type\":\"orderbookdepth\",\"content\":{\"list\":[{\"total\":\"7\",\"orderType\":\"bid\",\"quantity\":\"41.6252\",\"price\":\"1985000\",\"symbol\":\"ETH_KRW\"},{\"total\":\"24\",\"orderType\":\"bid\",\"quantity\":\"1.7025\",\"price\":\"1886000\",\"symbol\":\"ETH_KRW\"}],\"datetime\":\"1796826432361291\"}}",
+        "transaction": "{\"type\":\"transaction\",\"content\":{\"list\":[{\"updn\":\"dn\",\"contDtm\":\"2026-12-09 23:27:12.564286\",\"contAmt\":\"31538\",\"contQty\":\"0.37884400\",\"contPrice\":\"83250\",\"buySellGb\":\"1\",\"symbol\":\"SOL_KRW\"}]}}"
+      }
+    },
+    "bithumb_ws_v1": {
+      "name": "bithumb_ws_v1",
+      "url": "wss://ws-api.bithumb.com/websocket/v1",
+      "captured_utc": "2026-12-09T14:27:10Z",
+      "duration_target_s": 12.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://ws-api.bithumb.com/websocket/v1",
+        "peer": "23.214.84.34:443",
+        "tcp_tls_ms": 202.79,
+        "ws_upgrade_ms": 822.01,
+        "total_connect_ms": 1024.8,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "server": "nginx",
+          "x-ratelimit-remaining": "9",
+          "x-ratelimit-requested-tokens": "1",
+          "x-ratelimit-burst-capacity": "10",
+          "x-ratelimit-replenish-rate": "10",
+          "sec-websocket-accept": "2mI85xviIFdv0g28QdDsjqivzBI="
+        }
+      },
+      "elapsed_s": 12.0,
+      "first_msg_ms": 206.17,
+      "frames": 485,
+      "hz": 40.41,
+      "bytes_per_sec": 50759.7,
+      "opcodes": {
+        "binary": 485
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "binary",
+          "bytes": 324,
+          "wall_ms": 1796826432170.2,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-TRUST\",\"trade_price\":105,\"trade_volume\":3006.4,\"ask_bid\":\"ASK\",\"prev_closing_price\":90.63,\"change\":\"RISE\",\"change_price\":14.37,\"trade_date\":\"2026-12-09\",\"trade_time\":\"23:27:05\",\"trade_timestamp\":1796826425363,\"sequential_id\":1304530058341572512,\"timestamp\":1796826425403,\"stream_type\":\"SNAPSHOT\"}"
+        },
+        {
+          "idx": 2,
+          "opcode": "binary",
+          "bytes": 330,
+          "wall_ms": 1796826432170.2,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-DOGE\",\"trade_price\":66.55,\"trade_volume\":777.37481032,\"ask_bid\":\"ASK\",\"prev_closing_price\":64.97,\"change\":\"RISE\",\"change_price\":1.58,\"trade_date\":\"2026-12-09\",\"trade_time\":\"23:27:00\",\"trade_timestamp\":1796826420419,\"sequential_id\":1304529892448286129,\"timestamp\":1796826420461,\"stream_type\":\"SNAPSHOT\"}"
+        },
+        {
+          "idx": 3,
+          "opcode": "binary",
+          "bytes": 325,
+          "wall_ms": 1796826432177.2,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-KAT\",\"trade_price\":3.342,\"trade_volume\":9603.352,\"ask_bid\":\"ASK\",\"prev_closing_price\":2.98,\"change\":\"RISE\",\"change_price\":0.362,\"trade_date\":\"2026-12-09\",\"trade_time\":\"23:26:00\",\"trade_timestamp\":1796826360645,\"sequential_id\":1304527886765850334,\"timestamp\":1796826360684,\"stream_type\":\"SNAPSHOT\"}"
+        },
+        {
+          "idx": 4,
+          "opcode": "binary",
+          "bytes": 328,
+          "wall_ms": 1796826432177.2,
+          "raw": "{\"type\":\"trade\",\"code\":\"KRW-FF\",\"trade_price\":70.25,\"trade_volume\":678.87221448,\"ask_bid\":\"ASK\",\"prev_closing_price\":62.67,\"change\":\"RISE\",\"change_price\":7.58,\"trade_date\":\"2026-12-09\",\"trade_time\":\"23:27:01\",\"trade_timestamp\":1796826421659,\"sequential_id\":1304529934055949328,\"timestamp\":1796826421700,\"stream_type\":\"SNAPSHOT\"}"
+        }
+      ],
+      "custom_count": 0,
+      "subscribed_codes": [
+        "KRW-BTC",
+        "KRW-ETH",
+        "KRW-SOL",
+        "KRW-XRP",
+        "KRW-DOGE",
+        "KRW-ZETA",
+        "KRW-TRUST",
+        "KRW-FF",
+        "KRW-IOTX",
+        "KRW-KAT"
+      ],
+      "counts_by_type": {
+        "trade": 52,
+        "orderbook": 433
+      },
+      "counts_by_code_top15": {
+        "orderbook:KRW-ETH": 119,
+        "orderbook:KRW-BTC": 118,
+        "orderbook:KRW-XRP": 101,
+        "orderbook:KRW-SOL": 54,
+        "orderbook:KRW-DOGE": 41,
+        "trade:KRW-IOTX": 16,
+        "trade:KRW-BTC": 12,
+        "trade:KRW-TRUST": 5,
+        "trade:KRW-SOL": 5,
+        "trade:KRW-ZETA": 5,
+        "trade:KRW-ETH": 3,
+        "trade:KRW-XRP": 3,
+        "trade:KRW-DOGE": 1,
+        "trade:KRW-KAT": 1,
+        "trade:KRW-FF": 1
+      },
+      "wire_minus_exchange_ms": {
+        "n": 485,
+        "min": -1795029617386903.5,
+        "p50": -1795029611055502.5,
+        "p95": 170.79,
+        "max": 71532.163
+      },
+      "parsed_samples_by_type": {
+        "trade": {
+          "type": "trade",
+          "code": "KRW-TRUST",
+          "trade_price": 105,
+          "trade_volume": 3006.4,
+          "ask_bid": "ASK",
+          "prev_closing_price": 90.63,
+          "change": "RISE",
+          "change_price": 14.37,
+          "trade_date": "2026-12-09",
+          "trade_time": "23:27:05",
+          "trade_timestamp": 1796826425363,
+          "sequential_id": 1304530058341572512,
+          "timestamp": 1796826425403,
+          "stream_type": "SNAPSHOT"
+        },
+        "orderbook": {
+          "type": "orderbook",
+          "code": "KRW-DOGE",
+          "total_ask_size": 892376.8859,
+          "total_bid_size": 1187289.4854,
+          "level": 1,
+          "timestamp": 1796826431730158,
+          "stream_type": "SNAPSHOT",
+          "orderbook_units_len": 15,
+          "orderbook_unit_0": {
+            "ask_price": 66.6,
+            "bid_price": 66.54,
+            "ask_size": 1501.5015,
+            "bid_size": 3393.9721
+          }
+        }
+      }
+    },
+    "bitflyer_ws": {
+      "name": "bitflyer_ws",
+      "url": "wss://ws.lightstream.bitflyer.com/json-rpc",
+      "captured_utc": "2026-12-09T14:27:10Z",
+      "duration_target_s": 10.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://ws.lightstream.bitflyer.com/json-rpc",
+        "peer": "135.149.75.36:443",
+        "tcp_tls_ms": 264.49,
+        "ws_upgrade_ms": 211.48,
+        "total_connect_ms": 475.97,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "sec-websocket-accept": "Zxssg5XnkjoiXee6cHP5LzM1rPw="
+        }
+      },
+      "elapsed_s": 10.0,
+      "first_msg_ms": 108.53,
+      "frames": 98,
+      "hz": 9.8,
+      "bytes_per_sec": 3254.7,
+      "opcodes": {
+        "text": 98
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "text",
+          "bytes": 38,
+          "wall_ms": 1796826431527.5,
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":true}"
+        },
+        {
+          "idx": 2,
+          "opcode": "text",
+          "bytes": 535,
+          "wall_ms": 1796826431570.0,
+          "raw": "{\"jsonrpc\":\"2.0\",\"method\":\"channelMessage\",\"params\":{\"channel\":\"lightning_ticker_BTC_JPY\",\"message\":{\"product_code\":\"BTC_JPY\",\"state\":\"RUNNING\",\"timestamp\":\"2026-12-09T14:27:11.4099219Z\",\"tick_id\":13389328,\"best_bid\":7983785.0,\"best_ask\":7988881.0,\"best_bid_size\":0.09963157,\"best_ask_size\":0.001878,\"total_bid_depth\":178.26892405,\"total_ask_depth\":111.983884590000,\"market_bid_size\":0.0,\"market_ask_size\":0.0,\"ltp\":7985219.0,\"volume\":536.068879050000,\"volume_by_product\":536.068879050000,\"preopen_end\":null,\"circuit_break_end\":null}}}"
+        },
+        {
+          "idx": 3,
+          "opcode": "text",
+          "bytes": 38,
+          "wall_ms": 1796826431629.7,
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":true}"
+        },
+        {
+          "idx": 4,
+          "opcode": "text",
+          "bytes": 38,
+          "wall_ms": 1796826431635.5,
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":true}"
+        }
+      ],
+      "custom_count": 0,
+      "counts_by_channel": {
+        "rpc_ack": 6,
+        "lightning_ticker_BTC_JPY": 16,
+        "lightning_board_BTC_JPY": 57,
+        "lightning_ticker_FX_BTC_JPY": 17,
+        "lightning_executions_BTC_JPY": 2
+      },
+      "sample_by_channel": {
+        "lightning_ticker_BTC_JPY": "{\"jsonrpc\":\"2.0\",\"method\":\"channelMessage\",\"params\":{\"channel\":\"lightning_ticker_BTC_JPY\",\"message\":{\"product_code\":\"BTC_JPY\",\"state\":\"RUNNING\",\"timestamp\":\"2026-12-09T14:27:11.4099219Z\",\"tick_id\":13389328,\"best_bid\":7983785.0,\"best_ask\":7988881.0,\"best_bid_size\":0.09963157,\"best_ask_size\":0.001878,\"total_bid_depth\":178.26892405,\"total_ask_depth\":111.983884590000,\"market_bid_size\":0.0,\"market_ask_size\":0.0,\"ltp\":7985219.0,\"volume\":536.068879050000,\"volume_by_product\":536.068879050000,\"preopen_end\":null,\"circuit_break_end\":null}}}",
+        "lightning_board_BTC_JPY": "{\"jsonrpc\":\"2.0\",\"method\":\"channelMessage\",\"params\":{\"channel\":\"lightning_board_BTC_JPY\",\"message\":{\"mid_price\":7986333.0,\"bids\":[],\"asks\":[{\"price\":8004024.0,\"size\":0.537},{\"price\":7988883.0,\"size\":0.0417723},{\"price\":7989451.0,\"size\":0.05}]}}}",
+        "lightning_ticker_FX_BTC_JPY": "{\"jsonrpc\":\"2.0\",\"method\":\"channelMessage\",\"params\":{\"channel\":\"lightning_ticker_FX_BTC_JPY\",\"message\":{\"product_code\":\"FX_BTC_JPY\",\"state\":\"RUNNING\",\"timestamp\":\"2026-12-09T14:27:11.8931618Z\",\"tick_id\":39031253,\"best_bid\":7982104.0,\"best_ask\":7983695.0,\"best_bid_size\":0.025055,\"best_ask_size\":0.14464023,\"total_bid_depth\":84.870094950000,\"total_ask_depth\":48.438185460000,\"market_bid_size\":0.0,\"market_ask_size\":0.0,\"ltp\":7982446.0,\"volume\":2181.746516640000,\"volume_by_product\":2181.746516640000,\"preopen_end\":null,\"circuit_break_end\":null}}}",
+        "lightning_executions_BTC_JPY": "{\"jsonrpc\":\"2.0\",\"method\":\"channelMessage\",\"params\":{\"channel\":\"lightning_executions_BTC_JPY\",\"message\":[{\"id\":2659474427,\"side\":\"BUY\",\"price\":7988881.0,\"size\":0.001878,\"exec_date\":\"2026-12-09T14:27:12.7626249Z\",\"buy_child_order_acceptance_id\":\"JRF20261209-142712-030237\",\"sell_child_order_acceptance_id\":\"JRF20261209-142711-004765\"},{\"id\":2659474428,\"side\":\"BUY\",\"price\":7988881.0,\"size\":0.000622,\"exec_date\":\"2026-12-09T14:27:12.7626249Z\",\"buy_child_order_acceptance_id\":\"JRF20261209-142712-030237\",\"sell_child_order_acceptance_id\":\"JRF20261209-142711-013247\"}]}}"
+      }
+    },
+    "bitbank_ws": {
+      "name": "bitbank_socketio_ws",
+      "url": "wss://stream.bitbank.cc/socket.io/?EIO=4&transport=websocket",
+      "captured_utc": "2026-12-09T14:27:10Z",
+      "duration_target_s": 10.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://stream.bitbank.cc/socket.io/?EIO=4&transport=websocket",
+        "peer": "65.9.142.44:443",
+        "tcp_tls_ms": 77.84,
+        "ws_upgrade_ms": 550.51,
+        "total_connect_ms": 628.36,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "server": "nginx",
+          "sec-websocket-accept": "oqiNUp3CU811oLme/Kdudn62Wuk=",
+          "via": "1.1 af2864bd4dd9965269ebfc884ba4c6e0.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "BNE50-P3",
+          "x-amz-cf-id": "HHxZgHXatBh2J4jnVpkE8TSI2J0lhYFLn6_F_V3cBGcuv31FepNSGg=="
+        }
+      },
+      "elapsed_s": 10.0,
+      "first_msg_ms": 8.52,
+      "frames": 51,
+      "hz": 5.1,
+      "bytes_per_sec": 1634.4,
+      "opcodes": {
+        "text": 51
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "text",
+          "bytes": 107,
+          "wall_ms": 1796826431582.9,
+          "raw": "0{\"sid\":\"lv1b3da05atseFhrCKQ6\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}"
+        },
+        {
+          "idx": 2,
+          "opcode": "text",
+          "bytes": 32,
+          "wall_ms": 1796826431730.2,
+          "raw": "40{\"sid\":\"2Np5Q9F4pPQ3II1RCKQ7\"}"
+        },
+        {
+          "idx": 3,
+          "opcode": "text",
+          "bytes": 208,
+          "wall_ms": 1796826431878.5,
+          "raw": "42[\"message\",{\"room_name\":\"ticker_btc_jpy\",\"message\":{\"data\":{\"sell\":\"7987852\",\"buy\":\"7987401\",\"open\":\"7639097\",\"high\":\"8039643\",\"low\":\"7423772\",\"last\":\"7987628\",\"vol\":\"314.2933\",\"timestamp\":1796826430431}}}]"
+        },
+        {
+          "idx": 4,
+          "opcode": "text",
+          "bytes": 212,
+          "wall_ms": 1796826431884.5,
+          "raw": "42[\"message\",{\"room_name\":\"ticker_xrp_jpy\",\"message\":{\"data\":{\"sell\":\"130.328\",\"buy\":\"130.327\",\"open\":\"128.606\",\"high\":\"131.387\",\"low\":\"125.600\",\"last\":\"130.301\",\"vol\":\"6742609.7225\",\"timestamp\":1796826430431}}}]"
+        }
+      ],
+      "custom_count": 0,
+      "counts_by_room": {
+        "ticker_btc_jpy": 11,
+        "ticker_xrp_jpy": 11,
+        "depth_diff_btc_jpy": 27
+      },
+      "wire_minus_exchange_ms": {
+        "n": 49,
+        "min": 85.044,
+        "p50": 92.905,
+        "p95": 1329.649,
+        "max": 1453.49
+      },
+      "sample_by_room": {
+        "ticker_btc_jpy": "42[\"message\",{\"room_name\":\"ticker_btc_jpy\",\"message\":{\"data\":{\"sell\":\"7987852\",\"buy\":\"7987401\",\"open\":\"7639097\",\"high\":\"8039643\",\"low\":\"7423772\",\"last\":\"7987628\",\"vol\":\"314.2933\",\"timestamp\":1796826430431}}}]",
+        "ticker_xrp_jpy": "42[\"message\",{\"room_name\":\"ticker_xrp_jpy\",\"message\":{\"data\":{\"sell\":\"130.328\",\"buy\":\"130.327\",\"open\":\"128.606\",\"high\":\"131.387\",\"low\":\"125.600\",\"last\":\"130.301\",\"vol\":\"6742609.7225\",\"timestamp\":1796826430431}}}]",
+        "depth_diff_btc_jpy": "42[\"message\",{\"room_name\":\"depth_diff_btc_jpy\",\"message\":{\"data\":{\"a\":[[\"7990952\",\"0\"],[\"7987848\",\"0.014\"],[\"7988229\",\"0.1616\"],[\"7987849\",\"0\"],[\"7996924\",\"0\"],[\"7990976\",\"0.0002\"],[\"8046313\",\"0\"]],\"b\":[[\"7984269\",\"0.0169\"],[\"7987401\",\"0\"]],\"t\":1796826432072,\"s\":\"35846600850\",\"ao\":\"119.1393\",\"bu\":\"13114.9568\"}}}]"
+      }
+    }
+  }
+}

@@ -1,0 +1,441 @@
+{
+  "tool": "mm-probe",
+  "version": "0.2.0",
+  "command": "ws-race",
+  "argv": [
+    "/opt/mm/bin/mm",
+    "probe",
+    "ws-race",
+    "--venue",
+    "okx-swap",
+    "--symbols",
+    "BTC-USDT",
+    "--fanout-ips",
+    "--conns-per-endpoint",
+    "4",
+    "--seconds",
+    "15",
+    "--vantage",
+    "tokyo-apne1a-c7a",
+    "--json"
+  ],
+  "vantage": "tokyo-apne1a-c7a",
+  "started_utc_ns": 1796826546947199077,
+  "finished_utc_ns": 1796826561953608491,
+  "report": {
+    "venue": "OkxSwap",
+    "symbols": [
+      "BTC-USDT"
+    ],
+    "duration_s": 15.00279304,
+    "contested_keys": 1426,
+    "uncontested_keys": 0,
+    "tied_keys": 0,
+    "evicted_incomplete": 0,
+    "same_contender_repeats": 0,
+    "late_arrivals": 0,
+    "leader": 3,
+    "contenders": [
+      {
+        "label": "ws.okx.com@172.64.144.82#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "172.64.144.82:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "172.64.144.82:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 34038.286,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 0,
+          "keys_seen": 1426,
+          "wins": 3,
+          "losses": 1423,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0021037868162692847,
+          "lead": {
+            "n": 3,
+            "p50_us": 24.959,
+            "p95_us": 186.879,
+            "p99_us": 186.879,
+            "max_us": 186.879
+          },
+          "lag": {
+            "n": 1423,
+            "p50_us": 1290.239,
+            "p95_us": 3115.007,
+            "p99_us": 3930.111,
+            "max_us": 4689.919
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@172.64.144.82#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "172.64.144.82:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "172.64.144.82:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 47347.454,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 1,
+          "keys_seen": 1426,
+          "wins": 9,
+          "losses": 1417,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.006311360448807854,
+          "lead": {
+            "n": 9,
+            "p50_us": 248.191,
+            "p95_us": 302.847,
+            "p99_us": 302.847,
+            "max_us": 302.847
+          },
+          "lag": {
+            "n": 1417,
+            "p50_us": 1528.831,
+            "p95_us": 2813.951,
+            "p99_us": 3358.719,
+            "max_us": 8073.215
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@172.64.144.82#2",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "172.64.144.82:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "172.64.144.82:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 30310.151,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 2,
+          "keys_seen": 1426,
+          "wins": 53,
+          "losses": 1373,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.03716690042075736,
+          "lead": {
+            "n": 53,
+            "p50_us": 81.599,
+            "p95_us": 347.903,
+            "p99_us": 473.855,
+            "max_us": 473.855
+          },
+          "lag": {
+            "n": 1373,
+            "p50_us": 745.471,
+            "p95_us": 2154.495,
+            "p99_us": 2801.663,
+            "max_us": 7131.135
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@172.64.144.82#3",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "172.64.144.82:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "172.64.144.82:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 58561.319,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 3,
+          "keys_seen": 1426,
+          "wins": 1201,
+          "losses": 225,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.8422159887798036,
+          "lead": {
+            "n": 1201,
+            "p50_us": 447.743,
+            "p95_us": 1028.095,
+            "p99_us": 2609.151,
+            "max_us": 2611.199
+          },
+          "lag": {
+            "n": 225,
+            "p50_us": 330.495,
+            "p95_us": 1135.615,
+            "p99_us": 1632.255,
+            "max_us": 1746.943
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@104.18.43.174#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "104.18.43.174:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "104.18.43.174:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 35289.628,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 4,
+          "keys_seen": 1426,
+          "wins": 63,
+          "losses": 1363,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.04417952314165498,
+          "lead": {
+            "n": 63,
+            "p50_us": 200.191,
+            "p95_us": 592.383,
+            "p99_us": 862.719,
+            "max_us": 862.719
+          },
+          "lag": {
+            "n": 1363,
+            "p50_us": 894.975,
+            "p95_us": 2065.407,
+            "p99_us": 2910.207,
+            "max_us": 13238.271
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@104.18.43.174#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "104.18.43.174:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "104.18.43.174:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 29841.25,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 5,
+          "keys_seen": 1426,
+          "wins": 91,
+          "losses": 1335,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0638148667601683,
+          "lead": {
+            "n": 91,
+            "p50_us": 164.735,
+            "p95_us": 403.455,
+            "p99_us": 859.647,
+            "max_us": 859.647
+          },
+          "lag": {
+            "n": 1335,
+            "p50_us": 807.423,
+            "p95_us": 2693.119,
+            "p99_us": 3149.823,
+            "max_us": 6356.991
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@104.18.43.174#2",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "104.18.43.174:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "104.18.43.174:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 43370.059,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 6,
+          "keys_seen": 1426,
+          "wins": 5,
+          "losses": 1421,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0035063113604488078,
+          "lead": {
+            "n": 5,
+            "p50_us": 130.303,
+            "p95_us": 267.263,
+            "p99_us": 267.263,
+            "max_us": 267.263
+          },
+          "lag": {
+            "n": 1421,
+            "p50_us": 1124.351,
+            "p95_us": 2727.935,
+            "p99_us": 4923.391,
+            "max_us": 7172.095
+          }
+        }
+      },
+      {
+        "label": "ws.okx.com@104.18.43.174#3",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "104.18.43.174:443",
+        "conn": {
+          "url": "wss://ws.okx.com/ws/v5/public",
+          "peer_addrs": [
+            "104.18.43.174:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 42434.978,
+          "frames": 1428,
+          "events": 1426,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 7,
+          "keys_seen": 1426,
+          "wins": 1,
+          "losses": 1425,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0007012622720897616,
+          "lead": {
+            "n": 1,
+            "p50_us": 19.743,
+            "p95_us": 19.743,
+            "p99_us": 19.743,
+            "max_us": 19.743
+          },
+          "lag": {
+            "n": 1425,
+            "p50_us": 1606.655,
+            "p95_us": 5398.527,
+            "p99_us": 5402.623,
+            "max_us": 6651.903
+          }
+        }
+      }
+    ]
+  }
+}

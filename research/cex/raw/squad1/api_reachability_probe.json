@@ -1,0 +1,693 @@
+{
+  "generated_utc": "2026-12-09T14:27:45.824388+00:00",
+  "vantage": "Sydney, NSW, Australia",
+  "total_probed": 77,
+  "json_200_count": 51,
+  "results": [
+    {
+      "name": "btc-markets",
+      "url": "https://api.btcmarkets.net/v3/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 92.6,
+      "is_json": true,
+      "snippet": "list len=52 sample={'marketId': 'AAVE-AUD', 'baseAssetName': 'AAVE', 'quoteAssetName': 'AUD', 'minOrderAmount': '0.005', 'maxOrderAmount': '1000000', 'amountDecimals': '8', 'price"
+    },
+    {
+      "name": "btc-markets-book",
+      "url": "https://api.btcmarkets.net/v3/markets/BTC-AUD/orderbook",
+      "ok": true,
+      "status": 200,
+      "ms": 92.6,
+      "is_json": true,
+      "snippet": "dict keys=['marketId', 'snapshotId', 'asks', 'bids'] sample={'marketId': 'BTC-AUD', 'snapshotId': 1796826454096000, 'asks': [['75328.89', '0.5448794'], ['75328.96', '0.22534856'], ['75355.64', '0.132'], ['75355.65', '0.1"
+    },
+    {
+      "name": "independent-reserve",
+      "url": "https://api.independentreserve.com/Public/GetMarketSummary?primaryCurrencyCode=xbt&secondaryCurrencyCode=aud",
+      "ok": true,
+      "status": 200,
+      "ms": 100.8,
+      "is_json": true,
+      "snippet": "dict keys=['DayHighestPrice', 'DayLowestPrice', 'DayAvgPrice', 'DayVolumeXbt', 'DayVolumeXbtInSecondaryCurrrency', 'CurrentLowestOfferPrice', 'CurrentHighestBidPrice', 'LastPrice'] sample={'DayHighestPrice': 76003.4, 'DayLowestPrice': 70019.94, 'DayAvgPrice': 73011.67, 'DayVolumeXbt': 43.34, 'DayVolumeXbtInSecondaryCurrrency': 35.67093042, 'Curre"
+    },
+    {
+      "name": "independent-reserve-book",
+      "url": "https://api.independentreserve.com/Public/GetOrderBook?primaryCurrencyCode=xbt&secondaryCurrencyCode=aud",
+      "ok": true,
+      "status": 200,
+      "ms": 119.9,
+      "is_json": true,
+      "snippet": "dict keys=['BuyOrders', 'SellOrders', 'PrimaryCurrencyCode', 'SecondaryCurrencyCode', 'CreatedTimestampUtc'] sample={'BuyOrders': [{'OrderType': 'LimitBid', 'Price': 75195, 'Volume': 0.05}, {'OrderType': 'LimitBid', 'Price': 75123.86, 'Volume': 1.331135}, {'OrderType': 'Limit"
+    },
+    {
+      "name": "coinjar-exchange",
+      "url": "https://data.exchange.coinjar.com/products",
+      "ok": false,
+      "status": 404,
+      "ms": 237.1,
+      "error": "HTTP 404: Not Found",
+      "body_snippet": "{\"error_type\":\"NOT_FOUND\",\"error_messages\":[\"Record not found.\"]}"
+    },
+    {
+      "name": "coinjar-exchange-book",
+      "url": "https://data.exchange.coinjar.com/products/BTCAUD/book?level=2",
+      "ok": true,
+      "status": 200,
+      "ms": 236.1,
+      "is_json": true,
+      "snippet": "dict keys=['bids', 'asks'] sample={'bids': [['75300.00000000', '0.04300000'], ['75290.00000000', '0.30300000'], ['75280.00000000', '0.21200000'], ['75250.00000000', '0.00600000'], ['75220.000000"
+    },
+    {
+      "name": "extended",
+      "url": "https://api.starknet.extended.exchange/api/v1/info/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 908.5,
+      "is_json": true,
+      "snippet": "{\"status\":\"OK\",\"data\":[{\"name\":\"ENA-USD\",\"type\":\"PERPETUAL\",\"uiName\":\"ENA-USD\",\"category\":\"Crypto\",\"subCategory\":\"DeFi\",\"assetName\":\"ENA\",\"assetPrecision\":0,\"collateralAssetName\":\"USD\",\"collateralAssetPrecision\":6,\"descr"
+    },
+    {
+      "name": "ethereal",
+      "url": "https://api.ethereal.trade/v1/product",
+      "ok": false,
+      "status": 503,
+      "ms": 490.9,
+      "error": "HTTP 503: Service Temporarily Unavailable",
+      "body_snippet": "<html>\r <head><title>503 Service Temporarily Unavailable</title></head>\r <body>\r <center><h1>503 Service Temporarily Unavailable</h1></center>\r </body>\r </html>"
+    },
+    {
+      "name": "aevo",
+      "url": "https://api.aevo.xyz/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 1084.8,
+      "is_json": true,
+      "snippet": "[{\"instrument_id\":\"5514\",\"instrument_name\":\"WLD-PERP\",\"instrument_type\":\"PERPETUAL\",\"underlying_asset\":\"WLD\",\"quote_asset\":\"USDC\",\"price_step\":\"0.0001\",\"amount_step\":\"1\",\"min_order_value\":\"10\",\"max_order_value\":\"250000\","
+    },
+    {
+      "name": "grvt",
+      "url": "https://market-data.grvt.io/full/v1/all_instruments",
+      "ok": false,
+      "status": 405,
+      "ms": 190.6,
+      "error": "HTTP 405: Method Not Allowed",
+      "body_snippet": ""
+    },
+    {
+      "name": "orderly",
+      "url": "https://api-evm.orderly.org/v1/public/futures",
+      "ok": true,
+      "status": 200,
+      "ms": 346.9,
+      "is_json": true,
+      "snippet": "dict keys=['success', 'data', 'timestamp'] sample={'success': True, 'data': {'rows': [{'symbol': 'PERP_WOO_USDC', 'display_symbol_name': 'WOO', 'broker_id': None, 'status': 'ACTIVE', 'index_price': 0.00957, 'ma"
+    },
+    {
+      "name": "aster",
+      "url": "https://fapi.asterdex.com/fapi/v1/ticker/24hr",
+      "ok": true,
+      "status": 200,
+      "ms": 935.4,
+      "is_json": true,
+      "snippet": "[{\"symbol\":\"CASHCATUSDT\",\"priceChange\":\"0.0016900\",\"priceChangePercent\":\"3.545\",\"weightedAvgPrice\":\"0.0466964\",\"lastPrice\":\"0.0493600\",\"lastQty\":\"429\",\"openPrice\":\"0.0476700\",\"highPrice\":\"0.0509400\",\"lowPrice\":\"0.0435400"
+    },
+    {
+      "name": "pacifica",
+      "url": "https://api.pacifica.fi/api/v1/info",
+      "ok": true,
+      "status": 200,
+      "ms": 615.3,
+      "is_json": true,
+      "snippet": "dict keys=['success', 'data', 'error', 'code'] sample={'success': True, 'data': [{'symbol': 'SOL', 'tick_size': '0.01', 'min_tick': '0', 'max_tick': '1000000', 'lot_size': '0.01', 'max_leverage': 20, 'isolated_only"
+    },
+    {
+      "name": "standx",
+      "url": "https://perps.standx.com/api/query_symbol_info",
+      "ok": true,
+      "status": 200,
+      "ms": 222.1,
+      "is_json": true,
+      "snippet": "list len=13 sample={'base_asset': 'BNB', 'base_decimals': 9, 'created_at': '2026-06-02T04:17:29.129Z', 'def_leverage': '10', 'depth_ticks': '0.01,0.1,1,10', 'funding_impact_notion"
+    },
+    {
+      "name": "hibachi",
+      "url": "https://data-api.hibachi.xyz/market/exchange-info",
+      "ok": true,
+      "status": 200,
+      "ms": 422.8,
+      "is_json": true,
+      "snippet": "dict keys=['feeConfig', 'futureContracts', 'instantWithdrawalLimit', 'maintenanceWindow', 'maxSlippageLimit', 'status'] sample={'feeConfig': {'depositFees': '0.004429', 'instantWithdrawDstPublicKey': 'a4fff986badd3b58ead09cc617a82ff1b5b77b98d560baa27fbcffa4c08610b6372f362f3e8e530291f242"
+    },
+    {
+      "name": "vest",
+      "url": "https://server-prod.hz.vestmarkets.com/v2/ticker/24hr",
+      "ok": true,
+      "status": 200,
+      "ms": 745.2,
+      "is_json": true,
+      "snippet": "dict keys=['tickers'] sample={'tickers': [{'symbol': 'AUD-USD-PERP', 'openPrice': '0.657616', 'closePrice': '0.659183', 'highPrice': '0.659183', 'lowPrice': '0.657616', 'quoteVolume': '7028"
+    },
+    {
+      "name": "apex-omni",
+      "url": "https://omni.apex.exchange/api/v3/symbols",
+      "ok": true,
+      "status": 200,
+      "ms": 303.5,
+      "is_json": true,
+      "snippet": "{\"data\":{\"spotConfig\":{\"assets\":[{\"tokenId\":\"141\",\"token\":\"USDT\",\"displayName\":\"Tether USD Coin\",\"decimals\":18,\"showStep\":\"0.01\",\"iconUrl\":\"https://static-pro.apex.exchange/chains/chain_tokens/Ethereum/Ethereum_USDT.svg\""
+    },
+    {
+      "name": "edgex",
+      "url": "https://pro.edgex.exchange/api/v1/public/meta/getMetaData",
+      "ok": true,
+      "status": 200,
+      "ms": 796.4,
+      "is_json": false,
+      "snippet": "<!DOCTYPE html> <html lang=\"en-US\" class=\"dark\" data-ssr-seo-path=\"/en-US/api/v1/public/meta/getMetaData\" data-theme=\"dark\">   <head>     <meta charset=\"UTF-8\" />     <script src=\"https://s3.edgex.exchange/boot/first-hid"
+    },
+    {
+      "name": "derive",
+      "url": "https://api.lyra.finance/public/get_all_instruments",
+      "ok": false,
+      "status": 521,
+      "ms": 399.3,
+      "error": "HTTP 521: <none>",
+      "body_snippet": "{\"type\":\"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-521/\",\"title\":\"Error 521: Web server is down\",\""
+    },
+    {
+      "name": "nado",
+      "url": "https://gateway.prod.nado.xyz/v2/tickers",
+      "ok": false,
+      "status": 404,
+      "ms": 194.0,
+      "error": "HTTP 404: Not Found",
+      "body_snippet": ""
+    },
+    {
+      "name": "reya",
+      "url": "https://api.reya.xyz/v2/markets",
+      "ok": false,
+      "status": 404,
+      "ms": 202.0,
+      "error": "HTTP 404: Not Found",
+      "body_snippet": "{\"404\":\"Not Found!\"}"
+    },
+    {
+      "name": "cube-exchange",
+      "url": "https://api.cube.exchange/md/v0/parsed/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 417.3,
+      "is_json": true,
+      "snippet": "dict keys=['result'] sample={'result': [{'ticker_id': 'JUPUSDC', 'base_currency': 'JUP', 'quote_currency': 'USDC', 'timestamp': 1796826453701, 'last_price': 0.178, 'base_volume': 0.0, 'quo"
+    },
+    {
+      "name": "paradex",
+      "url": "https://api.prod.paradex.trade/v1/markets/summary?market=ALL",
+      "ok": true,
+      "status": 200,
+      "ms": 551.5,
+      "is_json": true,
+      "snippet": "{\"results\":[{\"symbol\":\"AAPL-USD-PERP\",\"mark_price\":\"353.38299999\",\"delta\":\"1\",\"greeks\":{\"delta\":\"1\",\"gamma\":\"0\",\"vega\":\"0\"},\"last_traded_price\":\"\",\"bid\":\"353.34\",\"bid_size\":\"30.81\",\"ask\":\"353.72\",\"ask_size\":\"30.78\",\"volu"
+    },
+    {
+      "name": "dydx-v4",
+      "url": "https://indexer.dydx.trade/v4/perpetualMarkets",
+      "ok": true,
+      "status": 200,
+      "ms": 432.5,
+      "is_json": true,
+      "snippet": "dict keys=['markets'] sample={'markets': {'BTC-USD': {'clobPairId': '0', 'ticker': 'BTC-USD', 'status': 'ACTIVE', 'oraclePrice': '49583.28335', 'priceChange24H': '1992.93643', 'volume24H': "
+    },
+    {
+      "name": "dexalot",
+      "url": "https://api.dexalot.com/privapi/trading/pairs",
+      "ok": true,
+      "status": 200,
+      "ms": 756.4,
+      "is_json": true,
+      "snippet": "list len=16 sample={'env': 'production-multi-subnet', 'pair': 'ALOT/USDC', 'base': 'ALOT', 'quote': 'USDC', 'basedisplaydecimals': 2, 'quotedisplaydecimals': 5, 'baseaddress': '0x"
+    },
+    {
+      "name": "evedex",
+      "url": "https://exchange-api.evedex.com/api/market/instrument",
+      "ok": true,
+      "status": 200,
+      "ms": 2187.2,
+      "is_json": true,
+      "snippet": "[{\"id\":\"bonk-usd\",\"name\":\"1000BONKUSD\",\"displayName\":\"1000BONKUSD\",\"from\":{\"id\":\"bonk\",\"name\":\"Bonk\",\"symbol\":\"BONK\",\"image\":\"https://static.evedex.com/images/coins/bonk.png\",\"precision\":0,\"showPrecision\":6,\"createdAt\":\""
+    },
+    {
+      "name": "evedex-alt",
+      "url": "https://api.evedex.com/api/v1/markets",
+      "ok": false,
+      "status": null,
+      "ms": 35.0,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "bulk",
+      "url": "https://exchange-api.bulk.trade/api/v1/exchangeInfo",
+      "ok": true,
+      "status": 200,
+      "ms": 206.2,
+      "is_json": true,
+      "snippet": "list len=44 sample={'symbol': 'AAPL-USD', 'baseAsset': 'AAPL', 'quoteAsset': 'USD', 'status': 'TRADING', 'pricePrecision': 3, 'sizeDecimals': 8, 'tickSize': 0.001, 'sizeIncrement'"
+    },
+    {
+      "name": "bulk-alt",
+      "url": "https://api.bulk.trade/api/v1/markets",
+      "ok": false,
+      "status": null,
+      "ms": 24.0,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "decibel",
+      "url": "https://api.decibel.trade/api/v1/markets",
+      "ok": false,
+      "status": null,
+      "ms": 22.0,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "risex",
+      "url": "https://api.rise.trade/v1/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 223.8,
+      "is_json": true,
+      "snippet": "dict keys=['data', 'request_id'] sample={'data': {'markets': [{'market_id': '1', 'config': {'name': 'BTC/USDC', 'quote': '0xe436820ba0c69702c1d3e601d421c0ef38262739', 'step_size': '0.000001', 'step_pr"
+    },
+    {
+      "name": "qfex",
+      "url": "https://api.qfex.com/v1/markets",
+      "ok": false,
+      "status": 401,
+      "ms": 233.4,
+      "error": "HTTP 401: Unauthorized",
+      "body_snippet": "no authentication credentials provided"
+    },
+    {
+      "name": "sodex",
+      "url": "https://api.sodex.com/api/v1/markets",
+      "ok": false,
+      "status": null,
+      "ms": 41.3,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "antarctic",
+      "url": "https://api.antarctic.exchange/api/v1/markets",
+      "ok": false,
+      "status": null,
+      "ms": 22.6,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "ondo-perps",
+      "url": "https://api.ondoperps.xyz/v1/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 206.2,
+      "is_json": true,
+      "snippet": "{\"success\":true,\"result\":{\"spot\":{\"tradingPairs\":[{\"market\":\"SPYon-USDC\",\"pair\":{\"base\":\"SPYon\",\"quote\":\"USDC\"},\"baseIncrement\":\"0.001\",\"quoteIncrement\":\"0.001\",\"makerFee\":\"0.0002\",\"takerFee\":\"0.0006\",\"disabled\":true,\"ta"
+    },
+    {
+      "name": "demex",
+      "url": "https://api.carbon.network/carbon/market/v1/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 856.1,
+      "is_json": true,
+      "snippet": "dict keys=['markets', 'pagination'] sample={'markets': [{'id': '1inch1_usdc1', 'display_name': '1INCH_USDC.1inch1_usdc1', 'description': 'Deprecated 1INCH/USDC Spot Market', 'market_type': 'spot', 'base'"
+    },
+    {
+      "name": "bluefin",
+      "url": "https://dapi.api.sui-prod.bluefin.io/exchangeInfo",
+      "ok": false,
+      "status": 403,
+      "ms": 72.8,
+      "error": "HTTP 403: Forbidden",
+      "body_snippet": "<!DOCTYPE html> <!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> <!--[if IE 7]>    <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endi"
+    },
+    {
+      "name": "helix-injective",
+      "url": "https://sentry.lcd.injective.network/injective/exchange/v1beta1/derivative/markets",
+      "ok": true,
+      "status": 200,
+      "ms": 2284.1,
+      "is_json": true,
+      "snippet": "{\"markets\":[{\"market\":{\"ticker\":\"ILMN/USDC PERP\",\"oracle_base\":\"3485\",\"oracle_quote\":\"7\",\"oracle_type\":\"PythPro\",\"oracle_scale_factor\":6,\"quote_denom\":\"erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a\",\"market_id\":\"0x00b"
+    },
+    {
+      "name": "blofin",
+      "url": "https://openapi.blofin.com/api/v1/market/tickers?instType=SWAP",
+      "ok": true,
+      "status": 200,
+      "ms": 256.0,
+      "is_json": true,
+      "snippet": "dict keys=['code', 'msg', 'data'] sample={'code': '0', 'msg': 'success', 'data': [{'instId': 'BTC-USDC', 'last': '49615.8', 'lastSize': '1', 'askPrice': '49613.1', 'askSize': '356', 'bidPrice': '49591."
+    },
+    {
+      "name": "phemex",
+      "url": "https://api.phemex.com/md/v3/ticker/24hr/all",
+      "ok": true,
+      "status": 200,
+      "ms": 591.5,
+      "is_json": true,
+      "snippet": "dict keys=['error', 'id', 'result'] sample={'error': None, 'id': 0, 'result': [{'askRp': '115.48', 'bidRp': '115.46', 'fundingRateRr': '0', 'highRp': '120.24', 'indexRp': '115.461', 'lastRp': '115.33', '"
+    },
+    {
+      "name": "coinex",
+      "url": "https://api.coinex.com/v2/futures/ticker",
+      "ok": false,
+      "status": 503,
+      "ms": 246.6,
+      "error": "HTTP 503: Service Temporarily Unavailable",
+      "body_snippet": "<html>\r <head><title>503 Service Temporarily Unavailable</title></head>\r <body>\r <center><h1>503 Service Temporarily Unavailable</h1></center>\r </body>\r </html>"
+    },
+    {
+      "name": "woox",
+      "url": "https://api.woox.io/v1/public/futures",
+      "ok": true,
+      "status": 200,
+      "ms": 488.3,
+      "is_json": true,
+      "snippet": "dict keys=['success', 'rows', 'timestamp'] sample={'success': True, 'rows': [{'symbol': 'PERP_PIXEL_USDT', 'index_price': 0.00236, 'mark_price': 0.00236, 'est_funding_rate': 4.318e-05, 'last_funding_rate': -0.0"
+    },
+    {
+      "name": "whitebit",
+      "url": "https://whitebit.com/api/v4/public/futures",
+      "ok": true,
+      "status": 200,
+      "ms": 416.8,
+      "is_json": true,
+      "snippet": "{\"success\":true,\"message\":null,\"result\":[{\"ticker_id\":\"0G_PERP\",\"stock_currency\":\"0G\",\"money_currency\":\"USDT\",\"last_price\":\"0.0781\",\"stock_volume\":\"6772148\",\"money_volume\":\"526159.9451\",\"bid\":\"0.0768\",\"ask\":\"0.0781\",\"hig"
+    },
+    {
+      "name": "bitfinex",
+      "url": "https://api-pub.bitfinex.com/v2/tickers?symbols=ALL",
+      "ok": true,
+      "status": 200,
+      "ms": 81.9,
+      "is_json": true,
+      "snippet": "list len=334 sample=['tBTCUSD', 49621, 7.85951388, 49643, 7.33811278, 1836, 0.03841004, 49636, 1798.03578606, 50000, 46258, 1358182043000]"
+    },
+    {
+      "name": "xt-futures",
+      "url": "https://fapi.xt.com/future/market/v1/public/q/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 662.7,
+      "is_json": true,
+      "snippet": "dict keys=['returnCode', 'msgInfo', 'error', 'result'] sample={'returnCode': 0, 'msgInfo': 'success', 'error': None, 'result': [{'t': 1796826452518, 's': 'btc_usdt', 'c': '49605.3', 'h': '49885.7', 'l': '46183.6', 'a': '41"
+    },
+    {
+      "name": "lbank-spot",
+      "url": "https://api.lbkex.com/v2/ticker/24hr.do?symbol=all",
+      "ok": false,
+      "status": null,
+      "ms": 11382.3,
+      "error": "The read operation timed out"
+    },
+    {
+      "name": "bitrue-spot",
+      "url": "https://openapi.bitrue.com/api/v1/ticker/24hr",
+      "ok": true,
+      "status": 200,
+      "ms": 1289.6,
+      "is_json": true,
+      "snippet": "[{\"symbol\":\"LQTY3SUSDT\",\"priceChange\":\"0.00023763\",\"priceChangePercent\":\"3.4500\",\"weightedAvgPrice\":null,\"prevClosePrice\":null,\"lastPrice\":\"0.00711599\",\"lastQty\":null,\"bidPrice\":\"0.00702821\",\"askPrice\":\"0.00724082\",\"open"
+    },
+    {
+      "name": "bitrue-futures",
+      "url": "https://fapi.bitrue.com/fapi/v1/ticker/24hr",
+      "ok": true,
+      "status": 200,
+      "ms": 427.3,
+      "is_json": true,
+      "snippet": "dict keys=['args', 'code', 'data', 'msg', 'succ'] sample={'args': None, 'code': '-1002', 'data': None, 'msg': 'You are not authorized to execute this request. Requests must send an API Key, please append X-CH-APIKEY t"
+    },
+    {
+      "name": "pionex",
+      "url": "https://api.pionex.com/api/v1/market/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 672.3,
+      "is_json": true,
+      "snippet": "dict keys=['result', 'data', 'timestamp'] sample={'result': True, 'data': {'tickers': [{'symbol': 'AAPLX_USDT', 'time': 1796826454302, 'open': '350.16', 'close': '353.46', 'high': '354.82', 'low': '348.41', 'v"
+    },
+    {
+      "name": "toobit-futures",
+      "url": "https://api.toobit.com/quote/v1/contract/ticker/24hr",
+      "ok": true,
+      "status": 200,
+      "ms": 523.2,
+      "is_json": true,
+      "snippet": "[{\"t\":1796826452153,\"si\":\"ZEN-SWAP-USDT\",\"s\":\"ZEN-SWAP-USDT\",\"c\":\"3.297\",\"h\":\"3.535\",\"l\":\"3.223\",\"o\":\"3.522\",\"v\":\"2131645\",\"qv\":\"714515.3642\",\"op\":\"295000\",\"pc\":\"-0.225\",\"pcp\":\"-0.0639\"},{\"t\":1796826449701,\"si\":\"G-SWAP-U"
+    },
+    {
+      "name": "zoomex",
+      "url": "https://openapi.zoomex.com/v5/market/tickers?category=linear",
+      "ok": false,
+      "status": 404,
+      "ms": 697.9,
+      "error": "HTTP 404: Not Found",
+      "body_snippet": "{\"error_msg\":\"404 Route Not Found\"} "
+    },
+    {
+      "name": "poloniex-futures",
+      "url": "https://api.poloniex.com/v3/market/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 258.0,
+      "is_json": true,
+      "snippet": "dict keys=['code', 'msg', 'data'] sample={'code': 200, 'msg': 'Success', 'data': [{'s': 'MU_USDT_PERP', 'o': '686.07', 'l': '629.37', 'h': '688.27', 'c': '666.93', 'qty': '155626', 'amt': '103321.6771'"
+    },
+    {
+      "name": "ascendex-futures",
+      "url": "https://ascendex.com/api/pro/v2/futures/ticker",
+      "ok": false,
+      "status": 403,
+      "ms": 687.1,
+      "error": "HTTP 403: Forbidden",
+      "body_snippet": "<?xml version=\"1.0\" encoding=\"UTF-8\"?> <Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"
+    },
+    {
+      "name": "bitunix-futures",
+      "url": "https://fapi.bitunix.com/api/v1/futures/market/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 604.0,
+      "is_json": true,
+      "snippet": "dict keys=['code', 'data', 'msg'] sample={'code': 0, 'data': [{'symbol': 'ALABUSDT', 'markPrice': '179.84', 'lastPrice': '179.84', 'open': '188.6', 'last': '179.84', 'quoteVol': '114648.5206', 'baseVol"
+    },
+    {
+      "name": "weex-futures",
+      "url": "https://api-contract.weex.com/capi/v2/market/tickers",
+      "ok": false,
+      "status": 503,
+      "ms": 267.3,
+      "error": "HTTP 503: Service Temporarily Unavailable",
+      "body_snippet": "<html>\r <head><title>503 Service Temporarily Unavailable</title></head>\r <body>\r <center><h1>503 Service Temporarily Unavailable</h1></center>\r </body>\r </html>"
+    },
+    {
+      "name": "btse-futures",
+      "url": "https://api.btse.com/futures/api/v2.1/market_summary",
+      "ok": true,
+      "status": 200,
+      "ms": 233.9,
+      "is_json": true,
+      "snippet": "list len=240 sample={'symbol': 'MUPFC', 'last': 665.99, 'lowestAsk': 665.89, 'highestBid': 665.77, 'openInterest': 108917, 'openInterestUSD': 725319.44, 'percentageChange': -0.5273"
+    },
+    {
+      "name": "coinw-futures",
+      "url": "https://api.coinw.com/v1/perpum/instruments",
+      "ok": true,
+      "status": 200,
+      "ms": 416.9,
+      "is_json": true,
+      "snippet": "{ \t\"code\":0, \t\"data\":[ \t\t{ \t\t\t\"base\":\"btc\", \t\t\t\"closeSpread\":0.0002, \t\t\t\"commissionRate\":0.0006, \t\t\t\"configBo\":{ \t\t\t\t\"margins\":{ \t\t\t\t\t\"100\":0.075, \t\t\t\t\t\"5\":0.00375, \t\t\t\t\t\"50\":0.0375, \t\t\t\t\t\"20\":0.015, \t\t\t\t\t\"10\":0.0075 \t\t\t"
+    },
+    {
+      "name": "digifinex-spot",
+      "url": "https://openapi.digifinex.com/v3/ticker",
+      "ok": true,
+      "status": 200,
+      "ms": 336.5,
+      "is_json": true,
+      "snippet": "dict keys=['date', 'code', 'ticker'] sample={'date': 1796826454, 'code': 0, 'ticker': [{'change': 4.25, 'high': 49901.05, 'low': 46195.23, 'sell': 49592.38, 'vol': 14001.312904, 'base_vol': 670524376.6689"
+    },
+    {
+      "name": "probit-spot",
+      "url": "https://api.probit.com/api/exchange/v1/ticker",
+      "ok": false,
+      "status": 403,
+      "ms": 81.1,
+      "error": "HTTP 403: Forbidden",
+      "body_snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA"
+    },
+    {
+      "name": "valr",
+      "url": "https://api.valr.com/v1/public/marketsummary",
+      "ok": true,
+      "status": 200,
+      "ms": 672.8,
+      "is_json": true,
+      "snippet": "list len=177 sample={'currencyPair': 'BATUSDC', 'askPrice': '0.05756', 'bidPrice': '0.05745', 'lastTradedPrice': '0.05756', 'previousClosePrice': '0.0582', 'baseVolume': '0', 'quot"
+    },
+    {
+      "name": "nonkyc",
+      "url": "https://api.nonkyc.io/api/v2/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 2354.3,
+      "is_json": true,
+      "snippet": "list len=322 sample={'ticker_id': 'IMX_USDT', 'type': 'market', 'base_currency': 'IMX', 'target_currency': 'USDT', 'last_price': '0.070901', 'base_volume': '51249.6542', 'target_vo"
+    },
+    {
+      "name": "cryptocom",
+      "url": "https://api.crypto.com/exchange/v1/public/get-tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 343.1,
+      "is_json": true,
+      "snippet": "{   \"id\" : -1,   \"method\" : \"public/get-tickers\",   \"code\" : 0,   \"result\" : {     \"data\" : [ {       \"i\" : \"ACH_USD\",       \"h\" : \"0.003122\",       \"l\" : \"0.003050\",       \"a\" : \"0.003095\",       \"v\" : \"673110\",       \""
+    },
+    {
+      "name": "bitmex",
+      "url": "https://www.bitmex.com/api/v1/instrument/active",
+      "ok": false,
+      "status": 403,
+      "ms": 114.5,
+      "error": "HTTP 403: Forbidden",
+      "body_snippet": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\"> <HTML><HEAD><META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text"
+    },
+    {
+      "name": "coincall",
+      "url": "https://api.coincall.com/open/public/summary/v1",
+      "ok": false,
+      "status": 404,
+      "ms": 224.8,
+      "error": "HTTP 404: Not Found",
+      "body_snippet": "{\"timestamp\":1796826455025,\"status\":404,\"error\":\"Not Found\",\"message\":\"Not Found\",\"path\":\"/open/public/summary/v1\"}"
+    },
+    {
+      "name": "kcex-futures",
+      "url": "https://contract.kcex.com/api/v1/contract/ticker",
+      "ok": false,
+      "status": null,
+      "ms": 42.8,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "ourbit-futures",
+      "url": "https://futures.ourbit.com/api/v1/contract/ticker",
+      "ok": true,
+      "status": 200,
+      "ms": 593.5,
+      "is_json": true,
+      "snippet": "{\"success\":true,\"code\":0,\"data\":[{\"contractId\":10,\"symbol\":\"BTC_USDT\",\"lastPrice\":49626.3,\"bid1\":49626.3,\"ask1\":49626.4,\"volume24\":1795062915,\"amount24\":8583380419.00357,\"holdVol\":1208769,\"lower24Price\":46182.9,\"high24Pr"
+    },
+    {
+      "name": "tapbit-futures",
+      "url": "https://openapi.tapbit.com/api/v1/usdt/ticker/list",
+      "ok": false,
+      "status": 403,
+      "ms": 302.3,
+      "error": "HTTP 403: Forbidden",
+      "body_snippet": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\"> <HTML><HEAD><META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text"
+    },
+    {
+      "name": "bydfi-futures",
+      "url": "https://quote.bydfi.com/mkpai/depth-v2?businessType=BTC-USDT",
+      "ok": false,
+      "status": null,
+      "ms": 17.7,
+      "error": "<urlopen error [Errno 8] nodename nor servname provided, or not known>"
+    },
+    {
+      "name": "biconomy-spot",
+      "url": "https://api.biconomy.com/api/v1/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 787.3,
+      "is_json": true,
+      "snippet": "{\"ticker\":[{\"buy\":\"0.06262\",\"change\":\"-5.85\",\"deal\":\"36030.9691454\",\"high\":\"0.06672\",\"last\":\"0.06282\",\"low\":\"0.06241\",\"sell\":\"0.06312\",\"symbol\":\"KGEN_USDT\",\"vol\":\"559173.74\"},{\"buy\":\"0\",\"change\":\"-0.39\",\"deal\":\"54371.144"
+    },
+    {
+      "name": "hotcoin-spot",
+      "url": "https://api.hotcoinfin.com/v1/market/ticker",
+      "ok": true,
+      "status": 200,
+      "ms": 406.9,
+      "is_json": true,
+      "snippet": "dict keys=['ticker', 'status', 'timestamp'] sample={'ticker': [{'symbol': 'btc_usdc', 'high': '49881.85', 'vol': '727.70149', 'amount': '34849713.99', 'last': '49561.56', 'low': '46175.15', 'buy': '49561.54', 's"
+    },
+    {
+      "name": "bigone-spot",
+      "url": "https://big.one/api/v3/asset_pairs/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 1181.0,
+      "is_json": true,
+      "snippet": "{\"code\":0,\"data\":[{\"asset_pair_name\":\"BTC-USDT\",\"bid\":{\"price\":\"49644.45\",\"order_count\":1,\"quantity\":\"0.001429\"},\"ask\":{\"price\":\"49652.11\",\"order_count\":1,\"quantity\":\"0.001844\"},\"open\":\"47576.93\",\"high\":\"49899.99\",\"low\":"
+    },
+    {
+      "name": "cex-io",
+      "url": "https://trade.cex.io/api/spot/rest-public/get_ticker",
+      "ok": true,
+      "status": 200,
+      "ms": 1225.3,
+      "is_json": true,
+      "snippet": "dict keys=['ok', 'data'] sample={'ok': 'ok', 'data': {'H-USD': {'bestBid': '0.004113', 'bestAsk': '0.004136', 'last': '0.004136', 'volume': '6960.600000', 'volumeUSD': '33.06', 'priceChangePer"
+    },
+    {
+      "name": "luno",
+      "url": "https://api.luno.com/api/1/tickers",
+      "ok": true,
+      "status": 200,
+      "ms": 477.5,
+      "is_json": true,
+      "snippet": "dict keys=['tickers'] sample={'tickers': [{'pair': 'AAVEMYR', 'timestamp': 1796826451851, 'bid': '376.89', 'ask': '376.90', 'last_trade': '377.00', 'rolling_24_hour_volume': '277.65984', 's"
+    },
+    {
+      "name": "bitvavo",
+      "url": "https://api.bitvavo.com/v2/ticker/book",
+      "ok": true,
+      "status": 200,
+      "ms": 435.5,
+      "is_json": true,
+      "snippet": "list len=434 sample={'market': '0G-EUR', 'bid': '0.07097', 'bidSize': '25362.82936', 'ask': '0.0712', 'askSize': '77.24719'}"
+    },
+    {
+      "name": "flipster",
+      "url": "https://api.flipster.io/api/v1/market/tickers",
+      "ok": false,
+      "status": 403,
+      "ms": 256.3,
+      "error": "HTTP 403: Forbidden",
+      "body_snippet": "Invalid Origin"
+    },
+    {
+      "name": "deepcoin",
+      "url": "https://api.deepcoin.com/deepcoin/market/tickers?instType=SWAP",
+      "ok": true,
+      "status": 200,
+      "ms": 301.3,
+      "is_json": true,
+      "snippet": "dict keys=['code', 'msg', 'data'] sample={'code': '0', 'msg': '', 'data': [{'instType': 'SWAP', 'instId': 'BCH-USD-SWAP', 'last': '188.72', 'lastSz': '', 'askPx': '188.75', 'askSz': '179958', 'bidPx': "
+    },
+    {
+      "name": "hashkey-global",
+      "url": "https://api-glb.hashkey.com/quote/v1/ticker/24hr",
+      "ok": true,
+      "status": 200,
+      "ms": 547.9,
+      "is_json": true,
+      "snippet": "list len=32 sample={'t': 1796826420001, 's': 'USDTUSD', 'c': '0.9992', 'h': '0.9992', 'l': '0.9992', 'o': '0.9992', 'v': '0', 'qv': '0', 'it': 'SPOT'}"
+    }
+  ]
+}

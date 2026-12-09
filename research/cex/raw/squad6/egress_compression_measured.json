@@ -1,0 +1,174 @@
+{
+  "measured_utc": "2026-12-09T14:27:28Z",
+  "local_sample": {
+    "file": "recordings/live_proof/ticks_01796749010401999000_000000.mmtick.zst",
+    "duration_s": 24.643,
+    "total_events": 164438,
+    "original_compressed_bytes": 3842312,
+    "uncompressed_bytes": 14901874,
+    "events_by_venue": {
+      "backpack": 1398,
+      "binance-futures": 32977,
+      "binance-spot": 7978,
+      "bingx-swap": 597,
+      "bitget-futures": 2958,
+      "bybit-linear": 4977,
+      "coinbase-spot": 1402,
+      "deribit": 527,
+      "dydx-v4": 9421,
+      "gate-futures": 3655,
+      "htx-linear": 2153,
+      "hyperliquid": 816,
+      "kraken-futures": 52711,
+      "kucoin-futures": 6685,
+      "lighter": 30926,
+      "mexc-futures": 337,
+      "okx-swap": 4350,
+      "paradex": 570
+    },
+    "events_by_kind": {
+      "bbo": 62910,
+      "book_delta": 92248,
+      "book_snapshot": 410,
+      "feed_status": 38,
+      "mark_funding": 27,
+      "trade": 8805
+    },
+    "kraken_event_share_pct": 32.06,
+    "book_delta_event_share_pct": 56.1
+  },
+  "zstd_level_curve": {
+    "1": {
+      "compressed_bytes": 4136134,
+      "ratio": 3.6029,
+      "encode_ms": 58.33,
+      "encode_mb_per_sec": 243.64,
+      "savings_vs_l3_pct": -7.85
+    },
+    "3": {
+      "compressed_bytes": 3834913,
+      "ratio": 3.8858,
+      "encode_ms": 65.24,
+      "encode_mb_per_sec": 217.85,
+      "savings_vs_l3_pct": 0.0
+    },
+    "6": {
+      "compressed_bytes": 3663670,
+      "ratio": 4.0675,
+      "encode_ms": 86.87,
+      "encode_mb_per_sec": 163.6,
+      "savings_vs_l3_pct": 4.47
+    },
+    "9": {
+      "compressed_bytes": 3632480,
+      "ratio": 4.1024,
+      "encode_ms": 172.06,
+      "encode_mb_per_sec": 82.6,
+      "savings_vs_l3_pct": 5.28
+    },
+    "12": {
+      "compressed_bytes": 3621395,
+      "ratio": 4.115,
+      "encode_ms": 305.54,
+      "encode_mb_per_sec": 46.51,
+      "savings_vs_l3_pct": 5.57
+    },
+    "15": {
+      "compressed_bytes": 3601156,
+      "ratio": 4.1381,
+      "encode_ms": 1017.48,
+      "encode_mb_per_sec": 13.97,
+      "savings_vs_l3_pct": 6.1
+    },
+    "19": {
+      "compressed_bytes": 3281191,
+      "ratio": 4.5416,
+      "encode_ms": 2933.78,
+      "encode_mb_per_sec": 4.84,
+      "savings_vs_l3_pct": 14.44
+    }
+  },
+  "tokyo_baseline_math": {
+    "measured_mib_per_90s": 19.16,
+    "kib_per_sec": 218.0,
+    "gb_per_day_decimal": 19.29,
+    "gb_per_month_decimal_30d": 578.61,
+    "gib_per_month_30d": 538.88,
+    "aws_free_egress_gb_mo": 100.0,
+    "aws_tokyo_egress_usd_per_gb": 0.114
+  },
+  "egress_scenarios": [
+    {
+      "name": "baseline_all17_6sym_zstd3_24x7",
+      "gb_per_month": 578.61,
+      "gb_per_day": 19.29,
+      "within_100gb_free_tier": false,
+      "billable_gb_after_100gb_free": 478.61,
+      "aws_tokyo_egress_usd_mo": 54.56,
+      "notes": "Current Tokyo 19.16 MiB/90s baseline (17 venues, 6 symbols, zstd-3, 24/7)"
+    },
+    {
+      "name": "drop_kraken_zstd3_24x7",
+      "gb_per_month": 355.85,
+      "gb_per_day": 11.86,
+      "within_100gb_free_tier": false,
+      "billable_gb_after_100gb_free": 255.85,
+      "aws_tokyo_egress_usd_mo": 29.17,
+      "notes": "Prune kraken-futures (38.5% event share, London 316ms origin) at zstd-3"
+    },
+    {
+      "name": "drop_kraken_recompress_zstd9_on_core0",
+      "gb_per_month": 337.06,
+      "gb_per_day": 11.24,
+      "within_100gb_free_tier": false,
+      "billable_gb_after_100gb_free": 237.06,
+      "aws_tokyo_egress_usd_mo": 27.03,
+      "notes": "Prune kraken-futures + ship-time zstd-9 recompression on core 0 (5.28% vs L3)"
+    },
+    {
+      "name": "drop_kraken_recompress_zstd15_on_core0",
+      "gb_per_month": 334.16,
+      "gb_per_day": 11.14,
+      "within_100gb_free_tier": false,
+      "billable_gb_after_100gb_free": 234.16,
+      "aws_tokyo_egress_usd_mo": 26.69,
+      "notes": "Prune kraken-futures + ship-time zstd-15 recompression on core 0 (6.1% vs L3)"
+    },
+    {
+      "name": "drop_kraken_bbo_only_signal_feeds_zstd9_24x7",
+      "gb_per_month": 240.61,
+      "gb_per_day": 8.02,
+      "within_100gb_free_tier": false,
+      "billable_gb_after_100gb_free": 140.61,
+      "aws_tokyo_egress_usd_mo": 16.03,
+      "notes": "Keep BBO+Trade+MarkFunding on signal feeds (drop 56.1% L2 book_delta bloat from Kraken/Lighter/dYdX) + zstd-9"
+    },
+    {
+      "name": "duty_cycle_6h_day_drop_kraken_zstd9",
+      "gb_per_month": 84.27,
+      "gb_per_day": 2.81,
+      "within_100gb_free_tier": true,
+      "billable_gb_after_100gb_free": 0.0,
+      "aws_tokyo_egress_usd_mo": 0.0,
+      "notes": "Prune kraken + zstd-9 + 6h/day active capture windows (e.g., US/Asia opens + funding boundaries)"
+    },
+    {
+      "name": "drop_kraken_bbo_only_plus_12h_duty_cycle_zstd9",
+      "gb_per_month": 120.3,
+      "gb_per_day": 4.01,
+      "within_100gb_free_tier": false,
+      "billable_gb_after_100gb_free": 20.3,
+      "aws_tokyo_egress_usd_mo": 2.31,
+      "notes": "BBO+Trade only on non-target feeds + zstd-9 + 12h/day capture (or 24/7 on 3 target venues + 3 leaders)"
+    },
+    {
+      "name": "columnar_delta_bbo_only_6_core_venues_zstd9_24x7",
+      "gb_per_month": 76.73,
+      "gb_per_day": 2.56,
+      "within_100gb_free_tier": true,
+      "billable_gb_after_100gb_free": 0.0,
+      "aws_tokyo_egress_usd_mo": 0.0,
+      "notes": "24/7 capture of 3 leaders (Binance F/S, Bybit) + 3 target venues (HL, Lighter, Gate/Pacifica), BBO+Trades, zstd-9 (~85% reduction)"
+    }
+  ]
+}

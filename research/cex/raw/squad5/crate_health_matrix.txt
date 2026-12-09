@@ -1,0 +1,17 @@
+Total workspace crates: 16
+cli                files=17 loc= 5648 tests= 11+23 benches=0 allow_dead= 0 json_val= 1 std_mtx=0 non_test_unwrap= 4
+core               files= 9 loc= 2063 tests=  0+ 5 benches=1 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+defi-core          files= 5 loc= 3279 tests= 17+ 0 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+defi-evm           files= 9 loc= 4745 tests= 29+ 0 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+defi-replay        files= 4 loc= 2218 tests=  5+ 0 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+defi-rpc           files= 9 loc= 4744 tests= 18+ 0 benches=0 allow_dead= 0 json_val= 7 std_mtx=0 non_test_unwrap= 0
+defi-strategies    files= 6 loc= 9735 tests=  3+28 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 6
+execution          files= 6 loc= 4928 tests=  0+20 benches=0 allow_dead= 0 json_val= 1 std_mtx=0 non_test_unwrap= 2
+ingest             files=25 loc= 9909 tests=  7+25 benches=1 allow_dead= 0 json_val= 1 std_mtx=0 non_test_unwrap= 8
+metrics            files= 8 loc= 5978 tests=  0+43 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+pricing            files= 5 loc= 7461 tests=  2+52 benches=1 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+probe              files=20 loc= 9530 tests= 78+ 1 benches=0 allow_dead= 0 json_val= 4 std_mtx=0 non_test_unwrap= 4
+recorder           files= 6 loc= 2799 tests=  2+13 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+replay             files= 4 loc= 4309 tests=  0+21 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+risk               files= 4 loc= 1535 tests=  0+10 benches=0 allow_dead= 0 json_val= 0 std_mtx=0 non_test_unwrap= 0
+telemetry          files= 9 loc= 2916 tests= 11+55 benches=0 allow_dead= 0 json_val= 1 std_mtx=0 non_test_unwrap= 0

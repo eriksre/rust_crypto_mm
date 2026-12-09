@@ -1,0 +1,61 @@
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.157
+   Compiling libc v0.2.191
+   Compiling mm-core v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/core)
+   Compiling is-terminal v0.4.17
+   Compiling tinytemplate v1.2.1
+   Compiling mm-pricing v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/pricing)
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized + debuginfo] target(s) in 15.33s
+     Running benches/pricing_hotpath.rs (target/release/build/mm-pricing/c97476b6dee64a27/out/pricing_hotpath-c97476b6dee64a27)
+Gnuplot not found, using plotters backend
+Benchmarking rank_one_forgetting_ols_8/update_and_predict
+Benchmarking rank_one_forgetting_ols_8/update_and_predict: Warming up for 1.0000 s
+Benchmarking rank_one_forgetting_ols_8/update_and_predict: Collecting 20 samples in estimated 1.0000 s (17M iterations)
+Benchmarking rank_one_forgetting_ols_8/update_and_predict: Analyzing
+rank_one_forgetting_ols_8/update_and_predict
+                        time:   [51.423 ns 52.496 ns 53.758 ns]
+Found 2 outliers among 20 measurements (10.00%)
+  1 (5.00%) high mild
+  1 (5.00%) high severe
+Benchmarking rank_one_forgetting_ols_8/predict_only
+Benchmarking rank_one_forgetting_ols_8/predict_only: Warming up for 1.0000 s
+Benchmarking rank_one_forgetting_ols_8/predict_only: Collecting 20 samples in estimated 1.0000 s (344M iterations)
+Benchmarking rank_one_forgetting_ols_8/predict_only: Analyzing
+rank_one_forgetting_ols_8/predict_only
+                        time:   [2.3288 ns 2.4981 ns 2.6623 ns]
+Found 2 outliers among 20 measurements (10.00%)
+  2 (10.00%) high mild
+
+Benchmarking rolling_ols_8/update_and_betas
+Benchmarking rolling_ols_8/update_and_betas: Warming up for 1.0000 s
+Benchmarking rolling_ols_8/update_and_betas: Collecting 20 samples in estimated 1.0000 s (5.8M iterations)
+Benchmarking rolling_ols_8/update_and_betas: Analyzing
+rolling_ols_8/update_and_betas
+                        time:   [158.13 ns 165.96 ns 175.57 ns]
+Found 3 outliers among 20 measurements (15.00%)
+  1 (5.00%) high mild
+  2 (10.00%) high severe
+Benchmarking rolling_ols_8/betas_only
+Benchmarking rolling_ols_8/betas_only: Warming up for 1.0000 s
+Benchmarking rolling_ols_8/betas_only: Collecting 20 samples in estimated 1.0000 s (7.6M iterations)
+Benchmarking rolling_ols_8/betas_only: Analyzing
+rolling_ols_8/betas_only
+                        time:   [121.32 ns 124.37 ns 127.21 ns]
+
+Benchmarking fair_value_8_venues/estimate_at
+Benchmarking fair_value_8_venues/estimate_at: Warming up for 1.0000 s
+Benchmarking fair_value_8_venues/estimate_at: Collecting 20 samples in estimated 1.0000 s (4.7M iterations)
+Benchmarking fair_value_8_venues/estimate_at: Analyzing
+fair_value_8_venues/estimate_at
+                        time:   [200.13 ns 202.41 ns 204.85 ns]
+Found 2 outliers among 20 measurements (10.00%)
+  1 (5.00%) low mild
+  1 (5.00%) high mild
+Benchmarking fair_value_8_venues/on_event_leader
+Benchmarking fair_value_8_venues/on_event_leader: Warming up for 1.0000 s
+Benchmarking fair_value_8_venues/on_event_leader: Collecting 20 samples in estimated 1.0000 s (4.8M iterations)
+Benchmarking fair_value_8_venues/on_event_leader: Analyzing
+fair_value_8_venues/on_event_leader
+                        time:   [224.45 ns 232.79 ns 245.09 ns]
+

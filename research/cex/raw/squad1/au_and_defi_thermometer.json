@@ -1,0 +1,1172 @@
+{
+  "generated_utc": "2026-12-09T14:30:06.702336+00:00",
+  "vantage": "Sydney, NSW, Australia",
+  "track_a_au_domestic_spot": {
+    "aud_usd_fx": 0.658,
+    "aud_usd_source": "fallback",
+    "usdt_aud_implied_mid": 1.5158,
+    "errors": [
+      "vest_fx: 'markPrice'",
+      "btcm_tickers: HTTP Error 400: Bad Request"
+    ],
+    "venues": {
+      "btc-markets": {
+        "BTC": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 9.183,
+          "spread_p50": 13.029,
+          "spread_p90": 14.159,
+          "walk_500_bps": 6.515,
+          "walk_2000_bps": 7.785,
+          "walk_5000_bps": 8.24,
+          "t1_min_usd": 767.5,
+          "t5_min_usd": 42500.1,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 15.2,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 23.3,
+            "prints_per_min": 0.63,
+            "obs_usd_per_min": 1013.4,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "ETH": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 19.399,
+          "spread_p50": 26.562,
+          "spread_p90": 40.428,
+          "walk_500_bps": 14.175,
+          "walk_2000_bps": 14.29,
+          "walk_5000_bps": 14.31,
+          "t1_min_usd": 7030.85,
+          "t5_min_usd": 31924.2,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 10.51,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 1823.2,
+            "prints_per_min": 0.11,
+            "obs_usd_per_min": 51.7,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "SOL": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 22.246,
+          "spread_p50": 27.131,
+          "spread_p90": 43.218,
+          "walk_500_bps": 13.565,
+          "walk_2000_bps": 13.75,
+          "walk_5000_bps": 13.955,
+          "t1_min_usd": 1309.35,
+          "t5_min_usd": 27973.3,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 9.93,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 1823.2,
+            "prints_per_min": 0.12,
+            "obs_usd_per_min": 46.8,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "XRP": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 13.286,
+          "spread_p50": 14.264,
+          "spread_p90": 14.672,
+          "walk_500_bps": 7.13,
+          "walk_2000_bps": 7.645,
+          "walk_5000_bps": 7.71,
+          "t1_min_usd": 693.15,
+          "t5_min_usd": 31129.8,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 7.65,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 30.1,
+            "prints_per_min": 0.26,
+            "obs_usd_per_min": 52.2,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "DOGE": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 39.989,
+          "spread_p50": 46.645,
+          "spread_p90": 81.268,
+          "walk_500_bps": 23.32,
+          "walk_2000_bps": 24.86,
+          "walk_5000_bps": 29.935,
+          "t1_min_usd": 1980.2,
+          "t5_min_usd": 12145.9,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 1.98,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 2199.6,
+            "prints_per_min": 0.01,
+            "obs_usd_per_min": 3.0,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "LINK": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 38.059,
+          "spread_p50": 44.287,
+          "spread_p90": 56.598,
+          "walk_500_bps": 22.39,
+          "walk_2000_bps": 23.865,
+          "walk_5000_bps": 107.62,
+          "t1_min_usd": 2073.85,
+          "t5_min_usd": 12149.8,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 3.1,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 3272.8,
+            "prints_per_min": 0.01,
+            "obs_usd_per_min": 1.8,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "AAVE": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 6411.832,
+          "spread_p50": 6453.983,
+          "spread_p90": 6495.885,
+          "walk_500_bps": 3226.99,
+          "walk_2000_bps": 3226.99,
+          "walk_5000_bps": 3245.03,
+          "t1_min_usd": 2625.4,
+          "t5_min_usd": 7434.75,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 66.7,
+          "basis_vs_binance_via_usdtaud_bps": 1876.15,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 92602.1,
+            "prints_per_min": 0.0,
+            "obs_usd_per_min": 0.2,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "USDT": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 11.875,
+          "spread_p50": 11.875,
+          "spread_p90": 11.875,
+          "walk_500_bps": 5.94,
+          "walk_2000_bps": 5.94,
+          "walk_5000_bps": 5.94,
+          "t1_min_usd": 11170.7,
+          "t5_min_usd": 39801.2,
+          "bbo_px_refresh_5s_pct": 0.0,
+          "bbo_sz_refresh_5s_pct": 0.0,
+          "basis_vs_binance_via_usdtaud_bps": null,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 7099.4,
+            "prints_per_min": 0.08,
+            "obs_usd_per_min": 141.3,
+            "obs_to_reported_ratio": null
+          }
+        }
+      },
+      "independent-reserve": {
+        "BTC": {
+          "n_snaps": 4,
+          "vol_24h_usd": 23.5,
+          "spread_p10": 11.687,
+          "spread_p50": 25.539,
+          "spread_p90": 32.044,
+          "walk_500_bps": 12.77,
+          "walk_2000_bps": 12.925,
+          "walk_5000_bps": 12.955,
+          "t1_min_usd": 530.8,
+          "t5_min_usd": 62523.0,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 13.68,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 38.2,
+            "prints_per_min": 3.79,
+            "obs_usd_per_min": 1916.9,
+            "obs_to_reported_ratio": 117515.378
+          }
+        },
+        "ETH": {
+          "n_snaps": 4,
+          "vol_24h_usd": 123.2,
+          "spread_p10": 20.42,
+          "spread_p50": 25.738,
+          "spread_p90": 31.576,
+          "walk_500_bps": 12.87,
+          "walk_2000_bps": 12.885,
+          "walk_5000_bps": 12.89,
+          "t1_min_usd": 593.7,
+          "t5_min_usd": 24036.6,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 13.07,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 62.3,
+            "prints_per_min": 2.95,
+            "obs_usd_per_min": 134.5,
+            "obs_to_reported_ratio": 1571.786
+          }
+        },
+        "SOL": {
+          "n_snaps": 4,
+          "vol_24h_usd": 1485.9,
+          "spread_p10": 13.081,
+          "spread_p50": 17.441,
+          "spread_p90": 25.824,
+          "walk_500_bps": 9.73,
+          "walk_2000_bps": 10.61,
+          "walk_5000_bps": 10.785,
+          "t1_min_usd": 851.3,
+          "t5_min_usd": 22420.5,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 3.54,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 7.0,
+            "prints_per_min": 0.41,
+            "obs_usd_per_min": 108.9,
+            "obs_to_reported_ratio": 105.567
+          }
+        },
+        "XRP": {
+          "n_snaps": 4,
+          "vol_24h_usd": 198375.5,
+          "spread_p10": 12.544,
+          "spread_p50": 14.92,
+          "spread_p90": 17.406,
+          "walk_500_bps": 7.46,
+          "walk_2000_bps": 8.545,
+          "walk_5000_bps": 8.58,
+          "t1_min_usd": 14088.75,
+          "t5_min_usd": 34000.9,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 3.46,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 79.3,
+            "prints_per_min": 0.27,
+            "obs_usd_per_min": 244.6,
+            "obs_to_reported_ratio": 1.775
+          }
+        },
+        "DOGE": {
+          "n_snaps": 4,
+          "vol_24h_usd": 95821.5,
+          "spread_p10": 24.765,
+          "spread_p50": 27.975,
+          "spread_p90": 29.305,
+          "walk_500_bps": 13.99,
+          "walk_2000_bps": 15.215,
+          "walk_5000_bps": 34.055,
+          "t1_min_usd": 893.8,
+          "t5_min_usd": 3307.55,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 1.98,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 1819.1,
+            "prints_per_min": 0.02,
+            "obs_usd_per_min": 3.9,
+            "obs_to_reported_ratio": 0.059
+          }
+        },
+        "LINK": {
+          "n_snaps": 4,
+          "vol_24h_usd": 1514.9,
+          "spread_p10": 35.474,
+          "spread_p50": 42.013,
+          "spread_p90": 49.174,
+          "walk_500_bps": 21.02,
+          "walk_2000_bps": 27.57,
+          "walk_5000_bps": 51.735,
+          "t1_min_usd": 268.1,
+          "t5_min_usd": 4165.85,
+          "bbo_px_refresh_5s_pct": 66.7,
+          "bbo_sz_refresh_5s_pct": 66.7,
+          "basis_vs_binance_via_usdtaud_bps": 6.6,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 4478.5,
+            "prints_per_min": 0.02,
+            "obs_usd_per_min": 13.9,
+            "obs_to_reported_ratio": 13.26
+          }
+        },
+        "AAVE": {
+          "n_snaps": 4,
+          "vol_24h_usd": 0.0,
+          "spread_p10": 175.719,
+          "spread_p50": 176.636,
+          "spread_p90": 177.178,
+          "walk_500_bps": 94.315,
+          "walk_2000_bps": 96.66,
+          "walk_5000_bps": 131.85,
+          "t1_min_usd": 85.7,
+          "t5_min_usd": 13250.4,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 42.2,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 94355.4,
+            "prints_per_min": 0.01,
+            "obs_usd_per_min": 0.7,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "USDT": {
+          "n_snaps": 4,
+          "vol_24h_usd": 268114.6,
+          "spread_p10": 9.23,
+          "spread_p50": 9.402,
+          "spread_p90": 12.162,
+          "walk_500_bps": 4.7,
+          "walk_2000_bps": 4.71,
+          "walk_5000_bps": 4.725,
+          "t1_min_usd": 6983.45,
+          "t5_min_usd": 70857.2,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": null,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 3625.8,
+            "prints_per_min": 0.14,
+            "obs_usd_per_min": 644.4,
+            "obs_to_reported_ratio": 3.461
+          }
+        }
+      },
+      "coinjar-exchange": {
+        "BTC": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 40.924,
+          "spread_p50": 44.384,
+          "spread_p90": 45.05,
+          "walk_500_bps": 23.08,
+          "walk_2000_bps": 25.055,
+          "walk_5000_bps": 26.185,
+          "t1_min_usd": 131.6,
+          "t5_min_usd": 6600.2,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 40.19,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 1426.2,
+            "prints_per_min": 0.94,
+            "obs_usd_per_min": 561.8,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "ETH": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 32.445,
+          "spread_p50": 39.953,
+          "spread_p90": 44.379,
+          "walk_500_bps": 19.98,
+          "walk_2000_bps": 19.98,
+          "walk_5000_bps": 29.68,
+          "t1_min_usd": 2092.6,
+          "t5_min_usd": 3940.1,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 42.94,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 1384.1,
+            "prints_per_min": 0.31,
+            "obs_usd_per_min": 230.9,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "SOL": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 22.982,
+          "spread_p50": 24.46,
+          "spread_p90": 30.425,
+          "walk_500_bps": 17.525,
+          "walk_2000_bps": 18.235,
+          "walk_5000_bps": 18.465,
+          "t1_min_usd": 61.95,
+          "t5_min_usd": 8034.05,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 9.93,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 2594.4,
+            "prints_per_min": 0.9,
+            "obs_usd_per_min": 111.7,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "XRP": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 121.114,
+          "spread_p50": 125.282,
+          "spread_p90": 129.45,
+          "walk_500_bps": 65.755,
+          "walk_2000_bps": 67.565,
+          "walk_5000_bps": 76.255,
+          "t1_min_usd": 243.0,
+          "t5_min_usd": 29686.05,
+          "bbo_px_refresh_5s_pct": 33.3,
+          "bbo_sz_refresh_5s_pct": 66.7,
+          "basis_vs_binance_via_usdtaud_bps": 96.51,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 470.8,
+            "prints_per_min": 0.19,
+            "obs_usd_per_min": 29.3,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "DOGE": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 119.681,
+          "spread_p50": 153.072,
+          "spread_p90": 183.624,
+          "walk_500_bps": 79.73,
+          "walk_2000_bps": 80.315,
+          "walk_5000_bps": 80.795,
+          "t1_min_usd": 1198.9,
+          "t5_min_usd": 7846.95,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 33.28,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 9409.5,
+            "prints_per_min": 0.01,
+            "obs_usd_per_min": 5.6,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "LINK": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 105.662,
+          "spread_p50": 105.727,
+          "spread_p90": 124.27,
+          "walk_500_bps": 59.335,
+          "walk_2000_bps": 72.21,
+          "walk_5000_bps": 78.025,
+          "t1_min_usd": 7.5,
+          "t5_min_usd": 28284.7,
+          "bbo_px_refresh_5s_pct": 66.7,
+          "bbo_sz_refresh_5s_pct": 100.0,
+          "basis_vs_binance_via_usdtaud_bps": 56.21,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 8658.9,
+            "prints_per_min": 0.01,
+            "obs_usd_per_min": 1.0,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "AAVE": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 151.965,
+          "spread_p50": 155.654,
+          "spread_p90": 169.144,
+          "walk_500_bps": 77.825,
+          "walk_2000_bps": 80.045,
+          "walk_5000_bps": 81.71,
+          "t1_min_usd": 2633.25,
+          "t5_min_usd": 24490.9,
+          "bbo_px_refresh_5s_pct": 100.0,
+          "bbo_sz_refresh_5s_pct": 66.7,
+          "basis_vs_binance_via_usdtaud_bps": 29.8,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 105967.1,
+            "prints_per_min": 0.01,
+            "obs_usd_per_min": 1.6,
+            "obs_to_reported_ratio": null
+          }
+        },
+        "USDT": {
+          "n_snaps": 4,
+          "vol_24h_usd": null,
+          "spread_p10": 13.184,
+          "spread_p50": 13.184,
+          "spread_p90": 13.184,
+          "walk_500_bps": 6.59,
+          "walk_2000_bps": 6.59,
+          "walk_5000_bps": 6.59,
+          "t1_min_usd": 5715.8,
+          "t5_min_usd": 93024.95,
+          "bbo_px_refresh_5s_pct": 0.0,
+          "bbo_sz_refresh_5s_pct": 0.0,
+          "basis_vs_binance_via_usdtaud_bps": null,
+          "trades": {
+            "count": 40,
+            "last_trade_age_sec": 282.2,
+            "prints_per_min": 0.94,
+            "obs_usd_per_min": 123.5,
+            "obs_to_reported_ratio": null
+          }
+        }
+      }
+    },
+    "cross_au_spreads": [
+      {
+        "asset": "BTC",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": -0.138,
+        "best_taker_cross_p50_bps": -15.695,
+        "best_taker_cross_max_bps": -9.92
+      },
+      {
+        "asset": "BTC",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 24.89,
+        "best_taker_cross_p50_bps": -1.856,
+        "best_taker_cross_max_bps": 2.97
+      },
+      {
+        "asset": "BTC",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 27.829,
+        "best_taker_cross_p50_bps": -6.551,
+        "best_taker_cross_max_bps": 4.79
+      },
+      {
+        "asset": "ETH",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": 0.923,
+        "best_taker_cross_p50_bps": -22.257,
+        "best_taker_cross_max_bps": -19.96
+      },
+      {
+        "asset": "ETH",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 28.399,
+        "best_taker_cross_p50_bps": -4.92,
+        "best_taker_cross_max_bps": 1.65
+      },
+      {
+        "asset": "ETH",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 27.339,
+        "best_taker_cross_p50_bps": -5.566,
+        "best_taker_cross_max_bps": -3.7
+      },
+      {
+        "asset": "SOL",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": -5.906,
+        "best_taker_cross_p50_bps": -14.257,
+        "best_taker_cross_max_bps": -13.62
+      },
+      {
+        "asset": "SOL",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 5.322,
+        "best_taker_cross_p50_bps": -24.47,
+        "best_taker_cross_max_bps": -18.1
+      },
+      {
+        "asset": "SOL",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 7.506,
+        "best_taker_cross_p50_bps": -12.659,
+        "best_taker_cross_max_bps": -8.3
+      },
+      {
+        "asset": "XRP",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": -1.081,
+        "best_taker_cross_p50_bps": -12.229,
+        "best_taker_cross_max_bps": -11.41
+      },
+      {
+        "asset": "XRP",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 84.973,
+        "best_taker_cross_p50_bps": 14.668,
+        "best_taker_cross_max_bps": 23.63
+      },
+      {
+        "asset": "XRP",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 86.679,
+        "best_taker_cross_p50_bps": 17.116,
+        "best_taker_cross_max_bps": 23.63
+      },
+      {
+        "asset": "DOGE",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": 6.003,
+        "best_taker_cross_p50_bps": -37.295,
+        "best_taker_cross_max_bps": -22.68
+      },
+      {
+        "asset": "DOGE",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 58.628,
+        "best_taker_cross_p50_bps": -49.95,
+        "best_taker_cross_max_bps": -32.02
+      },
+      {
+        "asset": "DOGE",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 48.953,
+        "best_taker_cross_p50_bps": -41.932,
+        "best_taker_cross_max_bps": -35.99
+      },
+      {
+        "asset": "LINK",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": -3.054,
+        "best_taker_cross_p50_bps": -39.043,
+        "best_taker_cross_max_bps": -31.95
+      },
+      {
+        "asset": "LINK",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 50.896,
+        "best_taker_cross_p50_bps": -22.142,
+        "best_taker_cross_max_bps": -17.7
+      },
+      {
+        "asset": "LINK",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 52.79,
+        "best_taker_cross_p50_bps": -21.441,
+        "best_taker_cross_max_bps": -21.23
+      },
+      {
+        "asset": "AAVE",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": -1540.746,
+        "best_taker_cross_p50_bps": -2081.297,
+        "best_taker_cross_max_bps": -2047.92
+      },
+      {
+        "asset": "AAVE",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": -1552.329,
+        "best_taker_cross_p50_bps": -2064.023,
+        "best_taker_cross_max_bps": -2025.32
+      },
+      {
+        "asset": "AAVE",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": -14.023,
+        "best_taker_cross_p50_bps": -152.429,
+        "best_taker_cross_max_bps": -138.15
+      },
+      {
+        "asset": "USDT",
+        "pair": "btc-markets vs independent-reserve",
+        "mid_diff_p50_bps": -1.534,
+        "best_taker_cross_p50_bps": -9.106,
+        "best_taker_cross_max_bps": -9.11
+      },
+      {
+        "asset": "USDT",
+        "pair": "btc-markets vs coinjar-exchange",
+        "mid_diff_p50_bps": 7.917,
+        "best_taker_cross_p50_bps": -4.618,
+        "best_taker_cross_max_bps": -4.62
+      },
+      {
+        "asset": "USDT",
+        "pair": "independent-reserve vs coinjar-exchange",
+        "mid_diff_p50_bps": 9.452,
+        "best_taker_cross_p50_bps": -1.847,
+        "best_taker_cross_max_bps": -1.85
+      }
+    ]
+  },
+  "track_b_defi_winners_baseline": {
+    "errors": [],
+    "hyperliquid_hip3": {
+      "xyz:NVDA": {
+        "n_snaps": 4,
+        "spread_p10": 0.768,
+        "spread_p50": 0.77,
+        "spread_p90": 3.461,
+        "walk_500_bps": 0.38,
+        "walk_2000_bps": 0.38,
+        "walk_5000_bps": 0.38,
+        "t1_min_usd": 13984.35,
+        "t5_min_usd": 185220.15,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "io:NVDA": {
+        "n_snaps": 4,
+        "spread_p10": 1.46,
+        "spread_p50": 3.072,
+        "spread_p90": 5.759,
+        "walk_500_bps": 1.86,
+        "walk_2000_bps": 2.83,
+        "walk_5000_bps": 3.215,
+        "t1_min_usd": 280.9,
+        "t5_min_usd": 78975.35,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "xyz:NBIS": {
+        "n_snaps": 4,
+        "spread_p10": 1.105,
+        "spread_p50": 2.502,
+        "spread_p90": 3.94,
+        "walk_500_bps": 1.88,
+        "walk_2000_bps": 2.23,
+        "walk_5000_bps": 2.97,
+        "t1_min_usd": 3629.95,
+        "t5_min_usd": 16708.85,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "io:NBIS": {
+        "n_snaps": 4,
+        "spread_p10": 15.854,
+        "spread_p50": 24.293,
+        "spread_p90": 27.461,
+        "walk_500_bps": 14.515,
+        "walk_2000_bps": 19.065,
+        "walk_5000_bps": 20.715,
+        "t1_min_usd": 15.6,
+        "t5_min_usd": 4120.65,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "xyz:MU": {
+        "n_snaps": 4,
+        "spread_p10": 1.287,
+        "spread_p50": 5.458,
+        "spread_p90": 10.236,
+        "walk_500_bps": 2.975,
+        "walk_2000_bps": 3.385,
+        "walk_5000_bps": 3.435,
+        "t1_min_usd": 1741.3,
+        "t5_min_usd": 18995.3,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "io:MU": {
+        "n_snaps": 4,
+        "spread_p10": 13.38,
+        "spread_p50": 17.36,
+        "spread_p90": 74.62,
+        "walk_500_bps": 8.955,
+        "walk_2000_bps": 14.37,
+        "walk_5000_bps": 17.76,
+        "t1_min_usd": 397.5,
+        "t5_min_usd": 23802.0,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "xyz:NET": {
+        "n_snaps": 4,
+        "spread_p10": 7.952,
+        "spread_p50": 15.556,
+        "spread_p90": 21.615,
+        "walk_500_bps": 7.915,
+        "walk_2000_bps": 10.655,
+        "walk_5000_bps": 11.12,
+        "t1_min_usd": 312.55,
+        "t5_min_usd": 3336.05,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "para:NET": {
+        "n_snaps": 4,
+        "spread_p10": 29.385,
+        "spread_p50": 61.724,
+        "spread_p90": 106.721,
+        "walk_500_bps": 30.86,
+        "walk_2000_bps": 30.86,
+        "walk_5000_bps": 30.865,
+        "t1_min_usd": 2547.5,
+        "t5_min_usd": 21678.5,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "xyz:ANT": {
+        "n_snaps": 4,
+        "spread_p10": 0.863,
+        "spread_p50": 0.867,
+        "spread_p90": 0.869,
+        "walk_500_bps": 0.43,
+        "walk_2000_bps": 0.43,
+        "walk_5000_bps": 0.43,
+        "t1_min_usd": 13410.65,
+        "t5_min_usd": 115730.4,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "para:ANTH": {
+        "n_snaps": 4,
+        "spread_p10": 22.347,
+        "spread_p50": 37.249,
+        "spread_p90": 40.042,
+        "walk_500_bps": 19.25,
+        "walk_2000_bps": 21.8,
+        "walk_5000_bps": 24.885,
+        "t1_min_usd": 16.55,
+        "t5_min_usd": 6571.35,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "xyz:SMCI": {
+        "n_snaps": 4,
+        "spread_p10": 81.518,
+        "spread_p50": 85.332,
+        "spread_p90": 116.352,
+        "walk_500_bps": 45.225,
+        "walk_2000_bps": 47.14,
+        "walk_5000_bps": 56.25,
+        "t1_min_usd": 870.0,
+        "t5_min_usd": 4363.55,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "para:SMCI": {
+        "n_snaps": 4,
+        "spread_p10": 153.056,
+        "spread_p50": 211.565,
+        "spread_p90": 222.036,
+        "walk_500_bps": 111.25,
+        "walk_2000_bps": 114.825,
+        "walk_5000_bps": 119.14,
+        "t1_min_usd": 153.3,
+        "t5_min_usd": 16647.6,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "xyz:RBLX": {
+        "n_snaps": 4,
+        "spread_p10": 149.305,
+        "spread_p50": 149.614,
+        "spread_p90": 175.423,
+        "walk_500_bps": 98.49,
+        "walk_2000_bps": 105.96,
+        "walk_5000_bps": 107.98,
+        "t1_min_usd": 34.05,
+        "t5_min_usd": 608.0,
+        "bbo_px_refresh_5s_pct": 66.7
+      },
+      "xyz:SHEIN": {
+        "n_snaps": 4,
+        "spread_p10": 16.871,
+        "spread_p50": 16.871,
+        "spread_p90": 16.871,
+        "walk_500_bps": 9.68,
+        "walk_2000_bps": 13.95,
+        "walk_5000_bps": 29.57,
+        "t1_min_usd": 49.9,
+        "t5_min_usd": 1321.1,
+        "bbo_px_refresh_5s_pct": 0.0
+      },
+      "io:IONQ": {
+        "n_snaps": 4,
+        "spread_p10": 22.864,
+        "spread_p50": 33.347,
+        "spread_p90": 50.572,
+        "walk_500_bps": 22.605,
+        "walk_2000_bps": 25.715,
+        "walk_5000_bps": 26.34,
+        "t1_min_usd": 76.95,
+        "t5_min_usd": 2961.15,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "para:UNITREE": {
+        "n_snaps": 4,
+        "spread_p10": 10.184,
+        "spread_p50": 11.572,
+        "spread_p90": 15.549,
+        "walk_500_bps": 8.63,
+        "walk_2000_bps": 10.245,
+        "walk_5000_bps": 12.45,
+        "t1_min_usd": 99.3,
+        "t5_min_usd": 9147.85,
+        "bbo_px_refresh_5s_pct": 100.0
+      },
+      "BTC": {
+        "n_snaps": 4,
+        "spread_p10": 0.201,
+        "spread_p50": 0.402,
+        "spread_p90": 3.141,
+        "walk_500_bps": 0.2,
+        "walk_2000_bps": 0.215,
+        "walk_5000_bps": 0.26,
+        "t1_min_usd": 2965.85,
+        "t5_min_usd": 189310.85,
+        "bbo_px_refresh_5s_pct": 100.0
+      }
+    },
+    "hyperliquid_hip3_overlaps": [
+      {
+        "pair": "xyz:NVDA vs io:NVDA",
+        "mid_basis_p50_bps": 5.571,
+        "taker_cross_p50_bps": 3.462,
+        "taker_cross_max_bps": 11.53
+      },
+      {
+        "pair": "xyz:NBIS vs io:NBIS",
+        "mid_basis_p50_bps": -9.327,
+        "taker_cross_p50_bps": -1.258,
+        "taker_cross_max_bps": 21.9
+      },
+      {
+        "pair": "xyz:MU vs io:MU",
+        "mid_basis_p50_bps": 10.044,
+        "taker_cross_p50_bps": -1.12,
+        "taker_cross_max_bps": 11.95
+      },
+      {
+        "pair": "xyz:NET vs para:NET",
+        "mid_basis_p50_bps": -6.345,
+        "taker_cross_p50_bps": -16.288,
+        "taker_cross_max_bps": -11.39
+      },
+      {
+        "pair": "xyz:ANT vs para:ANTH",
+        "mid_basis_p50_bps": 1.506,
+        "taker_cross_p50_bps": -15.163,
+        "taker_cross_max_bps": 4.32
+      },
+      {
+        "pair": "xyz:SMCI vs para:SMCI",
+        "mid_basis_p50_bps": -39.824,
+        "taker_cross_p50_bps": -109.599,
+        "taker_cross_max_bps": -100.18
+      }
+    ],
+    "lighter_longtail": {
+      "BTC": {
+        "n_snaps": 4,
+        "spread_p10": 0.135,
+        "spread_p50": 0.493,
+        "spread_p90": 0.583,
+        "walk_500_bps": 0.29,
+        "walk_2000_bps": 0.385,
+        "walk_5000_bps": 0.595,
+        "t1_min_usd": 413.5,
+        "t5_min_usd": 6162.45,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 973694667.8,
+        "trades_24h": 810773,
+        "prints_per_min_24h_avg": 563.04,
+        "distinct_makers_p50": 32.0,
+        "bbo_makers_p50": 5.0
+      },
+      "ETH": {
+        "n_snaps": 4,
+        "spread_p10": 0.148,
+        "spread_p50": 0.843,
+        "spread_p90": 1.349,
+        "walk_500_bps": 0.42,
+        "walk_2000_bps": 0.495,
+        "walk_5000_bps": 0.54,
+        "t1_min_usd": 695.35,
+        "t5_min_usd": 13219.8,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 251860553.4,
+        "trades_24h": 196005,
+        "prints_per_min_24h_avg": 136.11,
+        "distinct_makers_p50": 28.0,
+        "bbo_makers_p50": 5.5
+      },
+      "AZTEC": {
+        "n_snaps": 4,
+        "spread_p10": 20.214,
+        "spread_p50": 21.054,
+        "spread_p90": 25.975,
+        "walk_500_bps": 10.53,
+        "walk_2000_bps": 13.305,
+        "walk_5000_bps": 19.395,
+        "t1_min_usd": 1448.05,
+        "t5_min_usd": 15439.5,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 40569.4,
+        "trades_24h": 141,
+        "prints_per_min_24h_avg": 0.1,
+        "distinct_makers_p50": 8.0,
+        "bbo_makers_p50": 2.5
+      },
+      "CASHCAT": {
+        "n_snaps": 4,
+        "spread_p10": 21.855,
+        "spread_p50": 33.041,
+        "spread_p90": 40.082,
+        "walk_500_bps": 26.015,
+        "walk_2000_bps": 28.955,
+        "walk_5000_bps": 31.725,
+        "t1_min_usd": 12.9,
+        "t5_min_usd": 5778.1,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 52712.6,
+        "trades_24h": 5411,
+        "prints_per_min_24h_avg": 3.76,
+        "distinct_makers_p50": 8.0,
+        "bbo_makers_p50": 3.0
+      },
+      "USELESS": {
+        "n_snaps": 4,
+        "spread_p10": 11.638,
+        "spread_p50": 14.538,
+        "spread_p90": 19.16,
+        "walk_500_bps": 9.17,
+        "walk_2000_bps": 11.48,
+        "walk_5000_bps": 15.695,
+        "t1_min_usd": 151.35,
+        "t5_min_usd": 6101.65,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 50390.4,
+        "trades_24h": 6115,
+        "prints_per_min_24h_avg": 4.25,
+        "distinct_makers_p50": 12.0,
+        "bbo_makers_p50": 4.0
+      },
+      "ZK": {
+        "n_snaps": 4,
+        "spread_p10": 12.733,
+        "spread_p50": 15.912,
+        "spread_p90": 17.916,
+        "walk_500_bps": 7.96,
+        "walk_2000_bps": 9.895,
+        "walk_5000_bps": 11.385,
+        "t1_min_usd": 649.1,
+        "t5_min_usd": 12312.35,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 61639.7,
+        "trades_24h": 159,
+        "prints_per_min_24h_avg": 0.11,
+        "distinct_makers_p50": 10.0,
+        "bbo_makers_p50": 3.0
+      },
+      "CHIP": {
+        "n_snaps": 4,
+        "spread_p10": 10.296,
+        "spread_p50": 10.304,
+        "spread_p90": 10.307,
+        "walk_500_bps": 7.365,
+        "walk_2000_bps": 7.635,
+        "walk_5000_bps": 8.09,
+        "t1_min_usd": 94.2,
+        "t5_min_usd": 32322.05,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 34851.7,
+        "trades_24h": 371,
+        "prints_per_min_24h_avg": 0.26,
+        "distinct_makers_p50": 8.0,
+        "bbo_makers_p50": 3.5
+      },
+      "NET": {
+        "n_snaps": 4,
+        "spread_p10": 21.985,
+        "spread_p50": 30.562,
+        "spread_p90": 50.042,
+        "walk_500_bps": 16.51,
+        "walk_2000_bps": 18.77,
+        "walk_5000_bps": 24.21,
+        "t1_min_usd": 224.0,
+        "t5_min_usd": 17679.65,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 4422989.1,
+        "trades_24h": 9799,
+        "prints_per_min_24h_avg": 6.8,
+        "distinct_makers_p50": 11.5,
+        "bbo_makers_p50": 2.0
+      },
+      "NATGAS": {
+        "n_snaps": 4,
+        "spread_p10": 12.248,
+        "spread_p50": 13.489,
+        "spread_p90": 14.942,
+        "walk_500_bps": 6.745,
+        "walk_2000_bps": 8.86,
+        "walk_5000_bps": 14.62,
+        "t1_min_usd": 688.8,
+        "t5_min_usd": 3331.1,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 2605517.4,
+        "trades_24h": 3636,
+        "prints_per_min_24h_avg": 2.52,
+        "distinct_makers_p50": 16.5,
+        "bbo_makers_p50": 3.5
+      },
+      "DRV": {
+        "n_snaps": 4,
+        "spread_p10": 19.814,
+        "spread_p50": 19.969,
+        "spread_p90": 20.124,
+        "walk_500_bps": 17.04,
+        "walk_2000_bps": 20.04,
+        "walk_5000_bps": 29.275,
+        "t1_min_usd": 10.0,
+        "t5_min_usd": 1706.25,
+        "bbo_px_refresh_5s_pct": 33.3,
+        "vol_24h_usd": 1068074.3,
+        "trades_24h": 5664,
+        "prints_per_min_24h_avg": 3.93,
+        "distinct_makers_p50": 18.0,
+        "bbo_makers_p50": 6.0
+      },
+      "SOXS": {
+        "n_snaps": 4,
+        "spread_p10": 17.836,
+        "spread_p50": 25.229,
+        "spread_p90": 47.909,
+        "walk_500_bps": 13.705,
+        "walk_2000_bps": 18.675,
+        "walk_5000_bps": 20.315,
+        "t1_min_usd": 2721.6,
+        "t5_min_usd": 114881.35,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 1124957.1,
+        "trades_24h": 3547,
+        "prints_per_min_24h_avg": 2.46,
+        "distinct_makers_p50": 7.0,
+        "bbo_makers_p50": 2.0
+      },
+      "XMR": {
+        "n_snaps": 4,
+        "spread_p10": 4.45,
+        "spread_p50": 5.236,
+        "spread_p90": 6.061,
+        "walk_500_bps": 3.9,
+        "walk_2000_bps": 5.235,
+        "walk_5000_bps": 7.475,
+        "t1_min_usd": 20.3,
+        "t5_min_usd": 1747.7,
+        "bbo_px_refresh_5s_pct": 100.0,
+        "vol_24h_usd": 3072712.9,
+        "trades_24h": 11231,
+        "prints_per_min_24h_avg": 7.8,
+        "distinct_makers_p50": 23.5,
+        "bbo_makers_p50": 5.0
+      }
+    }
+  }
+}

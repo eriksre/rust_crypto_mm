@@ -1,0 +1,22 @@
+{
+  "input": "recordings/live_proof",
+  "events": 164438,
+  "csv_bytes": 27856573,
+  "orig_row_bincode_zstd3_bytes": 3842312,
+  "orig_bpe": 23.366,
+  "unsorted_col_zstd3_bytes": 2614760,
+  "unsorted_col_zstd6_bytes": 2510675,
+  "sorted_parquet_style_zstd3_bytes": 1555022,
+  "sorted_parquet_style_zstd6_bytes": 1504688,
+  "sorted_parquet_style_zstd9_bytes": 1493595,
+  "sorted_z6_bpe": 9.15,
+  "sorted_z6_reduction_vs_orig_pct": -60.84,
+  "sorted_z6_factor_vs_orig": 2.55,
+  "no_kraken_book_events": 112236,
+  "no_kraken_book_sorted_zstd6_bytes": 996348,
+  "no_kraken_book_reduction_vs_orig_pct": -74.07,
+  "bbo_total": 62910,
+  "bbo_exact_dup": 564,
+  "bbo_same_px_qty_only": 55997,
+  "bbo_same_px_qty_only_pct": 89.01
+}

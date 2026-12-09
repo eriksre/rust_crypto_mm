@@ -1,0 +1,156 @@
+# CEX & Off-Chain CLOB-DEX Idea Mining Tree
+# Living catalog of alpha, execution-asymmetry, tooling, and infra research categories.
+# Rules:
+# - Specialized subagents mine individual leaf categories and fork narrower sub-categories when
+#   a branch yields anomalies or grows too broad.
+# - Never delete dead branches; mark status: refuted with a pointer to knowledge/refuted.md.
+# - Every tradable execution branch MUST satisfy AGENTS.md Operator Constraints
+#   (Australian resident / AU passport only, legal under AU law, <= $300/mo zero-lock-in compute,
+#   explicit human sign-off on live trading, $30-$40 hard loss cap per live experiment).
+
+schema_version: 1
+updated_utc: "2026-12-09"
+
+operator_constraints:
+  jurisdiction: "Australia (AU resident, AU passport only)"
+  starting_capital_usd: [500, 5000]
+  live_experiment_loss_cap_usd: [30, 40]
+  live_signoff_required: true
+  compute_budget_monthly_usd_max: 300
+  compute_lock_in_allowed: false
+  region_or_cloud_lock_in: false
+  storage_plane: "Cloudflare R2 (minimize AWS egress; stay near/under 100 GB/mo AWS free tier)"
+
+anti_cheat_metrics:
+  alpha_signal:
+    primary: "forward_clock_net_bps_after_tier0_fees"
+    secondary: ["deflated_sharpe_vs_ledger_n", "marginal_oos_ic_lift"]
+    lock: "post_commit_holdout_only + append_only_ledger_denominator + independent_adversary"
+  simulator_calibration:
+    primary: "abs_shadow_minus_replay_markout_bps"
+    secondary: ["abs_shadow_minus_replay_fill_rate_pct"]
+    lock: "identical_recorded_tick_replay_diff"
+  latency_plumbing:
+    primary: "ws_frame_arrival_race_win_pct_and_lead_us"
+    secondary: ["authenticated_order_and_cancel_ack_p50_p99_ms"]
+    lock: "monotonic_clock_pre_parse_stamping"
+  live_canary:
+    primary: "realized_net_pnl_e8_after_actual_fees"
+    secondary: ["markout_10s_60s_bps", "cancel_race_toxicity_bps"]
+    lock: "hard_risk_guard_30_40_usd_latch + explicit_eriks_signoff"
+
+categories:
+  - id: venue_discovery
+    name: "Global Long-Tail CEX & CLOB-DEX Venue Dragnet"
+    status: active
+    subcategories:
+      - id: venue_discovery.au_kyc_cex
+        name: "AU-passport KYC CEXs (spot & derivatives eligibility, Tier-0 fees, wash-vol audit)"
+        status: active
+      - id: venue_discovery.permissionless_clob_dex
+        name: "Permissionless / wallet-based CLOB-DEXs & newly launched perp/spot orderbooks (AU accessible)"
+        status: active
+      - id: venue_discovery.hip3_and_rwa_clobs
+        name: "Hyperliquid HIP-3 cross-DEX overlapping markets & crypto-equity/commodity/pre-market CLOBs"
+        status: active
+      - id: venue_discovery.signal_only_regional
+        name: "Non-AU regional venues (KRW/JPY/US) evaluated strictly as free direct WS lead signals"
+        status: active
+
+  - id: exec_asymmetries
+    name: "Hidden Endpoints, Global Colocation & Execution-Path Asymmetries"
+    status: active
+    subcategories:
+      - id: exec_asymmetries.hidden_and_binary_endpoints
+        name: "Undocumented/MM/regional/SBE/FIX/gRPC/mobile hosts & CDN bypass"
+        status: active
+      - id: exec_asymmetries.colocation_any_region_or_dc
+        name: "Same-AZ AWS sweeps (Tokyo/SG/Seoul/London/Dublin/Frankfurt/Virginia) & non-AWS DCs/VPSs"
+        status: active
+      - id: exec_asymmetries.ws_lb_shard_lottery
+        name: "IP-fanout WS racing & adaptive slow-shard churn (M-011 40x same-IP shard gap)"
+        status: active
+      - id: exec_asymmetries.batch_vs_single_and_order_types
+        name: "Batch vs single submit, WS vs REST, cancel vs amend queue priority, order-type fast paths"
+        status: active
+      - id: exec_asymmetries.engine_quirks_open_ended
+        name: "Open-ended archaeology: matching coalescing ticks, sub-account quota sharding, transfer speed"
+        status: active
+
+  - id: lead_lag_microstructure
+    name: "Cross-Venue Lead-Lag & Microstructure Impulse"
+    status: active
+    subcategories:
+      - id: lead_lag_microstructure.multi_leader_to_long_tail
+        name: "Multi-leader consensus + trade-through-before-BBO -> lagging thin perps (200ms-5s)"
+        status: active
+      - id: lead_lag_microstructure.quota_aware_wide_mm
+        name: "Wide-deadband maker + instant adverse cancel on zero/low-fee thin books (H-008)"
+        status: active
+      - id: lead_lag_microstructure.queue_and_fill_dynamics
+        name: "BBO refresh Hz, queue depletion OFI, cancel-race toxicity"
+        status: active
+
+  - id: funding_and_basis
+    name: "Funding Mechanics, Settlement Drift & Cross-Venue Basis"
+    status: active
+    subcategories:
+      - id: funding_and_basis.async_settlement_1h_vs_8h
+        name: "1h DEX vs 8h CEX funding settlement drift & post-settlement snap-back (H-005)"
+        status: active
+      - id: funding_and_basis.funding_cap_clamps
+        name: "Dislocations when one venue clamps funding cap while peers remain unclamped"
+        status: active
+      - id: funding_and_basis.siloed_basis_mean_reversion
+        name: "Cross-venue / HIP-3 isolated-margin basis mean reversion (H-003)"
+        status: active
+
+  - id: liquidations_and_cascades
+    name: "Liquidations, OI Flushes & Forced-Flow Exhaustion"
+    status: active
+    subcategories:
+      - id: liquidations_and_cascades.post_cascade_fade
+        name: "Forced-flow overshoot fading on thin books gated by cross-venue consensus (H-004)"
+        status: active
+      - id: liquidations_and_cascades.regime_shield
+        name: "Cross-venue IQR dispersion / wire-lag / options-IV adverse-selection shield (H-009)"
+        status: active
+
+  - id: cross_asset_and_events
+    name: "Cross-Asset Laggards, New Listings & Event-Driven Pockets"
+    status: active
+    subcategories:
+      - id: cross_asset_and_events.new_listing_days_0_14
+        name: "Newly listed perps/spots with wide spreads & thin maker coverage (days 0-14)"
+        status: active
+      - id: cross_asset_and_events.sector_basket_laggards
+        name: "BTC/sector-leader beta-adjusted laggards on thin venues (H-010)"
+        status: active
+      - id: cross_asset_and_events.exchange_param_announcements
+        name: "Direct exchange listing/delisting/leverage-tier/tick-size change feeds"
+        status: active
+
+  - id: weak_signal_stacking
+    name: "Direct External Feeds & Orthogonal Weak-Signal Stacking"
+    status: active
+    subcategories:
+      - id: weak_signal_stacking.direct_external_feeds
+        name: "Free direct-from-source feeds: KRW spot WS, spot-vs-perp, Deribit IV/skew, TradFi RWA"
+        status: active
+      - id: weak_signal_stacking.orthogonal_stack_and_regime
+        name: "40-60 weak features -> Ridge/regime-gated stack compiling to <1us Rust evaluator"
+        status: active
+
+  - id: tooling_and_sim_realism
+    name: "Microscope, Profiling, Simulator Calibration & Code Health"
+    status: active
+    subcategories:
+      - id: tooling_and_sim_realism.capture_and_egress
+        name: "L2 depth/funding/liq feeds, seq-gap resync, IP pinning, Kraken-bloat pruning, Parquet export"
+        status: active
+      - id: tooling_and_sim_realism.fill_autopsy_and_sim
+        name: "Fill/PnL autopsy microscope, FIFO queue-ahead & shadow-vs-replay calibration"
+        status: active
+      - id: tooling_and_sim_realism.slop_perf_and_skill_triage
+        name: "Dead-code cleanup, hot-path bench guards, 2x/week mistake triage -> repo skills"
+        status: active

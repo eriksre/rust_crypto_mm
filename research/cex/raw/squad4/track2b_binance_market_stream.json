@@ -1,0 +1,259 @@
+{
+  "captured_utc": "2026-12-09T14:29:32Z",
+  "vantage": "Sydney AU (local macOS)",
+  "binance_market_stream": {
+    "name": "binance_market_stream",
+    "url": "wss://fstream.binance.com/market/stream?streams=!forceOrder@arr/btcusdt@markPrice@1s/ethusdt@markPrice@1s/!markPrice@arr@1s",
+    "captured_utc": "2026-12-09T14:29:12Z",
+    "duration_target_s": 20.0,
+    "ok": true,
+    "connect": {
+      "url": "wss://fstream.binance.com/market/stream?streams=!forceOrder@arr/btcusdt@markPrice@1s/ethusdt@markPrice@1s/!markPrice@arr@1s",
+      "peer": "18.177.194.203:443",
+      "tcp_tls_ms": 243.95,
+      "ws_upgrade_ms": 159.58,
+      "total_connect_ms": 403.53,
+      "http_status": 101,
+      "status_line": "HTTP/1.1 101 Switching Protocols",
+      "headers": {
+        "sec-websocket-accept": "VWNobYjIY93gK4I4GKBzn2eB3hs="
+      }
+    },
+    "elapsed_s": 20.0,
+    "first_msg_ms": 370.98,
+    "frames": 83,
+    "hz": 4.15,
+    "bytes_per_sec": 170624.5,
+    "opcodes": {
+      "text": 83
+    },
+    "samples": [
+      {
+        "idx": 1,
+        "opcode": "text",
+        "bytes": 223,
+        "wall_ms": 1796826553114.5,
+        "raw": "{\"stream\":\"btcusdt@markPrice@1s\",\"data\":{\"e\":\"markPriceUpdate\",\"E\":1796826553000,\"s\":\"BTCUSDT\",\"p\":\"49564.40000000\",\"ap\":\"49564.40000000\",\"P\":\"49594.41931379\",\"i\":\"49581.66369565\",\"r\":\"0.00003679\",\"T\":1796832000000,\"st\":1}}"
+      },
+      {
+        "idx": 2,
+        "opcode": "text",
+        "bytes": 219,
+        "wall_ms": 1796826553138.2,
+        "raw": "{\"stream\":\"ethusdt@markPrice@1s\",\"data\":{\"e\":\"markPriceUpdate\",\"E\":1796826553000,\"s\":\"ETHUSDT\",\"p\":\"1478.03000000\",\"ap\":\"1478.03000000\",\"P\":\"1476.85619436\",\"i\":\"1478.71674419\",\"r\":\"0.00000861\",\"T\":1796832000000,\"st\":1}}"
+      }
+    ],
+    "custom_count": 0,
+    "counts_by_stream": {
+      "btcusdt@markPrice@1s": 20,
+      "ethusdt@markPrice@1s": 20,
+      "!markPrice@arr@1s": 40,
+      "!forceOrder@arr": 3
+    },
+    "force_order_count": 3,
+    "force_order_samples": [
+      {
+        "e": "forceOrder",
+        "E": 1796826565196,
+        "o": {
+          "s": "STRKUSDT",
+          "S": "SELL",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "119.7",
+          "p": "0.0432300",
+          "ap": "0.0436500",
+          "X": "FILLED",
+          "l": "119.7",
+          "z": "119.7",
+          "T": 1796826564187,
+          "ps": "STRKUSDT",
+          "st": 1
+        }
+      },
+      {
+        "e": "forceOrder",
+        "E": 1796826569190,
+        "o": {
+          "s": "TRIAUSDT",
+          "S": "SELL",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "5865",
+          "p": "0.0023950",
+          "ap": "0.0024280",
+          "X": "FILLED",
+          "l": "5865",
+          "z": "5865",
+          "T": 1796826568182,
+          "ps": "TRIAUSDT",
+          "st": 1
+        }
+      },
+      {
+        "e": "forceOrder",
+        "E": 1796826571179,
+        "o": {
+          "s": "TRIAUSDT",
+          "S": "SELL",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "53011",
+          "p": "0.0023860",
+          "ap": "0.0024089",
+          "X": "FILLED",
+          "l": "3256",
+          "z": "53011",
+          "T": 1796826570173,
+          "ps": "TRIAUSDT",
+          "st": 1
+        }
+      }
+    ],
+    "samples_by_stream": {
+      "btcusdt@markPrice@1s": {
+        "e": "markPriceUpdate",
+        "E": 1796826553000,
+        "s": "BTCUSDT",
+        "p": "49564.40000000",
+        "ap": "49564.40000000",
+        "P": "49594.41931379",
+        "i": "49581.66369565",
+        "r": "0.00003679",
+        "T": 1796832000000,
+        "st": 1
+      },
+      "ethusdt@markPrice@1s": {
+        "e": "markPriceUpdate",
+        "E": 1796826553000,
+        "s": "ETHUSDT",
+        "p": "1478.03000000",
+        "ap": "1478.03000000",
+        "P": "1476.85619436",
+        "i": "1478.71674419",
+        "r": "0.00000861",
+        "T": 1796832000000,
+        "st": 1
+      },
+      "!markPrice@arr@1s": {
+        "array_len": 747,
+        "elem_0": {
+          "e": "markPriceUpdate",
+          "E": 1796826553000,
+          "s": "BTCUSDT",
+          "p": "49564.40000000",
+          "ap": "49564.40000000",
+          "P": "49594.41931379",
+          "i": "49581.66369565",
+          "r": "0.00003679",
+          "T": 1796832000000,
+          "st": 1
+        }
+      }
+    },
+    "lags_ms": {
+      "markPrice@1s": {
+        "n": 40,
+        "min": 114.496,
+        "p50": 122.807,
+        "p95": 131.218,
+        "max": 138.194
+      },
+      "!markPrice@arr@1s": {
+        "n": 40,
+        "min": 97.366,
+        "p50": 147.759,
+        "p95": 183.732,
+        "max": 442.679
+      },
+      "!forceOrder@arr": {
+        "n": 3,
+        "min": 58.223,
+        "p50": 60.485,
+        "p95": 88.522,
+        "max": 88.522
+      }
+    }
+  },
+  "binance_public_stream_negative_control": {
+    "name": "binance_public_stream_neg_ctrl",
+    "url": "wss://fstream.binance.com/public/stream?streams=!forceOrder@arr/btcusdt@markPrice@1s",
+    "captured_utc": "2026-12-09T14:29:12Z",
+    "duration_target_s": 5.0,
+    "ok": true,
+    "connect": {
+      "url": "wss://fstream.binance.com/public/stream?streams=!forceOrder@arr/btcusdt@markPrice@1s",
+      "peer": "18.177.194.203:443",
+      "tcp_tls_ms": 241.65,
+      "ws_upgrade_ms": 257.58,
+      "total_connect_ms": 499.24,
+      "http_status": 101,
+      "status_line": "HTTP/1.1 101 Switching Protocols",
+      "headers": {
+        "sec-websocket-accept": "9Lu+MdWOkqf20W6zxtJ1NPi+WSg="
+      }
+    },
+    "elapsed_s": 5.0,
+    "first_msg_ms": null,
+    "frames": 0,
+    "hz": 0.0,
+    "bytes_per_sec": 0.0,
+    "opcodes": {},
+    "samples": [],
+    "custom_count": 0
+  },
+  "bybit_allLiquidation_20syms": {
+    "name": "bybit_allLiquidation_20syms",
+    "url": "wss://stream.bybit.com/v5/public/linear",
+    "captured_utc": "2026-12-09T14:29:12Z",
+    "duration_target_s": 20.0,
+    "ok": true,
+    "connect": {
+      "url": "wss://stream.bybit.com/v5/public/linear",
+      "peer": "65.9.142.78:443",
+      "tcp_tls_ms": 52.54,
+      "ws_upgrade_ms": 417.88,
+      "total_connect_ms": 470.41,
+      "http_status": 101,
+      "status_line": "HTTP/1.1 101 Switching Protocols",
+      "headers": {
+        "sec-websocket-accept": "H8B5wk1DyyfUWyPIKKoFDQkhRew=",
+        "via": "1.1 1c7dbaf30a7db1db2a587e2a9518982a.cloudfront.net (CloudFront)",
+        "x-amz-cf-pop": "BNE50-P3",
+        "x-amz-cf-id": "RCEx8HAcCGnKq83cQ1BYX0ejx0cuLFRiIcTyR6Jk7wrBPobkcysdcg=="
+      }
+    },
+    "elapsed_s": 20.0,
+    "first_msg_ms": 146.82,
+    "frames": 1,
+    "hz": 0.05,
+    "bytes_per_sec": 7.5,
+    "opcodes": {
+      "text": 1
+    },
+    "samples": [
+      {
+        "idx": 1,
+        "opcode": "text",
+        "bytes": 150,
+        "wall_ms": 1796826552965.2,
+        "raw": "{\"success\":false,\"ret_msg\":\"error:handler not found,topic:allLiquidation.PEPEUSDT\",\"conn_id\":\"dcbq43prs4v0boa4qrc0-l9ha\",\"req_id\":\"\",\"op\":\"subscribe\"}"
+      }
+    ],
+    "custom_count": 0,
+    "acks": [
+      {
+        "success": false,
+        "ret_msg": "error:handler not found,topic:allLiquidation.PEPEUSDT",
+        "conn_id": "dcbq43prs4v0boa4qrc0-l9ha",
+        "req_id": "",
+        "op": "subscribe"
+      }
+    ],
+    "counts": {},
+    "liq_samples": [],
+    "lags_ms": {
+      "n": 0
+    }
+  }
+}

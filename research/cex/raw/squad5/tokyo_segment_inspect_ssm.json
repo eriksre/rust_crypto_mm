@@ -1,0 +1,22 @@
+{
+    "CommandId": "1dd8458b-6d60-441b-b0ac-c964e361d0fe",
+    "InstanceId": "i-01c6e07671a8d4668",
+    "Comment": "",
+    "DocumentName": "AWS-RunShellScript",
+    "DocumentVersion": "$DEFAULT",
+    "PluginName": "aws:runShellScript",
+    "ResponseCode": 127,
+    "ExecutionStartDateTime": "2026-12-09T14:26:25.051Z",
+    "ExecutionElapsedTime": "PT0.019S",
+    "ExecutionEndDateTime": "2026-12-09T14:26:25.051Z",
+    "Status": "Failed",
+    "StatusDetails": "Failed",
+    "StandardOutputContent": "-rw-rw---- 1 mm-recorder mm-rec 19086074 Dec  9 14:26 /var/lib/mm/recordings/finalized/ticks_01796826282466970940_000035.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 20293907 Dec  9 14:24 /var/lib/mm/recordings/finalized/ticks_01796826164832945803_000034.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 18962477 Dec  9 14:22 /var/lib/mm/recordings/finalized/ticks_01796826082264376965_000033.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 18665058 Dec  9 14:21 /var/lib/mm/recordings/finalized/ticks_01796825999522982301_000032.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 20091224 Dec  9 14:19 /var/lib/mm/recordings/finalized/ticks_01796825908661695215_000031.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 18444493 Dec  9 14:18 /var/lib/mm/recordings/finalized/ticks_01796825848721271422_000030.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 17870482 Dec  9 14:17 /var/lib/mm/recordings/finalized/ticks_01796825805244546130_000029.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 19118864 Dec  9 14:16 /var/lib/mm/recordings/finalized/ticks_01796825726050407982_000028.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 20076268 Dec  9 14:15 /var/lib/mm/recordings/finalized/ticks_01796825616885691347_000027.mmtick.zst\n-rw-rw---- 1 mm-recorder mm-rec 19917854 Dec  9 14:13 /var/lib/mm/recordings/finalized/ticks_01796825521456171010_000026.mmtick.zst\n---COUNT---\n86\n1622179647\t/var/lib/mm/recordings/finalized\n---INSPECT_LATEST---\nFILE=/var/lib/mm/recordings/finalized/ticks_01796826282466970940_000035.mmtick.zst\n",
+    "StandardOutputUrl": "",
+    "StandardErrorContent": "timeout: failed to run command ‘/usr/local/bin/mm’: No such file or directory\nfailed to run commands: exit status 127",
+    "StandardErrorUrl": "",
+    "CloudWatchOutputConfig": {
+        "CloudWatchLogGroupName": "",
+        "CloudWatchOutputEnabled": false
+    }
+}

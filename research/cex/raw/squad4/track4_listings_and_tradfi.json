@@ -1,0 +1,1088 @@
+{
+  "captured_utc": "2026-12-09T14:29:32Z",
+  "vantage": "Sydney AU (local macOS)",
+  "part_a_listings_and_params": {
+    "rest": {
+      "binance_fapi_exchangeInfo": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 228.96,
+        "bytes": 1200441,
+        "headers": {
+          "server": "nginx",
+          "x-mbx-used-weight-1m": "12",
+          "x-cache": "Miss from cloudfront",
+          "via": "1.1 0c482294679e576f18e82e362764b95a.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "BNE50-P1",
+          "x-amz-cf-id": "dawNon7vRdSdR6Krn2g6S8uTwvVVR7ieBvJxkjWJxwfgfHkUeG4ikQ=="
+        },
+        "error": null,
+        "total_symbols": 965,
+        "perpetual_count": 705,
+        "tradfi_like_symbols": [
+          "SPXUSDT",
+          "PAXGUSDT",
+          "CLOUSDT",
+          "CLANKERUSDT",
+          "XAUUSDT",
+          "XAGUSDT",
+          "TSLAUSDT",
+          "AMZNUSDT",
+          "CRCLUSDT",
+          "METAUSDT",
+          "NVDAUSDT",
+          "GOOGLUSDT",
+          "XAUTUSDT",
+          "CLUSDT",
+          "AAPLUSDT",
+          "ORCLUSDT"
+        ],
+        "newest_5_listings": [
+          {
+            "symbol": "TRXUSDC",
+            "status": "TRADING",
+            "onboardDate": 1794818100000,
+            "deliveryDate": 4133404800000
+          },
+          {
+            "symbol": "HYPEUSDC",
+            "status": "TRADING",
+            "onboardDate": 1794817800000,
+            "deliveryDate": 4133404800000
+          },
+          {
+            "symbol": "PREDICTUSDT",
+            "status": "TRADING",
+            "onboardDate": 1792916100000,
+            "deliveryDate": 4133404800000
+          },
+          {
+            "symbol": "CTUSDT",
+            "status": "TRADING",
+            "onboardDate": 1790840700000,
+            "deliveryDate": 4133404800000
+          },
+          {
+            "symbol": "\u54c8\u57fa\u7c73USDT",
+            "status": "TRADING",
+            "onboardDate": 1788678900000,
+            "deliveryDate": 4133404800000
+          }
+        ]
+      },
+      "binance_fapi_fundingInfo": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 211.39,
+        "bytes": 143967,
+        "headers": {
+          "server": "nginx",
+          "x-cache": "Miss from cloudfront",
+          "via": "1.1 669d62a0f7f71d64a1f70843f6d0db5e.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "BNE50-P1",
+          "x-amz-cf-id": "_IAKAOfSDmtwqbSqUPFOkckMfkjALQa93sMHZ0fWaWI1VO1ncipP1g=="
+        },
+        "error": null,
+        "override_count": 842,
+        "sample": [
+          {
+            "symbol": "GTCUSDT",
+            "adjustedFundingRateCap": "0.02000000",
+            "adjustedFundingRateFloor": "-0.02000000",
+            "fundingIntervalHours": 4,
+            "disclaimer": false,
+            "updateTime": 1791950460152
+          },
+          {
+            "symbol": "LPTUSDT",
+            "adjustedFundingRateCap": "0.02000000",
+            "adjustedFundingRateFloor": "-0.02000000",
+            "fundingIntervalHours": 4,
+            "disclaimer": false,
+            "updateTime": 1752854309429
+          },
+          {
+            "symbol": "TRBUSDT",
+            "adjustedFundingRateCap": "0.02000000",
+            "adjustedFundingRateFloor": "-0.02000000",
+            "fundingIntervalHours": 4,
+            "disclaimer": false,
+            "updateTime": 1697703073725
+          }
+        ]
+      },
+      "binance_cms_announcements": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 496.29,
+        "bytes": 1331,
+        "headers": {
+          "via": "1.1 tesla, 1.1 1f3b8145d9d0ae60f22075890638c486.cloudfront.net (CloudFront)",
+          "x-http2-stream-weight": "16",
+          "x-cache": "Miss from cloudfront",
+          "x-amz-cf-pop": "BNE50-P2",
+          "x-amz-cf-id": "oMxQh-4l3-0ihEAWnF9qaet9ZiDCa87ZikGbkBgm4tavhGB-1ACQoA=="
+        },
+        "error": null,
+        "body_preview": null,
+        "article_count": 5,
+        "sample_titles": [
+          {
+            "id": 291857,
+            "title": "Binance Will Add 3 bStocks Tokenized Securities as Collateral Assets - 2026-12-09",
+            "releaseDate": 1796722205046
+          },
+          {
+            "id": 291853,
+            "title": "Binance Exchange Adds New Costco, Xiaomi Corp and Zhongji Innolight Co Ltd bStocks Trading Pairs on Binance Spot/Convert - 2026-12-09",
+            "releaseDate": 1796720403067
+          },
+          {
+            "id": 291690,
+            "title": "Binance Futures Will Launch Multiple TradFi USD\u24c8-Margined Perpetual Contracts (2026-12-08)",
+            "releaseDate": 1796636704317
+          }
+        ]
+      },
+      "bybit_v5_instruments": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 341.85,
+        "bytes": 897338,
+        "headers": {
+          "server": "Openresty",
+          "x-cache": "Miss from cloudfront",
+          "via": "1.1 0c482294679e576f18e82e362764b95a.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "BNE50-P1",
+          "x-amz-cf-id": "oFolyCeY41EHBWHUiqhI0I9L8X2TgmAroAkMnaAfbOE94v7G-uGCMg=="
+        },
+        "error": null,
+        "count": 956,
+        "newest_5_listings": [
+          {
+            "symbol": "STRNUSDT",
+            "status": "Trading",
+            "launchTime": "1796818841000",
+            "fundingInterval": 240,
+            "upperFundingRate": "0.025",
+            "maxLeverage": "20.00"
+          },
+          {
+            "symbol": "RBLXUSDT",
+            "status": "Trading",
+            "launchTime": "1796722454000",
+            "fundingInterval": 480,
+            "upperFundingRate": "0.02",
+            "maxLeverage": "25.00"
+          },
+          {
+            "symbol": "DAMDUSDT",
+            "status": "Trading",
+            "launchTime": "1796722341000",
+            "fundingInterval": 480,
+            "upperFundingRate": "0.02",
+            "maxLeverage": "25.00"
+          },
+          {
+            "symbol": "QBTSUSDT",
+            "status": "Trading",
+            "launchTime": "1796722291000",
+            "fundingInterval": 480,
+            "upperFundingRate": "0.02",
+            "maxLeverage": "25.00"
+          },
+          {
+            "symbol": "ANUUUSDT",
+            "status": "Trading",
+            "launchTime": "1796722193000",
+            "fundingInterval": 480,
+            "upperFundingRate": "0.02",
+            "maxLeverage": "25.00"
+          }
+        ]
+      },
+      "bybit_v5_announcements": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 722.21,
+        "bytes": 2529,
+        "headers": {
+          "server": "Openresty",
+          "x-cache": "Miss from cloudfront",
+          "via": "1.1 5ecc9dbaecc189e07872093b48e72404.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "BNE50-P1",
+          "x-amz-cf-id": "FfUgeZPhiSkF7oOhWKr6VhrC1AA4YHTinYm84iS76Wd6_N5Jn2FChA=="
+        },
+        "error": null,
+        "sample": [
+          {
+            "title": "New listing: STRNUSDT Perpetual Contract in Innovation Zone, with up to 20x leverage",
+            "publishTime": 1796820413000,
+            "tags": [
+              "Derivatives",
+              "Institutions"
+            ]
+          },
+          {
+            "title": "New listing: Listing of DAMDUSDT on Bybit TradFi Perpetual on Dec 8, 2026, 11:00AM UTC",
+            "publishTime": 1796722766000,
+            "tags": [
+              "Derivatives",
+              "Institutions"
+            ]
+          },
+          {
+            "title": "New listing: Listing of QBTSUSDT on Bybit TradFi Perpetual on Dec 8, 2026, 11:00AM UTC",
+            "publishTime": 1796722770000,
+            "tags": [
+              "Derivatives",
+              "Institutions"
+            ]
+          }
+        ]
+      },
+      "okx_v5_instruments": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 190.04,
+        "bytes": 602649,
+        "headers": {
+          "cf-ray": "a674b2668bebe7f1-SYD",
+          "cf-cache-status": "DYNAMIC",
+          "server": "cloudflare"
+        },
+        "error": null,
+        "count": 560,
+        "newest_5_listings": [
+          {
+            "instId": "STRN-USDT-SWAP",
+            "state": "live",
+            "listTime": "1796821200000",
+            "lever": "20",
+            "tickSz": "0.00001"
+          },
+          {
+            "instId": "BITO-USDT-SWAP",
+            "state": "live",
+            "listTime": "1796377500000",
+            "lever": "20",
+            "tickSz": "0.001"
+          },
+          {
+            "instId": "IBIT-USDT-SWAP",
+            "state": "live",
+            "listTime": "1796376600000",
+            "lever": "20",
+            "tickSz": "0.001"
+          },
+          {
+            "instId": "LI-USDT-SWAP",
+            "state": "live",
+            "listTime": "1796033700000",
+            "lever": "20",
+            "tickSz": "0.001"
+          },
+          {
+            "instId": "BILI-USDT-SWAP",
+            "state": "live",
+            "listTime": "1796032800000",
+            "lever": "10",
+            "tickSz": "0.001"
+          }
+        ]
+      },
+      "okx_v5_announcements": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 218.79,
+        "bytes": 4760,
+        "headers": {
+          "cf-ray": "a674b267ce0de7f1-SYD",
+          "cf-cache-status": "DYNAMIC",
+          "server": "cloudflare"
+        },
+        "error": null,
+        "body_preview": null,
+        "sample": [
+          {
+            "title": "OKX will launch STRN/USDC for spot trading",
+            "pTime": "1796788819055",
+            "annType": "announcements-new-listings"
+          },
+          {
+            "title": "OKX to list STRN/USDT (Saturn) for spot trading",
+            "pTime": "1796788811166",
+            "annType": "announcements-new-listings"
+          },
+          {
+            "title": "OKX to support ZETA crypto migration",
+            "pTime": "1795687218036",
+            "annType": "announcements-new-listings"
+          }
+        ]
+      },
+      "gate_fx_contracts": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 1122.04,
+        "bytes": 1347621,
+        "headers": {
+          "server": "openresty",
+          "x-gate-ratelimit-requests-remain": "199",
+          "x-gate-ratelimit-limit": "200",
+          "x-gate-ratelimit-reset-timestamp": "1796826513"
+        },
+        "error": null,
+        "count": 1045,
+        "in_delisting_count": 0,
+        "in_delisting_sample": [],
+        "newest_5_listings": [
+          {
+            "name": "STRN_USDT",
+            "launch_time": 1796825616,
+            "funding_interval": 14400,
+            "leverage_max": "20",
+            "status": "trading"
+          },
+          {
+            "name": "ANDD_USDT",
+            "launch_time": 1796720400,
+            "funding_interval": 28800,
+            "leverage_max": "20",
+            "status": "trading"
+          },
+          {
+            "name": "ANUU_USDT",
+            "launch_time": 1796720400,
+            "funding_interval": 28800,
+            "leverage_max": "20",
+            "status": "trading"
+          },
+          {
+            "name": "BIREN_USDT",
+            "launch_time": 1796720400,
+            "funding_interval": 28800,
+            "leverage_max": "20",
+            "status": "trading"
+          },
+          {
+            "name": "DAMD_USDT",
+            "launch_time": 1796720400,
+            "funding_interval": 28800,
+            "leverage_max": "20",
+            "status": "trading"
+          }
+        ]
+      },
+      "bitget_v2_announcements": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 291.16,
+        "bytes": 2988,
+        "headers": {
+          "x-mbx-used-remain-limit": "19",
+          "server": "cloudflare",
+          "cf-cache-status": "DYNAMIC",
+          "cf-ray": "a674b270ff74e7f1-SYD"
+        },
+        "error": null,
+        "body_preview": null,
+        "sample": [
+          {
+            "title": "Bitget spot copy trading now supports 3 trading pairs",
+            "cTime": "1796798160238"
+          },
+          {
+            "title": "Bitget spot copy trading now supports 3 trading pairs",
+            "cTime": "1796794861596"
+          },
+          {
+            "title": "Bitget spot copy trade now supports rKNF/USDT",
+            "cTime": "1796790960644"
+          }
+        ]
+      },
+      "paradex_v1_markets": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 790.64,
+        "bytes": 13764500,
+        "headers": {
+          "x-ratelimit-limit": "50",
+          "x-ratelimit-remaining": "49",
+          "x-ratelimit-reset": "1796826514",
+          "x-ratelimit-window": "1"
+        },
+        "error": null,
+        "count": 9142,
+        "asset_kinds": {
+          "PERP": 74,
+          "OPTION": 9066,
+          "SPOT": 2
+        },
+        "tradfi_like": [
+          "AAPL-USD-PERP",
+          "AAVE-USD-PERP",
+          "ADA-USD-PERP",
+          "AERO-USD-PERP",
+          "AMD-USD-PERP",
+          "AMZN-USD-PERP",
+          "ANT-USD-10DEC26-100-C",
+          "ANT-USD-10DEC26-100-P",
+          "ANT-USD-10DEC26-102-C",
+          "ANT-USD-10DEC26-102-P",
+          "ANT-USD-10DEC26-104-C",
+          "ANT-USD-10DEC26-104-P",
+          "ANT-USD-10DEC26-106-C",
+          "ANT-USD-10DEC26-106-P",
+          "ANT-USD-10DEC26-108-C",
+          "ANT-USD-10DEC26-108-P",
+          "ANT-USD-10DEC26-110-C",
+          "ANT-USD-10DEC26-110-P",
+          "ANT-USD-10DEC26-112-C",
+          "ANT-USD-10DEC26-112-P"
+        ],
+        "sample": [
+          {
+            "symbol": "AAPL-USD-PERP",
+            "base_currency": "AAPL",
+            "quote_currency": "USD",
+            "settlement_currency": "USDC",
+            "order_size_increment": "0.01",
+            "price_tick_size": "0.01",
+            "min_notional": "10",
+            "open_at": 1796711583579,
+            "expiry_at": 0,
+            "asset_kind": "PERP",
+            "market_kind": "cross",
+            "position_limit": "3600",
+            "price_bands_width": "0.2",
+            "max_slippage": "0.005",
+            "max_open_orders": 75,
+            "max_funding_rate": "0.01",
+            "delta1_cross_margin_params": {
+              "imf_base": "0.2",
+              "imf_shift": "0",
+              "imf_factor": "0",
+              "mmf_factor": "0.5"
+            },
+            "price_feed_id": "",
+            "oracle_ewma_factor": "0.031981187450925264",
+            "max_order_size": "1100",
+            "max_funding_rate_change": "0.0005",
+            "max_tob_spread": "0.02",
+            "interest_rate": "0.0001",
+            "clamp_rate": "0.0005",
+            "funding_period_hours": 8,
+            "funding_multiplier": 0.5,
+            "tags": [
+              "RWA"
+            ],
+            "fee_config": {
+              "interactive_fee": {
+                "maker_fee": {
+                  "fee": "0"
+                },
+                "taker_fee": {
+                  "fee": "0"
+                }
+              },
+              "api_fee": {
+                "maker_fee": {
+                  "fee": "0"
+                },
+                "taker_fee": {
+                  "fee": "0.0002"
+                }
+              },
+              "rpi_fee": {
+                "maker_fee": {
+                  "fee": "0"
+                },
+                "taker_fee": {
+                  "fee": "0.0002"
+                }
+              }
+            },
+            "fee_provision_rate": "0.00045",
+            "trading_mode": "STANDARD"
+          },
+          {
+            "symbol": "AAVE-USD-PERP",
+            "base_currency": "AAVE",
+            "quote_currency": "USD",
+            "settlement_currency": "USDC",
+            "order_size_increment": "0.01",
+            "price_tick_size": "0.01",
+            "min_notional": "10",
+            "open_at": 1727335800000,
+            "expiry_at": 0,
+            "asset_kind": "PERP",
+            "market_kind": "cross",
+            "position_limit": "18000",
+            "price_bands_width": "0.1",
+            "max_slippage": "0.002",
+            "max_open_orders": 75,
+            "max_funding_rate": "0.05",
+            "delta1_cross_margin_params": {
+              "imf_base": "0.05",
+              "imf_shift": "0",
+              "imf_factor": "0",
+              "mmf_factor": "0.5"
+            },
+            "price_feed_id": "3wDLxH34Yz8tGjwHszQ2MfzHwRoaQgKA32uq2bRpjJBW",
+            "oracle_ewma_factor": "0.06696700846319259",
+            "max_order_size": "6000",
+            "max_funding_rate_change": "0.0005",
+            "max_tob_spread": "0.02",
+            "interest_rate": "0.0001",
+            "clamp_rate": "0.0005",
+            "funding_period_hours": 8,
+            "funding_multiplier": 1,
+            "tags": [
+              "DEFI"
+            ],
+            "fee_config": {
+              "interactive_fee": {
+                "maker_fee": {
+                  "fee": "0"
+                },
+                "taker_fee": {
+                  "fee": "0"
+                }
+              },
+              "api_fee": {
+                "maker_fee": {
+                  "fee": "0"
+                },
+                "taker_fee": {
+                  "fee": "0.0002"
+                }
+              },
+              "rpi_fee": {
+                "maker_fee": {
+                  "fee": "0"
+                },
+                "taker_fee": {
+                  "fee": "0.0002"
+                }
+              }
+            },
+            "fee_provision_rate": "0.00045",
+            "trading_mode": "STANDARD"
+          }
+        ]
+      },
+      "lighter_orderBookDetails": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 253.05,
+        "bytes": 436893,
+        "headers": {
+          "x-cache": "Miss from cloudfront",
+          "via": "1.1 8746917a03e290c5d72efdb8c6127ca0.cloudfront.net (CloudFront)",
+          "x-amz-cf-pop": "BNE50-P1",
+          "x-amz-cf-id": "4I_t_7pKOHKsjcxCsdMhTXcqQE9W_Z2bBDjWXsAiPAb-Gca9xvE-rg=="
+        },
+        "error": null,
+        "count": 255,
+        "newest_by_market_id": [
+          {
+            "market_id": 15796,
+            "symbol": "ALGO",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 15059,
+            "symbol": "EVAA",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 14796,
+            "symbol": "NIGHT",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 14795,
+            "symbol": "TQQQ",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 14794,
+            "symbol": "NFLX",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 14793,
+            "symbol": "NET",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 14792,
+            "symbol": "PURRDAT",
+            "status": "active",
+            "market_type": "perp"
+          },
+          {
+            "market_id": 14073,
+            "symbol": "SOXS",
+            "status": "active",
+            "market_type": "perp"
+          }
+        ]
+      }
+    },
+    "okx_instruments_ws": {
+      "name": "okx_instruments_ws",
+      "url": "wss://ws.okx.com:443/ws/v5/public",
+      "captured_utc": "2026-12-09T14:29:18Z",
+      "duration_target_s": 8.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://ws.okx.com:443/ws/v5/public",
+        "peer": "104.18.43.174:443",
+        "tcp_tls_ms": 1472.35,
+        "ws_upgrade_ms": 334.21,
+        "total_connect_ms": 1806.56,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "sec-websocket-accept": "hQ/Sk4Pdc/+tkreyk5KkyhhbYHU=",
+          "cf-cache-status": "DYNAMIC",
+          "server": "cloudflare",
+          "cf-ray": "a674b392fea9e7f1-SYD"
+        }
+      },
+      "elapsed_s": 8.0,
+      "first_msg_ms": 113.97,
+      "frames": 1,
+      "hz": 0.12,
+      "bytes_per_sec": 11.4,
+      "opcodes": {
+        "text": 1
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "text",
+          "bytes": 91,
+          "wall_ms": 1796826560918.7,
+          "raw": "{\"event\":\"subscribe\",\"arg\":{\"channel\":\"instruments\",\"instType\":\"SWAP\"},\"connId\":\"8f671c6f\"}"
+        }
+      ],
+      "custom_count": 0,
+      "acks": [
+        {
+          "event": "subscribe",
+          "arg": {
+            "channel": "instruments",
+            "instType": "SWAP"
+          },
+          "connId": "8f671c6f"
+        }
+      ],
+      "counts": {}
+    }
+  },
+  "part_b_tradfi_feeds": {
+    "pyth_hermes": {
+      "discovered_feeds": {
+        "XAU/USD": {
+          "id": "765d2ba906dbc32ca17cc11f5310a89e9ee1f6420508c63861f2f8ba4ee34bb2",
+          "symbol": "Metal.XAU/USD",
+          "description": "GOLD / US DOLLAR",
+          "schedule": "America/New_York;0000-1700&1800-2400,0000-1700&1800-2400,0000-1700&1800-2400,0000-1700&1800-2400,0000-1700,C,1800-2400;0907/0000-1430&1800-2400,1126/0000-1430&1800-2400,1127/0000-1445,1224/0000-1345,1225/C,1231/0000-1700,0101/C,0118/0000-1430&1800-2400,0215/0000-1430&1800-2400,0325/0000-1700,0326/C,0531/0000-1430&1800-2400,0618/0000-1300,0705/0000-1430&1800-2400"
+        },
+        "XAG/USD": {
+          "id": "f2fb02c32b055c805e7238d628e5e9dadef274376114eb1f012337cabe93871e",
+          "symbol": "Metal.XAG/USD",
+          "description": "SILVER / US DOLLAR",
+          "schedule": "America/New_York;0000-1700&1800-2400,0000-1700&1800-2400,0000-1700&1800-2400,0000-1700&1800-2400,0000-1700,C,1800-2400;0907/0000-1430&1800-2400,1126/0000-1430&1800-2400,1127/0000-1445,1224/0000-1345,1225/C,1231/0000-1700,0101/C,0118/0000-1430&1800-2400,0215/0000-1430&1800-2400,0325/0000-1700,0326/C,0531/0000-1430&1800-2400,0618/0000-1300,0705/0000-1430&1800-2400"
+        },
+        "EUR/USD": {
+          "id": "a995d00bb36a63cef7fd2c287dc105fc8f3d93779f062f09551b0af3e81ec30b",
+          "symbol": "FX.EUR/USD",
+          "description": "EURO / US DOLLAR",
+          "schedule": "America/New_York;O,O,O,O,0000-1700,C,1700-2400;1224/0000-1700,1225/C,1231/0000-1700,0101/C"
+        },
+        "USD/JPY": {
+          "id": "ef2c98c804ba503c6a707e38be4dfbb16683775f195b091252bf24693042fd52",
+          "symbol": "FX.USD/JPY",
+          "description": "US DOLLAR / JAPANESE YEN",
+          "schedule": "America/New_York;O,O,O,O,0000-1700,C,1700-2400;1224/0000-1700,1225/C,1231/0000-1700,0101/C"
+        },
+        "NVDA/USD": {
+          "id": "b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593",
+          "symbol": "Equity.US.NVDA/USD",
+          "description": "NVIDIA CORP / US DOLLAR",
+          "schedule": "America/New_York;0930-1600,0930-1600,0930-1600,0930-1600,0930-1600,C,C;0907/C,1126/C,1127/0930-1300,1224/0930-1300,1225/C,0101/C,0118/C,0215/C,0326/C,0531/C,0618/C,0705/C"
+        },
+        "TSLA/USD": {
+          "id": "16dad506d7db8da01c87581c87ca897a012a153557d4d578c3b9c9e1bc0632f1",
+          "symbol": "Equity.US.TSLA/USD",
+          "description": "TESLA INC / US DOLLAR",
+          "schedule": "America/New_York;0930-1600,0930-1600,0930-1600,0930-1600,0930-1600,C,C;0907/C,1126/C,1127/0930-1300,1224/0930-1300,1225/C,0101/C,0118/C,0215/C,0326/C,0531/C,0618/C,0705/C"
+        },
+        "SPY/USD": {
+          "id": "19e09bb805456ada3979a7d1cbb4b6d63babc3a0f8e8a9509f68afa5c4c11cd5",
+          "symbol": "Equity.US.SPY/USD",
+          "description": "SPY / US DOLLAR",
+          "schedule": "America/New_York;0930-1600,0930-1600,0930-1600,0930-1600,0930-1600,C,C;0907/C,1126/C,1127/0930-1300,1224/0930-1300,1225/C,0101/C,0118/C,0215/C,0326/C,0531/C,0618/C,0705/C"
+        },
+        "WTI/USD": {
+          "id": "f2464139c45f26097e0173b03207c4a490dbd8bf1b72dfbf064eeb832c7c2933",
+          "symbol": "Commodities.Index.WTI1M/USD",
+          "description": "PYTH PRICE IN USD FOR CONSTANT 1M WTI 23/5",
+          "schedule": "America/New_York;0000-1700&1800-2400,0000-1700&1800-2400,0000-1700&1800-2400,0000-1700&1800-2400,0000-1700,C,1800-2400;0907/0000-1430&1800-2400,1126/0000-1430&1800-2400,1127/0000-1445,1224/0000-1345,1225/C,1231/0000-1700,0101/C,0118/0000-1430&1800-2400,0215/0000-1430&1800-2400,0325/0000-1700,0326/C,0531/0000-1430&1800-2400,0618/0000-1300,0705/0000-1430&1800-2400"
+        }
+      },
+      "latest_rest_meta": {
+        "ok": false,
+        "status": 401,
+        "rtt_ms": 138.32,
+        "bytes": null,
+        "headers": {
+          "date": "Wed, 09 Dec 2026 14:29:20 GMT",
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": "12",
+          "connection": "close",
+          "access-control-expose-headers": "pyth-split-version",
+          "vary": "origin, access-control-request-method, access-control-request-headers",
+          "cf-cache-status": "DYNAMIC",
+          "server": "cloudflare",
+          "cf-ray": "a674b3920d47e7f1-SYD"
+        },
+        "error": "HTTP 401: Unauthorized"
+      },
+      "latest_prices": {},
+      "sse_stream": {
+        "ok": false,
+        "status_line": "HTTP/1.1 401 Unauthorized",
+        "tcp_tls_ms": 26.8,
+        "headers_ms": 118.27,
+        "elapsed_s": 12.01,
+        "sse_events": 0,
+        "sse_hz": 0.0,
+        "updates_per_symbol": {},
+        "price_changes_per_symbol": {},
+        "wall_minus_publish_ms": {},
+        "sample_parsed": null
+      }
+    },
+    "swissquote_ecn": {
+      "XAU/USD": {
+        "url": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
+        "polls": 5,
+        "rtt_ms": {
+          "n": 5,
+          "min": 750.45,
+          "p50": 760.72,
+          "p95": 1087.82,
+          "max": 1087.82
+        },
+        "wall_minus_ts_ms": {
+          "n": 5,
+          "min": 215.031,
+          "p50": 229.527,
+          "p95": 365.256,
+          "max": 365.256
+        },
+        "distinct_mids_in_6s": 5,
+        "sample": {
+          "topo": {
+            "platform": "SwissquoteCapitalMarkets",
+            "server": "Live7"
+          },
+          "ts": 1796826516206,
+          "best_profile": {
+            "spreadProfile": "elite",
+            "bidSpread": 17.7,
+            "askSpread": 17.7,
+            "bid": 3783.408,
+            "ask": 3783.912
+          },
+          "spread_bps": 1.332,
+          "profile_count": 3
+        }
+      },
+      "XAG/USD": {
+        "url": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAG/USD",
+        "polls": 5,
+        "rtt_ms": {
+          "n": 5,
+          "min": 751.93,
+          "p50": 755.97,
+          "p95": 1016.85,
+          "max": 1016.85
+        },
+        "wall_minus_ts_ms": {
+          "n": 5,
+          "min": 151.578,
+          "p50": 239.678,
+          "p95": 967.789,
+          "max": 967.789
+        },
+        "distinct_mids_in_6s": 5,
+        "sample": {
+          "topo": {
+            "platform": "SwissquoteLtd",
+            "server": "Live5"
+          },
+          "ts": 1796826525518,
+          "best_profile": {
+            "spreadProfile": "elite",
+            "bidSpread": 13.95,
+            "askSpread": 13.95,
+            "bid": 45.8871,
+            "ask": 45.92
+          },
+          "spread_bps": 7.167,
+          "profile_count": 3
+        }
+      },
+      "EUR/USD": {
+        "url": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/EUR/USD",
+        "polls": 5,
+        "rtt_ms": {
+          "n": 5,
+          "min": 744.44,
+          "p50": 755.51,
+          "p95": 799.9,
+          "max": 799.9
+        },
+        "wall_minus_ts_ms": {
+          "n": 5,
+          "min": 474.821,
+          "p50": 713.051,
+          "p95": 931.642,
+          "max": 931.642
+        },
+        "distinct_mids_in_6s": 3,
+        "sample": {
+          "topo": {
+            "platform": "SwissquoteLtd",
+            "server": "Live5"
+          },
+          "ts": 1796826536114,
+          "best_profile": {
+            "spreadProfile": "elite",
+            "bidSpread": 0.0,
+            "askSpread": 0.0,
+            "bid": 1.08836,
+            "ask": 1.08838
+          },
+          "spread_bps": 0.184,
+          "profile_count": 3
+        }
+      },
+      "USD/JPY": {
+        "url": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/USD/JPY",
+        "polls": 5,
+        "rtt_ms": {
+          "n": 5,
+          "min": 749.92,
+          "p50": 997.4,
+          "p95": 1064.18,
+          "max": 1064.18
+        },
+        "wall_minus_ts_ms": {
+          "n": 5,
+          "min": 210.831,
+          "p50": 245.57,
+          "p95": 646.625,
+          "max": 646.625
+        },
+        "distinct_mids_in_6s": 4,
+        "sample": {
+          "topo": {
+            "platform": "SwissquoteCapitalMarkets",
+            "server": "Live7"
+          },
+          "ts": 1796826546242,
+          "best_profile": {
+            "spreadProfile": "elite",
+            "bidSpread": 0.0,
+            "askSpread": 0.0,
+            "bid": 161.216,
+            "ask": 161.217
+          },
+          "spread_bps": 0.062,
+          "profile_count": 3
+        }
+      }
+    },
+    "yahoo_ws": {
+      "name": "yahoo_streamer_ws",
+      "url": "wss://streamer.finance.yahoo.com/",
+      "captured_utc": "2026-12-09T14:29:20Z",
+      "duration_target_s": 8.0,
+      "ok": true,
+      "connect": {
+        "url": "wss://streamer.finance.yahoo.com/",
+        "peer": "32.190.84.117:443",
+        "tcp_tls_ms": 617.38,
+        "ws_upgrade_ms": 153.85,
+        "total_connect_ms": 771.22,
+        "http_status": 101,
+        "status_line": "HTTP/1.1 101 Switching Protocols",
+        "headers": {
+          "sec-websocket-accept": "QSFQZV8fiFeigwvNoKffOSzNtCI="
+        }
+      },
+      "elapsed_s": 8.0,
+      "first_msg_ms": 455.24,
+      "frames": 23,
+      "hz": 2.87,
+      "bytes_per_sec": 223.5,
+      "opcodes": {
+        "text": 23
+      },
+      "samples": [
+        {
+          "idx": 1,
+          "opcode": "text",
+          "bytes": 76,
+          "wall_ms": 1796826561672.8,
+          "raw": "CghFVVJVU0Q9WBUOT4s/GIDYq7PLaCoDQ0NZMA44AUUqWj8+ZQAKBTvYAQj1AgAKBTv9AipaPz4="
+        },
+        {
+          "idx": 2,
+          "opcode": "text",
+          "bytes": 72,
+          "wall_ms": 1796826561925.1,
+          "raw": "CgROVkRBFa4HAkMYgNirs8toKgNOTVMwCDgARfUMBj5lABQuPtgBBPUCABQuPv0C9QwGPg=="
+        },
+        {
+          "idx": 3,
+          "opcode": "text",
+          "bytes": 72,
+          "wall_ms": 1796826562142.2,
+          "raw": "CgVKUFk9WBVGNiFDGNDnq7PLaCoDQ0NZMA44AUUYK6I+ZQBOAj/YAQj1AgBOAj/9Ahgroj4="
+        },
+        {
+          "idx": 4,
+          "opcode": "text",
+          "bytes": 76,
+          "wall_ms": 1796826562679.8,
+          "raw": "CghFVVJVU0Q9WBW1T4s/GNDnq7PLaCoDQ0NZMA44AUVfPEE+ZQBYBjvYAQj1AgBYBjv9Al88QT4="
+        }
+      ],
+      "custom_count": 0
+    },
+    "other_rest": {
+      "cboe_delayed_nvda": {
+        "ok": false,
+        "status": 403,
+        "rtt_ms": 108.06,
+        "bytes": null,
+        "error": "HTTP 403: Forbidden"
+      },
+      "yahoo_v8_NVDA": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 174.19,
+        "bytes": 36864,
+        "headers": {
+          "server": "ATS"
+        },
+        "error": null,
+        "meta_sample": {
+          "symbol": "NVDA",
+          "exchangeName": "NMS",
+          "regularMarketPrice": 129.86,
+          "regularMarketTime": 1796763600,
+          "age_s": 62956.8,
+          "dataGranularity": "1m"
+        }
+      },
+      "yahoo_v8_GC=F": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 147.77,
+        "bytes": 43601,
+        "headers": {
+          "server": "ATS"
+        },
+        "error": null,
+        "meta_sample": {
+          "symbol": "GC=F",
+          "exchangeName": "CMX",
+          "regularMarketPrice": 3808.2,
+          "regularMarketTime": 1796825954,
+          "age_s": 602.9,
+          "dataGranularity": "1m"
+        }
+      },
+      "yahoo_v8_EURUSD=X": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 135.45,
+        "bytes": 76593,
+        "headers": {
+          "server": "ATS"
+        },
+        "error": null,
+        "meta_sample": {
+          "symbol": "EURUSD=X",
+          "exchangeName": "CCY",
+          "regularMarketPrice": 1.0886,
+          "regularMarketTime": 1796826490,
+          "age_s": 67.0,
+          "dataGranularity": "1m"
+        }
+      },
+      "binance_spot_paxg": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 222.82,
+        "json": {
+          "symbol": "PAXGUSDT",
+          "bidPrice": "3761.33000000",
+          "bidQty": "0.06220000",
+          "askPrice": "3761.34000000",
+          "askQty": "1.24230000"
+        },
+        "error": null
+      },
+      "alpaca_iex_rest_unauth": {
+        "ok": false,
+        "status": 401,
+        "rtt_ms": 702.0,
+        "json": null,
+        "error": "HTTP 401: Unauthorized",
+        "body_preview": "<html>\r\n<head><title>401 Authorization Required</title></head>\r\n<body>\r\n<center><h1>401 Authorization Required</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+      },
+      "finnhub_quote_unauth": {
+        "ok": false,
+        "status": 401,
+        "rtt_ms": 284.89,
+        "json": null,
+        "error": "HTTP 401: Unauthorized",
+        "body_preview": "{\"error\":\"Please use an API key.\"}"
+      },
+      "frankfurter_ecb_fx": {
+        "ok": true,
+        "status": 200,
+        "rtt_ms": 733.62,
+        "json": {
+          "amount": 1.0,
+          "base": "USD",
+          "date": "2026-12-08",
+          "rates": {
+            "AUD": 1.5202,
+            "EUR": 0.922,
+            "JPY": 160.66
+          }
+        },
+        "error": null,
+        "body_preview": null
+      }
+    }
+  }
+}

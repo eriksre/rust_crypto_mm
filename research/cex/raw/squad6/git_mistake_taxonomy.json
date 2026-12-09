@@ -1,0 +1,297 @@
+{
+  "measured_utc": "2026-12-09T14:28:59Z",
+  "review_fix_commits_audited": 9,
+  "commits": [
+    {
+      "sha": "b2a699d",
+      "full_sha": "b2a699dacb1afb3a36566fb66114b89ec3a3a8d7",
+      "date": "2026-12-09T04:22:43+11:00",
+      "subject": "v2: fix all 21 adversarial review findings (F1-F21) with regression tests",
+      "files_changed": 29,
+      "matched_categories": []
+    },
+    {
+      "sha": "2ab96c8",
+      "full_sha": "2ab96c826da2a4c26f298f1941d944938d023ff7",
+      "date": "2026-12-09T22:00:46+11:00",
+      "subject": "pricing+cli+docs: fix signal_miner review findings (H1-H3, M1-M4, L1-L6)",
+      "files_changed": 6,
+      "matched_categories": []
+    },
+    {
+      "sha": "72a0776",
+      "full_sha": "72a077614326eab3e3ae832f456f8766bc6470af",
+      "date": "2026-12-09T22:08:11+11:00",
+      "subject": "probe/ingest: fix review findings in probe, ws connect, and `mm probe`",
+      "files_changed": 23,
+      "matched_categories": [
+        "unbounded_state_or_missing_timeouts_and_caps",
+        "silent_defaults_and_time_ordering_bugs",
+        "shell_env_quoting_secrets_and_schema_drift"
+      ]
+    },
+    {
+      "sha": "2662591",
+      "full_sha": "2662591b96517db7e3a1240d10492a16b1827539",
+      "date": "2026-12-09T22:09:34+11:00",
+      "subject": "infra: fix review findings in control-plane Worker, research scripts and AWS host tooling",
+      "files_changed": 20,
+      "matched_categories": [
+        "unbounded_state_or_missing_timeouts_and_caps",
+        "silent_defaults_and_time_ordering_bugs",
+        "shell_env_quoting_secrets_and_schema_drift",
+        "execution_accounting_and_risk_bypass"
+      ]
+    },
+    {
+      "sha": "4eb19d2",
+      "full_sha": "4eb19d2af96e5c3fff951e49a3ca2cc3e7369297",
+      "date": "2026-12-09T22:10:42+11:00",
+      "subject": "fix(microscope, telemetry, cli): address Review 2 findings in metrics/telemetry/CLI",
+      "files_changed": 22,
+      "matched_categories": [
+        "unbounded_state_or_missing_timeouts_and_caps",
+        "silent_defaults_and_time_ordering_bugs",
+        "shell_env_quoting_secrets_and_schema_drift",
+        "execution_accounting_and_risk_bypass"
+      ]
+    },
+    {
+      "sha": "ce9cece",
+      "full_sha": "ce9cece0bed6e75858e9ad6cc369dde72213112b",
+      "date": "2026-12-09T22:33:01+11:00",
+      "subject": "fix(pricing,config): re-anchor >24h outages, count backward jumps, reconcile YAML count",
+      "files_changed": 3,
+      "matched_categories": [
+        "silent_defaults_and_time_ordering_bugs",
+        "execution_accounting_and_risk_bypass"
+      ]
+    },
+    {
+      "sha": "b6a4f98",
+      "full_sha": "b6a4f98484938de396d366dbc725dd9d87ce662b",
+      "date": "2026-12-09T22:42:56+11:00",
+      "subject": "fix(probe, microscope, telemetry, scripts): address follow-up review findings",
+      "files_changed": 11,
+      "matched_categories": [
+        "unbounded_state_or_missing_timeouts_and_caps",
+        "silent_defaults_and_time_ordering_bugs",
+        "shell_env_quoting_secrets_and_schema_drift"
+      ]
+    },
+    {
+      "sha": "9202fc9",
+      "full_sha": "9202fc9af168bf5e409bf9e7fc59095810f8d62c",
+      "date": "2026-12-10T00:33:55+11:00",
+      "subject": "security: drop ProtectKernelTunables seccomp on hot-path units and apply sysctls after masking apport",
+      "files_changed": 5,
+      "matched_categories": [
+        "shell_env_quoting_secrets_and_schema_drift"
+      ]
+    },
+    {
+      "sha": "3188868",
+      "full_sha": "31888685897d81ac384bd68a5e8809ba70eab6bb",
+      "date": "2026-12-10T01:13:53+11:00",
+      "subject": "defi(wave-4a): harden core risk guard, RPC transport, replay/paper accounting, and add live EVM/HL executors",
+      "files_changed": 29,
+      "matched_categories": [
+        "execution_accounting_and_risk_bypass"
+      ]
+    }
+  ],
+  "category_summary": {
+    "unbounded_state_or_missing_timeouts_and_caps": {
+      "commit_count": 4,
+      "commits": [
+        {
+          "sha": "72a0776",
+          "subject": "probe/ingest: fix review findings in probe, ws connect, and `mm probe`",
+          "matched_keywords": [
+            "cap",
+            "bound",
+            "timeout",
+            "time-bound",
+            "pre-allocation",
+            "MAX_"
+          ]
+        },
+        {
+          "sha": "2662591",
+          "subject": "infra: fix review findings in control-plane Worker, research scripts and AWS host tooling",
+          "matched_keywords": [
+            "cap",
+            "limit",
+            "413"
+          ]
+        },
+        {
+          "sha": "4eb19d2",
+          "subject": "fix(microscope, telemetry, cli): address Review 2 findings in metrics/telemetry/CLI",
+          "matched_keywords": [
+            "cap",
+            "bound",
+            "limit",
+            "timeout",
+            "saturat",
+            "truncate"
+          ]
+        },
+        {
+          "sha": "b6a4f98",
+          "subject": "fix(probe, microscope, telemetry, scripts): address follow-up review findings",
+          "matched_keywords": [
+            "bound",
+            "MAX_",
+            "truncate"
+          ]
+        }
+      ]
+    },
+    "silent_defaults_and_time_ordering_bugs": {
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "72a0776",
+          "subject": "probe/ingest: fix review findings in probe, ws connect, and `mm probe`",
+          "matched_keywords": [
+            "NULL",
+            "null",
+            "late",
+            "negative",
+            "zero",
+            "stale"
+          ]
+        },
+        {
+          "sha": "2662591",
+          "subject": "infra: fix review findings in control-plane Worker, research scripts and AWS host tooling",
+          "matched_keywords": [
+            "NULL",
+            "null",
+            "late",
+            "epoch",
+            "microsecond"
+          ]
+        },
+        {
+          "sha": "4eb19d2",
+          "subject": "fix(microscope, telemetry, cli): address Review 2 findings in metrics/telemetry/CLI",
+          "matched_keywords": [
+            "reorder",
+            "late",
+            "negative",
+            "zero",
+            "unseeded"
+          ]
+        },
+        {
+          "sha": "ce9cece",
+          "subject": "fix(pricing,config): re-anchor >24h outages, count backward jumps, reconcile YAML count",
+          "matched_keywords": [
+            "re-anchor",
+            "backward",
+            "outage"
+          ]
+        },
+        {
+          "sha": "b6a4f98",
+          "subject": "fix(probe, microscope, telemetry, scripts): address follow-up review findings",
+          "matched_keywords": [
+            "missing",
+            "stale",
+            "tie"
+          ]
+        }
+      ]
+    },
+    "shell_env_quoting_secrets_and_schema_drift": {
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "72a0776",
+          "subject": "probe/ingest: fix review findings in probe, ws connect, and `mm probe`",
+          "matched_keywords": [
+            "credentials"
+          ]
+        },
+        {
+          "sha": "2662591",
+          "subject": "infra: fix review findings in control-plane Worker, research scripts and AWS host tooling",
+          "matched_keywords": [
+            "token",
+            "glob",
+            "tfvars",
+            "symlink",
+            "probe_to_api",
+            "double-encoding"
+          ]
+        },
+        {
+          "sha": "4eb19d2",
+          "subject": "fix(microscope, telemetry, cli): address Review 2 findings in metrics/telemetry/CLI",
+          "matched_keywords": [
+            "redact",
+            "UTF-16"
+          ]
+        },
+        {
+          "sha": "b6a4f98",
+          "subject": "fix(probe, microscope, telemetry, scripts): address follow-up review findings",
+          "matched_keywords": [
+            "redact",
+            "token",
+            "newline",
+            "MiningVerdict",
+            "probe_to_api"
+          ]
+        },
+        {
+          "sha": "9202fc9",
+          "subject": "security: drop ProtectKernelTunables seccomp on hot-path units and apply sysctls after masking apport",
+          "matched_keywords": [
+            "seccomp",
+            "ProtectKernelTunables",
+            "sysctls"
+          ]
+        }
+      ]
+    },
+    "execution_accounting_and_risk_bypass": {
+      "commit_count": 4,
+      "commits": [
+        {
+          "sha": "2662591",
+          "subject": "infra: fix review findings in control-plane Worker, research scripts and AWS host tooling",
+          "matched_keywords": [
+            "fill"
+          ]
+        },
+        {
+          "sha": "4eb19d2",
+          "subject": "fix(microscope, telemetry, cli): address Review 2 findings in metrics/telemetry/CLI",
+          "matched_keywords": [
+            "halt",
+            "markout",
+            "heartbeat"
+          ]
+        },
+        {
+          "sha": "ce9cece",
+          "subject": "fix(pricing,config): re-anchor >24h outages, count backward jumps, reconcile YAML count",
+          "matched_keywords": [
+            "reconcil"
+          ]
+        },
+        {
+          "sha": "3188868",
+          "subject": "defi(wave-4a): harden core risk guard, RPC transport, replay/paper accounting, and add live EVM/HL executors",
+          "matched_keywords": [
+            "risk",
+            "accounting"
+          ]
+        }
+      ]
+    }
+  }
+}

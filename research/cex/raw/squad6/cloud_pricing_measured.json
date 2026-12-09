@@ -1,0 +1,779 @@
+{
+  "measured_utc": "2026-12-09T14:27:12Z",
+  "hours_per_month": 730.0,
+  "aws_on_demand_linux": {
+    "c7a.xlarge": {
+      "ap-southeast-1": {
+        "location": "Asia Pacific (Singapore)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AMD EPYC 9R14 Processor",
+        "hourly_usd": 0.23668,
+        "monthly_730h_usd": 172.78
+      },
+      "us-east-1": {
+        "location": "US East (N. Virginia)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AMD EPYC 9R14 Processor",
+        "hourly_usd": 0.20528,
+        "monthly_730h_usd": 149.85
+      },
+      "eu-central-1": {
+        "location": "EU (Frankfurt)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AMD EPYC 9R14 Processor",
+        "hourly_usd": 0.23426,
+        "monthly_730h_usd": 171.01
+      },
+      "eu-west-2": {
+        "location": "EU (London)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AMD EPYC 9R14 Processor",
+        "hourly_usd": 0.24392,
+        "monthly_730h_usd": 178.06
+      },
+      "eu-west-1": {
+        "location": "EU (Ireland)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AMD EPYC 9R14 Processor",
+        "hourly_usd": 0.22024,
+        "monthly_730h_usd": 160.78
+      },
+      "ap-northeast-1": {
+        "location": "Asia Pacific (Tokyo)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AMD EPYC 9R14 Processor",
+        "hourly_usd": 0.2584,
+        "monthly_730h_usd": 188.63
+      }
+    },
+    "c7i.xlarge": {
+      "eu-central-1": {
+        "location": "EU (Frankfurt)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.2037,
+        "monthly_730h_usd": 148.7
+      },
+      "us-east-1": {
+        "location": "US East (N. Virginia)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.1785,
+        "monthly_730h_usd": 130.31
+      },
+      "ap-northeast-2": {
+        "location": "Asia Pacific (Seoul)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.2016,
+        "monthly_730h_usd": 147.17
+      },
+      "ap-northeast-1": {
+        "location": "Asia Pacific (Tokyo)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.2247,
+        "monthly_730h_usd": 164.03
+      },
+      "eu-west-1": {
+        "location": "EU (Ireland)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.19152,
+        "monthly_730h_usd": 139.81
+      },
+      "eu-west-2": {
+        "location": "EU (London)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.2121,
+        "monthly_730h_usd": 154.83
+      },
+      "ap-southeast-1": {
+        "location": "Asia Pacific (Singapore)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "Intel Xeon Scalable (Sapphire Rapids)",
+        "hourly_usd": 0.2058,
+        "monthly_730h_usd": 150.23
+      }
+    },
+    "c8g.xlarge": {
+      "eu-west-2": {
+        "location": "EU (London)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.18888,
+        "monthly_730h_usd": 137.88
+      },
+      "eu-west-1": {
+        "location": "EU (Ireland)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.17056,
+        "monthly_730h_usd": 124.51
+      },
+      "us-east-1": {
+        "location": "US East (N. Virginia)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.15952,
+        "monthly_730h_usd": 116.45
+      },
+      "ap-northeast-2": {
+        "location": "Asia Pacific (Seoul)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.17952,
+        "monthly_730h_usd": 131.05
+      },
+      "ap-northeast-1": {
+        "location": "Asia Pacific (Tokyo)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.20012,
+        "monthly_730h_usd": 146.09
+      },
+      "ap-southeast-1": {
+        "location": "Asia Pacific (Singapore)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.18328,
+        "monthly_730h_usd": 133.79
+      },
+      "eu-central-1": {
+        "location": "EU (Frankfurt)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12.5 Gigabit",
+        "processor": "AWS Graviton4 Processor",
+        "hourly_usd": 0.1814,
+        "monthly_730h_usd": 132.42
+      }
+    },
+    "c7g.xlarge": {
+      "eu-west-1": {
+        "location": "EU (Ireland)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.155,
+        "monthly_730h_usd": 113.15
+      },
+      "eu-west-2": {
+        "location": "EU (London)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.1717,
+        "monthly_730h_usd": 125.34
+      },
+      "us-east-1": {
+        "location": "US East (N. Virginia)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.145,
+        "monthly_730h_usd": 105.85
+      },
+      "ap-northeast-1": {
+        "location": "Asia Pacific (Tokyo)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.1819,
+        "monthly_730h_usd": 132.79
+      },
+      "ap-northeast-2": {
+        "location": "Asia Pacific (Seoul)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.1632,
+        "monthly_730h_usd": 119.14
+      },
+      "ap-southeast-1": {
+        "location": "Asia Pacific (Singapore)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.1666,
+        "monthly_730h_usd": 121.62
+      },
+      "eu-central-1": {
+        "location": "EU (Frankfurt)",
+        "vcpu": "4",
+        "memory": "8 GiB",
+        "network_performance": "Up to 12500 Megabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.1649,
+        "monthly_730h_usd": 120.38
+      }
+    },
+    "c7g.2xlarge": {
+      "ap-northeast-1": {
+        "location": "Asia Pacific (Tokyo)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.3638,
+        "monthly_730h_usd": 265.57
+      },
+      "ap-northeast-2": {
+        "location": "Asia Pacific (Seoul)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.3264,
+        "monthly_730h_usd": 238.27
+      },
+      "ap-southeast-1": {
+        "location": "Asia Pacific (Singapore)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.3332,
+        "monthly_730h_usd": 243.24
+      },
+      "eu-west-1": {
+        "location": "EU (Ireland)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.3101,
+        "monthly_730h_usd": 226.37
+      },
+      "eu-west-2": {
+        "location": "EU (London)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.3434,
+        "monthly_730h_usd": 250.68
+      },
+      "us-east-1": {
+        "location": "US East (N. Virginia)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.29,
+        "monthly_730h_usd": 211.7
+      },
+      "eu-central-1": {
+        "location": "EU (Frankfurt)",
+        "vcpu": "8",
+        "memory": "16 GiB",
+        "network_performance": "Up to 15 Gigabit",
+        "processor": "AWS Graviton3 Processor",
+        "hourly_usd": 0.3298,
+        "monthly_730h_usd": 240.75
+      }
+    }
+  },
+  "vultr_cancel_anytime": {
+    "regions": {
+      "ewr": "New Jersey, US",
+      "fra": "Frankfurt, DE",
+      "icn": "Seoul, KR",
+      "lhr": "London, GB",
+      "nrt": "Tokyo, JP",
+      "sgp": "Singapore, SG"
+    },
+    "vps_4vcpu": [
+      {
+        "id": "vc2-4c-8gb",
+        "type": "vc2",
+        "vcpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 160,
+        "bandwidth_gb": 4096,
+        "monthly_usd": 40,
+        "hourly_usd": 0.055,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vhp-4c-8gb-amd",
+        "type": "vhp",
+        "vcpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 180,
+        "bandwidth_gb": 6144,
+        "monthly_usd": 48,
+        "hourly_usd": 0.066,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vhp-4c-8gb-intel",
+        "type": "vhp",
+        "vcpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 180,
+        "bandwidth_gb": 6144,
+        "monthly_usd": 48,
+        "hourly_usd": 0.066,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vhp-4c-12gb-amd",
+        "type": "vhp",
+        "vcpu": 4,
+        "ram_mb": 12288,
+        "disk_gb": 260,
+        "bandwidth_gb": 7168,
+        "monthly_usd": 72,
+        "hourly_usd": 0.099,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vhp-4c-12gb-intel",
+        "type": "vhp",
+        "vcpu": 4,
+        "ram_mb": 12288,
+        "disk_gb": 260,
+        "bandwidth_gb": 7168,
+        "monthly_usd": 72,
+        "hourly_usd": 0.099,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-c-4c-8gb-75s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 75,
+        "bandwidth_gb": 6144,
+        "monthly_usd": 80,
+        "hourly_usd": 0.11,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-c-4c-8gb-150s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 150,
+        "bandwidth_gb": 6144,
+        "monthly_usd": 90,
+        "hourly_usd": 0.123,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vhf-4c-16gb",
+        "type": "vhf",
+        "vcpu": 4,
+        "ram_mb": 16384,
+        "disk_gb": 384,
+        "bandwidth_gb": 5120,
+        "monthly_usd": 96,
+        "hourly_usd": 0.132,
+        "target_locations": [
+          "ewr",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-g-4c-16gb-80s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 16384,
+        "disk_gb": 80,
+        "bandwidth_gb": 6144,
+        "monthly_usd": 120,
+        "hourly_usd": 0.164,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-m-4c-32gb-200s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 32768,
+        "disk_gb": 200,
+        "bandwidth_gb": 8192,
+        "monthly_usd": 160,
+        "hourly_usd": 0.219,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-m-4c-32gb-400s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 32768,
+        "disk_gb": 400,
+        "bandwidth_gb": 8192,
+        "monthly_usd": 195,
+        "hourly_usd": 0.267,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-m-4c-32gb-800s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 32768,
+        "disk_gb": 800,
+        "bandwidth_gb": 8192,
+        "monthly_usd": 250,
+        "hourly_usd": 0.342,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-s-4c-32gb-640s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 32768,
+        "disk_gb": 640,
+        "bandwidth_gb": 7168,
+        "monthly_usd": 250,
+        "hourly_usd": 0.342,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "voc-s-4c-32gb-960s-amd",
+        "type": "voc",
+        "vcpu": 4,
+        "ram_mb": 32768,
+        "disk_gb": 960,
+        "bandwidth_gb": 7168,
+        "monthly_usd": 310,
+        "hourly_usd": 0.425,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      }
+    ],
+    "bare_metal_le_350": [
+      {
+        "id": "vbm-4c-32gb",
+        "cpu_model": "E3-1270",
+        "cpu_count": 4,
+        "cpu_threads": 8,
+        "ram_mb": 32768,
+        "bandwidth_gb": 5120,
+        "monthly_usd": 120,
+        "hourly_usd": 0.164,
+        "target_locations": [
+          "ewr",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vbm-6c-32gb",
+        "cpu_model": "E-2286G",
+        "cpu_count": 6,
+        "cpu_threads": 12,
+        "ram_mb": 32768,
+        "bandwidth_gb": 5120,
+        "monthly_usd": 185,
+        "hourly_usd": 0.253,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "icn",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vbm-6c-32gb-amd",
+        "cpu_model": "EPYC 4245P",
+        "cpu_count": 6,
+        "cpu_threads": 12,
+        "ram_mb": 32768,
+        "bandwidth_gb": 10240,
+        "monthly_usd": 295,
+        "hourly_usd": 0.41,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "lhr",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vbm-8c-132gb",
+        "cpu_model": "E-2288G",
+        "cpu_count": 8,
+        "cpu_threads": 16,
+        "ram_mb": 131072,
+        "bandwidth_gb": 10240,
+        "monthly_usd": 350,
+        "hourly_usd": 0.479,
+        "target_locations": [
+          "ewr",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      },
+      {
+        "id": "vbm-8c-132gb-v2",
+        "cpu_model": "E-2388G",
+        "cpu_count": 8,
+        "cpu_threads": 16,
+        "ram_mb": 131072,
+        "bandwidth_gb": 10240,
+        "monthly_usd": 350,
+        "hourly_usd": 0.479,
+        "target_locations": [
+          "ewr",
+          "fra",
+          "lhr",
+          "nrt",
+          "sgp"
+        ]
+      }
+    ]
+  },
+  "azure_payg_linux": {
+    "Standard_F4s_v2": {
+      "japaneast": {
+        "city": "Tokyo",
+        "product": "Virtual Machines FSv2 Series",
+        "hourly_usd": 0.214,
+        "monthly_730h_usd": 156.22
+      },
+      "eastus": {
+        "city": "Virginia",
+        "product": "Virtual Machines FSv2 Series",
+        "hourly_usd": 0.169,
+        "monthly_730h_usd": 123.37
+      },
+      "southeastasia": {
+        "city": "Singapore",
+        "product": "Virtual Machines FSv2 Series",
+        "hourly_usd": 0.196,
+        "monthly_730h_usd": 143.08
+      },
+      "germanywestcentral": {
+        "city": "Frankfurt",
+        "product": "Virtual Machines FSv2 Series",
+        "hourly_usd": 0.194,
+        "monthly_730h_usd": 141.62
+      },
+      "koreacentral": {
+        "city": "Seoul",
+        "product": "Virtual Machines FSv2 Series",
+        "hourly_usd": 0.192,
+        "monthly_730h_usd": 140.16
+      },
+      "uksouth": {
+        "city": "London",
+        "product": "Virtual Machines FSv2 Series",
+        "hourly_usd": 0.202,
+        "monthly_730h_usd": 147.46
+      }
+    },
+    "Standard_F4als_v6": {
+      "uksouth": {
+        "city": "London",
+        "product": "Virtual Machines Falsv6 Series",
+        "hourly_usd": 0.281,
+        "monthly_730h_usd": 205.13
+      },
+      "eastus": {
+        "city": "Virginia",
+        "product": "Virtual Machines Falsv6 Series",
+        "hourly_usd": 0.242,
+        "monthly_730h_usd": 176.66
+      },
+      "germanywestcentral": {
+        "city": "Frankfurt",
+        "product": "Virtual Machines Falsv6 Series",
+        "hourly_usd": 0.292,
+        "monthly_730h_usd": 213.16
+      },
+      "southeastasia": {
+        "city": "Singapore",
+        "product": "Virtual Machines Falsv6 Series",
+        "hourly_usd": 0.304,
+        "monthly_730h_usd": 221.92
+      },
+      "koreacentral": {
+        "city": "Seoul",
+        "product": "Virtual Machines Falsv6 Series",
+        "hourly_usd": 0.298,
+        "monthly_730h_usd": 217.54
+      },
+      "japaneast": {
+        "city": "Tokyo",
+        "product": "Virtual Machines Falsv6 Series",
+        "hourly_usd": 0.315,
+        "monthly_730h_usd": 229.95
+      }
+    },
+    "Standard_D4ps_v5": {
+      "southeastasia": {
+        "city": "Singapore",
+        "product": "Virtual Machines Dpsv5 Series",
+        "hourly_usd": 0.192,
+        "monthly_730h_usd": 140.16
+      },
+      "uksouth": {
+        "city": "London",
+        "product": "Virtual Machines Dpsv5 Series",
+        "hourly_usd": 0.178,
+        "monthly_730h_usd": 129.94
+      },
+      "eastus": {
+        "city": "Virginia",
+        "product": "Virtual Machines Dpsv5 Series",
+        "hourly_usd": 0.154,
+        "monthly_730h_usd": 112.42
+      },
+      "germanywestcentral": {
+        "city": "Frankfurt",
+        "product": "Virtual Machines Dpsv5 Series",
+        "hourly_usd": 0.184,
+        "monthly_730h_usd": 134.32
+      },
+      "japaneast": {
+        "city": "Tokyo",
+        "product": "Virtual Machines Dpsv5 Series",
+        "hourly_usd": 0.198,
+        "monthly_730h_usd": 144.54
+      }
+    }
+  },
+  "errors": []
+}

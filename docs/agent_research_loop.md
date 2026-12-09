@@ -8,9 +8,9 @@ unless a strategy has passed `PromotionVerdict::Pass`.
 
 | Plane | Runs | Never runs |
 |---|---|---|
-| **Tokyo EC2** (`ap-northeast-1`, c7a.xlarge) | `mm record` / `mm-engine` on isolated cores, `mm-r2-shipper` on housekeeping core 0, short `mm probe` runs started over SSM | Research, dashboards, analysis, notebooks, anything not needed to capture or trade |
-| **M4 Pro** (local) | Every heavy job: `inspect`, `profile`, `zoom`, `lead-lag`, `signal-mine`, `replay --stress`, exports, agent loops | Live order entry |
-| **Cloudflare** (personal account) | R2 `mm-ticks` (tick archive), D1 `mm-telemetry` (telemetry, probe history, experiment ledger mirror), Worker dashboard | Anything latency-sensitive |
+| **Colocated Linux host** (e.g. Tokyo EC2 `ap-northeast-1` `c7a.xlarge`, or any AWS/non-AWS DC/VPS closer to a winning venue; strictly On-Demand / cancel-anytime, `<= $300/mo`, zero lock-in) | `mm record` / `mm-engine` on isolated cores, `mm-r2-shipper` on housekeeping core 0, short `mm probe` runs | Research, dashboards, analysis, notebooks, anything not needed to capture or trade |
+| **Local Mac** (M4/M5 Pro) | Every heavy job: `inspect`, `profile`, `zoom`, `lead-lag`, `signal-mine`, `replay --stress`, exports, dual-track agent loops | Live order entry |
+| **Cloudflare** (personal account) | R2 `mm-ticks` (tick archive — free read egress; compress/prune bloat before upload to stay near AWS's 100 GB/mo free egress tier), D1 `mm-telemetry`, Worker dashboard | Anything latency-sensitive |
 
 Data flows one way: EC2 → R2 → M4 Pro → (summaries) → D1/dashboard. The EC2 host never pulls from
 the research plane.
@@ -79,15 +79,16 @@ The D1 rows reuse the ledger's `run_id`, so the dashboard, ledger and run direct
 | `UNGATED` | no `replay-stress` step selected | `inconclusive` | 0 |
 | `ERROR` | a step failed or produced non-JSON | `invalid` | 1 |
 
-## 4. Rules for long-running agent loops (anti-overfitting)
+## 4. Rules for long-running agent loops (anti-overfitting & self-improvement)
 
+0. **Explore → Context → Execute (mandatory entry protocol).** Before modifying code, launching probes, or proposing a hypothesis, every loop run reads recent T3 Code thread logs, `experiments/ledger.jsonl`, `knowledge/` (`measured.md`, `refuted.md`, `hypotheses.md`, `idea_tree.yaml`), recent git commits, and latest profiler/latency/shadow logs so it never repeats a `REFUTED` idea or ignores live measurements.
 1. **Pre-register.** The hypothesis, its kill threshold and the dataset window go into
    `knowledge/hypotheses.md` and the cycle's `--notes` before the first run. Results never edit
    the threshold.
-2. **The ledger is the denominator.** Every run is logged, including `REJECT` and `ERROR`. Before
+2. **The ledger is the denominator & post-commit holdout is the gate.** Every run is logged, including `REJECT` and `ERROR`. Before
    believing a `PASS`, count the ledger runs for the same hypothesis on overlapping data
    (`dataset_index_sha256`, notes). If several variants were tried, the `PASS` must reproduce on
-   **fresh data**: segments synced after the last tuning run, with an index hash never used before.
+   **fresh post-commit data**: segments recorded *after* the last tuning commit, with an index hash never used before.
 3. **The test split is read-only.** `signal-mine` picks weights and λ on train/validation only; its
    OOS numbers are reported, not optimised. Never re-run with changed parameters "until OOS looks
    good" on the same dataset. That is a new hypothesis on new data.
@@ -100,18 +101,20 @@ The D1 rows reuse the ledger's `run_id`, so the dashboard, ledger and run direct
    numbers as unknown, never as zero.
 7. **Append-only everywhere.** Agents never rewrite `ledger.jsonl`, never delete run directories,
    probe artifacts, R2 objects, D1 rows or `REFUTED` entries. No data expires on a timer.
+8. **Dual-track hygiene & recursive idea mining:**
+   - **Track A (Alpha & Recursive Idea Tree):** Mine ideas by specialized leaf category in `knowledge/idea_tree.yaml`, splitting promising or broad branches into narrower sub-categories for dedicated subagents.
+   - **Track B (Code Health, Tooling & 2×/Week Skill Triage):** Continuously remove dead code/slop, simplify architecture, run `cargo bench` + profiling to catch slow code/latency spikes, upgrade logging & microscope tooling, and **twice a week** triage recurring agent mistakes from T3 Code thread logs + failed runs into concise, general-enough project skills under `.claude/skills/<name>/` (symlinked to `.agents/skills/<name>`), pushing mechanical fixes into code/types/tests rather than prose.
 
 ## 5. The capital gate
 
 The research loop has no path to live orders: the scripts only read recordings, run analysis
 subcommands and post summaries. Live capital requires, in order:
 
-1. A cycle with verdict `PASS` (`PromotionVerdict::Pass` from `mm replay --stress`) on fresh data,
-   recorded in the ledger.
+1. A cycle with verdict `PASS` (`PromotionVerdict::Pass` from `mm replay --stress`) on fresh post-commit data,
+   recorded in the ledger, surviving an independent adversarial review.
 2. A `mm shadow` run whose live markouts match the replay expectation within the hypothesis'
-   stated tolerance.
-3. An explicit human (Eriks) decision to deploy, with `HardRiskGuard` limits from a reviewed
-   `config/risk*.yaml`.
+   stated tolerance (shadow-vs-replay calibration check).
+3. An explicit human (Eriks) sign-off to deploy on an AU-accessible venue (`AGENTS.md`), starting small (`$500–$5,000` capital pool) with a hard **$30–$40 max loss cap** per experiment in `HardRiskGuard` (`config/risk*.yaml`), sizing up only after live markouts confirm.
 
 `UNGATED` (signal-mine only), `REJECT` and `ERROR` can never be promoted, whatever their OOS IC.
 

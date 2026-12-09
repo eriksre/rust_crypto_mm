@@ -1,0 +1,8 @@
+Original (.mmtick.zst, level=3): 3,842,312 B | Raw bincode: 14,901,874 B | ratio=3.88x
+  zstd - 1: 4,136,138 B | ratio= 3.60x | vs_l3= +7.6% | time= 0.01s (1229.3 MB/s)
+  zstd - 3: 3,834,917 B | ratio= 3.89x | vs_l3= -0.2% | time= 0.02s (700.3 MB/s)
+  zstd - 6: 3,663,674 B | ratio= 4.07x | vs_l3= -4.6% | time= 0.05s (311.5 MB/s)
+  zstd - 9: 3,632,484 B | ratio= 4.10x | vs_l3= -5.5% | time= 0.13s (114.1 MB/s)
+  zstd -12: 3,621,399 B | ratio= 4.11x | vs_l3= -5.7% | time= 0.27s ( 54.7 MB/s)
+  zstd -15: 3,601,160 B | ratio= 4.14x | vs_l3= -6.3% | time= 0.94s ( 15.9 MB/s)
+  zstd -19: 3,281,195 B | ratio= 4.54x | vs_l3=-14.6% | time= 2.86s (  5.2 MB/s)

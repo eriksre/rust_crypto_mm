@@ -1,0 +1,46 @@
+{
+  "segments": 1,
+  "total_events": 164438,
+  "compressed_bytes": 3842312,
+  "uncompressed_bytes": 14901874,
+  "compression_ratio": 3.8783612574928843,
+  "compressed_bytes_per_event": 23.36632651820139,
+  "uncompressed_bytes_per_event": 90.62305549812088,
+  "min_wire_wall_ns": 1796749010401956292,
+  "max_wire_wall_ns": 1796749035044617708,
+  "min_exchange_ts_ns": 1796748771771000000,
+  "max_exchange_ts_ns": 1796749034956000000,
+  "events_by_venue": {
+    "backpack": 1398,
+    "binance-futures": 32977,
+    "binance-spot": 7978,
+    "bingx-swap": 597,
+    "bitget-futures": 2958,
+    "bybit-linear": 4977,
+    "coinbase-spot": 1402,
+    "deribit": 527,
+    "dydx-v4": 9421,
+    "gate-futures": 3655,
+    "htx-linear": 2153,
+    "hyperliquid": 816,
+    "kraken-futures": 52711,
+    "kucoin-futures": 6685,
+    "lighter": 30926,
+    "mexc-futures": 337,
+    "okx-swap": 4350,
+    "paradex": 570
+  },
+  "events_by_symbol": {
+    "BTC-USDT": 92600,
+    "ETH-USDT": 51431,
+    "SOL-USDT": 20407
+  },
+  "events_by_kind": {
+    "bbo": 62910,
+    "book_delta": 92248,
+    "book_snapshot": 410,
+    "feed_status": 38,
+    "mark_funding": 27,
+    "trade": 8805
+  }
+}

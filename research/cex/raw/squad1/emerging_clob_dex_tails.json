@@ -1,0 +1,706 @@
+{
+  "generated_utc": "2026-12-09T14:33:55.123513+00:00",
+  "vantage": "Sydney, NSW, Australia",
+  "errors": {},
+  "venues": {
+    "extended": {
+      "venue": "extended",
+      "total_markets": 344,
+      "active_ge25k_count": 68,
+      "total_24h_vol_usd": 212186736.9,
+      "spread_p10_bps": 2.2,
+      "spread_p50_bps": 8.25,
+      "spread_p90_bps": 30.99,
+      "sweet_spot_count": 27,
+      "top_10_sweet_spot": [
+        {
+          "symbol": "H-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 35031.5,
+          "oi_usd": 10874.4,
+          "spread_bps": 48.19,
+          "funding_rate_1h_bps": 0.47
+        },
+        {
+          "symbol": "FTNT-USD",
+          "category": "RWA",
+          "vol_24h_usd": 250143.8,
+          "oi_usd": 0.0,
+          "spread_bps": 35.28,
+          "funding_rate_1h_bps": 0.05
+        },
+        {
+          "symbol": "XTENSPOT-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 2315491.8,
+          "oi_usd": 0.0,
+          "spread_bps": 31.62,
+          "funding_rate_1h_bps": 0.0
+        },
+        {
+          "symbol": "AGT-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 49835.5,
+          "oi_usd": 19167.5,
+          "spread_bps": 31.15,
+          "funding_rate_1h_bps": 1.3
+        },
+        {
+          "symbol": "XTEN-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 653942.8,
+          "oi_usd": 614851.6,
+          "spread_bps": 30.24,
+          "funding_rate_1h_bps": 0.13
+        },
+        {
+          "symbol": "CASHCAT-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 121051.4,
+          "oi_usd": 83914.3,
+          "spread_bps": 16.18,
+          "funding_rate_1h_bps": 0.13
+        },
+        {
+          "symbol": "FARTCOIN-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 120999.4,
+          "oi_usd": 94457.8,
+          "spread_bps": 12.31,
+          "funding_rate_1h_bps": 0.13
+        },
+        {
+          "symbol": "EWZ-USD",
+          "category": "RWA",
+          "vol_24h_usd": 90464.4,
+          "oi_usd": 142675.2,
+          "spread_bps": 11.26,
+          "funding_rate_1h_bps": 0.03
+        },
+        {
+          "symbol": "QNT-USD",
+          "category": "RWA",
+          "vol_24h_usd": 25290.9,
+          "oi_usd": 24260.1,
+          "spread_bps": 11.07,
+          "funding_rate_1h_bps": 0.0
+        },
+        {
+          "symbol": "CRV-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 66938.6,
+          "oi_usd": 143140.2,
+          "spread_bps": 10.78,
+          "funding_rate_1h_bps": 0.13
+        }
+      ],
+      "top_5_by_vol": [
+        {
+          "symbol": "BTC-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 69389483.0,
+          "oi_usd": 12073880.0,
+          "spread_bps": 1.41,
+          "funding_rate_1h_bps": 0.13
+        },
+        {
+          "symbol": "TECH100m-USD",
+          "category": "RWA",
+          "vol_24h_usd": 53802710.7,
+          "oi_usd": 1942722.8,
+          "spread_bps": 0.75,
+          "funding_rate_1h_bps": -0.07
+        },
+        {
+          "symbol": "HYPE-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 15512416.7,
+          "oi_usd": 3690414.3,
+          "spread_bps": 1.26,
+          "funding_rate_1h_bps": 0.1
+        },
+        {
+          "symbol": "XAU-USD",
+          "category": "RWA",
+          "vol_24h_usd": 12600506.1,
+          "oi_usd": 1953802.7,
+          "spread_bps": 1.05,
+          "funding_rate_1h_bps": 0.02
+        },
+        {
+          "symbol": "ETH-USD",
+          "category": "Crypto",
+          "vol_24h_usd": 10245241.4,
+          "oi_usd": 5847142.6,
+          "spread_bps": 0.67,
+          "funding_rate_1h_bps": 0.13
+        }
+      ]
+    },
+    "aster": {
+      "venue": "aster",
+      "total_markets": 646,
+      "active_ge25k_count": 238,
+      "total_24h_vol_usd": 2031202326.5,
+      "spread_p10_bps": 4.85,
+      "spread_p50_bps": 24.27,
+      "spread_p90_bps": 76.96,
+      "sweet_spot_count": 162,
+      "top_10_sweet_spot": [
+        {
+          "symbol": "STONKUSDT",
+          "vol_24h_usd": 38611.2,
+          "trades_24h": 870,
+          "spread_bps": 165.02
+        },
+        {
+          "symbol": "GPROUSD1",
+          "vol_24h_usd": 139166.7,
+          "trades_24h": 253,
+          "spread_bps": 161.94
+        },
+        {
+          "symbol": "MINIMAXUSDT",
+          "vol_24h_usd": 40426.2,
+          "trades_24h": 188,
+          "spread_bps": 129.03
+        },
+        {
+          "symbol": "ANSEMUSDT",
+          "vol_24h_usd": 27751.1,
+          "trades_24h": 1315,
+          "spread_bps": 127.45
+        },
+        {
+          "symbol": "FUTUUSDT",
+          "vol_24h_usd": 51474.3,
+          "trades_24h": 20,
+          "spread_bps": 116.63
+        },
+        {
+          "symbol": "MOONSHOTUSD1",
+          "vol_24h_usd": 185697.1,
+          "trades_24h": 197,
+          "spread_bps": 114.44
+        },
+        {
+          "symbol": "HEIUSDT",
+          "vol_24h_usd": 5913238.6,
+          "trades_24h": 67215,
+          "spread_bps": 112.32
+        },
+        {
+          "symbol": "HANAUSDT",
+          "vol_24h_usd": 83331.0,
+          "trades_24h": 826,
+          "spread_bps": 108.7
+        },
+        {
+          "symbol": "ZKUSDT",
+          "vol_24h_usd": 91820.4,
+          "trades_24h": 190,
+          "spread_bps": 90.02
+        },
+        {
+          "symbol": "ALGOUSDT",
+          "vol_24h_usd": 50050.0,
+          "trades_24h": 341,
+          "spread_bps": 84.58
+        }
+      ],
+      "top_5_by_vol": [
+        {
+          "symbol": "BTCUSDT",
+          "vol_24h_usd": 522400925.1,
+          "trades_24h": 72234,
+          "spread_bps": 0.36
+        },
+        {
+          "symbol": "XAUUSD1",
+          "vol_24h_usd": 377819928.9,
+          "trades_24h": 53224,
+          "spread_bps": 0.03
+        },
+        {
+          "symbol": "ETHUSDT",
+          "vol_24h_usd": 314068439.9,
+          "trades_24h": 36075,
+          "spread_bps": 0.2
+        },
+        {
+          "symbol": "SOLUSDT",
+          "vol_24h_usd": 109230867.1,
+          "trades_24h": 20986,
+          "spread_bps": 1.61
+        },
+        {
+          "symbol": "SNDKUSD1",
+          "vol_24h_usd": 95935364.7,
+          "trades_24h": 8383,
+          "spread_bps": 3.34
+        }
+      ]
+    },
+    "paradex": {
+      "venue": "paradex",
+      "total_markets": 74,
+      "active_ge25k_count": 4,
+      "total_24h_vol_usd": 3648331.8,
+      "spread_p10_bps": 9.59,
+      "spread_p50_bps": 26.27,
+      "spread_p90_bps": 223.12,
+      "sweet_spot_count": 2,
+      "top_10_sweet_spot": [
+        {
+          "symbol": "US100-USD-PERP",
+          "vol_24h_usd": 73589.5,
+          "oi_usd": 29710.7,
+          "spread_bps": 207.63,
+          "funding_8h_bps": 0.5
+        },
+        {
+          "symbol": "STRK-USD-PERP",
+          "vol_24h_usd": 72410.9,
+          "oi_usd": 28001.4,
+          "spread_bps": 22.96,
+          "funding_8h_bps": -5.526
+        }
+      ],
+      "top_5_by_vol": [
+        {
+          "symbol": "BTC-USD-PERP",
+          "vol_24h_usd": 2965696.2,
+          "oi_usd": 13990240.1,
+          "spread_bps": 0.38,
+          "funding_8h_bps": 0.462
+        },
+        {
+          "symbol": "ETH-USD-PERP",
+          "vol_24h_usd": 477418.8,
+          "oi_usd": 3508756.5,
+          "spread_bps": 3.17,
+          "funding_8h_bps": 0.658
+        },
+        {
+          "symbol": "US100-USD-PERP",
+          "vol_24h_usd": 73589.5,
+          "oi_usd": 29710.7,
+          "spread_bps": 207.63,
+          "funding_8h_bps": 0.5
+        },
+        {
+          "symbol": "STRK-USD-PERP",
+          "vol_24h_usd": 72410.9,
+          "oi_usd": 28001.4,
+          "spread_bps": 22.96,
+          "funding_8h_bps": -5.526
+        },
+        {
+          "symbol": "HYPE-USD-PERP",
+          "vol_24h_usd": 21215.1,
+          "oi_usd": 124900.1,
+          "spread_bps": 12.88,
+          "funding_8h_bps": 0.775
+        }
+      ]
+    },
+    "pacifica": {
+      "venue": "pacifica",
+      "total_markets": 81,
+      "active_ge25k_count": 47,
+      "total_24h_vol_usd": 500519677.2,
+      "spread_p10_bps": 1.12,
+      "spread_p50_bps": 10.0,
+      "spread_p90_bps": 39.38,
+      "sweet_spot_count": 7,
+      "top_10_sweet_spot": [
+        {
+          "symbol": "XPL",
+          "vol_24h_usd": 36483.8,
+          "oi_usd": 52841.4,
+          "spread_bps": 50.67,
+          "t1_min_usd": 3888.0
+        },
+        {
+          "symbol": "kPEPE",
+          "vol_24h_usd": 31626.4,
+          "oi_usd": 92930.6,
+          "spread_bps": 10.92,
+          "t1_min_usd": 3661.0
+        },
+        {
+          "symbol": "FARTCOIN",
+          "vol_24h_usd": 26719.0,
+          "oi_usd": 65167.3,
+          "spread_bps": 10.55,
+          "t1_min_usd": 30.8
+        },
+        {
+          "symbol": "SUI",
+          "vol_24h_usd": 35116.3,
+          "oi_usd": 49653.2,
+          "spread_bps": 10.0,
+          "t1_min_usd": 159.4
+        },
+        {
+          "symbol": "LINK",
+          "vol_24h_usd": 26304.4,
+          "oi_usd": 47606.1,
+          "spread_bps": 8.05,
+          "t1_min_usd": 3887.3
+        },
+        {
+          "symbol": "ENA",
+          "vol_24h_usd": 598308.6,
+          "oi_usd": 186503.6,
+          "spread_bps": 7.55,
+          "t1_min_usd": 1026.5
+        },
+        {
+          "symbol": "AAVE",
+          "vol_24h_usd": 73549.0,
+          "oi_usd": 54760.0,
+          "spread_bps": 6.58,
+          "t1_min_usd": 2114.2
+        }
+      ],
+      "top_5_by_vol": [
+        {
+          "symbol": "BTC",
+          "vol_24h_usd": 314293162.2,
+          "oi_usd": 19719420.0,
+          "spread_bps": 0.2,
+          "t1_min_usd": 1789.7
+        },
+        {
+          "symbol": "ETH",
+          "vol_24h_usd": 151206676.1,
+          "oi_usd": 18202960.0,
+          "spread_bps": 0.67,
+          "t1_min_usd": 5073.4
+        },
+        {
+          "symbol": "SOL",
+          "vol_24h_usd": 11842351.2,
+          "oi_usd": 10389516.2,
+          "spread_bps": 1.61,
+          "t1_min_usd": 1951.8
+        },
+        {
+          "symbol": "HYPE",
+          "vol_24h_usd": 9947510.9,
+          "oi_usd": 7625871.6,
+          "spread_bps": 0.79,
+          "t1_min_usd": 1132.7
+        },
+        {
+          "symbol": "ZEC",
+          "vol_24h_usd": 6762320.7,
+          "oi_usd": 1226412.2,
+          "spread_bps": null,
+          "t1_min_usd": null
+        }
+      ]
+    },
+    "grvt": {
+      "venue": "grvt",
+      "total_markets": 40,
+      "active_ge25k_count": 39,
+      "total_24h_vol_usd": 162199275.7,
+      "spread_p10_bps": 3.1,
+      "spread_p50_bps": 8.26,
+      "spread_p90_bps": 25.12,
+      "sweet_spot_count": 30,
+      "top_10_sweet_spot": [
+        {
+          "symbol": "ASTS_USDT_Perp",
+          "vol_24h_usd": 106676.8,
+          "oi_usd": 156.9,
+          "spread_bps": 39.28
+        },
+        {
+          "symbol": "BERA_USDT_Perp",
+          "vol_24h_usd": 3284434.2,
+          "oi_usd": 36698.9,
+          "spread_bps": 31.15
+        },
+        {
+          "symbol": "ATOM_USDT_Perp",
+          "vol_24h_usd": 2037415.2,
+          "oi_usd": 454954.1,
+          "spread_bps": 29.78
+        },
+        {
+          "symbol": "BX_USDT_Perp",
+          "vol_24h_usd": 113582.7,
+          "oi_usd": 300.1,
+          "spread_bps": 25.7
+        },
+        {
+          "symbol": "AAOI_USDT_Perp",
+          "vol_24h_usd": 101926.9,
+          "oi_usd": 405.0,
+          "spread_bps": 25.05
+        },
+        {
+          "symbol": "BMNR_USDT_Perp",
+          "vol_24h_usd": 104521.6,
+          "oi_usd": 3633.4,
+          "spread_bps": 24.42
+        },
+        {
+          "symbol": "BARD_USDT_Perp",
+          "vol_24h_usd": 462051.5,
+          "oi_usd": 54723.0,
+          "spread_bps": 17.53
+        },
+        {
+          "symbol": "BBX_USDT_Perp",
+          "vol_24h_usd": 120334.1,
+          "oi_usd": 719.3,
+          "spread_bps": 16.1
+        },
+        {
+          "symbol": "COHR_USDT_Perp",
+          "vol_24h_usd": 112784.4,
+          "oi_usd": 1478.4,
+          "spread_bps": 16.05
+        },
+        {
+          "symbol": "AMAT_USDT_Perp",
+          "vol_24h_usd": 104448.9,
+          "oi_usd": 350.8,
+          "spread_bps": 15.05
+        }
+      ],
+      "top_5_by_vol": [
+        {
+          "symbol": "BTC_USDT_Perp",
+          "vol_24h_usd": 106330582.4,
+          "oi_usd": 125793630.1,
+          "spread_bps": 0.02
+        },
+        {
+          "symbol": "BNB_USDT_Perp",
+          "vol_24h_usd": 27492042.6,
+          "oi_usd": 1626306.3,
+          "spread_bps": 0.22
+        },
+        {
+          "symbol": "ASTER_USDT_Perp",
+          "vol_24h_usd": 3738748.6,
+          "oi_usd": 177728.6,
+          "spread_bps": 5.08
+        },
+        {
+          "symbol": "BERA_USDT_Perp",
+          "vol_24h_usd": 3284434.2,
+          "oi_usd": 36698.9,
+          "spread_bps": 31.15
+        },
+        {
+          "symbol": "ADA_USDT_Perp",
+          "vol_24h_usd": 3243267.1,
+          "oi_usd": 162002.5,
+          "spread_bps": 7.67
+        }
+      ]
+    },
+    "vest": {
+      "venue": "vest",
+      "total_markets": 10,
+      "active_ge25k_count": 3,
+      "total_24h_vol_usd": 177340.1,
+      "spread_p10_bps": 0.77,
+      "spread_p50_bps": 1.59,
+      "spread_p90_bps": 12.55,
+      "sweet_spot_count": 0,
+      "top_10_sweet_spot": [],
+      "top_5_by_vol": [
+        {
+          "symbol": "AUD-USD-PERP",
+          "vol_24h_usd": 90372.7,
+          "spread_bps": 1.91
+        },
+        {
+          "symbol": "NZD-USD-PERP",
+          "vol_24h_usd": 46100.5,
+          "spread_bps": 1.44
+        },
+        {
+          "symbol": "CHF-USD-PERP",
+          "vol_24h_usd": 40305.1,
+          "spread_bps": 1.1
+        },
+        {
+          "symbol": "INTC-USD-PERP",
+          "vol_24h_usd": 387.4,
+          "spread_bps": 12.5
+        },
+        {
+          "symbol": "BTC-PERP",
+          "vol_24h_usd": 62.6,
+          "spread_bps": 0.77
+        }
+      ]
+    },
+    "orderly": {
+      "venue": "orderly",
+      "total_markets": 145,
+      "active_ge25k_count": 50,
+      "total_24h_vol_usd": 12803287.5,
+      "spread_p10_bps": null,
+      "spread_p50_bps": null,
+      "spread_p90_bps": null,
+      "sweet_spot_count": 0,
+      "top_10_sweet_spot": [],
+      "top_5_by_vol": [
+        {
+          "symbol": "PERP_BTC_USDC",
+          "vol_24h_usd": 3657852.2,
+          "oi_usd": 10636193.7,
+          "spread_bps": null,
+          "funding_8h_bps": 1.0
+        },
+        {
+          "symbol": "PERP_ETH_USDC",
+          "vol_24h_usd": 3117103.1,
+          "oi_usd": 3703440.7,
+          "spread_bps": null,
+          "funding_8h_bps": -0.028
+        },
+        {
+          "symbol": "PERP_SOL_USDC",
+          "vol_24h_usd": 706629.4,
+          "oi_usd": 959091.7,
+          "spread_bps": null,
+          "funding_8h_bps": -0.953
+        },
+        {
+          "symbol": "PERP_ZEC_USDC",
+          "vol_24h_usd": 331663.4,
+          "oi_usd": 419920.4,
+          "spread_bps": null,
+          "funding_8h_bps": -0.82
+        },
+        {
+          "symbol": "PERP_SPX500_USDC",
+          "vol_24h_usd": 256923.6,
+          "oi_usd": 351225.3,
+          "spread_bps": null,
+          "funding_8h_bps": 0.528
+        }
+      ]
+    },
+    "risex": {
+      "venue": "risex",
+      "total_markets": 69,
+      "active_ge25k_count": 0,
+      "total_24h_vol_usd": 0,
+      "spread_p10_bps": 0.13,
+      "spread_p50_bps": 2.54,
+      "spread_p90_bps": 6.11,
+      "sweet_spot_count": 0,
+      "top_10_sweet_spot": [],
+      "top_5_by_vol": [
+        {
+          "symbol": "BTC/USDC",
+          "market_id": "1",
+          "vol_24h_usd": 0.0,
+          "oi_usd": 146.9,
+          "spread_bps": 0.02
+        },
+        {
+          "symbol": "ETH/USDC",
+          "market_id": "2",
+          "vol_24h_usd": 0.0,
+          "oi_usd": 2184.4,
+          "spread_bps": 3.44
+        },
+        {
+          "symbol": "BNB/USDC",
+          "market_id": "3",
+          "vol_24h_usd": 0.0,
+          "oi_usd": 1695.8,
+          "spread_bps": 1.97
+        },
+        {
+          "symbol": "SOL/USDC",
+          "market_id": "4",
+          "vol_24h_usd": 0.0,
+          "oi_usd": 17813.6,
+          "spread_bps": 0.16
+        },
+        {
+          "symbol": "HYPE/USDC",
+          "market_id": "5",
+          "vol_24h_usd": 0.0,
+          "oi_usd": 38525.8,
+          "spread_bps": 1.73
+        }
+      ]
+    },
+    "dydx-v4": {
+      "venue": "dydx-v4",
+      "total_markets": 296,
+      "active_ge25k_count": 4,
+      "total_24h_vol_usd": 52980758.4,
+      "spread_p10_bps": 17.09,
+      "spread_p50_bps": 61.76,
+      "spread_p90_bps": 309.89,
+      "sweet_spot_count": 3,
+      "top_10_sweet_spot": [
+        {
+          "symbol": "XRP-USD",
+          "vol_24h_usd": 45840.9,
+          "oi_usd": 178635.4,
+          "spread_bps": 33.37
+        },
+        {
+          "symbol": "BTC-USD",
+          "vol_24h_usd": 2461481.0,
+          "oi_usd": 6781211.0,
+          "spread_bps": 13.68
+        },
+        {
+          "symbol": "SOL-USD",
+          "vol_24h_usd": 453215.2,
+          "oi_usd": 6659165.9,
+          "spread_bps": 6.45
+        }
+      ],
+      "top_5_by_vol": [
+        {
+          "symbol": "ETH-USD",
+          "vol_24h_usd": 49951580.9,
+          "oi_usd": 19571359.9,
+          "spread_bps": 22.2
+        },
+        {
+          "symbol": "BTC-USD",
+          "vol_24h_usd": 2461481.0,
+          "oi_usd": 6781211.0,
+          "spread_bps": 13.68
+        },
+        {
+          "symbol": "SOL-USD",
+          "vol_24h_usd": 453215.2,
+          "oi_usd": 6659165.9,
+          "spread_bps": 6.45
+        },
+        {
+          "symbol": "XRP-USD",
+          "vol_24h_usd": 45840.9,
+          "oi_usd": 178635.4,
+          "spread_bps": 33.37
+        },
+        {
+          "symbol": "BNB-USD",
+          "vol_24h_usd": 9934.3,
+          "oi_usd": 45082.0,
+          "spread_bps": 32.29
+        }
+      ]
+    }
+  }
+}

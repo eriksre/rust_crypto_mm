@@ -1,0 +1,257 @@
+==================== 1. lighter / ZEC-USDT (tokyo_alts_15m) ====================
+warning: high out-of-order clamping: 6096 / 1389616 events (0.44%, max inversion=17ms) causally clamped to prev_ts
+warning: dropped 60 sample(s) whose in-force target quote at t+h exceeded max_quote_staleness_ms
+=== Weak-Signal Mining & Orthogonal Stacking: lighter (ZEC-USDT, id=9) ===
+Cadence: 250ms | Horizons: [250, 1000, 5000]ms | Embargo: 5000ms | Fees (1-way): maker=0.00bps taker=0.00bps
+Observed Leaders: binance-futures, binance-spot, bybit-linear, okx-swap, gate-futures, mexc-futures, bitget-futures, kucoin-futures, htx-linear, kraken-futures, bingx-swap, coinbase-spot, hyperliquid, paradex, deribit
+Splits (span=894.8s): Train=1287 | Val=616 | OOS Test=691 (dropped: tail=20, stale_fwd=60, embargo=20, cap=0, rejected=7339, fwd_jump=0, bwd_jump=0, reanchors=0, ooo_clamped=6096 [max=17ms])
+
+--- Standalone Signal Leaderboard (Primary Horizon=250ms, NW lags=6, Test y std=1.085bps) ---
+Signal                                TrnIC    ValIC   TestIC    Spear     NW_t   Hit%    AC1   Turn
+--------------------------------------------------------------------------------------------------------
+basis_demeaned_binance_futures      +0.2763  +0.5674  +0.4554  +0.3151    +8.37  50.9%  +0.38   0.39
+basis_demeaned_bybit_linear         +0.2591  +0.5544  +0.3338  +0.2470    +5.78  52.6%  +0.53   0.47
+basis_demeaned_binance_spot         +0.2773  +0.5350  +0.2973  +0.1754    +4.79  50.2%  +0.50   0.38
+basis_demeaned_bitget_futures       +0.2131  +0.4928  +0.3396  +0.2477    +6.38  50.3%  +0.42   0.41
+ret_binance_spot_100ms              +0.5266  +0.4832  +0.3329  +0.2094    +5.97  53.9%  +0.03   1.64
+ret_bybit_linear_100ms              +0.4758  +0.4773  +0.3005  +0.2295    +5.21  53.7%  -0.05   1.65
+ret_binance_futures_100ms           +0.5268  +0.4725  +0.4038  +0.3215    +7.06  56.9%  +0.01   1.67
+basis_demeaned_okx_swap             +0.2537  +0.4629  +0.3894  +0.2588    +6.78  50.0%  +0.39   0.38
+basis_demeaned_gate_futures         +0.1968  +0.4475  +0.2608  +0.1954    +5.46  53.4%  +0.51   0.52
+ret_bitget_futures_100ms            +0.3613  +0.4421  +0.3144  +0.2376    +6.16  56.5%  +0.03   1.64
+ret_okx_swap_100ms                  +0.4847  +0.4344  +0.3204  +0.2389    +6.11  53.1%  +0.00   1.69
+ret_kucoin_futures_100ms            +0.5005  +0.4306  +0.3758  +0.2399    +6.63  54.5%  +0.00   1.63
+ret_gate_futures_100ms              +0.3948  +0.4156  +0.2679  +0.2245    +4.65  55.1%  -0.02   1.56
+basis_demeaned_kucoin_futures       +0.2552  +0.4092  +0.3830  +0.2567    +6.41  51.2%  +0.51   0.41
+ret_bybit_linear_500ms              +0.3567  +0.3161  +0.2482  +0.1643    +5.17  54.8%  +0.49   1.01
+ret_binance_futures_500ms           +0.3786  +0.3055  +0.2562  +0.1643    +5.40  55.0%  +0.52   0.98
+ret_binance_spot_500ms              +0.3794  +0.2938  +0.2204  +0.1244    +4.38  54.8%  +0.55   0.94
+ret_gate_futures_500ms              +0.2823  +0.2731  +0.2090  +0.1673    +3.85  56.1%  +0.47   1.04
+ret_kucoin_futures_500ms            +0.3508  +0.2661  +0.2433  +0.1422    +4.79  55.0%  +0.49   1.01
+ret_bitget_futures_500ms            +0.2856  +0.2619  +0.1977  +0.1297    +3.70  52.8%  +0.45   1.04
+ret_okx_swap_500ms                  +0.3509  +0.2568  +0.2033  +0.1222    +4.26  53.1%  +0.53   0.99
+leader_consensus_bps                +0.1401  +0.2407  +0.2065  +0.1736    +3.71  48.3%  +0.73   0.32
+basis_demeaned_htx_linear           +0.2014  +0.2293  +0.1539  +0.1094    +3.81  50.6%  +0.38   0.65
+ret_htx_linear_100ms                +0.2349  +0.1842  +0.1003  +0.0627    +2.37  49.8%  -0.08   1.71
+ret_binance_futures_2s              +0.1973  +0.1735  +0.1396  +0.1169    +3.38  54.2%  +0.88   0.43
+ret_bybit_linear_2s                 +0.1792  +0.1675  +0.1424  +0.1258    +3.55  54.4%  +0.87   0.46
+ret_mexc_futures_100ms              +0.0974  +0.1652  +0.0832  +0.0660    +2.67  53.4%  +0.06   1.48
+ret_binance_spot_2s                 +0.1865  +0.1634  +0.1287  +0.1014    +3.03  53.0%  +0.90   0.39
+microprice_skew_bps                 +0.0812  -0.1535  +0.0440  +0.0220    +1.07  49.7%  +0.15   1.15
+ret_okx_swap_2s                     +0.1619  +0.1473  +0.1183  +0.0938    +2.90  51.4%  +0.89   0.40
+ret_bitget_futures_2s               +0.1505  +0.1455  +0.1290  +0.1173    +2.95  53.3%  +0.86   0.48
+ret_gate_futures_2s                 +0.1386  +0.1448  +0.1309  +0.1251    +3.05  55.8%  +0.86   0.51
+ret_htx_linear_500ms                +0.2833  +0.1416  +0.1447  +0.0919    +3.58  53.6%  +0.28   1.19
+ret_kucoin_futures_2s               +0.1703  +0.1407  +0.1351  +0.1099    +3.17  54.4%  +0.88   0.44
+ret_htx_linear_2s                   +0.1495  +0.1161  +0.0834  +0.0600    +2.06  51.7%  +0.73   0.71
+ret_deribit_100ms                   -0.0135  -0.0970  +0.0648  +0.0391    +1.42  49.7%  +0.02   1.69
+ret_coinbase_spot_100ms             +0.1583  +0.0901  +0.0725  +0.0670    +1.73  49.1%  -0.03   1.88
+obi_l5                              +0.1414  +0.0884  +0.1123  +0.0754    +3.14  51.7%  +0.27   1.11
+basis_demeaned_kraken_futures       -0.0049  -0.0878  +0.0428  +0.0437    +1.00  46.6%  +0.52   0.49
+trade_lead_200ms                    +0.0490  +0.0861  +0.0058  -0.0001    +0.24  47.8%  -0.00   1.56
+basis_demeaned_deribit              -0.0347  -0.0746  -0.0012  -0.0041    -0.03  47.7%  +0.52   0.59
+spread_bps                          -0.0220  +0.0633  -0.0932  -0.0579    -2.27  48.0%  +0.48   0.93
+vol_ewma                            +0.0225  -0.0609  -0.0968  -0.0506    -2.12  48.9%  +1.00   0.01
+ret_kraken_futures_100ms            +0.1309  +0.0555  +0.0967  +0.0418    +2.98  49.4%  +0.09   1.56
+quote_imb_1s                        +0.0653  +0.0517  +0.0556  +0.0510    +1.57  51.9%  +0.80   0.54
+ret_bingx_swap_100ms                -0.0002  +0.0501  -0.0075  -0.0287    -1.19  48.0%  -0.00   1.60
+ret_hyperliquid_100ms               +0.0480  +0.0500  -0.0233  -0.0254    -0.63  51.1%  +0.06   1.63
+basis_demeaned_mexc_futures         +0.0281  -0.0479  +0.0178  +0.0343    +0.37  48.3%  +0.25   0.55
+leader_tfi_1s                       +0.0851  +0.0440  +0.0907  +0.0595    +2.47  52.5%  +0.90   0.23
+ret_hyperliquid_500ms               +0.0135  -0.0439  -0.0239  -0.0143    -0.68  47.8%  +0.55   0.96
+ret_deribit_500ms                   +0.0174  -0.0427  -0.0144  +0.0084    -0.41  48.0%  +0.52   1.02
+basis_demeaned_hyperliquid          -0.0311  -0.0421  -0.0157  -0.0170    -0.44  49.2%  +0.71   0.59
+basis_demeaned_bingx_swap           -0.0347  -0.0382  -0.0165  -0.0270    -0.45  47.2%  +0.83   0.42
+ret_bingx_swap_2s                   -0.0493  -0.0357  +0.0126  +0.0020    +0.35  48.9%  +0.90   0.24
+basis_demeaned_paradex              -0.0180  +0.0348  +0.0719  +0.0294    +1.64  47.5%  +0.95   0.09
+ret_paradex_500ms                   -0.0130  +0.0326  +0.0431  +0.0781    +4.90  52.2%  -0.00   1.30
+ret_mexc_futures_500ms              +0.0970  +0.0306  +0.0628  +0.0797    +1.71  53.0%  +0.50   1.02
+ret_kraken_futures_500ms            +0.0755  -0.0289  +0.0213  +0.0155    +0.60  50.2%  +0.63   0.85
+tfi_250ms                           +0.0379  +0.0242  +0.0168  +0.0265    +0.43  50.8%  +0.92   0.09
+basis_demeaned_coinbase_spot        +0.0137  -0.0232  +0.0320  +0.0352    +0.70  48.9%  +0.66   0.46
+ret_mexc_futures_2s                 +0.0298  +0.0227  +0.0440  +0.0606    +1.29  53.0%  +0.87   0.46
+ret_bingx_swap_500ms                -0.0421  -0.0181  -0.0119  +0.0074    -0.24  49.7%  +0.53   0.91
+ret_paradex_2s                      -0.0034  +0.0142  +0.0497  +0.0274    +1.06  48.1%  +0.77   0.36
+ret_coinbase_spot_2s                -0.0060  +0.0122  +0.0654  +0.0374    +1.80  50.3%  +0.90   0.32
+ret_deribit_2s                      -0.0252  -0.0097  +0.0327  +0.0390    +1.03  51.1%  +0.88   0.46
+ret_coinbase_spot_500ms             +0.0924  +0.0081  +0.0780  +0.0492    +2.19  47.7%  +0.54   0.94
+tfi_2s                              +0.0162  -0.0073  +0.0514  +0.0362    +1.42  51.4%  +0.96   0.06
+tfi_10s                             +0.0179  -0.0057  +0.0397  +0.0274    +1.09  50.5%  +0.98   0.03
+obi_l1                              +0.1347  +0.0054  +0.0638  +0.0435    +1.59  50.8%  +0.26   1.01
+ret_hyperliquid_2s                  -0.0242  -0.0051  +0.0282  +0.0211    +0.82  48.8%  +0.90   0.38
+ret_kraken_futures_2s               -0.0043  +0.0036  +0.0501  +0.0507    +1.46  53.6%  +0.93   0.32
+spread_ratio_xvenue                 +0.0584  -0.0020  -0.0053  +0.0322    -0.13  53.1%  +0.71   0.52
+ret_paradex_100ms                   -0.0359  +0.0000  +0.0231  +0.0422   +15.48  48.1%  -0.00   1.52
+
+--- Stacking Comparison (Horizon=250ms, OOS Test, MeanSpread=1.707bps) ---
+Model                         ValIC   TestIC    Spear     NW_t   Hit%  GrossBps    MkrUB*    TkrNet  TkrNWt   LiftIC
+--------------------------------------------------------------------------------------------------------------------
+single:ret_bybit_linear_1~  +0.4773  +0.3005  +0.2295    +5.21  53.7%    +0.232    +0.232    -1.475  -34.61  +0.0000
+ridge (k=73, l=1e-3)        +0.5766  +0.3067  +0.2316    +4.56  54.7%    +0.253    +0.253    -1.455  -34.76  +0.0063
+greedy_orthogonal (k=1, l~  +0.5674  +0.4554  +0.3151    +8.37  50.9%    +0.132    +0.132    -1.575  -36.10  +0.1549
+  * MkrUB = gross - 2*maker_fee (upper bound ignoring fill probability & adverse selection; TkrNet = gross - mean_spread - 2*taker_fee)
+
+--- Greedy Forward Orthogonal Selection Path (Horizon=250ms) ---
+Step Added Feature                   MaxCorr MostCorrWith              ValIC  Val_dIC   TestIC Test_dIC
+--------------------------------------------------------------------------------------------------------
+   1 basis_demeaned_binance_futures    0.000 -                       +0.5674  +0.5674  +0.4554  +0.4554
+
+--- Primary Stacked Feature Weights (ridge, Horizon=250ms) ---
+  vol_ewma                             -1.10864
+  ret_binance_spot_2s                  +1.01342
+  basis_demeaned_binance_futures       +0.76774
+  ret_okx_swap_2s                      -0.55110
+  basis_demeaned_okx_swap              +0.44462
+  basis_demeaned_bitget_futures        +0.37095
+  ret_binance_futures_2s               +0.35625
+  ret_bybit_linear_500ms               +0.35553
+  ret_kucoin_futures_100ms             +0.26798
+  basis_demeaned_mexc_futures          -0.25994
+  tfi_10s                              +0.25309
+  ret_mexc_futures_2s                  +0.24383
+
+--- OOS Test IC Decay Matrix (Top Signals Ranked by Peak |Val IC|) ---
+Signal                                 250ms      1000ms      5000ms
+--------------------------------------------------------------------
+basis_demeaned_binance_futures       +0.4554     +0.2544     +0.1034
+basis_demeaned_bybit_linear          +0.3338     +0.1737     +0.0003
+basis_demeaned_binance_spot          +0.2973     +0.1466     -0.0424
+basis_demeaned_bitget_futures        +0.3396     +0.1965     -0.0431
+ret_binance_spot_100ms               +0.3329     +0.1761     +0.0807
+ret_bybit_linear_100ms               +0.3005     +0.1626     +0.0618
+ret_binance_futures_100ms            +0.4038     +0.2351     +0.0857
+basis_demeaned_okx_swap              +0.3894     +0.2704     +0.1812
+basis_demeaned_gate_futures          +0.2608     +0.0991     -0.1954
+ret_bitget_futures_100ms             +0.3144     +0.1959     +0.0643
+ret_okx_swap_100ms                   +0.3204     +0.1642     +0.0698
+ret_kucoin_futures_100ms             +0.3758     +0.2226     +0.0990
+
+--- Top Correlated Signal Pairs (Train Redundancy) ---
+  ret_binance_futures_2s         <-> ret_bybit_linear_2s            r= +0.988
+  ret_binance_futures_2s         <-> ret_binance_spot_2s            r= +0.986
+  ret_binance_spot_2s            <-> ret_bybit_linear_2s            r= +0.982
+  ret_binance_spot_2s            <-> ret_okx_swap_2s                r= +0.982
+  ret_bybit_linear_2s            <-> ret_bitget_futures_2s          r= +0.981
+  ret_binance_futures_2s         <-> ret_okx_swap_2s                r= +0.981
+  ret_bybit_linear_2s            <-> ret_okx_swap_2s                r= +0.980
+  ret_binance_futures_2s         <-> ret_bitget_futures_2s          r= +0.977
+  basis_demeaned_binance_futures <-> basis_demeaned_bybit_linear    r= +0.976
+  ret_binance_futures_2s         <-> ret_kucoin_futures_2s          r= +0.975
+
+=== Verdict ===
+Primary horizon=250ms | Best single 'ret_bybit_linear_100ms' OOS IC=+0.3005 (t=+5.21, mkr_ub=+0.232bps, tkr_net=-1.475bps) | Stacked (ridge) OOS IC=+0.3067 (t=+4.56, lift=+0.0063, gross=+0.253bps [pnl_t=+6.04], mean_spd=1.707bps, mkr_ub=+0.253bps*, tkr_net=-1.455bps [net_t=-34.76]) | stacking_helps=true taker_viable=false
+
+==================== 2. gate-futures / ZETA-USDT (tokyo_alts_15m) ====================
+warning: high out-of-order clamping: 904 / 317450 events (0.28%, max inversion=2ms) causally clamped to prev_ts
+=== Weak-Signal Mining & Orthogonal Stacking: gate-futures (ZETA-USDT, id=3) ===
+Cadence: 250ms | Horizons: [250, 1000, 5000]ms | Embargo: 5000ms | Fees (1-way): maker=2.00bps taker=5.00bps
+Observed Leaders: binance-futures, bybit-linear, okx-swap, mexc-futures, bitget-futures, kucoin-futures, bingx-swap, coinbase-spot, hyperliquid
+Splits (span=894.5s): Train=1769 | Val=885 | OOS Test=885 (dropped: tail=20, stale_fwd=0, embargo=40, cap=0, rejected=0, fwd_jump=0, bwd_jump=0, reanchors=0, ooo_clamped=904 [max=2ms])
+
+--- Standalone Signal Leaderboard (Primary Horizon=250ms, NW lags=6, Test y std=12.854bps) ---
+Signal                                TrnIC    ValIC   TestIC    Spear     NW_t   Hit%    AC1   Turn
+--------------------------------------------------------------------------------------------------------
+ret_binance_futures_100ms           +0.1521  +0.2064  +0.2162  +0.1286    +2.07  55.5%  +0.09   1.62
+ret_bitget_futures_100ms            +0.0963  +0.1875  +0.1642  +0.0782    +1.60  55.5%  +0.08   1.68
+obi_l1                              +0.1688  +0.1834  +0.0800  +0.1340    +2.55  57.5%  +0.48   0.69
+obi_l5                              +0.1688  +0.1834  +0.0800  +0.1340    +2.55  57.5%  +0.48   0.69
+microprice_skew_bps                 +0.1595  +0.1774  +0.0623  +0.1523    +2.45  57.1%  +0.39   0.83
+ret_binance_futures_500ms           +0.1761  +0.1613  +0.2243  +0.1906    +3.13  60.5%  +0.56   1.01
+ret_kucoin_futures_2s               +0.1367  +0.1597  +0.1437  +0.1168    +1.57  58.5%  +0.88   0.55
+ret_kucoin_futures_500ms            +0.1276  +0.1545  +0.1513  +0.1102    +2.04  55.7%  +0.47   1.17
+ret_kucoin_futures_100ms            +0.0983  +0.1412  +0.0527  -0.0201    +0.74  45.3%  -0.01   1.76
+ret_binance_futures_2s              +0.1547  +0.1368  +0.1952  +0.1121    +2.54  56.9%  +0.90   0.46
+ret_bybit_linear_100ms              +0.0988  +0.1361  +0.1297  +0.0928    +1.51  52.5%  +0.03   1.65
+leader_tfi_1s                       +0.1122  +0.1355  +0.0745  +0.0765    +1.97  53.7%  +0.86   0.37
+ret_bitget_futures_500ms            +0.1364  +0.1293  +0.2087  +0.1838    +2.90  59.3%  +0.54   1.01
+basis_demeaned_okx_swap             +0.0605  +0.1242  +0.0885  +0.0331    +2.01  52.1%  +0.86   0.37
+ret_bybit_linear_2s                 +0.1443  +0.1086  +0.1604  +0.1166    +1.98  58.7%  +0.93   0.41
+basis_demeaned_binance_futures      +0.1042  +0.1074  +0.2581  +0.1421    +2.84  55.7%  +0.75   0.54
+ret_mexc_futures_500ms              +0.0641  +0.1065  +0.1230  +0.1172    +1.93  55.9%  +0.55   1.06
+ret_bybit_linear_500ms              +0.1697  +0.1057  +0.1826  +0.1657    +3.24  59.9%  +0.61   0.98
+ret_bitget_futures_2s               +0.1264  +0.1055  +0.1804  +0.0986    +2.20  57.5%  +0.90   0.44
+ret_okx_swap_100ms                  +0.1168  +0.0978  +0.1338  +0.0642    +1.61  54.1%  +0.02   1.69
+basis_demeaned_kucoin_futures       +0.0969  +0.0973  +0.0322  +0.0652    +1.21  52.7%  +0.92   0.30
+ret_okx_swap_2s                     +0.1020  +0.0946  +0.1600  +0.0724    +1.87  55.3%  +0.91   0.41
+ret_okx_swap_500ms                  +0.1285  +0.0940  +0.1707  +0.1428    +2.58  56.7%  +0.55   0.99
+quote_imb_1s                        +0.1279  +0.0921  +0.0197  +0.1171    +0.95  55.3%  +0.80   0.43
+ret_mexc_futures_100ms              +0.0425  +0.0812  +0.1003  +0.0943    +1.63  53.9%  +0.16   1.59
+leader_consensus_bps                +0.0833  +0.0808  +0.0259  +0.0891    +0.36  56.3%  +0.83   0.43
+basis_demeaned_bitget_futures       +0.0861  +0.0804  +0.2110  +0.0962    +2.43  55.5%  +0.79   0.51
+tfi_250ms                           +0.0949  +0.0701  +0.0454  +0.1127    +1.99  57.3%  +0.79   0.27
+basis_demeaned_bybit_linear         +0.1155  +0.0674  +0.1359  +0.1269    +3.06  54.7%  +0.87   0.34
+ret_bingx_swap_500ms                +0.0549  +0.0657  +0.0624  +0.0903    +1.17  52.1%  +0.58   0.94
+ret_hyperliquid_500ms               +0.0264  +0.0601  +0.0808  +0.0547    +1.33  54.5%  +0.60   0.94
+ret_mexc_futures_2s                 +0.0798  +0.0580  +0.1351  +0.0655    +1.58  53.5%  +0.91   0.45
+tfi_2s                              +0.0448  +0.0573  +0.0348  +0.0830    +1.42  54.7%  +0.95   0.12
+ret_bingx_swap_100ms                +0.0803  +0.0512  +0.0090  +0.0326    +0.30  48.3%  +0.00   1.95
+basis_demeaned_mexc_futures         +0.0182  +0.0375  +0.0131  +0.0481    +0.29  50.5%  +0.43   0.67
+ret_bingx_swap_2s                   +0.0755  +0.0314  +0.0780  +0.0278    +0.82  54.1%  +0.92   0.37
+basis_demeaned_hyperliquid          -0.0174  -0.0298  -0.0910  -0.0339    -1.45  48.3%  +0.80   0.52
+basis_demeaned_coinbase_spot        +0.0292  +0.0297  -0.0377  +0.0399    -0.50  51.9%  +0.98   0.12
+tfi_10s                             -0.0196  +0.0190  -0.0047  +0.0124    -0.12  51.7%  +0.98   0.06
+trade_lead_200ms                    +0.0290  +0.0173  +0.0457  +0.0635    +0.99  52.7%  +0.09   1.57
+ret_coinbase_spot_2s                -0.0246  +0.0160  -0.0098  -0.0239    -0.28  48.7%  +0.86   0.34
+ret_coinbase_spot_500ms             +0.0087  -0.0141  +0.0053  -0.0012    +0.23  47.1%  +0.52   1.01
+ret_hyperliquid_100ms               +0.0237  +0.0127  +0.0429  +0.1128    +0.94  53.9%  -0.02   1.82
+vol_ewma                            +0.0230  -0.0114  -0.0113  +0.1126    -0.24  51.1%  +0.99   0.04
+basis_demeaned_bingx_swap           -0.0008  -0.0081  -0.0806  -0.0241    -1.20  47.5%  +0.56   0.70
+spread_ratio_xvenue                 -0.0034  +0.0078  -0.0004  -0.0412    -0.02  48.3%  +0.50   0.77
+ret_coinbase_spot_100ms             +0.0228  -0.0049  -0.0522  +0.0077    -1.63  47.5%  +0.00   1.63
+spread_bps                          +0.0519  -0.0049  +0.0177  +0.0901    +0.69  55.7%  +0.34   0.84
+ret_hyperliquid_2s                  +0.0556  +0.0018  +0.0415  -0.0164    +0.41  49.5%  +0.92   0.39
+
+--- Stacking Comparison (Horizon=250ms, OOS Test, MeanSpread=12.349bps) ---
+Model                         ValIC   TestIC    Spear     NW_t   Hit%  GrossBps    MkrUB*    TkrNet  TkrNWt   LiftIC
+--------------------------------------------------------------------------------------------------------------------
+single:ret_binance_future~  +0.2064  +0.2162  +0.1286    +2.07  55.5%    +0.547    -3.453   -21.802  -51.70  +0.0000
+ridge (k=49, l=1)           +0.2422  +0.2484  +0.2228    +2.95  61.5%    +0.868    -3.132   -21.480  -52.30  +0.0322
+greedy_orthogonal (k=5, l~  +0.2831  +0.2480  +0.2011    +2.68  61.3%    +0.824    -3.176   -21.525  -53.05  +0.0318
+  * MkrUB = gross - 2*maker_fee (upper bound ignoring fill probability & adverse selection; TkrNet = gross - mean_spread - 2*taker_fee)
+
+--- Greedy Forward Orthogonal Selection Path (Horizon=250ms) ---
+Step Added Feature                   MaxCorr MostCorrWith              ValIC  Val_dIC   TestIC Test_dIC
+--------------------------------------------------------------------------------------------------------
+   1 ret_binance_futures_100ms         0.000 -                       +0.2064  +0.2064  +0.2162  +0.2162
+   2 obi_l1                            0.269 ret_binance_futures_1~  +0.2472  +0.0408  +0.2223  +0.0061
+   3 ret_kucoin_futures_2s             0.308 obi_l1                  +0.2651  +0.0179  +0.2297  +0.0074
+   4 leader_consensus_bps              0.084 ret_kucoin_futures_2s   +0.2764  +0.0113  +0.2454  +0.0158
+   5 tfi_2s                            0.202 leader_consensus_bps    +0.2831  +0.0067  +0.2480  +0.0026
+
+--- Primary Stacked Feature Weights (greedy_orthogonal, Horizon=250ms) ---
+  obi_l1                               +0.62005
+  ret_binance_futures_100ms            +0.52028
+  leader_consensus_bps                 +0.44589
+  ret_kucoin_futures_2s                +0.31904
+  tfi_2s                               +0.21618
+
+--- OOS Test IC Decay Matrix (Top Signals Ranked by Peak |Val IC|) ---
+Signal                                 250ms      1000ms      5000ms
+--------------------------------------------------------------------
+ret_binance_futures_100ms            +0.2162     +0.1843     +0.1381
+basis_demeaned_coinbase_spot         -0.0377     -0.0326     +0.0652
+ret_bitget_futures_100ms             +0.1642     +0.1613     +0.1198
+obi_l1                               +0.0800     +0.1138     +0.0286
+obi_l5                               +0.0800     +0.1138     +0.0286
+ret_binance_futures_500ms            +0.2243     +0.1768     +0.0872
+microprice_skew_bps                  +0.0623     +0.1109     +0.0259
+ret_bybit_linear_100ms               +0.1297     +0.1463     +0.1124
+ret_kucoin_futures_2s                +0.1437     +0.1412     -0.0218
+leader_tfi_1s                        +0.0745     +0.0419     -0.0511
+ret_kucoin_futures_500ms             +0.1513     +0.1261     +0.0414
+ret_bitget_futures_500ms             +0.2087     +0.1860     +0.0784
+
+--- Top Correlated Signal Pairs (Train Redundancy) ---
+  obi_l1                         <-> obi_l5                         r= +1.000
+  obi_l1                         <-> microprice_skew_bps            r= +0.967
+  obi_l5                         <-> microprice_skew_bps            r= +0.967
+  ret_binance_futures_2s         <-> ret_bitget_futures_2s          r= +0.963
+  basis_demeaned_binance_futures <-> basis_demeaned_bitget_futures  r= +0.948
+  ret_binance_futures_2s         <-> ret_bybit_linear_2s            r= +0.946
+  ret_bybit_linear_2s            <-> ret_bitget_futures_2s          r= +0.941
+  ret_bybit_linear_2s            <-> ret_okx_swap_2s                r= +0.935
+  ret_okx_swap_2s                <-> ret_bitget_futures_2s          r= +0.927
+  ret_binance_futures_2s         <-> ret_okx_swap_2s                r= +0.925
+
+=== Verdict ===
+Primary horizon=250ms | Best single 'ret_binance_futures_100ms' OOS IC=+0.2162 (t=+2.07, mkr_ub=-3.453bps, tkr_net=-21.802bps) | Stacked (greedy_orthogonal) OOS IC=+0.2480 (t=+2.68, lift=+0.0318, gross=+0.824bps [pnl_t=+2.03], mean_spd=12.349bps, mkr_ub=-3.176bps*, tkr_net=-21.525bps [net_t=-53.05]) | stacking_helps=true taker_viable=false

@@ -1,0 +1,819 @@
+{
+  "tool": "mm-probe",
+  "version": "0.2.0",
+  "command": "ws-race",
+  "argv": [
+    "/opt/mm/bin/mm",
+    "probe",
+    "ws-race",
+    "--venue",
+    "hyperliquid",
+    "--symbols",
+    "BTC-USDT",
+    "--fanout-ips",
+    "--conns-per-endpoint",
+    "2",
+    "--alt-hosts",
+    "api-ui.hyperliquid.xyz",
+    "--seconds",
+    "15",
+    "--vantage",
+    "tokyo-apne1a-c7a",
+    "--json"
+  ],
+  "vantage": "tokyo-apne1a-c7a",
+  "started_utc_ns": 1796826599837558372,
+  "finished_utc_ns": 1796826614849534635,
+  "report": {
+    "venue": "Hyperliquid",
+    "symbols": [
+      "BTC-USDT"
+    ],
+    "duration_s": 15.003324849,
+    "contested_keys": 374,
+    "uncontested_keys": 0,
+    "tied_keys": 0,
+    "evicted_incomplete": 0,
+    "same_contender_repeats": 0,
+    "late_arrivals": 0,
+    "leader": 8,
+    "contenders": [
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.8#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.8:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.8:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16412.697,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 0,
+          "keys_seen": 364,
+          "wins": 0,
+          "losses": 364,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 364,
+            "p50_us": 39813.119,
+            "p95_us": 162922.495,
+            "p99_us": 162922.495,
+            "max_us": 247332.863
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.8#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.8:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.8:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 18772.321,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 1,
+          "keys_seen": 364,
+          "wins": 0,
+          "losses": 364,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 364,
+            "p50_us": 47579.135,
+            "p95_us": 170131.455,
+            "p99_us": 238813.183,
+            "max_us": 263454.719
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.48#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.48:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.48:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 17310.988,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 2,
+          "keys_seen": 364,
+          "wins": 16,
+          "losses": 348,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.04395604395604396,
+          "lead": {
+            "n": 16,
+            "p50_us": 4788.223,
+            "p95_us": 10829.823,
+            "p99_us": 10829.823,
+            "max_us": 10829.823
+          },
+          "lag": {
+            "n": 348,
+            "p50_us": 10379.263,
+            "p95_us": 131203.071,
+            "p99_us": 131203.071,
+            "max_us": 147849.215
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.48#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.48:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.48:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16189.527,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 3,
+          "keys_seen": 364,
+          "wins": 1,
+          "losses": 363,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0027472527472527475,
+          "lead": {
+            "n": 1,
+            "p50_us": 6033.407,
+            "p95_us": 6033.407,
+            "p99_us": 6033.407,
+            "max_us": 6033.407
+          },
+          "lag": {
+            "n": 363,
+            "p50_us": 30982.143,
+            "p95_us": 122224.639,
+            "p99_us": 150077.439,
+            "max_us": 177209.343
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.79#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.79:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.79:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16237.487,
+          "frames": 225,
+          "events": 365,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 4,
+          "keys_seen": 365,
+          "wins": 10,
+          "losses": 355,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0273972602739726,
+          "lead": {
+            "n": 10,
+            "p50_us": 4247.551,
+            "p95_us": 4661.247,
+            "p99_us": 4661.247,
+            "max_us": 4661.247
+          },
+          "lag": {
+            "n": 355,
+            "p50_us": 35356.671,
+            "p95_us": 160956.415,
+            "p99_us": 224526.335,
+            "max_us": 255066.111
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.79#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.79:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.79:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16169.926,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 5,
+          "keys_seen": 364,
+          "wins": 74,
+          "losses": 290,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.2032967032967033,
+          "lead": {
+            "n": 74,
+            "p50_us": 16547.839,
+            "p95_us": 16547.839,
+            "p99_us": 35291.135,
+            "max_us": 35291.135
+          },
+          "lag": {
+            "n": 290,
+            "p50_us": 47218.687,
+            "p95_us": 148766.719,
+            "p99_us": 205127.679,
+            "max_us": 219676.671
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.51#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.51:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.51:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19987.472,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 6,
+          "keys_seen": 364,
+          "wins": 0,
+          "losses": 364,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 364,
+            "p50_us": 55050.239,
+            "p95_us": 168951.807,
+            "p99_us": 234881.023,
+            "max_us": 271843.327
+          }
+        }
+      },
+      {
+        "label": "api.hyperliquid.xyz@3.173.197.51#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "3.173.197.51:443",
+        "conn": {
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.173.197.51:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16374.626,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 7,
+          "keys_seen": 364,
+          "wins": 11,
+          "losses": 353,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.03021978021978022,
+          "lead": {
+            "n": 11,
+            "p50_us": 12877.823,
+            "p95_us": 30457.855,
+            "p99_us": 30457.855,
+            "max_us": 30457.855
+          },
+          "lag": {
+            "n": 353,
+            "p50_us": 29097.983,
+            "p95_us": 153878.527,
+            "p99_us": 203685.887,
+            "max_us": 215089.151
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.84#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.84:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.84:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16294.436,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 8,
+          "keys_seen": 364,
+          "wins": 201,
+          "losses": 163,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.5521978021978022,
+          "lead": {
+            "n": 201,
+            "p50_us": 4542.463,
+            "p95_us": 14270.463,
+            "p99_us": 23298.047,
+            "max_us": 65634.303
+          },
+          "lag": {
+            "n": 163,
+            "p50_us": 13500.415,
+            "p95_us": 84410.367,
+            "p99_us": 130613.247,
+            "max_us": 132775.935
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.84#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.84:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.84:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19530.121,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 9,
+          "keys_seen": 364,
+          "wins": 32,
+          "losses": 332,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.08791208791208792,
+          "lead": {
+            "n": 32,
+            "p50_us": 129.151,
+            "p95_us": 2672.639,
+            "p99_us": 4173.823,
+            "max_us": 4173.823
+          },
+          "lag": {
+            "n": 332,
+            "p50_us": 14737.407,
+            "p95_us": 128516.095,
+            "p99_us": 128516.095,
+            "max_us": 152829.951
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.104#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.104:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.104:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 16310.116,
+          "frames": 225,
+          "events": 365,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 10,
+          "keys_seen": 365,
+          "wins": 5,
+          "losses": 360,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0136986301369863,
+          "lead": {
+            "n": 5,
+            "p50_us": 4947.967,
+            "p95_us": 14508.031,
+            "p99_us": 14508.031,
+            "max_us": 14508.031
+          },
+          "lag": {
+            "n": 360,
+            "p50_us": 34504.703,
+            "p95_us": 154009.599,
+            "p99_us": 204734.463,
+            "max_us": 293601.279
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.104#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.104:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.104:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 18966.931,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 11,
+          "keys_seen": 364,
+          "wins": 11,
+          "losses": 353,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.03021978021978022,
+          "lead": {
+            "n": 11,
+            "p50_us": 1859.583,
+            "p95_us": 7405.567,
+            "p99_us": 7405.567,
+            "max_us": 7405.567
+          },
+          "lag": {
+            "n": 353,
+            "p50_us": 44040.191,
+            "p95_us": 154796.031,
+            "p99_us": 194248.703,
+            "max_us": 302776.319
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.48#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.48:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.48:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20030.122,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 12,
+          "keys_seen": 364,
+          "wins": 1,
+          "losses": 363,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0027472527472527475,
+          "lead": {
+            "n": 1,
+            "p50_us": 1354.751,
+            "p95_us": 1354.751,
+            "p99_us": 1354.751,
+            "max_us": 1354.751
+          },
+          "lag": {
+            "n": 363,
+            "p50_us": 29704.191,
+            "p95_us": 176422.911,
+            "p99_us": 176422.911,
+            "max_us": 176422.911
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.48#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.48:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.48:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 18878.03,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 13,
+          "keys_seen": 364,
+          "wins": 0,
+          "losses": 364,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 364,
+            "p50_us": 46071.807,
+            "p95_us": 161742.847,
+            "p99_us": 219545.599,
+            "max_us": 236716.031
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.100#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.100:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.100:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 15844.236,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 14,
+          "keys_seen": 364,
+          "wins": 6,
+          "losses": 358,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.016483516483516484,
+          "lead": {
+            "n": 6,
+            "p50_us": 1838.079,
+            "p95_us": 6270.975,
+            "p99_us": 6270.975,
+            "max_us": 6270.975
+          },
+          "lag": {
+            "n": 358,
+            "p50_us": 19824.639,
+            "p95_us": 117899.263,
+            "p99_us": 134152.191,
+            "max_us": 135004.159
+          }
+        }
+      },
+      {
+        "label": "api-ui.hyperliquid.xyz@3.165.11.100#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "api-ui.hyperliquid.xyz"
+        },
+        "addr": "3.165.11.100:443",
+        "conn": {
+          "url": "wss://api-ui.hyperliquid.xyz/ws",
+          "peer_addrs": [
+            "3.165.11.100:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 21167.294,
+          "frames": 224,
+          "events": 364,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 15,
+          "keys_seen": 364,
+          "wins": 6,
+          "losses": 358,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.016483516483516484,
+          "lead": {
+            "n": 6,
+            "p50_us": 1092.607,
+            "p95_us": 39845.887,
+            "p99_us": 39845.887,
+            "max_us": 39845.887
+          },
+          "lag": {
+            "n": 358,
+            "p50_us": 21086.207,
+            "p95_us": 83689.471,
+            "p99_us": 135397.375,
+            "max_us": 141557.759
+          }
+        }
+      }
+    ]
+  }
+}

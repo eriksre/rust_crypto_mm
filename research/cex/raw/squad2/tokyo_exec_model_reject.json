@@ -1,0 +1,5194 @@
+{
+  "tool": "mm-probe",
+  "version": "0.2.0",
+  "command": "exec-model",
+  "argv": [
+    "/opt/mm/bin/mm",
+    "probe",
+    "exec-model",
+    "--venues",
+    "gate-futures,bybit-linear,okx-swap,bitget-futures,kucoin-futures,htx-linear,hyperliquid,paradex,backpack,lighter,binance-futures",
+    "--samples",
+    "5",
+    "--reject-probes",
+    "--reject-samples",
+    "3",
+    "--paths",
+    "/tmp/squad2_paths_umfN4X.txt",
+    "--vantage",
+    "tokyo-apne1a-c7a",
+    "--json"
+  ],
+  "vantage": "tokyo-apne1a-c7a",
+  "started_utc_ns": 1796826398297154516,
+  "finished_utc_ns": 1796826409148220046,
+  "report": [
+    {
+      "venue": "GateFutures",
+      "notes": "",
+      "rest_time": {
+        "venue": "GateFutures",
+        "url": "https://api.gateio.ws/api/v4/spot/time",
+        "host": "api.gateio.ws",
+        "port": 443,
+        "role": "primary",
+        "note": "v4 REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "18.179.143.79:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1268182,
+              "p50_ns": 1714132,
+              "p95_ns": 2164123,
+              "max_ns": 2164123
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 1701053,
+              "p50_ns": 4707157,
+              "p95_ns": 5141488,
+              "max_ns": 5141488
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 23908515,
+              "p50_ns": 23908515,
+              "p95_ns": 23908515,
+              "max_ns": 23908515
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 3932426,
+              "p50_ns": 4764996,
+              "p95_ns": 33548078,
+              "max_ns": 33548078
+            },
+            "http_status": 200,
+            "behind_edge_ns": 3050864,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "193",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 193
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": -2910832,
+              "uncertainty_ns": 2466213,
+              "best_rtt_ns": 3932426,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "35.75.66.123:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1290272,
+              "p50_ns": 1520712,
+              "p95_ns": 1958813,
+              "max_ns": 1958813
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 1736993,
+              "p50_ns": 4522336,
+              "p95_ns": 5240598,
+              "max_ns": 5240598
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 10828815,
+              "p50_ns": 10828815,
+              "p95_ns": 10828815,
+              "max_ns": 10828815
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 3740895,
+              "p50_ns": 4983887,
+              "p95_ns": 26509429,
+              "max_ns": 26509429
+            },
+            "http_status": 200,
+            "behind_edge_ns": 3463175,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "194",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 194
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 604105,
+              "uncertainty_ns": 2370447,
+              "best_rtt_ns": 3740895,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "57.181.186.172:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1807712,
+              "p50_ns": 1907073,
+              "p95_ns": 2470603,
+              "max_ns": 2470603
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 5136618,
+              "p50_ns": 5259517,
+              "p95_ns": 5817609,
+              "max_ns": 5817609
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 5145338,
+              "p50_ns": 5145338,
+              "p95_ns": 5145338,
+              "max_ns": 5145338
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 5148278,
+              "p50_ns": 9176293,
+              "p95_ns": 32792887,
+              "max_ns": 32792887
+            },
+            "http_status": 200,
+            "behind_edge_ns": 7269220,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "189",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 189
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 101856,
+              "uncertainty_ns": 3072669,
+              "best_rtt_ns": 5145338,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "54.250.39.8:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 219920,
+              "p50_ns": 353760,
+              "p95_ns": 1146521,
+              "max_ns": 1146521
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 939322,
+              "p50_ns": 2728564,
+              "p95_ns": 3614315,
+              "max_ns": 3614315
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 1994643,
+              "p50_ns": 1994643,
+              "p95_ns": 1994643,
+              "max_ns": 1994643
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1891622,
+              "p50_ns": 12618269,
+              "p95_ns": 192295389,
+              "max_ns": 192295389
+            },
+            "http_status": 200,
+            "behind_edge_ns": 12264509,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "198",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 198
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": -2577616,
+              "uncertainty_ns": 1445811,
+              "best_rtt_ns": 1891622,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "54.95.135.103:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1701862,
+              "p50_ns": 1766283,
+              "p95_ns": 3369675,
+              "max_ns": 3369675
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 2172373,
+              "p50_ns": 5078797,
+              "p95_ns": 6780220,
+              "max_ns": 6780220
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 36347403,
+              "p50_ns": 36347403,
+              "p95_ns": 36347403,
+              "max_ns": 36347403
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 4781227,
+              "p50_ns": 20368460,
+              "p95_ns": 189425645,
+              "max_ns": 189425645
+            },
+            "http_status": 200,
+            "behind_edge_ns": 18602177,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "192",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 192
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 707752,
+              "uncertainty_ns": 2890613,
+              "best_rtt_ns": 4781227,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "52.196.91.78:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 365011,
+              "p50_ns": 768771,
+              "p95_ns": 1599223,
+              "max_ns": 1599223
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 835741,
+              "p50_ns": 2631523,
+              "p95_ns": 4055436,
+              "max_ns": 4055436
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 17332345,
+              "p50_ns": 17332345,
+              "p95_ns": 17332345,
+              "max_ns": 17332345
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 6412659,
+              "p50_ns": 28326411,
+              "p95_ns": 223799435,
+              "max_ns": 223799435
+            },
+            "http_status": 200,
+            "behind_edge_ns": 27557640,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "197",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 197
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 2114159,
+              "uncertainty_ns": 3706329,
+              "best_rtt_ns": 6412659,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "13.158.126.44:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1799852,
+              "p50_ns": 1825592,
+              "p95_ns": 3004724,
+              "max_ns": 3004724
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4968057,
+              "p50_ns": 5019138,
+              "p95_ns": 6739120,
+              "max_ns": 6739120
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 5360807,
+              "p50_ns": 5360807,
+              "p95_ns": 5360807,
+              "max_ns": 5360807
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 4884138,
+              "p50_ns": 104028691,
+              "p95_ns": 147501104,
+              "max_ns": 147501104
+            },
+            "http_status": 200,
+            "behind_edge_ns": 102203099,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "188",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 188
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": -2941413,
+              "uncertainty_ns": 2942069,
+              "best_rtt_ns": 4884138,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.115.158.84:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 226591,
+              "p50_ns": 480871,
+              "p95_ns": 1433352,
+              "max_ns": 1433352
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 826891,
+              "p50_ns": 1571322,
+              "p95_ns": 3472395,
+              "max_ns": 3472395
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 39298147,
+              "p50_ns": 39298147,
+              "p95_ns": 39298147,
+              "max_ns": 39298147
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 4286076,
+              "p50_ns": 107395946,
+              "p95_ns": 454589479,
+              "max_ns": 454589479
+            },
+            "http_status": 200,
+            "behind_edge_ns": 106915075,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  ""
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-gate-ratelimit-requests-remain",
+                  "value": "199",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 199
+                },
+                {
+                  "name": "x-gate-ratelimit-limit",
+                  "value": "200",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 200
+                },
+                {
+                  "name": "x-gate-ratelimit-reset-timestamp",
+                  "value": "1796826398",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826398
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": -1789907,
+              "uncertainty_ns": 2643038,
+              "best_rtt_ns": 4286076,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": {
+        "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+        "addr": "52.68.89.58:443",
+        "handshake_us": 10649.855,
+        "app_rtt": {
+          "n": 5,
+          "min_ns": 2699084,
+          "p50_ns": 2811864,
+          "p95_ns": 3103415,
+          "max_ns": 3103415
+        },
+        "failures": []
+      },
+      "rest_minus_ws_us": 1953.132,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3798365,
+              "p50_ns": 3876376,
+              "p95_ns": 3900576,
+              "max_ns": 3900576
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/batch_orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3847446,
+              "p50_ns": 3878426,
+              "p95_ns": 4152506,
+              "max_ns": 4152506
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/orders/{id}",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4157256,
+              "p50_ns": 4182196,
+              "p95_ns": 4240316,
+              "max_ns": 4240316
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"message\":\"Missing required header: Timestamp\",\"label\":\"MISSING_REQUIRED_HEADER\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/batch_cancel_orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3855036,
+              "p50_ns": 3915516,
+              "p95_ns": 3988636,
+              "max_ns": 3988636
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3843456,
+              "p50_ns": 3988566,
+              "p95_ns": 3993615,
+              "max_ns": 3993615
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend",
+          "transport": "rest",
+          "method": "PUT",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/orders/{id}",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3937586,
+              "p50_ns": 3960616,
+              "p95_ns": 4243806,
+              "max_ns": 4243806
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"message\":\"Missing required header: Timestamp\",\"label\":\"MISSING_REQUIRED_HEADER\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "dead_man",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.gateio.ws/api/v4/futures/usdt/countdown_cancel_all",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "57.181.186.172:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3713835,
+              "p50_ns": 3778126,
+              "p95_ns": 3902016,
+              "max_ns": 3902016
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"message\":\"Missing required header: Timestamp\",\"label\":\"MISSING_REQUIRED_HEADER\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_single",
+          "transport": "ws_api",
+          "method": "futures.order_place",
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "place_batch",
+          "transport": "ws_api",
+          "method": "futures.order_batch_place",
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "used by our Gate gateway",
+          "observed": null
+        },
+        {
+          "kind": "cancel",
+          "transport": "ws_api",
+          "method": "futures.order_cancel",
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "amend",
+          "transport": "ws_api",
+          "method": "futures.order_amend",
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fx-api.gateio.ws/api/v4/futures/usdt/orders",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "52.69.217.12:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 727051,
+              "p50_ns": 812991,
+              "p95_ns": 813752,
+              "max_ns": 813752
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fx-api.gateio.ws/api/v4/futures/usdt/batch_orders",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "52.69.217.12:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 678271,
+              "p50_ns": 746371,
+              "p95_ns": 889131,
+              "max_ns": 889131
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"message\":\"Missing required header: Timestamp\",\"label\":\"MISSING_REQUIRED_HEADER\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://fx-api.gateio.ws/api/v4/futures/usdt/orders/1",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "52.69.217.12:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 808501,
+              "p50_ns": 841452,
+              "p95_ns": 847791,
+              "max_ns": 847791
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fx-api.gateio.ws/api/v4/futures/usdt/batch_cancel_orders",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "52.69.217.12:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 646641,
+              "p50_ns": 721141,
+              "p95_ns": 1153172,
+              "max_ns": 1153172
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"label\":\"MISSING_REQUIRED_HEADER\",\"message\":\"Missing required header: Timestamp\"} ",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 400,
+        "batch_status": 400,
+        "single_min_us": 3798.365,
+        "batch_min_us": 3847.446,
+        "batch_minus_single_us": 49.08100000000013,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "BybitLinear",
+      "notes": "",
+      "rest_time": {
+        "venue": "BybitLinear",
+        "url": "https://api.bybit.com/v5/market/time",
+        "host": "api.bybit.com",
+        "port": 443,
+        "role": "primary",
+        "note": "v5 REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "3.173.254.117:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1860873,
+              "p50_ns": 2061283,
+              "p95_ns": 2856664,
+              "max_ns": 2856664
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3566725,
+              "p50_ns": 3845456,
+              "p95_ns": 4364836,
+              "max_ns": 4364836
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 7334480,
+              "p50_ns": 7334480,
+              "p95_ns": 7334480,
+              "max_ns": 7334480
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 5233058,
+              "p50_ns": 6322819,
+              "p95_ns": 7897251,
+              "max_ns": 7897251
+            },
+            "http_status": 200,
+            "behind_edge_ns": 4261536,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT12-P9"
+              },
+              "server": "Openresty",
+              "via": "1.1 40b8e5bc6efb70dc56083117d42460b0.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT12-P9"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "aOsJZcpKGhisTGllPLaElMhC9x84BQ-t5lQdkCHL2mhzAlxuORllWA=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 907602,
+              "uncertainty_ns": 2616529,
+              "best_rtt_ns": 5233058,
+              "effective_resolution_ns": 1,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.173.254.42:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1961973,
+              "p50_ns": 2037493,
+              "p95_ns": 2515854,
+              "max_ns": 2515854
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3835396,
+              "p50_ns": 4287946,
+              "p95_ns": 4497896,
+              "max_ns": 4497896
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 8377822,
+              "p50_ns": 8377822,
+              "p95_ns": 8377822,
+              "max_ns": 8377822
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 6479369,
+              "p50_ns": 7329981,
+              "p95_ns": 8232192,
+              "max_ns": 8232192
+            },
+            "http_status": 200,
+            "behind_edge_ns": 5292488,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT12-P9"
+              },
+              "server": "Openresty",
+              "via": "1.1 a202707b02c862a18984961b7f68cedc.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT12-P9"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "lydmUap2mmMCixlSu9UvpfbiG406QF5QIymM2mmp9LON2q9ZgBeTJQ=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 703010,
+              "uncertainty_ns": 3239684,
+              "best_rtt_ns": 6479369,
+              "effective_resolution_ns": 1,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.173.254.30:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1721532,
+              "p50_ns": 1847112,
+              "p95_ns": 1878142,
+              "max_ns": 1878142
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3691796,
+              "p50_ns": 3784936,
+              "p95_ns": 4150836,
+              "max_ns": 4150836
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 7182640,
+              "p50_ns": 7182640,
+              "p95_ns": 7182640,
+              "max_ns": 7182640
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 7004870,
+              "p50_ns": 7805032,
+              "p95_ns": 8377383,
+              "max_ns": 8377383
+            },
+            "http_status": 200,
+            "behind_edge_ns": 5957920,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT12-P9"
+              },
+              "server": "Openresty",
+              "via": "1.1 e62a71a53981ff25b85ea4b231632438.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT12-P9"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "SGnVkasXkHaPhc5oM-LVcYo297tqgbEkDtQuIEsV8R40H93sWcUi2w=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 692573,
+              "uncertainty_ns": 3502435,
+              "best_rtt_ns": 7004870,
+              "effective_resolution_ns": 1,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.173.254.31:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1717392,
+              "p50_ns": 1871723,
+              "p95_ns": 2447304,
+              "max_ns": 2447304
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3798515,
+              "p50_ns": 4240526,
+              "p95_ns": 5204268,
+              "max_ns": 5204268
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 9168323,
+              "p50_ns": 9168323,
+              "p95_ns": 9168323,
+              "max_ns": 9168323
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 7599891,
+              "p50_ns": 8404022,
+              "p95_ns": 9955175,
+              "max_ns": 9955175
+            },
+            "http_status": 200,
+            "behind_edge_ns": 6532299,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT12-P9"
+              },
+              "server": "Openresty",
+              "via": "1.1 649b4d786693256f84cf0365c0426d34.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT12-P9"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "GmiYkhHnat7MJcXY84XyL7r7M0XAoUwFSUO-Hwa2v_-oZsv4tVIkKg=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 822516,
+              "uncertainty_ns": 3799945,
+              "best_rtt_ns": 7599891,
+              "effective_resolution_ns": 1,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": {
+        "url": "wss://stream.bybit.com/v5/trade",
+        "addr": "3.164.110.106:443",
+        "handshake_us": 51364.264,
+        "app_rtt": null,
+        "failures": [
+          {
+            "sample": 0,
+            "stage": "ws_app_ping",
+            "kind": "timeout",
+            "detail": "timed out after 3000 ms"
+          },
+          {
+            "sample": 1,
+            "stage": "ws_app_ping",
+            "kind": "timeout",
+            "detail": "timed out after 3000 ms"
+          }
+        ]
+      },
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/create",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4839557,
+              "p50_ns": 5271438,
+              "p95_ns": 6694450,
+              "max_ns": 6694450
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"retCode\":10001,\"retMsg\":\"Request parameter error: apiKey is missing\",\"result\":{},\"retExtInfo\":{},\"time\":1796826405415}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/create-batch",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "linear limit per request",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 404,
+            "verdict": "not_found",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3704525,
+              "p50_ns": 6930980,
+              "p95_ns": 7186251,
+              "max_ns": 7186251
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/cancel",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3591945,
+              "p50_ns": 5402748,
+              "p95_ns": 6229869,
+              "max_ns": 6229869
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"retCode\":10001,\"retMsg\":\"Request parameter error: apiKey is missing\",\"result\":{},\"retExtInfo\":{},\"time\":1796826405454}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/cancel-batch",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 404,
+            "verdict": "not_found",
+            "rtt": {
+              "n": 3,
+              "min_ns": 5023917,
+              "p50_ns": 6201780,
+              "p95_ns": 8365252,
+              "max_ns": 8365252
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/cancel-all",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3538556,
+              "p50_ns": 4142466,
+              "p95_ns": 5091527,
+              "max_ns": 5091527
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"retCode\":10001,\"retMsg\":\"Request parameter error: apiKey is missing\",\"result\":{},\"retExtInfo\":{},\"time\":1796826405492}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/amend",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3797386,
+              "p50_ns": 4890847,
+              "p95_ns": 11984518,
+              "max_ns": 11984518
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"retCode\":10001,\"retMsg\":\"Request parameter error: apiKey is missing\",\"result\":{},\"retExtInfo\":{},\"time\":1796826405514}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bybit.com/v5/order/amend-batch",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.225.158.124:443",
+            "status": 404,
+            "verdict": "not_found",
+            "rtt": {
+              "n": 3,
+              "min_ns": 6150349,
+              "p50_ns": 6396969,
+              "p95_ns": 12371048,
+              "max_ns": 12371048
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P7"
+            },
+            "rate_limits": [],
+            "body_snippet": "",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_single",
+          "transport": "ws_api",
+          "method": "order.create",
+          "url": "wss://stream.bybit.com/v5/trade",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "place_batch",
+          "transport": "ws_api",
+          "method": "order.create-batch",
+          "url": "wss://stream.bybit.com/v5/trade",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bytick.com/v5/order/create",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "3.164.110.110:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 6875970,
+              "p50_ns": 7965252,
+              "p95_ns": 7979472,
+              "max_ns": 7979472
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT12-P2"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"retCode\":10001,\"retMsg\":\"Request parameter error: apiKey is missing\",\"result\":{},\"retExtInfo\":{},\"time\":1796826405579}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bytick.com/v5/order/create-batch",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "3.164.110.110:443",
+            "status": 404,
+            "verdict": "not_found",
+            "rtt": {
+              "n": 3,
+              "min_ns": 5897879,
+              "p50_ns": 6294009,
+              "p95_ns": 6800110,
+              "max_ns": 6800110
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT12-P2"
+            },
+            "rate_limits": [],
+            "body_snippet": "",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 200,
+        "batch_status": 404,
+        "single_min_us": 4839.557,
+        "batch_min_us": 3704.525,
+        "batch_minus_single_us": -1135.0319999999997,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "OkxSwap",
+      "notes": "",
+      "rest_time": {
+        "venue": "OkxSwap",
+        "url": "https://www.okx.com/api/v5/public/time",
+        "host": "www.okx.com",
+        "port": 443,
+        "role": "primary",
+        "note": "v5 REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [
+          "2a06:98c1:3103::ac40:9052",
+          "2a06:98c1:3108::6812:2bae"
+        ],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "172.64.144.82:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1856643,
+              "p50_ns": 2707444,
+              "p95_ns": 2910684,
+              "max_ns": 2910684
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4765627,
+              "p50_ns": 5723709,
+              "p95_ns": 7299160,
+              "max_ns": 7299160
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 17621646,
+              "p50_ns": 17621646,
+              "p95_ns": 17621646,
+              "max_ns": 17621646
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 16244243,
+              "p50_ns": 18876278,
+              "p95_ns": 20642440,
+              "max_ns": 20642440
+            },
+            "http_status": 200,
+            "behind_edge_ns": 16168834,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloudflare",
+                "colo": "NRT"
+              },
+              "server": "cloudflare",
+              "via": null,
+              "edge_headers": [
+                [
+                  "cf-ray",
+                  "a674afcb5850e377-NRT"
+                ],
+                [
+                  "cf-cache-status",
+                  "DYNAMIC"
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 3342790,
+              "uncertainty_ns": 8622121,
+              "best_rtt_ns": 16244243,
+              "effective_resolution_ns": 1000000,
+              "samples": 5
+            },
+            "failures": [
+              {
+                "sample": 5,
+                "stage": "server_time",
+                "kind": "http_status",
+                "detail": "time endpoint returned HTTP 429: {\"msg\":\"Too Many Requests\",\"code\":\"50011\"}"
+              }
+            ]
+          },
+          {
+            "addr": "104.18.43.174:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1479022,
+              "p50_ns": 1966323,
+              "p95_ns": 2982605,
+              "max_ns": 2982605
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3915875,
+              "p50_ns": 4339927,
+              "p95_ns": 5798438,
+              "max_ns": 5798438
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 19835559,
+              "p50_ns": 19835559,
+              "p95_ns": 19835559,
+              "max_ns": 19835559
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 16709134,
+              "p50_ns": 19139628,
+              "p95_ns": 22380033,
+              "max_ns": 22380033
+            },
+            "http_status": 200,
+            "behind_edge_ns": 17173305,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloudflare",
+                "colo": "NRT"
+              },
+              "server": "cloudflare",
+              "via": null,
+              "edge_headers": [
+                [
+                  "cf-ray",
+                  "a674afcb482c48e5-NRT"
+                ],
+                [
+                  "cf-cache-status",
+                  "DYNAMIC"
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 4210402,
+              "uncertainty_ns": 9596458,
+              "best_rtt_ns": 18192916,
+              "effective_resolution_ns": 1000000,
+              "samples": 5
+            },
+            "failures": [
+              {
+                "sample": 5,
+                "stage": "server_time",
+                "kind": "http_status",
+                "detail": "time endpoint returned HTTP 429: {\"msg\":\"Too Many Requests\",\"code\":\"50011\"}"
+              }
+            ]
+          }
+        ]
+      },
+      "ws_api": {
+        "url": "wss://ws.okx.com/ws/v5/private",
+        "addr": "104.18.43.174:443",
+        "handshake_us": 52696.797,
+        "app_rtt": {
+          "n": 5,
+          "min_ns": 7417470,
+          "p50_ns": 7645162,
+          "p95_ns": 8104171,
+          "max_ns": 8104171
+        },
+        "failures": []
+      },
+      "rest_minus_ws_us": 11231.116,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 21383891,
+              "p50_ns": 24729776,
+              "p95_ns": 27117819,
+              "max_ns": 27117819
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/batch-orders",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 15072342,
+              "p50_ns": 17802716,
+              "p95_ns": 43460763,
+              "max_ns": 43460763
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/cancel-order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 14842292,
+              "p50_ns": 16992224,
+              "p95_ns": 24045735,
+              "max_ns": 24045735
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/cancel-batch-orders",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 16436614,
+              "p50_ns": 18692807,
+              "p95_ns": 19664208,
+              "max_ns": 19664208
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/mass-cancel",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "per instrument family",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 17296365,
+              "p50_ns": 17310225,
+              "p95_ns": 17656655,
+              "max_ns": 17656655
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/amend-order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 18030476,
+              "p50_ns": 20248479,
+              "p95_ns": 21533152,
+              "max_ns": 21533152
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/amend-batch-orders",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 17231435,
+              "p50_ns": 18358497,
+              "p95_ns": 19589288,
+              "max_ns": 19589288
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "dead_man",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://www.okx.com/api/v5/trade/cancel-all-after",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.144.82:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 18484647,
+              "p50_ns": 18743617,
+              "p95_ns": 19616708,
+              "max_ns": 19616708
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"msg\":\"Request header OK-ACCESS-KEY can not be empty.\",\"code\":\"50103\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_single",
+          "transport": "ws_api",
+          "method": "order",
+          "url": "wss://ws.okx.com/ws/v5/private",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "place_batch",
+          "transport": "ws_api",
+          "method": "batch-orders",
+          "url": "wss://ws.okx.com/ws/v5/private",
+          "max_batch": 20,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "amend",
+          "transport": "ws_api",
+          "method": "amend-order",
+          "url": "wss://ws.okx.com/ws/v5/private",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 401,
+        "batch_status": 401,
+        "single_min_us": 21383.891,
+        "batch_min_us": 15072.342,
+        "batch_minus_single_us": -6311.548999999999,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "BitgetFutures",
+      "notes": "",
+      "rest_time": {
+        "venue": "BitgetFutures",
+        "url": "https://api.bitget.com/api/v2/public/time",
+        "host": "api.bitget.com",
+        "port": 443,
+        "role": "primary",
+        "note": "v2 REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "104.18.15.166:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1797052,
+              "p50_ns": 2372074,
+              "p95_ns": 2769324,
+              "max_ns": 2769324
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4181056,
+              "p50_ns": 5154647,
+              "p95_ns": 8882273,
+              "max_ns": 8882273
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 14418761,
+              "p50_ns": 14418761,
+              "p95_ns": 14418761,
+              "max_ns": 14418761
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 21030121,
+              "p50_ns": 24518255,
+              "p95_ns": 103740460,
+              "max_ns": 103740460
+            },
+            "http_status": 200,
+            "behind_edge_ns": 22146181,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloudflare",
+                "colo": "NRT"
+              },
+              "server": "cloudflare",
+              "via": null,
+              "edge_headers": [
+                [
+                  "cf-cache-status",
+                  "DYNAMIC"
+                ],
+                [
+                  "cf-ray",
+                  "a674afd03bf6d805-NRT"
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 2821117,
+              "uncertainty_ns": 7709380,
+              "best_rtt_ns": 14418761,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "104.18.14.166:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1719293,
+              "p50_ns": 1944423,
+              "p95_ns": 2523394,
+              "max_ns": 2523394
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4024486,
+              "p50_ns": 4651136,
+              "p95_ns": 6893250,
+              "max_ns": 6893250
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 15351133,
+              "p50_ns": 15351133,
+              "p95_ns": 15351133,
+              "max_ns": 15351133
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 19597039,
+              "p50_ns": 34139509,
+              "p95_ns": 43155593,
+              "max_ns": 43155593
+            },
+            "http_status": 200,
+            "behind_edge_ns": 32195086,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloudflare",
+                "colo": "NRT"
+              },
+              "server": "cloudflare",
+              "via": null,
+              "edge_headers": [
+                [
+                  "cf-cache-status",
+                  "DYNAMIC"
+                ],
+                [
+                  "cf-ray",
+                  "a674afd02ab40c95-NRT"
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 3178000,
+              "uncertainty_ns": 8175566,
+              "best_rtt_ns": 15351133,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": {
+        "url": "wss://ws.bitget.com/v2/ws/private",
+        "addr": "3.168.245.86:443",
+        "handshake_us": 19623.158,
+        "app_rtt": {
+          "n": 5,
+          "min_ns": 4232996,
+          "p50_ns": 5004697,
+          "p95_ns": 9520284,
+          "max_ns": 9520284
+        },
+        "failures": []
+      },
+      "rest_minus_ws_us": 19513.558,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bitget.com/api/v2/mix/order/place-order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "104.18.14.166:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 14710192,
+              "p50_ns": 16543784,
+              "p95_ns": 18826787,
+              "max_ns": 18826787
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"40006\",\"msg\":\"Invalid ACCESS_KEY\",\"requestTime\":1796826406748,\"data\":null}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bitget.com/api/v2/mix/order/batch-place-order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "104.18.14.166:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 29042532,
+              "p50_ns": 40135898,
+              "p95_ns": 121503716,
+              "max_ns": 121503716
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"40006\",\"msg\":\"Invalid ACCESS_KEY\",\"requestTime\":1796826406936,\"data\":null}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bitget.com/api/v2/mix/order/cancel-order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "104.18.14.166:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 40161648,
+              "p50_ns": 40238958,
+              "p95_ns": 45752826,
+              "max_ns": 45752826
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"40006\",\"msg\":\"Invalid ACCESS_KEY\",\"requestTime\":1796826407066,\"data\":null}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bitget.com/api/v2/mix/order/batch-cancel-orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "104.18.14.166:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 13642789,
+              "p50_ns": 16459514,
+              "p95_ns": 36373883,
+              "max_ns": 36373883
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"40006\",\"msg\":\"Invalid ACCESS_KEY\",\"requestTime\":1796826407148,\"data\":null}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bitget.com/api/v2/mix/order/cancel-all-orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "104.18.14.166:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 15642132,
+              "p50_ns": 18080617,
+              "p95_ns": 20588940,
+              "max_ns": 20588940
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"40006\",\"msg\":\"Invalid ACCESS_KEY\",\"requestTime\":1796826407207,\"data\":null}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.bitget.com/api/v2/mix/order/modify-order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "104.18.14.166:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 20257880,
+              "p50_ns": 26219308,
+              "p95_ns": 27647890,
+              "max_ns": 27647890
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"40006\",\"msg\":\"Invalid ACCESS_KEY\",\"requestTime\":1796826407285,\"data\":null}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_single",
+          "transport": "ws_api",
+          "method": "trade",
+          "url": "wss://ws.bitget.com/v2/ws/private",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "WS trading availability varies by account",
+          "observed": null
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 400,
+        "batch_status": 400,
+        "single_min_us": 14710.192,
+        "batch_min_us": 29042.532,
+        "batch_minus_single_us": 14332.34,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "KucoinFutures",
+      "notes": "WS order entry requires a private bullet token; REST only here",
+      "rest_time": {
+        "venue": "KucoinFutures",
+        "url": "https://api-futures.kucoin.com/api/v1/timestamp",
+        "host": "api-futures.kucoin.com",
+        "port": 443,
+        "role": "primary",
+        "note": "futures REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [
+          "2a06:98c1:3106::6812:216c",
+          "2a06:98c1:3102::ac40:9a94"
+        ],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "172.64.154.148:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1420171,
+              "p50_ns": 1840443,
+              "p95_ns": 3204945,
+              "max_ns": 3204945
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3310495,
+              "p50_ns": 4575726,
+              "p95_ns": 7044940,
+              "max_ns": 7044940
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 12390698,
+              "p50_ns": 12390698,
+              "p95_ns": 12390698,
+              "max_ns": 12390698
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 11721137,
+              "p50_ns": 12480518,
+              "p95_ns": 16139514,
+              "max_ns": 16139514
+            },
+            "http_status": 200,
+            "behind_edge_ns": 10640075,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloudflare",
+                "colo": "NRT"
+              },
+              "server": "cloudflare",
+              "via": null,
+              "edge_headers": [
+                [
+                  "cf-cache-status",
+                  "DYNAMIC"
+                ],
+                [
+                  "cf-ray",
+                  "a674afd5da864efb-NRT"
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 3305524,
+              "uncertainty_ns": 6360568,
+              "best_rtt_ns": 11721137,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "104.18.33.108:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1560482,
+              "p50_ns": 2375423,
+              "p95_ns": 2574434,
+              "max_ns": 2574434
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4011196,
+              "p50_ns": 5784109,
+              "p95_ns": 7253881,
+              "max_ns": 7253881
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 24340455,
+              "p50_ns": 24340455,
+              "p95_ns": 24340455,
+              "max_ns": 24340455
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 19478888,
+              "p50_ns": 25123177,
+              "p95_ns": 44741274,
+              "max_ns": 44741274
+            },
+            "http_status": 200,
+            "behind_edge_ns": 22747754,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloudflare",
+                "colo": "NRT"
+              },
+              "server": "cloudflare",
+              "via": null,
+              "edge_headers": [
+                [
+                  "cf-cache-status",
+                  "DYNAMIC"
+                ],
+                [
+                  "cf-ray",
+                  "a674afd5df488a62-NRT"
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 5759112,
+              "uncertainty_ns": 10239444,
+              "best_rtt_ns": 19478888,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": null,
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api-futures.kucoin.com/api/v1/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.154.148:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 15777923,
+              "p50_ns": 15881633,
+              "p95_ns": 16625734,
+              "max_ns": 16625734
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"400001\",\"msg\":\"Please check the header of your request for KC-API-KEY, KC-API-SIGN, KC-API-TIMESTAMP, KC-API-PASSPHRASE.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api-futures.kucoin.com/api/v1/orders/multi",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.154.148:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 16347004,
+              "p50_ns": 17008224,
+              "p95_ns": 19627299,
+              "max_ns": 19627299
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"400001\",\"msg\":\"Please check the header of your request for KC-API-KEY, KC-API-SIGN, KC-API-TIMESTAMP, KC-API-PASSPHRASE.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api-futures.kucoin.com/api/v1/orders/{id}",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.154.148:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 18585007,
+              "p50_ns": 18738957,
+              "p95_ns": 22019082,
+              "max_ns": 22019082
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"400001\",\"msg\":\"Please check the header of your request for KC-API-KEY, KC-API-SIGN, KC-API-TIMESTAMP, KC-API-PASSPHRASE.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api-futures.kucoin.com/api/v1/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "172.64.154.148:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 18816187,
+              "p50_ns": 22398063,
+              "p95_ns": 45827306,
+              "max_ns": 45827306
+            },
+            "edge": {
+              "provider": "cloudflare",
+              "colo": "NRT"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"400001\",\"msg\":\"Please check the header of your request for KC-API-KEY, KC-API-SIGN, KC-API-TIMESTAMP, KC-API-PASSPHRASE.\"}",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 400,
+        "batch_status": 400,
+        "single_min_us": 15777.923,
+        "batch_min_us": 16347.004,
+        "batch_minus_single_us": 569.0810000000001,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "HtxLinear",
+      "notes": "WS order entry not modeled; api.hbdm.vn is the AWS-routed domain",
+      "rest_time": {
+        "venue": "HtxLinear",
+        "url": "https://api.hbdm.com/api/v1/timestamp",
+        "host": "api.hbdm.com",
+        "port": 443,
+        "role": "primary",
+        "note": "derivatives REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "43.175.156.10:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1535372,
+              "p50_ns": 2180503,
+              "p95_ns": 2351934,
+              "max_ns": 2351934
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 5751888,
+              "p50_ns": 6404729,
+              "p95_ns": 6819360,
+              "max_ns": 6819360
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 15537732,
+              "p50_ns": 15537732,
+              "p95_ns": 15537732,
+              "max_ns": 15537732
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 12178368,
+              "p50_ns": 23538484,
+              "p95_ns": 30033654,
+              "max_ns": 30033654
+            },
+            "http_status": 200,
+            "behind_edge_ns": 21357981,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "tencent_edge_one"
+              },
+              "server": "openresty",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "ab580d64400bb8d4509c3d9955aa218e"
+                ],
+                [
+                  "eo-log-uuid",
+                  "849579473997246617"
+                ],
+                [
+                  "eo-cache-status",
+                  "MISS"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "ratelimit-remaining",
+                  "value": "99",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 99
+                },
+                {
+                  "name": "ratelimit-reset",
+                  "value": "1796826408839",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826408839
+                },
+                {
+                  "name": "ratelimit-interval",
+                  "value": "1000",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 1000
+                },
+                {
+                  "name": "ratelimit-limit",
+                  "value": "100",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 100
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 3246413,
+              "uncertainty_ns": 6589184,
+              "best_rtt_ns": 12178368,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": null,
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hbdm.com/linear-swap-api/v1/swap_cross_order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "cross margin",
+          "observed": {
+            "addr": "43.175.156.10:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 11700807,
+              "p50_ns": 21700292,
+              "p95_ns": 26258548,
+              "max_ns": 26258548
+            },
+            "edge": {
+              "provider": "tencent_edge_one"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"status\":\"error\",\"err_code\":1029,\"err_msg\":\"volume must be not null !\",\"ts\":1796826408015}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hbdm.com/linear-swap-api/v1/swap_cross_batchorder",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "43.175.156.10:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 8972753,
+              "p50_ns": 9341974,
+              "p95_ns": 10727875,
+              "max_ns": 10727875
+            },
+            "edge": {
+              "provider": "tencent_edge_one"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"status\":\"error\",\"err_code\":403,\"err_msg\":null,\"ts\":1796826408050}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hbdm.com/linear-swap-api/v1/swap_cross_cancel",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "43.175.156.10:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 13448290,
+              "p50_ns": 20313569,
+              "p95_ns": 22350862,
+              "max_ns": 22350862
+            },
+            "edge": {
+              "provider": "tencent_edge_one"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"status\":\"error\",\"err_code\":403,\"err_msg\":null,\"ts\":1796826408117}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hbdm.com/linear-swap-api/v1/swap_cross_cancelall",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "43.175.156.10:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 11538366,
+              "p50_ns": 12137008,
+              "p95_ns": 12732269,
+              "max_ns": 12732269
+            },
+            "edge": {
+              "provider": "tencent_edge_one"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"status\":\"error\",\"err_code\":403,\"err_msg\":null,\"ts\":1796826408163}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hbdm.vn/linear-swap-api/v1/swap_cross_order",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "43.175.156.10:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 12340328,
+              "p50_ns": 17935176,
+              "p95_ns": 18964928,
+              "max_ns": 18964928
+            },
+            "edge": {
+              "provider": "tencent_edge_one"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"status\":\"error\",\"err_code\":1029,\"err_msg\":\"direction must be not blank !\",\"ts\":1796826408226}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hbdm.vn/linear-swap-api/v1/swap_cross_batchorder",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "43.175.156.10:443",
+            "status": 200,
+            "verdict": "unexpected_success",
+            "rtt": {
+              "n": 3,
+              "min_ns": 10591306,
+              "p50_ns": 11971397,
+              "p95_ns": 13462429,
+              "max_ns": 13462429
+            },
+            "edge": {
+              "provider": "tencent_edge_one"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"status\":\"error\",\"err_code\":403,\"err_msg\":null,\"ts\":1796826408269}",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 200,
+        "batch_status": 200,
+        "single_min_us": 11700.807,
+        "batch_min_us": 8972.753,
+        "batch_minus_single_us": -2728.054,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "Hyperliquid",
+      "notes": "",
+      "rest_time": null,
+      "ws_api": {
+        "url": "wss://api.hyperliquid.xyz/ws",
+        "addr": "3.173.197.51:443",
+        "handshake_us": 11004.076,
+        "app_rtt": {
+          "n": 5,
+          "min_ns": 2440574,
+          "p50_ns": 2816794,
+          "p95_ns": 3080355,
+          "max_ns": 3080355
+        },
+        "failures": []
+      },
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hyperliquid.xyz/exchange",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "one signed endpoint; `order` action takes an orders array (single = batch of 1)",
+          "observed": {
+            "addr": "3.173.197.79:443",
+            "status": 422,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 5606058,
+              "p50_ns": 19751809,
+              "p95_ns": 114033015,
+              "max_ns": 114033015
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT12-P8"
+            },
+            "rate_limits": [],
+            "body_snippet": "Failed to deserialize the JSON body into the target type",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hyperliquid.xyz/exchange",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "`batchModify` action",
+          "observed": {
+            "addr": "3.173.197.79:443",
+            "status": 422,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3737935,
+              "p50_ns": 4197606,
+              "p95_ns": 4318246,
+              "max_ns": 4318246
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT12-P8"
+            },
+            "rate_limits": [],
+            "body_snippet": "Failed to deserialize the JSON body into the target type: missing field `signature` at line 1 column 2",
+            "failures": []
+          }
+        },
+        {
+          "kind": "dead_man",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.hyperliquid.xyz/exchange",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "`scheduleCancel` action",
+          "observed": {
+            "addr": "3.173.197.79:443",
+            "status": 422,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4156846,
+              "p50_ns": 4711777,
+              "p95_ns": 11196016,
+              "max_ns": 11196016
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT12-P8"
+            },
+            "rate_limits": [],
+            "body_snippet": "Failed to deserialize the JSON body into the target type",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "ws_api",
+          "method": "post",
+          "url": "wss://api.hyperliquid.xyz/ws",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "same signed actions over WS `post`",
+          "observed": null
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api-ui.hyperliquid.xyz/exchange",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "3.173.219.101:443",
+            "status": 422,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4014796,
+              "p50_ns": 4146636,
+              "p95_ns": 5240268,
+              "max_ns": 5240268
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P8"
+            },
+            "rate_limits": [],
+            "body_snippet": "Failed to deserialize the JSON body into the target type",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": null,
+      "throttled": false
+    },
+    {
+      "venue": "Paradex",
+      "notes": "",
+      "rest_time": {
+        "venue": "Paradex",
+        "url": "https://api.prod.paradex.trade/v1/system/time",
+        "host": "api.prod.paradex.trade",
+        "port": 443,
+        "role": "primary",
+        "note": "REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "52.223.12.40:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1410342,
+              "p50_ns": 1844883,
+              "p95_ns": 2160963,
+              "max_ns": 2160963
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4624106,
+              "p50_ns": 5351518,
+              "p95_ns": 5664779,
+              "max_ns": 5664779
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 5775319,
+              "p50_ns": 5775319,
+              "p95_ns": 5775319,
+              "max_ns": 5775319
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 3918756,
+              "p50_ns": 4293496,
+              "p95_ns": 5176398,
+              "max_ns": 5176398
+            },
+            "http_status": 200,
+            "behind_edge_ns": 2448613,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": null,
+              "via": null,
+              "edge_headers": [],
+              "rate_limits": [
+                {
+                  "name": "x-ratelimit-limit",
+                  "value": "50",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 50
+                },
+                {
+                  "name": "x-ratelimit-remaining",
+                  "value": "49",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 49
+                },
+                {
+                  "name": "x-ratelimit-reset",
+                  "value": "1796826408",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826408
+                },
+                {
+                  "name": "x-ratelimit-window",
+                  "value": "1",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 1
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": -51336,
+              "uncertainty_ns": 2459378,
+              "best_rtt_ns": 3918756,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "35.71.137.239:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 1345242,
+              "p50_ns": 1645023,
+              "p95_ns": 1874443,
+              "max_ns": 1874443
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4109356,
+              "p50_ns": 5060258,
+              "p95_ns": 5373588,
+              "max_ns": 5373588
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 5574648,
+              "p50_ns": 5574648,
+              "p95_ns": 5574648,
+              "max_ns": 5574648
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 4108506,
+              "p50_ns": 11374637,
+              "p95_ns": 17555836,
+              "max_ns": 17555836
+            },
+            "http_status": 200,
+            "behind_edge_ns": 9729614,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": null,
+              "via": null,
+              "edge_headers": [],
+              "rate_limits": [
+                {
+                  "name": "x-ratelimit-limit",
+                  "value": "50",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 50
+                },
+                {
+                  "name": "x-ratelimit-remaining",
+                  "value": "49",
+                  "field": "remaining",
+                  "window": null,
+                  "numeric": 49
+                },
+                {
+                  "name": "x-ratelimit-reset",
+                  "value": "1796826408",
+                  "field": "reset",
+                  "window": null,
+                  "numeric": 1796826408
+                },
+                {
+                  "name": "x-ratelimit-window",
+                  "value": "1",
+                  "field": "limit",
+                  "window": null,
+                  "numeric": 1
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 401450,
+              "uncertainty_ns": 2554253,
+              "best_rtt_ns": 4108506,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": null,
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.prod.paradex.trade/v1/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "52.223.12.40:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4876447,
+              "p50_ns": 5036977,
+              "p95_ns": 5464398,
+              "max_ns": 5464398
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-ratelimit-limit",
+                "value": "500",
+                "field": "limit",
+                "window": null,
+                "numeric": 500
+              },
+              {
+                "name": "x-ratelimit-remaining",
+                "value": "499",
+                "field": "remaining",
+                "window": null,
+                "numeric": 499
+              },
+              {
+                "name": "x-ratelimit-reset",
+                "value": "1796826408",
+                "field": "reset",
+                "window": null,
+                "numeric": 1796826408
+              },
+              {
+                "name": "x-ratelimit-window",
+                "value": "1",
+                "field": "limit",
+                "window": null,
+                "numeric": 1
+              }
+            ],
+            "body_snippet": "{\"error\":\"INVALID_TOKEN\",\"message\":\"invalid or expired jwt\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.prod.paradex.trade/v1/orders/batch",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "52.223.12.40:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4236396,
+              "p50_ns": 4321876,
+              "p95_ns": 4591357,
+              "max_ns": 4591357
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-ratelimit-limit",
+                "value": "500",
+                "field": "limit",
+                "window": null,
+                "numeric": 500
+              },
+              {
+                "name": "x-ratelimit-remaining",
+                "value": "499",
+                "field": "remaining",
+                "window": null,
+                "numeric": 499
+              },
+              {
+                "name": "x-ratelimit-reset",
+                "value": "1796826408",
+                "field": "reset",
+                "window": null,
+                "numeric": 1796826408
+              },
+              {
+                "name": "x-ratelimit-window",
+                "value": "1",
+                "field": "limit",
+                "window": null,
+                "numeric": 1
+              }
+            ],
+            "body_snippet": "{\"error\":\"INVALID_TOKEN\",\"message\":\"invalid or expired jwt\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api.prod.paradex.trade/v1/orders/{id}",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "52.223.12.40:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 3820085,
+              "p50_ns": 3995626,
+              "p95_ns": 4054736,
+              "max_ns": 4054736
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-ratelimit-limit",
+                "value": "500",
+                "field": "limit",
+                "window": null,
+                "numeric": 500
+              },
+              {
+                "name": "x-ratelimit-remaining",
+                "value": "499",
+                "field": "remaining",
+                "window": null,
+                "numeric": 499
+              },
+              {
+                "name": "x-ratelimit-reset",
+                "value": "1796826408",
+                "field": "reset",
+                "window": null,
+                "numeric": 1796826408
+              },
+              {
+                "name": "x-ratelimit-window",
+                "value": "1",
+                "field": "limit",
+                "window": null,
+                "numeric": 1
+              }
+            ],
+            "body_snippet": "{\"error\":\"INVALID_TOKEN\",\"message\":\"invalid or expired jwt\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api.prod.paradex.trade/v1/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "52.223.12.40:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 5295287,
+              "p50_ns": 5495239,
+              "p95_ns": 5596248,
+              "max_ns": 5596248
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-ratelimit-limit",
+                "value": "500",
+                "field": "limit",
+                "window": null,
+                "numeric": 500
+              },
+              {
+                "name": "x-ratelimit-remaining",
+                "value": "499",
+                "field": "remaining",
+                "window": null,
+                "numeric": 499
+              },
+              {
+                "name": "x-ratelimit-reset",
+                "value": "1796826408",
+                "field": "reset",
+                "window": null,
+                "numeric": 1796826408
+              },
+              {
+                "name": "x-ratelimit-window",
+                "value": "1",
+                "field": "limit",
+                "window": null,
+                "numeric": 1
+              }
+            ],
+            "body_snippet": "{\"error\":\"INVALID_TOKEN\",\"message\":\"invalid or expired jwt\"} ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend",
+          "transport": "rest",
+          "method": "PUT",
+          "url": "https://api.prod.paradex.trade/v1/orders/{id}",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "52.223.12.40:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 4956487,
+              "p50_ns": 5131758,
+              "p95_ns": 10152145,
+              "max_ns": 10152145
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-ratelimit-limit",
+                "value": "500",
+                "field": "limit",
+                "window": null,
+                "numeric": 500
+              },
+              {
+                "name": "x-ratelimit-remaining",
+                "value": "499",
+                "field": "remaining",
+                "window": null,
+                "numeric": 499
+              },
+              {
+                "name": "x-ratelimit-reset",
+                "value": "1796826408",
+                "field": "reset",
+                "window": null,
+                "numeric": 1796826408
+              },
+              {
+                "name": "x-ratelimit-window",
+                "value": "1",
+                "field": "limit",
+                "window": null,
+                "numeric": 1
+              }
+            ],
+            "body_snippet": "{\"error\":\"INVALID_TOKEN\",\"message\":\"invalid or expired jwt\"} ",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 401,
+        "batch_status": 401,
+        "single_min_us": 4876.447,
+        "batch_min_us": 4236.396,
+        "batch_minus_single_us": -640.0510000000004,
+        "single_rate_limit_headers": [
+          "x-ratelimit-limit",
+          "x-ratelimit-remaining",
+          "x-ratelimit-reset",
+          "x-ratelimit-window"
+        ],
+        "batch_rate_limit_headers": [
+          "x-ratelimit-limit",
+          "x-ratelimit-remaining",
+          "x-ratelimit-reset",
+          "x-ratelimit-window"
+        ]
+      },
+      "throttled": false
+    },
+    {
+      "venue": "Backpack",
+      "notes": "",
+      "rest_time": {
+        "venue": "Backpack",
+        "url": "https://api.backpack.exchange/api/v1/time",
+        "host": "api.backpack.exchange",
+        "port": 443,
+        "role": "primary",
+        "note": "REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "3.166.228.16:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 262340,
+              "p50_ns": 388940,
+              "p95_ns": 719961,
+              "max_ns": 719961
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 2848124,
+              "p50_ns": 3625685,
+              "p95_ns": 3784846,
+              "max_ns": 3784846
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 9406804,
+              "p50_ns": 9406804,
+              "p95_ns": 9406804,
+              "max_ns": 9406804
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 6219739,
+              "p50_ns": 6895390,
+              "p95_ns": 17304625,
+              "max_ns": 17304625
+            },
+            "http_status": 200,
+            "behind_edge_ns": 6506450,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT20-P5"
+              },
+              "server": null,
+              "via": "1.1 afc645b1df4ccefc8e60bf3e2d38c23a.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT20-P5"
+                ],
+                [
+                  "alt-svc",
+                  "h3=\":443\"; ma=86400"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "iBPz_I6MBywv88XT0YdFs4Ak60wWAQN1FkuF-800Qmp1PlKvLDsC9Q=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 541885,
+              "uncertainty_ns": 3609869,
+              "best_rtt_ns": 6219739,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.166.228.31:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 415940,
+              "p50_ns": 815701,
+              "p95_ns": 1045702,
+              "max_ns": 1045702
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 2737614,
+              "p50_ns": 3210154,
+              "p95_ns": 3684456,
+              "max_ns": 3684456
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 10176775,
+              "p50_ns": 10176775,
+              "p95_ns": 10176775,
+              "max_ns": 10176775
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 6580900,
+              "p50_ns": 7341591,
+              "p95_ns": 10111824,
+              "max_ns": 10111824
+            },
+            "http_status": 200,
+            "behind_edge_ns": 6525890,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT20-P5"
+              },
+              "server": null,
+              "via": "1.1 225f13165c0c9859b35222e0494aa584.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT20-P5"
+                ],
+                [
+                  "alt-svc",
+                  "h3=\":443\"; ma=86400"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "7OVNtaQEFLpey59SYrAZxh1eqgu2X9VYCanpRFnvk7WvtU7EdHvk1Q=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 1876176,
+              "uncertainty_ns": 3790450,
+              "best_rtt_ns": 6580900,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.166.228.22:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 312231,
+              "p50_ns": 542671,
+              "p95_ns": 938881,
+              "max_ns": 938881
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 2700884,
+              "p50_ns": 3066714,
+              "p95_ns": 3370875,
+              "max_ns": 3370875
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 6661990,
+              "p50_ns": 6661990,
+              "p95_ns": 6661990,
+              "max_ns": 6661990
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 6567599,
+              "p50_ns": 7350231,
+              "p95_ns": 28173651,
+              "max_ns": 28173651
+            },
+            "http_status": 200,
+            "behind_edge_ns": 6807560,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT20-P5"
+              },
+              "server": null,
+              "via": "1.1 e8ccc8fdd24646b17e2edb99277c5024.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT20-P5"
+                ],
+                [
+                  "alt-svc",
+                  "h3=\":443\"; ma=86400"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "FGH0uokpUcPxvyQZPn2dxDp4LqA6JQ4LdHbgUdXriNtGo9iDNJItsg=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 805535,
+              "uncertainty_ns": 3783799,
+              "best_rtt_ns": 6567599,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.166.228.99:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 345720,
+              "p50_ns": 418881,
+              "p95_ns": 1406982,
+              "max_ns": 1406982
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 2695013,
+              "p50_ns": 3642465,
+              "p95_ns": 3886786,
+              "max_ns": 3886786
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 6983910,
+              "p50_ns": 6983910,
+              "p95_ns": 6983910,
+              "max_ns": 6983910
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 7217050,
+              "p50_ns": 8215212,
+              "p95_ns": 9447624,
+              "max_ns": 9447624
+            },
+            "http_status": 200,
+            "behind_edge_ns": 7796331,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "cloud_front",
+                "pop": "NRT20-P5"
+              },
+              "server": null,
+              "via": "1.1 1d5ef7c58a55a049eda431f7ac13e442.cloudfront.net (CloudFront)",
+              "edge_headers": [
+                [
+                  "x-cache",
+                  "Miss from cloudfront"
+                ],
+                [
+                  "x-amz-cf-pop",
+                  "NRT20-P5"
+                ],
+                [
+                  "alt-svc",
+                  "h3=\":443\"; ma=86400"
+                ],
+                [
+                  "x-amz-cf-id",
+                  "cGhT5b_VMhVfN9u9yMDSfryFJKdOnDyDLohuvMLt6vK5o8r9X10xPw=="
+                ]
+              ],
+              "rate_limits": []
+            },
+            "clock": {
+              "offset_ns": 993786,
+              "uncertainty_ns": 3991955,
+              "best_rtt_ns": 6983910,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": null,
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.backpack.exchange/api/v1/order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "3.166.228.99:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 7490221,
+              "p50_ns": 7618142,
+              "p95_ns": 9347243,
+              "max_ns": 9347243
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P5"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"UNAUTHORIZED\",\"message\":\"Unauthorized\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://api.backpack.exchange/api/v1/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "3.166.228.99:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 7035970,
+              "p50_ns": 7090480,
+              "p95_ns": 9110973,
+              "max_ns": 9110973
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P5"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"UNAUTHORIZED\",\"message\":\"Unauthorized\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api.backpack.exchange/api/v1/order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "3.166.228.99:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 7613121,
+              "p50_ns": 7836411,
+              "p95_ns": 8853253,
+              "max_ns": 8853253
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P5"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"UNAUTHORIZED\",\"message\":\"Unauthorized\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://api.backpack.exchange/api/v1/orders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "3.166.228.99:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 6219709,
+              "p50_ns": 8067322,
+              "p95_ns": 9537254,
+              "max_ns": 9537254
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P5"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":\"UNAUTHORIZED\",\"message\":\"Unauthorized\"}",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 401,
+        "batch_status": 401,
+        "single_min_us": 7490.221,
+        "batch_min_us": 7035.97,
+        "batch_minus_single_us": -454.2509999999993,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "Lighter",
+      "notes": "WS app ping not modeled; handshake only via `mm probe endpoints`",
+      "rest_time": null,
+      "ws_api": null,
+      "rest_minus_ws_us": null,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://mainnet.zklighter.elliot.ai/api/v1/sendTx",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "Standard tier: sendtx quota + intentional delay",
+          "observed": {
+            "addr": "3.173.219.46:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 10688505,
+              "p50_ns": 11063176,
+              "p95_ns": 12009248,
+              "max_ns": 12009248
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P8"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":20001,\"message\":\"invalid param \"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://mainnet.zklighter.elliot.ai/api/v1/sendTxBatch",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "3.173.219.46:443",
+            "status": 400,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 11595607,
+              "p50_ns": 11829507,
+              "p95_ns": 14214070,
+              "max_ns": 14214070
+            },
+            "edge": {
+              "provider": "cloud_front",
+              "pop": "NRT20-P8"
+            },
+            "rate_limits": [],
+            "body_snippet": "{\"code\":20001,\"message\":\"invalid param \"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_single",
+          "transport": "ws_api",
+          "method": "jsonapi/sendtx",
+          "url": "wss://mainnet.zklighter.elliot.ai/stream",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "place_batch",
+          "transport": "ws_api",
+          "method": "jsonapi/sendtxbatch",
+          "url": "wss://mainnet.zklighter.elliot.ai/stream",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 400,
+        "batch_status": 400,
+        "single_min_us": 10688.505,
+        "batch_min_us": 11595.607,
+        "batch_minus_single_us": 907.1020000000008,
+        "single_rate_limit_headers": [],
+        "batch_rate_limit_headers": []
+      },
+      "throttled": false
+    },
+    {
+      "venue": "BinanceFutures",
+      "notes": "fapi-mm.binance.com is the MM-program REST host; compare with `mm probe endpoints --venues binance-futures`",
+      "rest_time": {
+        "venue": "BinanceFutures",
+        "url": "https://fapi.binance.com/fapi/v1/time",
+        "host": "fapi.binance.com",
+        "port": 443,
+        "role": "primary",
+        "note": "USD-M REST",
+        "ip_source": "dns",
+        "dns_error": null,
+        "dns_rounds_ok": 3,
+        "dns_rounds_failed": 0,
+        "ips_filtered_out": [],
+        "ips_truncated": [],
+        "per_ip": [
+          {
+            "addr": "13.231.99.186:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 416180,
+              "p50_ns": 2342844,
+              "p95_ns": 3506276,
+              "max_ns": 3506276
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4061845,
+              "p50_ns": 4484187,
+              "p95_ns": 5181928,
+              "max_ns": 5181928
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 2695324,
+              "p50_ns": 2695324,
+              "p95_ns": 2695324,
+              "max_ns": 2695324
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1412902,
+              "p50_ns": 1546812,
+              "p95_ns": 1782173,
+              "max_ns": 1782173
+            },
+            "http_status": 200,
+            "behind_edge_ns": -796032,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "f6de7cbd-cca6-45df-a091-6516bf6f8c2b"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "3",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 3
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 590136,
+              "uncertainty_ns": 1206451,
+              "best_rtt_ns": 1412902,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "52.195.92.93:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 2068633,
+              "p50_ns": 2734094,
+              "p95_ns": 3096745,
+              "max_ns": 3096745
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3195194,
+              "p50_ns": 4844517,
+              "p95_ns": 4979868,
+              "max_ns": 4979868
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 2739774,
+              "p50_ns": 2739774,
+              "p95_ns": 2739774,
+              "max_ns": 2739774
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1444572,
+              "p50_ns": 1610293,
+              "p95_ns": 4766367,
+              "max_ns": 4766367
+            },
+            "http_status": 200,
+            "behind_edge_ns": -1123801,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "4fbb2315-617f-4231-9a88-2c022a88400d"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "11",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 11
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 736943,
+              "uncertainty_ns": 1222286,
+              "best_rtt_ns": 1444572,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "35.75.134.153:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 2442554,
+              "p50_ns": 2989034,
+              "p95_ns": 3621855,
+              "max_ns": 3621855
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 2445324,
+              "p50_ns": 4587457,
+              "p95_ns": 5095408,
+              "max_ns": 5095408
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 1655162,
+              "p50_ns": 1655162,
+              "p95_ns": 1655162,
+              "max_ns": 1655162
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1455462,
+              "p50_ns": 1813183,
+              "p95_ns": 4359526,
+              "max_ns": 4359526
+            },
+            "http_status": 200,
+            "behind_edge_ns": -1175851,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "ab174f69-dfe5-4865-aa57-32652f13dc96"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "10",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 10
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 257443,
+              "uncertainty_ns": 1227731,
+              "best_rtt_ns": 1455462,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "16.76.31.59:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 534810,
+              "p50_ns": 1942503,
+              "p95_ns": 2672293,
+              "max_ns": 2672293
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4468856,
+              "p50_ns": 4864707,
+              "p95_ns": 5899469,
+              "max_ns": 5899469
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 2307034,
+              "p50_ns": 2307034,
+              "p95_ns": 2307034,
+              "max_ns": 2307034
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1728583,
+              "p50_ns": 1893242,
+              "p95_ns": 4880087,
+              "max_ns": 4880087
+            },
+            "http_status": 200,
+            "behind_edge_ns": -49261,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "1c79abca-f4a7-47d5-a096-19b8c8cda76b"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "5",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 5
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 312439,
+              "uncertainty_ns": 1364291,
+              "best_rtt_ns": 1728583,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "46.51.224.10:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 419461,
+              "p50_ns": 1334272,
+              "p95_ns": 3229764,
+              "max_ns": 3229764
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4354286,
+              "p50_ns": 4573387,
+              "p95_ns": 5335798,
+              "max_ns": 5335798
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 2680584,
+              "p50_ns": 2680584,
+              "p95_ns": 2680584,
+              "max_ns": 2680584
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1410962,
+              "p50_ns": 1905213,
+              "p95_ns": 4748517,
+              "max_ns": 4748517
+            },
+            "http_status": 200,
+            "behind_edge_ns": 570941,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "8a9cbf22-db78-413e-bb05-aa84b73ebd31"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "2",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 2
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 611082,
+              "uncertainty_ns": 1205481,
+              "best_rtt_ns": 1410962,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "13.230.25.174:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 247280,
+              "p50_ns": 3230225,
+              "p95_ns": 3907926,
+              "max_ns": 3907926
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4047946,
+              "p50_ns": 4247076,
+              "p95_ns": 5237028,
+              "max_ns": 5237028
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 2708923,
+              "p50_ns": 2708923,
+              "p95_ns": 2708923,
+              "max_ns": 2708923
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1284382,
+              "p50_ns": 2117733,
+              "p95_ns": 5353128,
+              "max_ns": 5353128
+            },
+            "http_status": 200,
+            "behind_edge_ns": -1112492,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "163e650a-87ed-45b2-aa26-b2c3b191cfbc"
+                ],
+                [
+                  "x-response-time",
+                  "1ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "8",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 8
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 591229,
+              "uncertainty_ns": 1142191,
+              "best_rtt_ns": 1284382,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "54.95.247.93:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 417070,
+              "p50_ns": 3005414,
+              "p95_ns": 3789685,
+              "max_ns": 3789685
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 4136936,
+              "p50_ns": 4559507,
+              "p95_ns": 4851068,
+              "max_ns": 4851068
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 2354893,
+              "p50_ns": 2354893,
+              "p95_ns": 2354893,
+              "max_ns": 2354893
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1560193,
+              "p50_ns": 2601523,
+              "p95_ns": 3867215,
+              "max_ns": 3867215
+            },
+            "http_status": 200,
+            "behind_edge_ns": -403891,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "ec7da7b1-0394-4829-baf7-41727c75febd"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "4",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 4
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": 973041,
+              "uncertainty_ns": 1280096,
+              "best_rtt_ns": 1560193,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          },
+          {
+            "addr": "3.115.134.130:443",
+            "aws": null,
+            "tcp_connect": {
+              "n": 5,
+              "min_ns": 522120,
+              "p50_ns": 2730054,
+              "p95_ns": 3237895,
+              "max_ns": 3237895
+            },
+            "tls_handshake": {
+              "n": 5,
+              "min_ns": 3963015,
+              "p50_ns": 4077215,
+              "p95_ns": 4419277,
+              "max_ns": 4419277
+            },
+            "http_first_request": {
+              "n": 1,
+              "min_ns": 4099226,
+              "p50_ns": 4099226,
+              "p95_ns": 4099226,
+              "max_ns": 4099226
+            },
+            "http_warm": {
+              "n": 5,
+              "min_ns": 1555092,
+              "p50_ns": 3154235,
+              "p95_ns": 5182038,
+              "max_ns": 5182038
+            },
+            "http_status": 200,
+            "behind_edge_ns": 424181,
+            "keepalive_reconnects": 0,
+            "ws_upgrade": null,
+            "ws_upgrade_status": null,
+            "fingerprint": {
+              "edge": {
+                "provider": "unknown"
+              },
+              "server": "nginx",
+              "via": null,
+              "edge_headers": [
+                [
+                  "x-request-id",
+                  "51533d0c-2192-4ef3-a160-cf3167f15d97"
+                ],
+                [
+                  "x-response-time",
+                  "0ms"
+                ]
+              ],
+              "rate_limits": [
+                {
+                  "name": "x-mbx-used-weight-1m",
+                  "value": "1",
+                  "field": "used",
+                  "window": "1m",
+                  "numeric": 1
+                }
+              ]
+            },
+            "clock": {
+              "offset_ns": -57695,
+              "uncertainty_ns": 1277546,
+              "best_rtt_ns": 1555092,
+              "effective_resolution_ns": 1000000,
+              "samples": 6
+            },
+            "failures": []
+          }
+        ]
+      },
+      "ws_api": {
+        "url": "wss://ws-fapi.binance.com/ws-fapi/v1",
+        "addr": "35.73.210.136:443",
+        "handshake_us": 7707.202,
+        "app_rtt": {
+          "n": 5,
+          "min_ns": 735281,
+          "p50_ns": 763561,
+          "p95_ns": 798951,
+          "max_ns": 798951
+        },
+        "failures": []
+      },
+      "rest_minus_ws_us": 783.251,
+      "surfaces": [
+        {
+          "kind": "place_single",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fapi.binance.com/fapi/v1/order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1191492,
+              "p50_ns": 1269722,
+              "p95_ns": 1389841,
+              "max_ns": 1389841
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "-1",
+                "field": "used",
+                "window": "1m",
+                "numeric": -1
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_batch",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fapi.binance.com/fapi/v1/batchOrders",
+          "max_batch": 5,
+          "evidence": "docs",
+          "note": "orders run in parallel, not atomic",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1540002,
+              "p50_ns": 2094943,
+              "p95_ns": 2221113,
+              "max_ns": 2221113
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "25",
+                "field": "used",
+                "window": "1m",
+                "numeric": 25
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://fapi.binance.com/fapi/v1/order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1466942,
+              "p50_ns": 1521513,
+              "p95_ns": 1765622,
+              "max_ns": 1765622
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "28",
+                "field": "used",
+                "window": "1m",
+                "numeric": 28
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_batch",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://fapi.binance.com/fapi/v1/batchOrders",
+          "max_batch": 10,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1416102,
+              "p50_ns": 1650772,
+              "p95_ns": 2284714,
+              "max_ns": 2284714
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "31",
+                "field": "used",
+                "window": "1m",
+                "numeric": 31
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "cancel_all",
+          "transport": "rest",
+          "method": "DELETE",
+          "url": "https://fapi.binance.com/fapi/v1/allOpenOrders",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1580192,
+              "p50_ns": 1614312,
+              "p95_ns": 1803002,
+              "max_ns": 1803002
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "34",
+                "field": "used",
+                "window": "1m",
+                "numeric": 34
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend",
+          "transport": "rest",
+          "method": "PUT",
+          "url": "https://fapi.binance.com/fapi/v1/order",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "LIMIT only; keeps queue priority only if qty decreases",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1188701,
+              "p50_ns": 1197842,
+              "p95_ns": 1725513,
+              "max_ns": 1725513
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "-1",
+                "field": "used",
+                "window": "1m",
+                "numeric": -1
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "amend_batch",
+          "transport": "rest",
+          "method": "PUT",
+          "url": "https://fapi.binance.com/fapi/v1/batchOrders",
+          "max_batch": 5,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1706273,
+              "p50_ns": 1726322,
+              "p95_ns": 1872822,
+              "max_ns": 1872822
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "49",
+                "field": "used",
+                "window": "1m",
+                "numeric": 49
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "dead_man",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fapi.binance.com/fapi/v1/countdownCancelAll",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": {
+            "addr": "13.231.99.186:443",
+            "status": 401,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 1374142,
+              "p50_ns": 1570702,
+              "p95_ns": 1978713,
+              "max_ns": 1978713
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [
+              {
+                "name": "x-mbx-used-weight-1m",
+                "value": "79",
+                "field": "used",
+                "window": "1m",
+                "numeric": 79
+              }
+            ],
+            "body_snippet": "{\"code\":-2014,\"msg\":\"API-key format invalid.\"}",
+            "failures": []
+          }
+        },
+        {
+          "kind": "place_single",
+          "transport": "ws_api",
+          "method": "order.place",
+          "url": "wss://ws-fapi.binance.com/ws-fapi/v1",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "session.logon then unsigned requests",
+          "observed": null
+        },
+        {
+          "kind": "cancel",
+          "transport": "ws_api",
+          "method": "order.cancel",
+          "url": "wss://ws-fapi.binance.com/ws-fapi/v1",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "amend",
+          "transport": "ws_api",
+          "method": "order.modify",
+          "url": "wss://ws-fapi.binance.com/ws-fapi/v1",
+          "max_batch": null,
+          "evidence": "docs",
+          "note": "",
+          "observed": null
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fapi-mm.binance.com/fapi/v1/order",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "13.159.243.138:443",
+            "status": 403,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 928531,
+              "p50_ns": 939382,
+              "p95_ns": 968551,
+              "max_ns": 968551
+            },
+            "edge": {
+              "provider": "aws_elb"
+            },
+            "rate_limits": [],
+            "body_snippet": "<html>  <head><title>403 Forbidden</title></head>  <body>  <center><h1>403 Forbidden</h1></center>  </body>  </html>  ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fapi-mm.binance.com/fapi/v1/batchOrders",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "13.159.243.138:443",
+            "status": 403,
+            "verdict": "exists",
+            "rtt": {
+              "n": 3,
+              "min_ns": 723382,
+              "p50_ns": 803331,
+              "p95_ns": 868781,
+              "max_ns": 868781
+            },
+            "edge": {
+              "provider": "aws_elb"
+            },
+            "rate_limits": [],
+            "body_snippet": "<html>  <head><title>403 Forbidden</title></head>  <body>  <center><h1>403 Forbidden</h1></center>  </body>  </html>  ",
+            "failures": []
+          }
+        },
+        {
+          "kind": "custom",
+          "transport": "rest",
+          "method": "POST",
+          "url": "https://fapi1.binance.com/fapi/v1/order",
+          "max_batch": null,
+          "evidence": "operator",
+          "note": "",
+          "observed": {
+            "addr": "3.114.146.17:443",
+            "status": 302,
+            "verdict": "redirect",
+            "rtt": {
+              "n": 3,
+              "min_ns": 875701,
+              "p50_ns": 2860354,
+              "p95_ns": 2874184,
+              "max_ns": 2874184
+            },
+            "edge": {
+              "provider": "unknown"
+            },
+            "rate_limits": [],
+            "body_snippet": "<html>  <head><title>302 Found</title></head>  <body>  <center><h1>302 Found</h1></center>  <hr><center>nginx</center>  </body>  </html>  ",
+            "failures": []
+          }
+        }
+      ],
+      "single_vs_batch": {
+        "single_status": 401,
+        "batch_status": 401,
+        "single_min_us": 1191.492,
+        "batch_min_us": 1540.002,
+        "batch_minus_single_us": 348.51,
+        "single_rate_limit_headers": [
+          "x-mbx-used-weight-1m"
+        ],
+        "batch_rate_limit_headers": [
+          "x-mbx-used-weight-1m"
+        ]
+      },
+      "throttled": false
+    }
+  ]
+}

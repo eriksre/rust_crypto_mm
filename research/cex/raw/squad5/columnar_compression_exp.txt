@@ -1,0 +1,18 @@
+Exported 164438 event(s) as CSV from recordings/live_proof -> /var/folders/sp/2bsv0g392xx8rby39xhy4x480000gn/T/tmpqrwfk4at/ticks.csv
+Events: 164,438 | CSV: 27,856,573 B | Orig row-bincode zstd-3: 3,842,312 B (23.37 B/ev)
+Columnar delta+varint + zstd-3: 2,614,870 B (15.90 B/ev, -31.9% vs orig, 1.47x smaller)
+Columnar delta+varint + zstd-6: 2,510,672 B (15.27 B/ev, -34.7% vs orig, 1.53x smaller)
+BBO stats: total=62,910 exact_dup=564 (0.9%) same_px_qty_only=55,997 (89.0%)
+Top (venue, kind) pairs:
+  kraken-futures     book_delta    :   52202 ( 31.7%)
+  binance-futures    bbo           :   31891 ( 19.4%)
+  lighter            book_delta    :   30630 ( 18.6%)
+  dydx-v4            book_delta    :    9416 (  5.7%)
+  binance-spot       bbo           :    7459 (  4.5%)
+  kucoin-futures     bbo           :    6565 (  4.0%)
+  okx-swap           bbo           :    3087 (  1.9%)
+  gate-futures       bbo           :    3008 (  1.8%)
+  bybit-linear       bbo           :    2626 (  1.6%)
+  bybit-linear       trade         :    2349 (  1.4%)
+  bitget-futures     bbo           :    2349 (  1.4%)
+  htx-linear         bbo           :    2116 (  1.3%)

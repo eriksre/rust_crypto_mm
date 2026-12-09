@@ -1,0 +1,4785 @@
+{
+  "generated_utc": "2026-12-09T14:26:11.095766+00:00",
+  "note": "Discovery phonebook ONLY \u2014 volume/country fields from public directories are [ASSUMPTION], NOT measured orderbook truth.",
+  "sources_status": {
+    "defillama_derivatives": {
+      "ok": false,
+      "status": 402,
+      "error": "HTTP 402: Payment Required"
+    },
+    "defillama_dexs": {
+      "ok": true,
+      "status": 200,
+      "error": null,
+      "count": 1749
+    },
+    "coingecko_exchanges_p1": {
+      "ok": true,
+      "status": 200,
+      "error": null,
+      "count": 150
+    },
+    "coingecko_exchanges_p2": {
+      "ok": true,
+      "status": 200,
+      "error": null,
+      "count": 150
+    },
+    "coingecko_derivatives": {
+      "ok": true,
+      "status": 200,
+      "error": null,
+      "count": 100
+    },
+    "ccxt_exchanges": {
+      "ok": true,
+      "status": 200,
+      "error": null,
+      "count": 105
+    }
+  },
+  "total_discovered": 548,
+  "counts_by_catalog_status": {
+    "NEW": 413,
+    "existing_18": 51,
+    "existing_50": 71,
+    "bonus_10": 13
+  },
+  "venues_saved_count": 350,
+  "venues": [
+    {
+      "id": "weex-futures",
+      "name": "WEEX (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 39504421500.0,
+      "country": "Singapore",
+      "url": "https://www.weex.com/",
+      "chains": []
+    },
+    {
+      "id": "coinw-futures",
+      "name": "CoinW (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 36576089050.0,
+      "country": null,
+      "url": "https://www.coinw.com/futures/usdt/",
+      "chains": []
+    },
+    {
+      "id": "tapbit-futures",
+      "name": "Tapbit (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 34075227550.0,
+      "country": "United States",
+      "url": "https://www.tapbit.com",
+      "chains": []
+    },
+    {
+      "id": "kcex-futures",
+      "name": "KCEX (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 33183682950.0,
+      "country": "Seychelles",
+      "url": "https://kcex.com/",
+      "chains": []
+    },
+    {
+      "id": "ourbit-futures",
+      "name": "Ourbit (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 27632664450.0,
+      "country": "British Virgin Islands",
+      "url": "https://www.ourbit.com/",
+      "chains": []
+    },
+    {
+      "id": "alphax-futures",
+      "name": "AlphaX (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 24256531600.0,
+      "country": "Australia",
+      "url": "https://www.alphax.com/en-US",
+      "chains": []
+    },
+    {
+      "id": "bydfi-futures",
+      "name": "BYDFi (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 21254636750.0,
+      "country": "Singapore",
+      "url": "https://bydfi.com",
+      "chains": []
+    },
+    {
+      "id": "orangex-futures",
+      "name": "OrangeX Futures",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 21028086250.0,
+      "country": "Seychelles",
+      "url": "https://www.orangex.com/",
+      "chains": []
+    },
+    {
+      "id": "coinup-futures",
+      "name": "CoinUp.io (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 20452460300.0,
+      "country": "Singapore",
+      "url": "https://www.coinup.io/en_US/",
+      "chains": []
+    },
+    {
+      "id": "dipcoin-futures",
+      "name": "Dipcoin (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 17600987400.0,
+      "country": "Seychelles",
+      "url": "https://www.dipcoin.io/",
+      "chains": []
+    },
+    {
+      "id": "biconomy-futures",
+      "name": "Biconomy (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 13719861050.0,
+      "country": "British Virgin Islands",
+      "url": "https://www.biconomy.com/futures/",
+      "chains": []
+    },
+    {
+      "id": "coinup",
+      "name": "CoinUp.io",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 11188116583.82,
+      "country": "Singapore",
+      "url": "https://www.coinup.io",
+      "chains": []
+    },
+    {
+      "id": "hotcoin-futures",
+      "name": "Hotcoin (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 11039261950.0,
+      "country": "Seychelles",
+      "url": "https://www.hotcoin.com/",
+      "chains": []
+    },
+    {
+      "id": "bitunix-futures",
+      "name": "Bitunix Futures",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 9000740100.0,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://bitunix.com",
+      "chains": []
+    },
+    {
+      "id": "btcc",
+      "name": "BTCC",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 7686620979.73,
+      "country": "Lithuania",
+      "url": "https://www.btcc.com/",
+      "chains": []
+    },
+    {
+      "id": "bitazza",
+      "name": "Bitazza",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4389258003.07,
+      "country": "Thailand",
+      "url": "https://trade.bitazza.com/gl/exchange/",
+      "chains": []
+    },
+    {
+      "id": "tapbit",
+      "name": "Tapbit",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 4049969432.77,
+      "country": "United States",
+      "url": "https://www.tapbit.com/",
+      "chains": []
+    },
+    {
+      "id": "weex",
+      "name": "WEEX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 3109401374.35,
+      "country": "Singapore",
+      "url": "http://www.weex.com/",
+      "chains": []
+    },
+    {
+      "id": "biconomy",
+      "name": "Biconomy.com",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 2916196464.6,
+      "country": "British Virgin Islands",
+      "url": "https://www.biconomy.com/en",
+      "chains": []
+    },
+    {
+      "id": "kcex",
+      "name": "KCEX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 2873360265.06,
+      "country": "Seychelles",
+      "url": "https://kcex.com/",
+      "chains": []
+    },
+    {
+      "id": "prime-xbt",
+      "name": "PrimeXBT",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 2431156400.0,
+      "country": "Seychelles",
+      "url": "https://start.primexbt.com/",
+      "chains": []
+    },
+    {
+      "id": "hotcoin-global",
+      "name": "Hotcoin",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2379708815.97,
+      "country": "Seychelles",
+      "url": "https://www.hotcoin.com",
+      "chains": []
+    },
+    {
+      "id": "orangex",
+      "name": "OrangeX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 2358466736.72,
+      "country": "Seychelles",
+      "url": "https://www.orangex.com/",
+      "chains": []
+    },
+    {
+      "id": "ourbit",
+      "name": "Ourbit",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 2285612363.07,
+      "country": "British Virgin Islands",
+      "url": "https://www.ourbit.com/",
+      "chains": []
+    },
+    {
+      "id": "azbit",
+      "name": "Azbit",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 2022308551.0,
+      "country": "Seychelles",
+      "url": "https://azbit.com/",
+      "chains": []
+    },
+    {
+      "id": "btse-futures",
+      "name": "BTSE (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 2015665350.0,
+      "country": "British Virgin Islands",
+      "url": "https://www.btse.com/en/futures/",
+      "chains": []
+    },
+    {
+      "id": "evedex",
+      "name": "EVEDEX",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 2003842700.0,
+      "country": "Saint Lucia",
+      "url": "https://evedex.com/en-US/",
+      "chains": []
+    },
+    {
+      "id": "digifinex",
+      "name": "DigiFinex",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 1981656521.62,
+      "country": "Seychelles",
+      "url": "https://www.digifinex.com/",
+      "chains": []
+    },
+    {
+      "id": "fameex",
+      "name": "FameEX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 1837298095.41,
+      "country": "Australia",
+      "url": "https://www.fameex.com/en-US",
+      "chains": []
+    },
+    {
+      "id": "kalshi",
+      "name": "Kalshi",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 1822414450.0,
+      "country": "United States",
+      "url": "https://kalshi.com/",
+      "chains": []
+    },
+    {
+      "id": "bitkan-futures",
+      "name": "BitKan (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 1753881500.0,
+      "country": "British Virgin Islands",
+      "url": "https://www.bitkan.com",
+      "chains": []
+    },
+    {
+      "id": "bigone",
+      "name": "BigONE",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 1327264553.45,
+      "country": "Seychelles",
+      "url": "https://big.one/",
+      "chains": []
+    },
+    {
+      "id": "bigone-futures",
+      "name": "BigONE Futures",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 1323244300.0,
+      "country": "Seychelles",
+      "url": "https://big.one/",
+      "chains": []
+    },
+    {
+      "id": "niza-global",
+      "name": "Niza.io",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1088729530.38,
+      "country": "Lithuania",
+      "url": "https://niza.io",
+      "chains": []
+    },
+    {
+      "id": "crypto-com",
+      "name": "Crypto.com Exchange",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1070985895.66,
+      "country": "Malta",
+      "url": "https://crypto.com/exchange",
+      "chains": []
+    },
+    {
+      "id": "coinw",
+      "name": "CoinW",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 1048672284.21,
+      "country": "Dubai",
+      "url": "https://www.coinw.com/",
+      "chains": []
+    },
+    {
+      "id": "bitdelta",
+      "name": "BitDelta",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 926947629.73,
+      "country": "Vanuatu",
+      "url": "https://bitdelta.com/",
+      "chains": []
+    },
+    {
+      "id": "websea",
+      "name": "Websea",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 916462659.82,
+      "country": "British Virgin Islands",
+      "url": "https://www.websea.com/en",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-ethereum",
+      "name": "Uniswap V4 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 914637154.17,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "bbx",
+      "name": "BBX",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 907305300.0,
+      "country": "Singapore",
+      "url": "https://bbx.com/",
+      "chains": []
+    },
+    {
+      "id": "xox",
+      "name": "XOX",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 906965300.0,
+      "country": "United Kingdom",
+      "url": "https://xox.exchange/",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-base",
+      "name": "Aero Slipstream (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 885764735.27,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "bitcastle",
+      "name": "bitcastle",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 870570949.64,
+      "country": "Lithuania",
+      "url": "https://bitcastle.io/en",
+      "chains": []
+    },
+    {
+      "id": "hibt",
+      "name": "Hibt",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 820307179.62,
+      "country": "Canada",
+      "url": "https://hibt.com/",
+      "chains": []
+    },
+    {
+      "id": "bydfi",
+      "name": "BYDFi",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 800970363.56,
+      "country": "Canada",
+      "url": "https://www.bydfi.com/en",
+      "chains": []
+    },
+    {
+      "id": "ondo-perps",
+      "name": "Ondo Perps",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 779099800.0,
+      "country": "Panama",
+      "url": "https://app.ondoperps.xyz/?ref=URSW2H",
+      "chains": []
+    },
+    {
+      "id": "grovex",
+      "name": "GroveX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 671196309.34,
+      "country": "Australia",
+      "url": "https://GroveX.io",
+      "chains": []
+    },
+    {
+      "id": "aivora-exchange",
+      "name": "Aivora Exchange",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 651767555.12,
+      "country": "United Arab Emirates",
+      "url": "https://www.aivora.com",
+      "chains": []
+    },
+    {
+      "id": "robinhood-chain-lighter-futures",
+      "name": "Robinhood Chain Lighter (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 640225100.0,
+      "country": "United States",
+      "url": "https://robinhoodchain.lighter.xyz/",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-v3-bsc",
+      "name": "PancakeSwap V3 (BSC)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 614455431.43,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "bitvenus-spot",
+      "name": "BVOX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 606548323.34,
+      "country": "British Virgin Islands",
+      "url": "https://www.bvox.com/",
+      "chains": []
+    },
+    {
+      "id": "crypto-com-futures",
+      "name": "Crypto.com Exchange (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 573775500.0,
+      "country": "Singapore",
+      "url": "https://crypto.com/exchange/perpetual/",
+      "chains": []
+    },
+    {
+      "id": "qfex",
+      "name": "QFEX",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 552585000.0,
+      "country": "Panama",
+      "url": "https://qfex.com",
+      "chains": []
+    },
+    {
+      "id": "antarctic",
+      "name": "Antarctic ",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 532057500.0,
+      "country": "Panama",
+      "url": "https://www.antarctic.exchange/",
+      "chains": []
+    },
+    {
+      "id": "bitunix",
+      "name": "Bitunix",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 516937619.67,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://www.bitunix.com/",
+      "chains": []
+    },
+    {
+      "id": "sodex-futures",
+      "name": "SoDEX (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 511612450.0,
+      "country": "Cayman Islands",
+      "url": "https://sodex.com/",
+      "chains": []
+    },
+    {
+      "id": "bitvavo",
+      "name": "Bitvavo",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 469426473.82,
+      "country": "Netherlands",
+      "url": "https://bitvavo.com/en",
+      "chains": []
+    },
+    {
+      "id": "bitcoin-com",
+      "name": "FMFW.io",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 451921408.02,
+      "country": "Bahamas",
+      "url": "https://fmfw.io/",
+      "chains": []
+    },
+    {
+      "id": "hitbtc",
+      "name": "HitBTC",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 451919337.71,
+      "country": "British Virgin Islands",
+      "url": "https://hitbtc.com/",
+      "chains": []
+    },
+    {
+      "id": "bit2me",
+      "name": "Bit2Me",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 442677744.01,
+      "country": "Spain",
+      "url": "https://bit2me.com/",
+      "chains": []
+    },
+    {
+      "id": "arcus-futures",
+      "name": "Arcus (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 430935550.0,
+      "country": "Cayman Islands",
+      "url": "https://arcus.xyz/",
+      "chains": []
+    },
+    {
+      "id": "changelly",
+      "name": "Changelly PRO",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 409189140.76,
+      "country": "Seychelles",
+      "url": "https://pro.changelly.com/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-base",
+      "name": "Uniswap V3 (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 406072382.06,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3",
+      "name": "Uniswap V3 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 397775129.77,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "bitbaby-exchange",
+      "name": "Bitbaby",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 392176234.9,
+      "country": "United Arab Emirates",
+      "url": "https://www.bitbaby.com",
+      "chains": []
+    },
+    {
+      "id": "orca",
+      "name": "Orca",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 345574942.21,
+      "country": null,
+      "url": "https://www.orca.so/?tokenIn=So11111111111111111111111111111111111111112&tokenOut=orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE",
+      "chains": []
+    },
+    {
+      "id": "imbx",
+      "name": "IMBX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 338843946.67,
+      "country": "El Salvador",
+      "url": "https://www.imbx.io/",
+      "chains": []
+    },
+    {
+      "id": "btc-alpha",
+      "name": "ALP.COM",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 329987199.57,
+      "country": "El Salvador",
+      "url": "https://alp.com",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-robinhood",
+      "name": "Uniswap V4 (Robinhood)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 304981703.99,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "p2pb2b",
+      "name": "P2B",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 282071875.4,
+      "country": "Lithuania",
+      "url": "https://p2pb2b.com/",
+      "chains": []
+    },
+    {
+      "id": "io-trader",
+      "name": "IO Trader",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 256932900.0,
+      "country": "British Virgin Islands",
+      "url": "https://iotrader.io/",
+      "chains": []
+    },
+    {
+      "id": "coinstore",
+      "name": "Coinstore",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 255547517.69,
+      "country": "British Virgin Islands",
+      "url": "https://www.coinstore.com/#/",
+      "chains": []
+    },
+    {
+      "id": "levex-futures",
+      "name": "LeveX (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 234646750.0,
+      "country": "Panama",
+      "url": "https://levex.com/",
+      "chains": []
+    },
+    {
+      "id": "openocean-finance",
+      "name": "De\u00b9",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 226877964.18,
+      "country": null,
+      "url": "https://de1.exchange/",
+      "chains": []
+    },
+    {
+      "id": "thorchain",
+      "name": "THORChain",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 203628012.13,
+      "country": null,
+      "url": "https://swap.thorchain.org",
+      "chains": []
+    },
+    {
+      "id": "paribu",
+      "name": "Paribu",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 197251568.11,
+      "country": "Turkey",
+      "url": "https://www.paribu.com/",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-infinity-clmm",
+      "name": "Pancakeswap Infinity CLMM (BSC)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 193930608.29,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "alphax-spot",
+      "name": "AlphaX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 179652041.48,
+      "country": "Australia",
+      "url": "https://www.alphax.com/en-US",
+      "chains": []
+    },
+    {
+      "id": "byte-exchange",
+      "name": "Byte Exchange",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 178515809.61,
+      "country": "Estonia",
+      "url": "https://bexc.io",
+      "chains": []
+    },
+    {
+      "id": "btse",
+      "name": "BTSE",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 175708174.39,
+      "country": "Costa Rica",
+      "url": "https://www.btse.com/",
+      "chains": []
+    },
+    {
+      "id": "near-intents",
+      "name": "Near Intents",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 175008317.82,
+      "country": null,
+      "url": "https://near.com/crypto/qtc",
+      "chains": []
+    },
+    {
+      "id": "meteora",
+      "name": "Meteora",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 173895506.91,
+      "country": null,
+      "url": "https://app.meteora.ag/",
+      "chains": []
+    },
+    {
+      "id": "metric-ethereum",
+      "name": "Metric (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 163446271.41,
+      "country": null,
+      "url": "https://app.metric.xyz",
+      "chains": []
+    },
+    {
+      "id": "polymarket-perps",
+      "name": "Polymarket Perps",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 161809400.0,
+      "country": null,
+      "url": "https://polymarket.com/perps",
+      "chains": []
+    },
+    {
+      "id": "cointr",
+      "name": "CoinTR",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 151393783.2,
+      "country": "Turkey",
+      "url": "https://www.cointr.com/tr",
+      "chains": []
+    },
+    {
+      "id": "curve-ethereum",
+      "name": "Curve (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 150400001.21,
+      "country": null,
+      "url": "https://www.curve.finance/dex/ethereum/pools/",
+      "chains": []
+    },
+    {
+      "id": "turboflow",
+      "name": "TurboFlow",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 148680300.0,
+      "country": "British Virgin Islands",
+      "url": "https://www.tf.xyz/",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-ethereum",
+      "name": "Aero Slipstream (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 145116381.55,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "cex",
+      "name": "CEX.IO",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 144385422.75,
+      "country": "United Kingdom",
+      "url": "https://trade.cex.io/",
+      "chains": []
+    },
+    {
+      "id": "risex",
+      "name": "RISEx",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 139854750.0,
+      "country": "Singapore",
+      "url": "https://www.rise.trade",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-robinhood",
+      "name": "Uniswap V3 (Robinhood)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 135459864.48,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-infinity",
+      "name": "PancakeSwap Infinity",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 117014185.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Arc",
+        "BSC",
+        "Base",
+        "Robinhood Chain"
+      ]
+    },
+    {
+      "id": "bitkan",
+      "name": "BitKan",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 116481816.33,
+      "country": "British Virgin Islands",
+      "url": "https://bitkan.com/futures/",
+      "chains": []
+    },
+    {
+      "id": "deriw",
+      "name": "DeriW",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 113570200.0,
+      "country": "United Arab Emirates",
+      "url": "https://www.deriw.com/",
+      "chains": []
+    },
+    {
+      "id": "project-x",
+      "name": "Project X",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 109002465.06,
+      "country": null,
+      "url": "https://www.prjx.com/swap",
+      "chains": []
+    },
+    {
+      "id": "catex",
+      "name": "Catex",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 105526326.04,
+      "country": "China",
+      "url": "https://www.catex.io/",
+      "chains": []
+    },
+    {
+      "id": "gmx-perpetuals-v2-solana",
+      "name": "GMX Perpetuals V2 (Solana)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 101142350.0,
+      "country": null,
+      "url": "https://gmtrade.xyz/",
+      "chains": []
+    },
+    {
+      "id": "pointpay",
+      "name": "PointPay",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 100005869.78,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://exchange.pointpay.io/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-arbitrum",
+      "name": "Uniswap V3 (Arbitrum One)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 98909950.72,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "btcturk",
+      "name": "BtcTurk | Kripto",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 98717396.3,
+      "country": "Turkey",
+      "url": "https://kripto.btcturk.com/en",
+      "chains": []
+    },
+    {
+      "id": "synfutures",
+      "name": "SynFutures",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 97747450.0,
+      "country": "Decentralized",
+      "url": "https://www.synfutures.com/",
+      "chains": []
+    },
+    {
+      "id": "raydium-clmm",
+      "name": "Raydium (CLMM)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 97547817.34,
+      "country": null,
+      "url": "https://raydium.io/swap/",
+      "chains": []
+    },
+    {
+      "id": "cryptology",
+      "name": "Tothemoon",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 97379059.13,
+      "country": "Lithuania",
+      "url": "https://tothemoon.com/",
+      "chains": []
+    },
+    {
+      "id": "tokpie",
+      "name": "Tokpie",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 96252614.5,
+      "country": "Hong Kong",
+      "url": "https://tokpie.io/",
+      "chains": []
+    },
+    {
+      "id": "bitci",
+      "name": "SAFEbit",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 93507653.44,
+      "country": "Turkey",
+      "url": "https://www.safebit.com.tr",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-v3-base",
+      "name": "PancakeSwap V3 (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 92467800.25,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap?chain=base",
+      "chains": []
+    },
+    {
+      "id": "fluid",
+      "name": "Fluid (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 88569669.21,
+      "country": "British Virgin Islands",
+      "url": "https://fluid.io/",
+      "chains": []
+    },
+    {
+      "id": "dexalot",
+      "name": "Dexalot",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 74868397.15,
+      "country": "British Virgin Islands",
+      "url": "https://app.dexalot.com/swap",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-robinhood",
+      "name": "Aero Slipstream (Robinhood)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 74363878.18,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "gmx-perpetuals-v2-arbitrum",
+      "name": "GMX Perpetuals V2 (Arbitrum)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 67761150.0,
+      "country": null,
+      "url": "https://app.gmx.io/#/trade",
+      "chains": []
+    },
+    {
+      "id": "ekubo",
+      "name": "Ekubo",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs",
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 65049265.0,
+      "country": null,
+      "url": "https://app.ekubo.org",
+      "chains": [
+        "Ethereum",
+        "Robinhood Chain",
+        "Starknet"
+      ]
+    },
+    {
+      "id": "uniswap-v4-base",
+      "name": "Uniswap V4 (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 62233590.66,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "figure-markets",
+      "name": "Figure Markets",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 60419765.07,
+      "country": "United States",
+      "url": "https://www.figuremarkets.com/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-bsc",
+      "name": "Uniswap V3 (BSC)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 59081197.68,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "vindax",
+      "name": "Vindax",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 58105256.4,
+      "country": "Vietnam",
+      "url": "https://vindax.com/",
+      "chains": []
+    },
+    {
+      "id": "coincall",
+      "name": "Coincall",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 55286550.0,
+      "country": "Panama",
+      "url": "https://www.coincall.com/",
+      "chains": []
+    },
+    {
+      "id": "bitkub",
+      "name": "Bitkub",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 54354659.69,
+      "country": "Thailand",
+      "url": "https://www.bitkub.com",
+      "chains": []
+    },
+    {
+      "id": "metric-bsc",
+      "name": "Metric (BSC)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 53208599.81,
+      "country": null,
+      "url": "https://app.metric.xyz",
+      "chains": []
+    },
+    {
+      "id": "phoenix",
+      "name": "Phoenix",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 52336200.0,
+      "country": "Panama",
+      "url": "https://www.phoenix.trade",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-bsc",
+      "name": "Uniswap V4 (BSC)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 47554606.69,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "derive-futures",
+      "name": "Derive (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 46453350.0,
+      "country": "Cayman Islands",
+      "url": "https://www.derive.xyz/",
+      "chains": []
+    },
+    {
+      "id": "valr",
+      "name": "VALR",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 45889413.74,
+      "country": "South Africa",
+      "url": "https://www.valr.com/",
+      "chains": []
+    },
+    {
+      "id": "dexalot-dex",
+      "name": "Dexalot DEX",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 44948891.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Arbitrum",
+        "Avalanche",
+        "BSC",
+        "Base",
+        "Dexalot"
+      ]
+    },
+    {
+      "id": "foxbit",
+      "name": "Foxbit",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 44286646.12,
+      "country": "Brazil",
+      "url": "https://foxbit.com.br/",
+      "chains": []
+    },
+    {
+      "id": "deriverse",
+      "name": "Deriverse",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 43274962.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Solana"
+      ]
+    },
+    {
+      "id": "manifest",
+      "name": "Manifest",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 43142514.49,
+      "country": "Unknown or Invalid Region",
+      "url": "https://app.manifest.trade/market/8sjV1AqBFvFuADBCQHhotaRq5DFFYSjjg1jMyVWMqXvZ",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-new",
+      "name": "PancakeSwap (v2)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 42762295.03,
+      "country": null,
+      "url": "https://pancakeswap.finance",
+      "chains": []
+    },
+    {
+      "id": "koinbazar",
+      "name": "KoinBX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 39540800.63,
+      "country": "India",
+      "url": "https://koinbx.com/coin-list",
+      "chains": []
+    },
+    {
+      "id": "pharaoh-exchange-v3",
+      "name": "Pharaoh Exchange",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 37753113.43,
+      "country": "Unknown or Invalid Region",
+      "url": "https://phar.gg",
+      "chains": []
+    },
+    {
+      "id": "nonkyc-io",
+      "name": "Nonkyc.io",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 36986401.84,
+      "country": "Seychelles",
+      "url": "https://nonkyc.io",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-polygon",
+      "name": "Uniswap V4 (Polygon)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 36652141.76,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-arbitrum",
+      "name": "Aero Slipstream (Arbitrum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 36202671.77,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "bulk",
+      "name": "BULK",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 35755250.0,
+      "country": null,
+      "url": "https://app.bulk.trade",
+      "chains": []
+    },
+    {
+      "id": "brasil-bitcoin",
+      "name": "Brasil Bitcoin",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 33850816.65,
+      "country": "Brazil",
+      "url": "https://brasilbitcoin.com.br/",
+      "chains": []
+    },
+    {
+      "id": "levex",
+      "name": "LeveX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 33562502.78,
+      "country": "Panama",
+      "url": "https://levex.com/en",
+      "chains": []
+    },
+    {
+      "id": "changenow",
+      "name": "ChangeNOW",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 32872061.7,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://changenow.io/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-x-layer",
+      "name": "Uniswap V3 (x Layer)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 31350582.9,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-arbitrum",
+      "name": "Uniswap V4 (Arbitrum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 31164930.15,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "humidifi",
+      "name": "Humidifi",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 30676637.84,
+      "country": null,
+      "url": "https://jup.ag/swap",
+      "chains": []
+    },
+    {
+      "id": "sunswap-v3",
+      "name": "SunSwap V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 29536482.64,
+      "country": null,
+      "url": "https://sun.io/?lang=en-US#/v3/swap",
+      "chains": []
+    },
+    {
+      "id": "bitopro",
+      "name": "BitoPro",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 29453557.91,
+      "country": "Taiwan",
+      "url": "https://www.bitopro.com/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-arc",
+      "name": "Uniswap V3 (Arc)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 28825095.38,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "icrypex",
+      "name": "Icrypex",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 28484706.13,
+      "country": "Turkey",
+      "url": "https://www.icrypex.com/en",
+      "chains": []
+    },
+    {
+      "id": "ondo-global-markets",
+      "name": "Ondo Stocks",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 27390360.37,
+      "country": "British Virgin Islands",
+      "url": "https://ondo.finance/global-markets",
+      "chains": []
+    },
+    {
+      "id": "bilaxy",
+      "name": "Bilaxy",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 27352288.37,
+      "country": "Seychelles",
+      "url": "https://bilaxy.com/",
+      "chains": []
+    },
+    {
+      "id": "pumpswap",
+      "name": "PumpSwap",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 27290211.51,
+      "country": null,
+      "url": "https://swap.pump.fun/",
+      "chains": []
+    },
+    {
+      "id": "decibel",
+      "name": "Decibel",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 27235700.0,
+      "country": "Cayman Islands",
+      "url": "https://app.decibel.trade/",
+      "chains": []
+    },
+    {
+      "id": "manifest-trade",
+      "name": "Manifest Trade",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 26726410.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Solana"
+      ]
+    },
+    {
+      "id": "byreal",
+      "name": "Byreal",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 25321797.62,
+      "country": null,
+      "url": "https://www.byreal.io/en/connect?returnTo=%2Fen%2Fswap",
+      "chains": []
+    },
+    {
+      "id": "ekubo-v3-ethereum",
+      "name": "Ekubo V3 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 24786609.02,
+      "country": null,
+      "url": "https://app.ekubo.org/evm",
+      "chains": []
+    },
+    {
+      "id": "okcoin-japan",
+      "name": "OKJ",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 24289437.7,
+      "country": "Japan",
+      "url": "https://www.okcoin.jp/",
+      "chains": []
+    },
+    {
+      "id": "osl-exchange",
+      "name": "OSL Exchange",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 23897017.16,
+      "country": "Hong Kong",
+      "url": "https://www.osl.com/exchanges",
+      "chains": []
+    },
+    {
+      "id": "bittime",
+      "name": "Bittime",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 23570013.88,
+      "country": "Indonesia",
+      "url": "https://www.bittime.com/",
+      "chains": []
+    },
+    {
+      "id": "subnet-tokens",
+      "name": "Subnet Tokens",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 22633412.89,
+      "country": null,
+      "url": "https://taostats.io",
+      "chains": []
+    },
+    {
+      "id": "rialto",
+      "name": "Rialto",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 20889474.58,
+      "country": null,
+      "url": "https://rialto.xyz/swap",
+      "chains": []
+    },
+    {
+      "id": "luno",
+      "name": "Luno",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 20870168.2,
+      "country": "Singapore",
+      "url": "https://www.luno.com",
+      "chains": []
+    },
+    {
+      "id": "niza-fun-futures",
+      "name": "Niza.fun (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 19369800.0,
+      "country": "United Kingdom",
+      "url": "https://niza.fun",
+      "chains": []
+    },
+    {
+      "id": "metric-robinhood",
+      "name": "Metric (Robinhood)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 18541248.53,
+      "country": null,
+      "url": "https://app.metric.xyz",
+      "chains": []
+    },
+    {
+      "id": "temple-digital-group",
+      "name": "Temple Digital Group",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 18304388.91,
+      "country": "United States",
+      "url": "https://templedigitalgroup.com",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-monad",
+      "name": "Uniswap V4 (Monad)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 17773153.02,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "ramses-v3-robinhood",
+      "name": "Ramses V3 (Robinhood)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 17649996.1,
+      "country": null,
+      "url": "https://www.ramses.xyz/trade",
+      "chains": []
+    },
+    {
+      "id": "koinpark",
+      "name": "Koinpark",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 16770921.48,
+      "country": "India",
+      "url": "https://www.koinpark.com/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-unichain",
+      "name": "Uniswap V3 (Unichain)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 16360547.25,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-polygon-pos",
+      "name": "Uniswap V3 (Polygon)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 16117475.75,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "xbo-com",
+      "name": "XBO.com",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 15027298.77,
+      "country": "Isle of Man",
+      "url": "https://www.xbo.com/",
+      "chains": []
+    },
+    {
+      "id": "aerodrome-slipstream",
+      "name": "Aerodrome SlipStream",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 14911657.39,
+      "country": null,
+      "url": "https://aerodrome.finance/swap?",
+      "chains": []
+    },
+    {
+      "id": "nest",
+      "name": "Nest",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 14849463.38,
+      "country": null,
+      "url": "https://app.usenest.xyz/trade/swap",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-v3-solana",
+      "name": "Pancakeswap V3 (Solana)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 14430717.97,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap?chain=sol",
+      "chains": []
+    },
+    {
+      "id": "gtrade-arbitrum",
+      "name": "gTrade (Arbitrum)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 14423650.0,
+      "country": null,
+      "url": "https://gains.trade/",
+      "chains": []
+    },
+    {
+      "id": "meteora-dlmm-pro",
+      "name": "Meteora DLMM Pro",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 14190233.58,
+      "country": null,
+      "url": "https://jup.ag/swap",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v2",
+      "name": "Uniswap V2 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 13928826.88,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap?use=V2",
+      "chains": []
+    },
+    {
+      "id": "globe-exchange-derivatives",
+      "name": "Globe (Derivatives)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 13622100.0,
+      "country": "Panama",
+      "url": "https://globe.exchange",
+      "chains": []
+    },
+    {
+      "id": "max-maicoin",
+      "name": "Max Maicoin",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 13580342.58,
+      "country": "Taiwan",
+      "url": "https://max.maicoin.com",
+      "chains": []
+    },
+    {
+      "id": "pharaoh-dlmm",
+      "name": "Pharaoh DLMM",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 13346075.21,
+      "country": null,
+      "url": "https://www.phar.gg/trade",
+      "chains": []
+    },
+    {
+      "id": "woofi-swap",
+      "name": "WOOFi Swap",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 13219880.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Arbitrum",
+        "Avalanche",
+        "BSC",
+        "Base",
+        "Berachain",
+        "Fantom",
+        "Hyperliquid L1",
+        "Linea",
+        "Mantle",
+        "Monad",
+        "OP Mainnet",
+        "Polygon",
+        "Polygon zkEVM",
+        "Robinhood Chain",
+        "Solana",
+        "Sonic",
+        "X Layer",
+        "ZKsync Era"
+      ]
+    },
+    {
+      "id": "ref-finance",
+      "name": "Rhea Finance",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 12929180.19,
+      "country": null,
+      "url": "https://app.rhea.finance/",
+      "chains": []
+    },
+    {
+      "id": "kanga",
+      "name": "Kanga Global",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 12102835.6,
+      "country": "Costa Rica",
+      "url": "https://kanga.global/",
+      "chains": []
+    },
+    {
+      "id": "fermiswap",
+      "name": "FermiSwap",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 12046470.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Ethereum"
+      ]
+    },
+    {
+      "id": "yellow",
+      "name": "Yellow PRO",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 11688948.78,
+      "country": "British Virgin Islands",
+      "url": "http://yellow.pro/",
+      "chains": []
+    },
+    {
+      "id": "dragonswap-v2",
+      "name": "Saphyre V2",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 11260522.43,
+      "country": null,
+      "url": "https://saphyre.xyz/swap",
+      "chains": []
+    },
+    {
+      "id": "strike-finance",
+      "name": "Strike Finance",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 10735500.0,
+      "country": null,
+      "url": "https://app.strikefinance.org/perpetuals",
+      "chains": []
+    },
+    {
+      "id": "toko-crypto",
+      "name": "TokoCrypto",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 10008426.15,
+      "country": "Indonesia",
+      "url": "https://tokocrypto.com",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-elysium",
+      "name": "Aero Slipstream (Elysium)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 9886250.83,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "katana-perps",
+      "name": "Katana Perps",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 9214850.0,
+      "country": null,
+      "url": "https://perps.katana.network/",
+      "chains": []
+    },
+    {
+      "id": "earnbit",
+      "name": "EarnBIT",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8815578.33,
+      "country": "Lithuania",
+      "url": "https://earnbit.com/",
+      "chains": []
+    },
+    {
+      "id": "webot",
+      "name": "Webot",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8686757.8,
+      "country": "United States",
+      "url": "https://www.webot.com",
+      "chains": []
+    },
+    {
+      "id": "cetus",
+      "name": "Cetus",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8556574.99,
+      "country": null,
+      "url": "https://app.cetus.zone/swap/?",
+      "chains": []
+    },
+    {
+      "id": "aerodrome-slipstream-3",
+      "name": "Aerodrome Slipstream 3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8532776.23,
+      "country": null,
+      "url": "https://aerodrome.finance/swap?",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v2-robinhood",
+      "name": "Uniswap V2 (Robinhood)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8195481.58,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "first-ledger",
+      "name": "First Ledger",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8183009.84,
+      "country": null,
+      "url": "https://firstledger.net",
+      "chains": []
+    },
+    {
+      "id": "tokenlon",
+      "name": "Tokenlon",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 8007771.2,
+      "country": "British Virgin Islands",
+      "url": "https://tokenlon.im/instant",
+      "chains": []
+    },
+    {
+      "id": "kittenswap-algebra",
+      "name": "Kittenswap Algebra",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 7990171.72,
+      "country": null,
+      "url": "https://app.kittenswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-unichain",
+      "name": "Uniswap V4 (Unichain)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 7751849.41,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-ink",
+      "name": "Uniswap V4 (Ink)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 7698046.49,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-v3-arbitrum",
+      "name": "PancakeSwap V3 (Arbitrum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 6767848.82,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap?chain=arb",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-avalanche",
+      "name": "Uniswap V3 (Avalanche)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 6653873.11,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap?",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-monad",
+      "name": "Uniswap V3 (Monad)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 6620756.61,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "topaz",
+      "name": "Topaz",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 6082375.33,
+      "country": null,
+      "url": "https://www.topazdex.com",
+      "chains": []
+    },
+    {
+      "id": "ramses-v3-hyperevm",
+      "name": "Ramses V3 (HyperEVM)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5962910.39,
+      "country": "United States",
+      "url": "https://ramses.xyz",
+      "chains": []
+    },
+    {
+      "id": "matcha-base",
+      "name": "Matcha (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5953974.95,
+      "country": "United States",
+      "url": "https://matcha.xyz",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-optimism",
+      "name": "Aero Slipstream (Optimism)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5756655.23,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "fluid-arbitrum",
+      "name": "Fluid (Arbitrum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5618623.87,
+      "country": null,
+      "url": "https://fluid.io/swap/42161",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-elysium",
+      "name": "Uniswap V4 (Elysium)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5596466.16,
+      "country": null,
+      "url": "https://app.uniswap.org",
+      "chains": []
+    },
+    {
+      "id": "aero-volatile-base",
+      "name": "Aero Volatile (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5497218.15,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "sologenic",
+      "name": "Sologenic",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5434851.36,
+      "country": null,
+      "url": "https://sologenic.org/",
+      "chains": []
+    },
+    {
+      "id": "ramses-v3-polygon",
+      "name": "Ramses V3 (Polygon)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5391342.48,
+      "country": "Unknown or Invalid Region",
+      "url": "https://www.ramses.xyz/",
+      "chains": []
+    },
+    {
+      "id": "cetus-clmm",
+      "name": "Cetus CLMM",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 5196788.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Aptos",
+        "Sui"
+      ]
+    },
+    {
+      "id": "aftermath-finance",
+      "name": "Aftermath Finance",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 5056879.05,
+      "country": "Panama",
+      "url": "https://aftermath.finance",
+      "chains": []
+    },
+    {
+      "id": "coinjar",
+      "name": "CoinJar Exchange",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4951880.46,
+      "country": "United Kingdom",
+      "url": "https://www.coinjar.com/",
+      "chains": []
+    },
+    {
+      "id": "matcha-ethereum",
+      "name": "Matcha (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4655786.17,
+      "country": "United States",
+      "url": "https://matcha.xyz/",
+      "chains": []
+    },
+    {
+      "id": "aerodrome-base",
+      "name": "Aerodrome (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4594250.53,
+      "country": null,
+      "url": "https://aerodrome.finance/",
+      "chains": []
+    },
+    {
+      "id": "gmx-perpetuals-v2-avalanche",
+      "name": "GMX Perpetuals V2 (Avalanche)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 4457400.0,
+      "country": null,
+      "url": "https://app.gmx.io/#/trade",
+      "chains": []
+    },
+    {
+      "id": "sushiswap-v3-ethereum",
+      "name": "Sushiswap V3 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4406220.0,
+      "country": null,
+      "url": "https://www.sushi.com/swap",
+      "chains": []
+    },
+    {
+      "id": "sunswap-v2",
+      "name": "SunSwap V2",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4391505.24,
+      "country": null,
+      "url": "https://sun.io/?lang=en-US#/sun_swap/v2",
+      "chains": []
+    },
+    {
+      "id": "ramses-v3-elysium",
+      "name": "Ramses V3 (Elysium)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4254278.41,
+      "country": null,
+      "url": "https://www.ramses.xyz/trade",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-optimism",
+      "name": "Uniswap V3 (Optimism)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4081354.44,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "wagyuswap",
+      "name": "WagyuSwap",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3958882.66,
+      "country": null,
+      "url": "https://exchange.wagyuswap.app/swap",
+      "chains": []
+    },
+    {
+      "id": "blackhole-v3",
+      "name": "Blackhole V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3911785.33,
+      "country": "Cayman Islands",
+      "url": "https://www.blackhole.xyz/",
+      "chains": []
+    },
+    {
+      "id": "rossswap",
+      "name": "Rossswap",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3864146.17,
+      "country": null,
+      "url": "https://rosswap.com/#/swap",
+      "chains": []
+    },
+    {
+      "id": "ekubo-v2-ethereum",
+      "name": "Ekubo V2 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3737580.57,
+      "country": null,
+      "url": "https://app.ekubo.org/evm",
+      "chains": []
+    },
+    {
+      "id": "communityv3",
+      "name": "CommunityV3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3661059.16,
+      "country": null,
+      "url": "https://communityv3.org",
+      "chains": []
+    },
+    {
+      "id": "safe-trade",
+      "name": "SafeTrade",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3614917.86,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://safetrade.com",
+      "chains": []
+    },
+    {
+      "id": "jup-lend-amm",
+      "name": "Jup Lend AMM",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3434418.89,
+      "country": null,
+      "url": "https://jup.ag",
+      "chains": []
+    },
+    {
+      "id": "meteora-damm-v2",
+      "name": "Meteora DAMM V2",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3383645.17,
+      "country": null,
+      "url": "https://jup.ag/swap",
+      "chains": []
+    },
+    {
+      "id": "o2",
+      "name": "O2",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3278797.78,
+      "country": "Panama",
+      "url": "https://trade.o2.app/?side=sell&method=market&symbol=ETH_USDC",
+      "chains": []
+    },
+    {
+      "id": "gtrade-base",
+      "name": "gTrade (Base)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 3220650.0,
+      "country": null,
+      "url": "https://gains.trade/",
+      "chains": []
+    },
+    {
+      "id": "valr-futures",
+      "name": "VALR Futures",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 3166250.0,
+      "country": "South Africa",
+      "url": "https://www.valr.com/",
+      "chains": []
+    },
+    {
+      "id": "oku-trade-plasma",
+      "name": "Oku Trade (Plasma)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3069710.27,
+      "country": null,
+      "url": "https://go.oku.trade/plasma?utm_source=plasma&utm_medium=coingecko",
+      "chains": []
+    },
+    {
+      "id": "hyperswap-v3",
+      "name": "HyperSwap V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 3051996.52,
+      "country": null,
+      "url": "https://app.hyperswap.exchange/#/swap",
+      "chains": []
+    },
+    {
+      "id": "thalaswap-cl",
+      "name": "ThalaSwap CL",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2984299.12,
+      "country": null,
+      "url": "https://app.thala.fi/swap",
+      "chains": []
+    },
+    {
+      "id": "hadron",
+      "name": "Hadron",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2965706.21,
+      "country": null,
+      "url": "https://hadron.fi",
+      "chains": []
+    },
+    {
+      "id": "arcus-spot",
+      "name": "Arcus",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2896023.99,
+      "country": "Cayman Islands",
+      "url": "https://arcus.xyz/",
+      "chains": []
+    },
+    {
+      "id": "quickswap-v3",
+      "name": "Quickswap (v3)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2878082.7,
+      "country": null,
+      "url": "https://quickswap.exchange/#/swap",
+      "chains": []
+    },
+    {
+      "id": "stonfi-v2",
+      "name": "STON.fi (V2)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2866158.49,
+      "country": null,
+      "url": "https://app.ston.fi/swap?chartVisible=false&ft=TON&tt=STON",
+      "chains": []
+    },
+    {
+      "id": "montra",
+      "name": "Montra",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2830323.53,
+      "country": null,
+      "url": "https://montramarkets.xyz/swap",
+      "chains": []
+    },
+    {
+      "id": "sparkdex-v4",
+      "name": "SparkDEX V4",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2830138.53,
+      "country": null,
+      "url": "https://sparkdex.ai/swap",
+      "chains": []
+    },
+    {
+      "id": "turbos-finance",
+      "name": "Turbos Finance",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2808585.74,
+      "country": "British Virgin Islands",
+      "url": "https://app.turbos.finance/",
+      "chains": []
+    },
+    {
+      "id": "bitexlive",
+      "name": "Bitexlive",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2762304.5,
+      "country": "Germany",
+      "url": "https://bitexlive.com/",
+      "chains": []
+    },
+    {
+      "id": "magma-finance",
+      "name": "Magma Finance",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2728479.07,
+      "country": "China",
+      "url": "https://magmafinance.io/",
+      "chains": []
+    },
+    {
+      "id": "up-v3",
+      "name": "Up V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2682497.7,
+      "country": null,
+      "url": "https://up33.xyz/trade",
+      "chains": []
+    },
+    {
+      "id": "synthetix-perps",
+      "name": "Synthetix",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 2663050.0,
+      "country": "Australia",
+      "url": "https://exchange.synthetix.io/",
+      "chains": []
+    },
+    {
+      "id": "metalx",
+      "name": "Metal X",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2601888.03,
+      "country": "United States",
+      "url": "https://metalx.com",
+      "chains": []
+    },
+    {
+      "id": "dextrade",
+      "name": "Dex-Trade",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2383704.71,
+      "country": "Seychelles",
+      "url": "https://dex-trade.com/",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-arc",
+      "name": "Aero Slipstream (Arc)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2327419.66,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v3-celo",
+      "name": "Uniswap V3 (Celo)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2305465.06,
+      "country": null,
+      "url": "https://app.uniswap.org/#/swap",
+      "chains": []
+    },
+    {
+      "id": "mudrex",
+      "name": "Mudrex",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 2210006.42,
+      "country": "India",
+      "url": "https://mudrex.com/",
+      "chains": []
+    },
+    {
+      "id": "storm-trade",
+      "name": "Storm Trade",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 2115650.0,
+      "country": null,
+      "url": "https://app.storm.tg/trade",
+      "chains": []
+    },
+    {
+      "id": "btcbox",
+      "name": "BTCBOX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 2088689.03,
+      "country": "Japan",
+      "url": "https://www.btcbox.co.jp/",
+      "chains": []
+    },
+    {
+      "id": "rocket-swap",
+      "name": "Rocket Swap",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 2054181.99,
+      "country": null,
+      "url": "https://rocketswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "agni-finance",
+      "name": "Agni Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs",
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1995418.85,
+      "country": "Unknown or Invalid Region",
+      "url": "https://agni.finance/swap",
+      "chains": [
+        "Mantle"
+      ]
+    },
+    {
+      "id": "pons-v2-dex",
+      "name": "Pons V2 Dex",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1984376.32,
+      "country": null,
+      "url": "https://www.ponsfamily.com/launchpad",
+      "chains": []
+    },
+    {
+      "id": "aquarius",
+      "name": "Aquarius",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1951899.91,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://aqua.network/",
+      "chains": []
+    },
+    {
+      "id": "sparkdex-v3-1",
+      "name": "SparkDEX V3.1",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1938592.09,
+      "country": null,
+      "url": "https://sparkdex.ai/apps/swap",
+      "chains": []
+    },
+    {
+      "id": "aerodrome-slipstream-2",
+      "name": "Aerodrome Slipstream 2",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1832675.29,
+      "country": null,
+      "url": "https://aerodrome.finance/swap?",
+      "chains": []
+    },
+    {
+      "id": "alandale-cl",
+      "name": "Alandale (CL)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1795169.49,
+      "country": null,
+      "url": "https://app.alandale.xyz/swap",
+      "chains": []
+    },
+    {
+      "id": "bitlo",
+      "name": "Bitlo",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1794073.31,
+      "country": "Turkey",
+      "url": "https://www.bitlo.com/",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-v3-ethereum",
+      "name": "PancakeSwap V3 (Ethereum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1782997.42,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "aero-slipstream-ink",
+      "name": "Aero Slipstream (Ink)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1752249.9,
+      "country": null,
+      "url": "https://aero.xyz",
+      "chains": []
+    },
+    {
+      "id": "bdex",
+      "name": "BDEX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1728819.37,
+      "country": null,
+      "url": "https://dex.botchain.ai/#/swap",
+      "chains": []
+    },
+    {
+      "id": "curve-gnosis",
+      "name": "Curve (Gnosis)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1710409.32,
+      "country": null,
+      "url": "https://www.curve.finance/dex/xdai/pools/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v2-base",
+      "name": "Uniswap V2 (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1703560.26,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "saucerswap-v2",
+      "name": "Saucerswap V2",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1694685.0,
+      "country": null,
+      "url": "https://www.saucerswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "kodiak-v3",
+      "name": "Kodiak V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1635717.68,
+      "country": null,
+      "url": "https://app.kodiak.finance/#/swap?chain=berachain_mainnet",
+      "chains": []
+    },
+    {
+      "id": "bulbaswap-v3",
+      "name": "BulbaSwap V3",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs",
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1606275.72,
+      "country": null,
+      "url": "https://bulbaswap.io/swap",
+      "chains": [
+        "Morph"
+      ]
+    },
+    {
+      "id": "quickswap",
+      "name": "Quickswap",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1563264.53,
+      "country": null,
+      "url": "https://quickswap.exchange/#/swap",
+      "chains": []
+    },
+    {
+      "id": "enosys-v3-flare",
+      "name": "Enosys V3 (Flare)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1424699.29,
+      "country": null,
+      "url": "https://v3.dex.enosys.global/",
+      "chains": []
+    },
+    {
+      "id": "globe-exchange",
+      "name": "Globe",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1383002.22,
+      "country": "Seychelles",
+      "url": "https://globe.exchange",
+      "chains": []
+    },
+    {
+      "id": "camelot-v3",
+      "name": "Camelot V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1366049.72,
+      "country": null,
+      "url": "https://app.camelot.exchange/",
+      "chains": []
+    },
+    {
+      "id": "buda",
+      "name": "Buda",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1345396.52,
+      "country": "Chile",
+      "url": "https://www.buda.com",
+      "chains": []
+    },
+    {
+      "id": "sushiswap-v3-arbitrum",
+      "name": "Sushiswap V3 (Arbitrum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1331741.88,
+      "country": null,
+      "url": "https://www.sushi.com/",
+      "chains": []
+    },
+    {
+      "id": "turbos",
+      "name": "Turbos",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 1323276.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Sui"
+      ]
+    },
+    {
+      "id": "pancakeswap-infinity-clmm-base",
+      "name": "Pancakeswap Infinity CLMM (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1289639.74,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "bron-intents",
+      "name": "Bron Intents",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1229859.74,
+      "country": null,
+      "url": "https://bron.org",
+      "chains": []
+    },
+    {
+      "id": "long-xyz",
+      "name": "Long.xyz",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1211285.2,
+      "country": null,
+      "url": "https://app.long.xyz",
+      "chains": []
+    },
+    {
+      "id": "coinzoom",
+      "name": "Coinzoom",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1144941.56,
+      "country": "United States",
+      "url": "https://www.coinzoom.com/",
+      "chains": []
+    },
+    {
+      "id": "vvs",
+      "name": "VVS Finance",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1140292.08,
+      "country": null,
+      "url": "https://vvs.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "bitexen",
+      "name": "Bitexen",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1120394.72,
+      "country": "Turkey",
+      "url": "https://www.bitexen.com/",
+      "chains": []
+    },
+    {
+      "id": "zaif",
+      "name": "Zaif",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 1119828.86,
+      "country": "Japan",
+      "url": "https://zaif.jp/",
+      "chains": []
+    },
+    {
+      "id": "faroswap-v3",
+      "name": "FaroSwap V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1103271.93,
+      "country": null,
+      "url": "https://faroswap.xyz/swap",
+      "chains": []
+    },
+    {
+      "id": "fluxion",
+      "name": "Fluxion",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1101480.7,
+      "country": null,
+      "url": "https://app.fluxion.network/trade",
+      "chains": []
+    },
+    {
+      "id": "tinyman",
+      "name": "Tinyman",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1059236.0,
+      "country": null,
+      "url": "https://app.tinyman.org/",
+      "chains": []
+    },
+    {
+      "id": "thena-v3",
+      "name": "THENA V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1055460.78,
+      "country": "Cyprus",
+      "url": "https://thena.fi/",
+      "chains": []
+    },
+    {
+      "id": "sushiswap-v3-katana",
+      "name": "Sushiswap V3 (Katana)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1048748.55,
+      "country": null,
+      "url": "https://www.sushi.com/katana/swap",
+      "chains": []
+    },
+    {
+      "id": "curve-arbitrum",
+      "name": "Curve (Arbitrum)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 1046788.47,
+      "country": null,
+      "url": "https://www.curve.finance/dex/arbitrum/pools/",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-x-layer",
+      "name": "Uniswap V4 (x Layer)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 966061.96,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "zerofi",
+      "name": "ZeroFi",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 941102.83,
+      "country": null,
+      "url": "https://www.apheliontrading.com",
+      "chains": []
+    },
+    {
+      "id": "cryptal",
+      "name": "Cryptal",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 926280.16,
+      "country": "Georgia",
+      "url": "https://cryptal.com/en",
+      "chains": []
+    },
+    {
+      "id": "uniswap-v4-arc",
+      "name": "Uniswap V4 (Arc)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 916031.71,
+      "country": null,
+      "url": "https://app.uniswap.org/swap",
+      "chains": []
+    },
+    {
+      "id": "pancakeswap-stableswap",
+      "name": "PancakeSwap (Stableswap)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 881707.0,
+      "country": null,
+      "url": "https://pancakeswap.finance/swap",
+      "chains": []
+    },
+    {
+      "id": "solidly-v3-base",
+      "name": "Solidly V3 (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 879573.64,
+      "country": null,
+      "url": "https://solidly.com/swap/",
+      "chains": []
+    },
+    {
+      "id": "sodex",
+      "name": "SoDEX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 876650.91,
+      "country": "Cayman Islands",
+      "url": "https://sodex.com/",
+      "chains": []
+    },
+    {
+      "id": "aquaspace-v3",
+      "name": "AllBlue V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 814422.93,
+      "country": null,
+      "url": "https://allbluedex.io/swap",
+      "chains": []
+    },
+    {
+      "id": "pulsex",
+      "name": "PulseX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 787445.93,
+      "country": "Unknown or Invalid Region",
+      "url": "https://app.pulsex.com/swap",
+      "chains": []
+    },
+    {
+      "id": "myswap-cl",
+      "name": "mySwap-CL",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 786764.94,
+      "country": "Israel",
+      "url": "https://cl.myswap.xyz/",
+      "chains": []
+    },
+    {
+      "id": "xswap-v3",
+      "name": "XSwap Protocol V3",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 778205.2,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://v3.xspswap.finance/",
+      "chains": []
+    },
+    {
+      "id": "quickswap-v4-base",
+      "name": "Quickswap V4 (Base)",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 751240.91,
+      "country": null,
+      "url": "https://dapp.quickswap.exchange/swap",
+      "chains": []
+    },
+    {
+      "id": "bitflow",
+      "name": "Bitflow",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 741374.81,
+      "country": "Panama",
+      "url": "https://bitflow.finance",
+      "chains": []
+    },
+    {
+      "id": "tdax",
+      "name": "Orbix",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 712490.99,
+      "country": "Thailand",
+      "url": "https://www.orbixtrade.com/en",
+      "chains": []
+    },
+    {
+      "id": "kinesis-money",
+      "name": "Kinesis Money",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 677898.29,
+      "country": "Cayman Islands",
+      "url": "https://kinesis.money/",
+      "chains": []
+    },
+    {
+      "id": "wazirx",
+      "name": "WazirX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 593153.47,
+      "country": "India",
+      "url": "https://wazirx.com/",
+      "chains": []
+    },
+    {
+      "id": "phoenix-spot",
+      "name": "Phoenix Spot",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 571751.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Solana"
+      ]
+    },
+    {
+      "id": "frontier-finance",
+      "name": "Frontier Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 469541.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Base",
+        "Ethereum",
+        "Monad"
+      ]
+    },
+    {
+      "id": "native-core-clob",
+      "name": "Native Core CLOB",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 371691.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Native Core"
+      ]
+    },
+    {
+      "id": "paymium",
+      "name": "Paymium",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "ccxt"
+      ],
+      "vol_24h_usd_directory": 340111.82,
+      "country": "France",
+      "url": "https://www.paymium.com/",
+      "chains": []
+    },
+    {
+      "id": "cetus-dlmm",
+      "name": "Cetus DLMM",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 318284.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Sui"
+      ]
+    },
+    {
+      "id": "hata",
+      "name": "Hata",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 316757.64,
+      "country": "Malaysia",
+      "url": "https://hata.io/home",
+      "chains": []
+    },
+    {
+      "id": "dano-finance",
+      "name": "Dano Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 298144.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Cardano"
+      ]
+    },
+    {
+      "id": "nabla-finance",
+      "name": "Nabla Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 247582.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Arbitrum",
+        "Base",
+        "Berachain",
+        "Hyperliquid L1",
+        "Monad"
+      ]
+    },
+    {
+      "id": "delta-futures",
+      "name": "Delta Exchange (Futures)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 238000.0,
+      "country": "Saint Vincent and the Grenadines",
+      "url": "https://www.delta.exchange/app/futures/markets",
+      "chains": []
+    },
+    {
+      "id": "bitpanda",
+      "name": "One Trading",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 211206.01,
+      "country": "Italy",
+      "url": "https://exchange.onetrading.com/",
+      "chains": []
+    },
+    {
+      "id": "young-platform",
+      "name": "Young Platform",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 186323.84,
+      "country": "Italy",
+      "url": "https://youngplatform.com/",
+      "chains": []
+    },
+    {
+      "id": "nbx",
+      "name": "NBX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 179452.09,
+      "country": "Norway",
+      "url": "https://nbx.com/",
+      "chains": []
+    },
+    {
+      "id": "sparkdex-perps",
+      "name": "SparkDEX Perps",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 172550.0,
+      "country": null,
+      "url": "https://sparkdex.ai/",
+      "chains": []
+    },
+    {
+      "id": "merchant-moe-liquidity-book",
+      "name": "Merchant Moe Liquidity Book",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 155690.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Mantle"
+      ]
+    },
+    {
+      "id": "suidex",
+      "name": "SuiDex",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 89559.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Sui"
+      ]
+    },
+    {
+      "id": "suigar",
+      "name": "Suigar",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 78160.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Sui"
+      ]
+    },
+    {
+      "id": "crystal-dex",
+      "name": "Crystal DEX",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 63874.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Monad"
+      ]
+    },
+    {
+      "id": "gtrade-polygon",
+      "name": "gTrade (Polygon)",
+      "venue_type": "cex_or_dex_deriv",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_derivatives"
+      ],
+      "vol_24h_usd_directory": 56950.0,
+      "country": null,
+      "url": "https://gains.trade/",
+      "chains": []
+    },
+    {
+      "id": "derive-v3-spot",
+      "name": "Derive V3 Spot",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 49072.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Derive V3"
+      ]
+    },
+    {
+      "id": "ellipsis-finance",
+      "name": "Ellipsis Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 45314.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "BSC"
+      ]
+    },
+    {
+      "id": "mm-finance-cronos",
+      "name": "MM Finance Cronos",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 29491.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Cronos"
+      ]
+    },
+    {
+      "id": "koi-finance-amm",
+      "name": "Koi Finance AMM",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 20785.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "ZKsync Era"
+      ]
+    },
+    {
+      "id": "hbarsuite",
+      "name": "HbarSuite",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 20708.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Hedera"
+      ]
+    },
+    {
+      "id": "kyo-finance",
+      "name": "Kyo Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 20195.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Soneium"
+      ]
+    },
+    {
+      "id": "capricorn",
+      "name": "Capricorn",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 14077.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Monad"
+      ]
+    },
+    {
+      "id": "aftermath-amm",
+      "name": "Aftermath AMM",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 13908.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Sui"
+      ]
+    },
+    {
+      "id": "inx-one",
+      "name": "INX One",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 13416.63,
+      "country": "Canada",
+      "url": "https://www.inx.co/",
+      "chains": []
+    },
+    {
+      "id": "exmo",
+      "name": "EXMO",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges",
+        "curated_squad1"
+      ],
+      "vol_24h_usd_directory": 9918.96,
+      "country": "Poland",
+      "url": "https://exmo.com/",
+      "chains": []
+    },
+    {
+      "id": "kayen-finance-v3",
+      "name": "Kayen Finance V3",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 9135.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Chiliz"
+      ]
+    },
+    {
+      "id": "carbon-defi",
+      "name": "Carbon Defi",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 8474.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Celo",
+        "Coti",
+        "Ethereum",
+        "Sei",
+        "TAC"
+      ]
+    },
+    {
+      "id": "cellana-finance",
+      "name": "Cellana Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 7760.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Aptos"
+      ]
+    },
+    {
+      "id": "sanctum-infinity",
+      "name": "Sanctum Infinity",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 7151.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Solana"
+      ]
+    },
+    {
+      "id": "dyson-finance",
+      "name": "Dyson Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 4431.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Linea"
+      ]
+    },
+    {
+      "id": "chainex",
+      "name": "ChainEX",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 4413.12,
+      "country": "South Africa",
+      "url": "https://chainex.io/",
+      "chains": []
+    },
+    {
+      "id": "knightswap-finance",
+      "name": "KnightSwap Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 3456.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "BSC",
+        "Fantom"
+      ]
+    },
+    {
+      "id": "stabull-finance",
+      "name": "Stabull Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 3287.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Base",
+        "Ethereum",
+        "Polygon"
+      ]
+    },
+    {
+      "id": "ponder-finance",
+      "name": "Ponder Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 3145.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "KUB"
+      ]
+    },
+    {
+      "id": "bulbaswap-v2",
+      "name": "BulbaSwap V2",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 2447.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Morph"
+      ]
+    },
+    {
+      "id": "minmax-finance",
+      "name": "MinMax Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 2127.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "IoTeX"
+      ]
+    },
+    {
+      "id": "klex-finance",
+      "name": "KLEX Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 1842.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Kaia"
+      ]
+    },
+    {
+      "id": "clober-v2",
+      "name": "Clober V2",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 1836.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Base",
+        "Monad",
+        "ZKsync Era"
+      ]
+    },
+    {
+      "id": "alita-finance",
+      "name": "Alita Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 1827.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "BSC"
+      ]
+    },
+    {
+      "id": "platypus-finance",
+      "name": "Platypus Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 1397.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Avalanche"
+      ]
+    },
+    {
+      "id": "flamingo-finance",
+      "name": "Flamingo Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 1138.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "NEO"
+      ]
+    },
+    {
+      "id": "gravity-finance",
+      "name": "Gravity Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 742.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Polygon"
+      ]
+    },
+    {
+      "id": "h2-finance-v2",
+      "name": "H2 Finance V2",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 630.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Cronos zkEVM"
+      ]
+    },
+    {
+      "id": "blockchain-com",
+      "name": "Blockchain.com",
+      "venue_type": "cex_spot",
+      "catalog_status": "NEW",
+      "sources": [
+        "coingecko_exchanges"
+      ],
+      "vol_24h_usd_directory": 625.04,
+      "country": "United Kingdom",
+      "url": "https://www.blockchain.com/",
+      "chains": []
+    },
+    {
+      "id": "oraidex",
+      "name": "OraiDEX",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 463.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Oraichain"
+      ]
+    },
+    {
+      "id": "glide-finance",
+      "name": "Glide Finance",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 384.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Elastos"
+      ]
+    },
+    {
+      "id": "infinex-hyperliquid-spot",
+      "name": "Infinex Hyperliquid Spot",
+      "venue_type": "spot_or_clob_dex",
+      "catalog_status": "NEW",
+      "sources": [
+        "defillama_dexs"
+      ],
+      "vol_24h_usd_directory": 134.0,
+      "country": null,
+      "url": null,
+      "chains": [
+        "Hyperliquid L1"
+      ]
+    }
+  ]
+}

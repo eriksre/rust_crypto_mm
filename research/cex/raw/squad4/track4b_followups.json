@@ -1,0 +1,397 @@
+{
+  "captured_utc": "2026-12-09T14:31:04Z",
+  "vantage": "Sydney AU (local macOS)",
+  "pyth_per_feed_isolation": {
+    "BTC/USD": {
+      "ok": false,
+      "status": 401,
+      "rtt_ms": 139.78,
+      "error": "HTTP 401: Unauthorized",
+      "body_preview": "unauthorized"
+    },
+    "XAU/USD": {
+      "ok": false,
+      "status": 401,
+      "rtt_ms": 148.46,
+      "error": "HTTP 401: Unauthorized",
+      "body_preview": "unauthorized"
+    },
+    "XAG/USD": {
+      "ok": false,
+      "status": 401,
+      "rtt_ms": 141.36,
+      "error": "HTTP 401: Unauthorized",
+      "body_preview": "unauthorized"
+    },
+    "EUR/USD": {
+      "ok": false,
+      "status": 401,
+      "rtt_ms": 140.48,
+      "error": "HTTP 401: Unauthorized",
+      "body_preview": "unauthorized"
+    },
+    "NVDA/USD": {
+      "ok": false,
+      "status": 401,
+      "rtt_ms": 137.15,
+      "error": "HTTP 401: Unauthorized",
+      "body_preview": "unauthorized"
+    },
+    "WTI1M/USD": {
+      "ok": false,
+      "status": 401,
+      "rtt_ms": 147.91,
+      "error": "HTTP 401: Unauthorized",
+      "body_preview": "unauthorized"
+    }
+  },
+  "binance_tradfi_perps": {
+    "XAUUSDT": {
+      "bid": 3792.03,
+      "ask": 3792.04,
+      "spread_bps": 0.026,
+      "quote_vol_24h_m": 2191.1,
+      "trades_24h": 1512863,
+      "time_age_ms": 302.6
+    },
+    "XAGUSDT": {
+      "bid": 45.96,
+      "ask": 45.97,
+      "spread_bps": 2.176,
+      "quote_vol_24h_m": 764.87,
+      "trades_24h": 572484,
+      "time_age_ms": 638.6
+    },
+    "NVDAUSDT": {
+      "bid": 130.53,
+      "ask": 130.54,
+      "spread_bps": 0.766,
+      "quote_vol_24h_m": 1650.41,
+      "trades_24h": 2321968,
+      "time_age_ms": 939.1
+    },
+    "TSLAUSDT": {
+      "bid": 360.36,
+      "ask": 360.37,
+      "spread_bps": 0.277,
+      "quote_vol_24h_m": 131.53,
+      "trades_24h": 570652,
+      "time_age_ms": 682.6
+    },
+    "AMZNUSDT": {
+      "bid": 260.27,
+      "ask": 260.28,
+      "spread_bps": 0.384,
+      "quote_vol_24h_m": 24.29,
+      "trades_24h": 79014,
+      "time_age_ms": 320.6
+    },
+    "METAUSDT": {
+      "bid": 659.65,
+      "ask": 659.75,
+      "spread_bps": 1.516,
+      "quote_vol_24h_m": 68.03,
+      "trades_24h": 183417,
+      "time_age_ms": 1322.3
+    },
+    "GOOGLUSDT": {
+      "bid": 284.41,
+      "ask": 284.42,
+      "spread_bps": 0.352,
+      "quote_vol_24h_m": 149.7,
+      "trades_24h": 374684,
+      "time_age_ms": 741.5
+    },
+    "AAPLUSDT": {
+      "bid": 352.51,
+      "ask": 352.52,
+      "spread_bps": 0.284,
+      "quote_vol_24h_m": 64.61,
+      "trades_24h": 147563,
+      "time_age_ms": 743.5
+    },
+    "CLUSDT": {
+      "bid": 82.4,
+      "ask": 82.41,
+      "spread_bps": 1.214,
+      "quote_vol_24h_m": 254.5,
+      "trades_24h": 249155,
+      "time_age_ms": 456.6
+    },
+    "SPXUSDT": {
+      "bid": 0.2579,
+      "ask": 0.2581,
+      "spread_bps": 7.752,
+      "quote_vol_24h_m": 2.28,
+      "trades_24h": 50423,
+      "time_age_ms": 750.4
+    }
+  },
+  "yahoo_ws_decoded": {
+    "name": "yahoo_ws_decoded",
+    "url": "wss://streamer.finance.yahoo.com/",
+    "captured_utc": "2026-12-09T14:30:43Z",
+    "duration_target_s": 12.0,
+    "ok": true,
+    "connect": {
+      "url": "wss://streamer.finance.yahoo.com/",
+      "peer": "52.42.206.202:443",
+      "tcp_tls_ms": 548.59,
+      "ws_upgrade_ms": 199.65,
+      "total_connect_ms": 748.24,
+      "http_status": 101,
+      "status_line": "HTTP/1.1 101 Switching Protocols",
+      "headers": {
+        "sec-websocket-accept": "GwvB3nD9G3qmYnjQZmwsALRWpLA="
+      }
+    },
+    "elapsed_s": 12.0,
+    "first_msg_ms": 483.89,
+    "frames": 133,
+    "hz": 11.08,
+    "bytes_per_sec": 895.6,
+    "opcodes": {
+      "text": 133
+    },
+    "samples": [
+      {
+        "idx": 1,
+        "opcode": "text",
+        "bytes": 84,
+        "wall_ms": 1796826645130.2,
+        "raw": "CgROVkRBFcMVAkMYwPu0s8toKgNOTVMwCDgBRTltMT5I8LiNGGUAaGY+sAGgBtgBBPUCAGhmPv0COW0xPg=="
+      },
+      {
+        "idx": 2,
+        "opcode": "text",
+        "bytes": 76,
+        "wall_ms": 1796826645130.2,
+        "raw": "CghFVVJVU0Q9WBVZUYs/GMD4tbPLaCoDQ0NZMA44AUVH8kU+ZQCgCTvYAQj1AgCgCTv9AkfyRT4="
+      }
+    ],
+    "custom_count": 0,
+    "counts_by_symbol": {
+      "NVDA": 31,
+      "EURUSD=X": 24,
+      "SPY": 27,
+      "TSLA": 27,
+      "JPY=X": 24
+    },
+    "lags_ms_by_symbol": {
+      "NVDA": {
+        "n": 31,
+        "min": 976.801,
+        "p50": 2070.713,
+        "p95": 9130.18,
+        "max": 9268.357
+      },
+      "EURUSD=X": {
+        "n": 24,
+        "min": 889.476,
+        "p50": 1122.747,
+        "p95": 1985.403,
+        "max": 2115.347
+      },
+      "SPY": {
+        "n": 27,
+        "min": 1428.521,
+        "p50": 2331.196,
+        "p95": 9457.262,
+        "max": 9556.89
+      },
+      "TSLA": {
+        "n": 27,
+        "min": 1349.693,
+        "p50": 1599.512,
+        "p95": 9457.209,
+        "max": 9464.901
+      },
+      "JPY=X": {
+        "n": 24,
+        "min": 1253.191,
+        "p50": 1425.608,
+        "p95": 1500.433,
+        "max": 1506.254
+      }
+    },
+    "decoded_samples": {
+      "NVDA": {
+        "id": "NVDA",
+        "price": 130.08501,
+        "time_ms": 1796826636000,
+        "exchange": "NMS",
+        "marketHours": 1,
+        "dayVolume": 25275960
+      },
+      "EURUSD=X": {
+        "id": "EURUSD=X",
+        "price": 1.08842,
+        "time_ms": 1796826644000,
+        "exchange": "CCY",
+        "marketHours": 1
+      },
+      "SPY": {
+        "id": "SPY",
+        "price": 722.11499,
+        "time_ms": 1796826636000,
+        "exchange": "PCX",
+        "marketHours": 1,
+        "dayVolume": 1107993
+      },
+      "TSLA": {
+        "id": "TSLA",
+        "price": 359.64499,
+        "time_ms": 1796826636000,
+        "exchange": "NMS",
+        "marketHours": 1,
+        "dayVolume": 1829062
+      },
+      "JPY=X": {
+        "id": "JPY=X",
+        "price": 161.228,
+        "time_ms": 1796826644000,
+        "exchange": "CCY",
+        "marketHours": 1
+      }
+    }
+  },
+  "bybit_allLiquidation_valid": {
+    "name": "bybit_allLiquidation_valid",
+    "url": "wss://stream.bybit.com/v5/public/linear",
+    "captured_utc": "2026-12-09T14:30:43Z",
+    "duration_target_s": 20.0,
+    "ok": true,
+    "connect": {
+      "url": "wss://stream.bybit.com/v5/public/linear",
+      "peer": "65.9.142.78:443",
+      "tcp_tls_ms": 71.76,
+      "ws_upgrade_ms": 402.91,
+      "total_connect_ms": 474.68,
+      "http_status": 101,
+      "status_line": "HTTP/1.1 101 Switching Protocols",
+      "headers": {
+        "sec-websocket-accept": "S7HbkYEf9M2/DUIsdy/wWA6zJyg=",
+        "via": "1.1 af2864bd4dd9965269ebfc884ba4c6e0.cloudfront.net (CloudFront)",
+        "x-amz-cf-pop": "BNE50-P3",
+        "x-amz-cf-id": "-zPlGlvKMvMVUoWYbygLbWMEK7XidnalKplxqUWS13qWZtM35kGtkQ=="
+      }
+    },
+    "elapsed_s": 20.0,
+    "first_msg_ms": 133.23,
+    "frames": 5,
+    "hz": 0.25,
+    "bytes_per_sec": 42.2,
+    "opcodes": {
+      "text": 5
+    },
+    "samples": [
+      {
+        "idx": 1,
+        "opcode": "text",
+        "bytes": 96,
+        "wall_ms": 1796826644511.9,
+        "raw": "{\"success\":true,\"ret_msg\":\"\",\"conn_id\":\"dcbq4eihlvlfm3htthk0-leh9\",\"req_id\":\"\",\"op\":\"subscribe\"}"
+      },
+      {
+        "idx": 2,
+        "opcode": "text",
+        "bytes": 224,
+        "wall_ms": 1796826644828.9,
+        "raw": "{\"topic\":\"allLiquidation.BTCUSDT\",\"type\":\"snapshot\",\"ts\":1796826644757,\"data\":[{\"T\":1796826644281,\"s\":\"BTCUSDT\",\"S\":\"Sell\",\"v\":\"0.003\",\"p\":\"49934.60\"},{\"T\":1796826644704,\"s\":\"BTCUSDT\",\"S\":\"Sell\",\"v\":\"0.001\",\"p\":\"49934.40\"}]}"
+      }
+    ],
+    "custom_count": 0,
+    "acks": [
+      {
+        "success": true,
+        "ret_msg": "",
+        "conn_id": "dcbq4eihlvlfm3htthk0-leh9",
+        "req_id": "",
+        "op": "subscribe"
+      }
+    ],
+    "counts": {
+      "allLiquidation.BTCUSDT": 2,
+      "allLiquidation.ETHUSDT": 2
+    },
+    "liq_samples": [
+      {
+        "topic": "allLiquidation.BTCUSDT",
+        "type": "snapshot",
+        "ts": 1796826644757,
+        "data": [
+          {
+            "T": 1796826644281,
+            "s": "BTCUSDT",
+            "S": "Sell",
+            "v": "0.003",
+            "p": "49934.60"
+          },
+          {
+            "T": 1796826644704,
+            "s": "BTCUSDT",
+            "S": "Sell",
+            "v": "0.001",
+            "p": "49934.40"
+          }
+        ]
+      },
+      {
+        "topic": "allLiquidation.ETHUSDT",
+        "type": "snapshot",
+        "ts": 1796826644826,
+        "data": [
+          {
+            "T": 1796826644613,
+            "s": "ETHUSDT",
+            "S": "Sell",
+            "v": "40.00",
+            "p": "1490.66"
+          },
+          {
+            "T": 1796826644704,
+            "s": "ETHUSDT",
+            "S": "Sell",
+            "v": "0.05",
+            "p": "1490.98"
+          }
+        ]
+      },
+      {
+        "topic": "allLiquidation.BTCUSDT",
+        "type": "snapshot",
+        "ts": 1796826645257,
+        "data": [
+          {
+            "T": 1796826645076,
+            "s": "BTCUSDT",
+            "S": "Sell",
+            "v": "0.557",
+            "p": "49928.80"
+          }
+        ]
+      },
+      {
+        "topic": "allLiquidation.ETHUSDT",
+        "type": "snapshot",
+        "ts": 1796826647326,
+        "data": [
+          {
+            "T": 1796826646885,
+            "s": "ETHUSDT",
+            "S": "Sell",
+            "v": "21.35",
+            "p": "1491.39"
+          }
+        ]
+      }
+    ],
+    "lags_ms": {
+      "n": 4,
+      "min": 69.424,
+      "p50": 71.043,
+      "p95": 71.874,
+      "max": 71.874
+    }
+  }
+}

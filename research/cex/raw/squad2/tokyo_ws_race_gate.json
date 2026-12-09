@@ -1,0 +1,1289 @@
+{
+  "tool": "mm-probe",
+  "version": "0.2.0",
+  "command": "ws-race",
+  "argv": [
+    "/opt/mm/bin/mm",
+    "probe",
+    "ws-race",
+    "--venue",
+    "gate-futures",
+    "--symbols",
+    "BTC-USDT",
+    "--fanout-ips",
+    "--conns-per-endpoint",
+    "2",
+    "--alt-hosts",
+    "ws.gateio.ws,fx-webws.gateio.live",
+    "--seconds",
+    "15",
+    "--vantage",
+    "tokyo-apne1a-c7a",
+    "--json"
+  ],
+  "vantage": "tokyo-apne1a-c7a",
+  "started_utc_ns": 1796826458759286955,
+  "finished_utc_ns": 1796826473773841114,
+  "report": {
+    "venue": "GateFutures",
+    "symbols": [
+      "BTC-USDT"
+    ],
+    "duration_s": 15.005633006,
+    "contested_keys": 2180,
+    "uncontested_keys": 455,
+    "tied_keys": 0,
+    "evicted_incomplete": 0,
+    "same_contender_repeats": 0,
+    "late_arrivals": 0,
+    "leader": 5,
+    "contenders": [
+      {
+        "label": "fx-ws.gateio.ws@35.78.146.44#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "35.78.146.44:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "35.78.146.44:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19391.349,
+          "frames": 1326,
+          "events": 1324,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 0,
+          "keys_seen": 1324,
+          "wins": 123,
+          "losses": 1095,
+          "ties": 0,
+          "solo": 106,
+          "late": 0,
+          "win_rate": 0.10098522167487685,
+          "lead": {
+            "n": 123,
+            "p50_us": 3813.375,
+            "p95_us": 85721.087,
+            "p99_us": 659554.303,
+            "max_us": 667418.623
+          },
+          "lag": {
+            "n": 1095,
+            "p50_us": 15458.303,
+            "p95_us": 3091202.047,
+            "p99_us": 3240099.839,
+            "max_us": 3300917.247
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@35.78.146.44#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "35.78.146.44:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "35.78.146.44:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19359.399,
+          "frames": 1319,
+          "events": 1317,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 1,
+          "keys_seen": 1317,
+          "wins": 120,
+          "losses": 1155,
+          "ties": 0,
+          "solo": 42,
+          "late": 0,
+          "win_rate": 0.09411764705882353,
+          "lead": {
+            "n": 120,
+            "p50_us": 1626.111,
+            "p95_us": 15187.967,
+            "p99_us": 333971.455,
+            "max_us": 861929.471
+          },
+          "lag": {
+            "n": 1155,
+            "p50_us": 13434.879,
+            "p95_us": 2552233.983,
+            "p99_us": 2778726.399,
+            "max_us": 2839543.807
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.230.107.103#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.230.107.103:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.230.107.103:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19402.059,
+          "frames": 1303,
+          "events": 1301,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 2,
+          "keys_seen": 1301,
+          "wins": 123,
+          "losses": 1178,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.09454265949269793,
+          "lead": {
+            "n": 123,
+            "p50_us": 1560.575,
+            "p95_us": 4820.991,
+            "p99_us": 6717.439,
+            "max_us": 11018.239
+          },
+          "lag": {
+            "n": 1178,
+            "p50_us": 10166.271,
+            "p95_us": 2623537.151,
+            "p99_us": 2774532.095,
+            "max_us": 2845835.263
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.230.107.103#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.230.107.103:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.230.107.103:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 52189.179,
+          "frames": 1260,
+          "events": 1258,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 3,
+          "keys_seen": 1258,
+          "wins": 11,
+          "losses": 1247,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.008744038155802861,
+          "lead": {
+            "n": 11,
+            "p50_us": 1440.767,
+            "p95_us": 33718.271,
+            "p99_us": 33718.271,
+            "max_us": 33718.271
+          },
+          "lag": {
+            "n": 1247,
+            "p50_us": 10502.143,
+            "p95_us": 2841640.959,
+            "p99_us": 2931818.495,
+            "max_us": 2990538.751
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.114.17.41#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.114.17.41:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.114.17.41:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 47537.432,
+          "frames": 1261,
+          "events": 1259,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 4,
+          "keys_seen": 1259,
+          "wins": 210,
+          "losses": 1048,
+          "ties": 0,
+          "solo": 1,
+          "late": 0,
+          "win_rate": 0.1669316375198728,
+          "lead": {
+            "n": 210,
+            "p50_us": 871.935,
+            "p95_us": 1552.383,
+            "p99_us": 2859.007,
+            "max_us": 5050.367
+          },
+          "lag": {
+            "n": 1048,
+            "p50_us": 22773.759,
+            "p95_us": 2866806.783,
+            "p99_us": 2940207.103,
+            "max_us": 2990538.751
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.114.17.41#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.114.17.41:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.114.17.41:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 14761.112,
+          "frames": 1338,
+          "events": 1336,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 5,
+          "keys_seen": 1336,
+          "wins": 266,
+          "losses": 1070,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.19910179640718562,
+          "lead": {
+            "n": 266,
+            "p50_us": 1611.775,
+            "p95_us": 4419.583,
+            "p99_us": 7839.743,
+            "max_us": 12402.687
+          },
+          "lag": {
+            "n": 1070,
+            "p50_us": 11395.071,
+            "p95_us": 2533359.615,
+            "p99_us": 2661285.887,
+            "max_us": 2738880.511
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.197.59.100#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.197.59.100:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.197.59.100:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20522.541,
+          "frames": 1349,
+          "events": 1347,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 6,
+          "keys_seen": 1347,
+          "wins": 133,
+          "losses": 1167,
+          "ties": 0,
+          "solo": 47,
+          "late": 0,
+          "win_rate": 0.10230769230769231,
+          "lead": {
+            "n": 133,
+            "p50_us": 3094.527,
+            "p95_us": 105119.743,
+            "p99_us": 1192230.911,
+            "max_us": 1431306.239
+          },
+          "lag": {
+            "n": 1167,
+            "p50_us": 10575.871,
+            "p95_us": 2615148.543,
+            "p99_us": 2772434.943,
+            "max_us": 2833252.351
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.197.59.100#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.197.59.100:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.197.59.100:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20672.081,
+          "frames": 1375,
+          "events": 1373,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 7,
+          "keys_seen": 1373,
+          "wins": 175,
+          "losses": 1114,
+          "ties": 0,
+          "solo": 84,
+          "late": 0,
+          "win_rate": 0.13576415826221877,
+          "lead": {
+            "n": 175,
+            "p50_us": 12099.583,
+            "p95_us": 560463.871,
+            "p99_us": 666894.335,
+            "max_us": 674758.655
+          },
+          "lag": {
+            "n": 1114,
+            "p50_us": 16121.855,
+            "p95_us": 2030043.135,
+            "p99_us": 2256535.551,
+            "max_us": 2361393.151
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@57.180.154.164#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "57.180.154.164:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "57.180.154.164:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 21632.423,
+          "frames": 1337,
+          "events": 1335,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 8,
+          "keys_seen": 1335,
+          "wins": 134,
+          "losses": 1074,
+          "ties": 0,
+          "solo": 127,
+          "late": 0,
+          "win_rate": 0.11092715231788079,
+          "lead": {
+            "n": 134,
+            "p50_us": 3764.223,
+            "p95_us": 162660.351,
+            "p99_us": 564658.175,
+            "max_us": 799539.199
+          },
+          "lag": {
+            "n": 1074,
+            "p50_us": 19218.431,
+            "p95_us": 2986344.447,
+            "p99_us": 3112173.567,
+            "max_us": 3172990.975
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@57.180.154.164#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "57.180.154.164:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "57.180.154.164:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 20543.551,
+          "frames": 1337,
+          "events": 1335,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 9,
+          "keys_seen": 1335,
+          "wins": 41,
+          "losses": 1294,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.030711610486891385,
+          "lead": {
+            "n": 41,
+            "p50_us": 569.855,
+            "p95_us": 8183.807,
+            "p99_us": 17055.743,
+            "max_us": 17055.743
+          },
+          "lag": {
+            "n": 1294,
+            "p50_us": 6782.975,
+            "p95_us": 2499805.183,
+            "p99_us": 2650800.127,
+            "max_us": 2738880.511
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.192.94.167#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.192.94.167:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.192.94.167:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 21908.303,
+          "frames": 1301,
+          "events": 1299,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 10,
+          "keys_seen": 1299,
+          "wins": 142,
+          "losses": 1157,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.10931485758275597,
+          "lead": {
+            "n": 142,
+            "p50_us": 1396.735,
+            "p95_us": 5873.663,
+            "p99_us": 21233.663,
+            "max_us": 686292.991
+          },
+          "lag": {
+            "n": 1157,
+            "p50_us": 11862.015,
+            "p95_us": 2623537.151,
+            "p99_us": 2774532.095,
+            "max_us": 2843738.111
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@13.192.94.167#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "13.192.94.167:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.192.94.167:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 21830.543,
+          "frames": 1301,
+          "events": 1299,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 11,
+          "keys_seen": 1299,
+          "wins": 69,
+          "losses": 1230,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.053117782909930716,
+          "lead": {
+            "n": 69,
+            "p50_us": 975.359,
+            "p95_us": 3991.551,
+            "p99_us": 9863.167,
+            "max_us": 9863.167
+          },
+          "lag": {
+            "n": 1230,
+            "p50_us": 9576.447,
+            "p95_us": 2608857.087,
+            "p99_us": 2770337.791,
+            "max_us": 2845835.263
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@35.79.242.230#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "35.79.242.230:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "35.79.242.230:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 54647.893,
+          "frames": 1261,
+          "events": 1259,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 12,
+          "keys_seen": 1259,
+          "wins": 202,
+          "losses": 1057,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.16044479745830023,
+          "lead": {
+            "n": 202,
+            "p50_us": 1041.919,
+            "p95_us": 5562.367,
+            "p99_us": 9215.999,
+            "max_us": 43909.119
+          },
+          "lag": {
+            "n": 1057,
+            "p50_us": 26935.295,
+            "p95_us": 2791309.311,
+            "p99_us": 3045064.703,
+            "max_us": 3156213.759
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@35.79.242.230#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "35.79.242.230:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "35.79.242.230:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 15553.184,
+          "frames": 1317,
+          "events": 1315,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 13,
+          "keys_seen": 1315,
+          "wins": 152,
+          "losses": 1115,
+          "ties": 0,
+          "solo": 48,
+          "late": 0,
+          "win_rate": 0.11996842936069456,
+          "lead": {
+            "n": 152,
+            "p50_us": 1691.647,
+            "p95_us": 158072.831,
+            "p99_us": 646447.103,
+            "max_us": 1001914.367
+          },
+          "lag": {
+            "n": 1115,
+            "p50_us": 19709.951,
+            "p95_us": 2508193.791,
+            "p99_us": 2707423.231,
+            "max_us": 2764046.335
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@35.75.110.155#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "35.75.110.155:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "35.75.110.155:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 21910.463,
+          "frames": 1337,
+          "events": 1335,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 14,
+          "keys_seen": 1335,
+          "wins": 41,
+          "losses": 1294,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.030711610486891385,
+          "lead": {
+            "n": 41,
+            "p50_us": 550.911,
+            "p95_us": 8953.855,
+            "p99_us": 20676.607,
+            "max_us": 20676.607
+          },
+          "lag": {
+            "n": 1294,
+            "p50_us": 6950.911,
+            "p95_us": 2501902.335,
+            "p99_us": 2657091.583,
+            "max_us": 2736783.359
+          }
+        }
+      },
+      {
+        "label": "fx-ws.gateio.ws@35.75.110.155#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": null
+        },
+        "addr": "35.75.110.155:443",
+        "conn": {
+          "url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "35.75.110.155:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 57409.847,
+          "frames": 1260,
+          "events": 1258,
+          "parse_errors": 0,
+          "control_frames": 2,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 15,
+          "keys_seen": 1258,
+          "wins": 40,
+          "losses": 1218,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.03179650238473768,
+          "lead": {
+            "n": 40,
+            "p50_us": 2643.967,
+            "p95_us": 29622.271,
+            "p99_us": 56328.191,
+            "max_us": 56328.191
+          },
+          "lag": {
+            "n": 1218,
+            "p50_us": 13311.999,
+            "p95_us": 2730491.903,
+            "p99_us": 3042967.551,
+            "max_us": 3158310.911
+          }
+        }
+      },
+      {
+        "label": "ws.gateio.ws@54.92.117.155#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "ws.gateio.ws"
+        },
+        "addr": "54.92.117.155:443",
+        "conn": {
+          "url": "wss://ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "54.92.117.155:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 15978.665,
+          "frames": 2,
+          "events": 0,
+          "parse_errors": 2,
+          "control_frames": 0,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 16,
+          "keys_seen": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": null,
+          "lead": null,
+          "lag": null
+        }
+      },
+      {
+        "label": "ws.gateio.ws@54.92.117.155#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "ws.gateio.ws"
+        },
+        "addr": "54.92.117.155:443",
+        "conn": {
+          "url": "wss://ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "54.92.117.155:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 15996.525,
+          "frames": 2,
+          "events": 0,
+          "parse_errors": 2,
+          "control_frames": 0,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 17,
+          "keys_seen": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": null,
+          "lead": null,
+          "lag": null
+        }
+      },
+      {
+        "label": "ws.gateio.ws@13.113.93.144#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "ws.gateio.ws"
+        },
+        "addr": "13.113.93.144:443",
+        "conn": {
+          "url": "wss://ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.113.93.144:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 23005.565,
+          "frames": 2,
+          "events": 0,
+          "parse_errors": 2,
+          "control_frames": 0,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 18,
+          "keys_seen": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": null,
+          "lead": null,
+          "lag": null
+        }
+      },
+      {
+        "label": "ws.gateio.ws@13.113.93.144#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "ws.gateio.ws"
+        },
+        "addr": "13.113.93.144:443",
+        "conn": {
+          "url": "wss://ws.gateio.ws/v4/ws/usdt",
+          "peer_addrs": [
+            "13.113.93.144:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 22300.544,
+          "frames": 2,
+          "events": 0,
+          "parse_errors": 2,
+          "control_frames": 0,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 19,
+          "keys_seen": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": null,
+          "lead": null,
+          "lag": null
+        }
+      },
+      {
+        "label": "fx-webws.gateio.live@13.197.122.128#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "fx-webws.gateio.live"
+        },
+        "addr": "13.197.122.128:443",
+        "conn": {
+          "url": "wss://fx-webws.gateio.live/v4/ws/usdt",
+          "peer_addrs": [
+            "13.197.122.128:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19339.49,
+          "frames": 63,
+          "events": 391,
+          "parse_errors": 1,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 20,
+          "keys_seen": 391,
+          "wins": 29,
+          "losses": 362,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0741687979539642,
+          "lead": {
+            "n": 29,
+            "p50_us": 1532.927,
+            "p95_us": 2154.495,
+            "p99_us": 2154.495,
+            "max_us": 2154.495
+          },
+          "lag": {
+            "n": 362,
+            "p50_us": 13074.431,
+            "p95_us": 174981.119,
+            "p99_us": 191234.047,
+            "max_us": 195297.279
+          }
+        }
+      },
+      {
+        "label": "fx-webws.gateio.live@13.197.122.128#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "fx-webws.gateio.live"
+        },
+        "addr": "13.197.122.128:443",
+        "conn": {
+          "url": "wss://fx-webws.gateio.live/v4/ws/usdt",
+          "peer_addrs": [
+            "13.197.122.128:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 19542.67,
+          "frames": 63,
+          "events": 391,
+          "parse_errors": 1,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 21,
+          "keys_seen": 391,
+          "wins": 28,
+          "losses": 363,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.07161125319693094,
+          "lead": {
+            "n": 28,
+            "p50_us": 80.767,
+            "p95_us": 1052.671,
+            "p99_us": 1052.671,
+            "max_us": 1052.671
+          },
+          "lag": {
+            "n": 363,
+            "p50_us": 14663.679,
+            "p95_us": 174850.047,
+            "p99_us": 189267.967,
+            "max_us": 195952.639
+          }
+        }
+      },
+      {
+        "label": "fx-webws.gateio.live@35.77.161.103#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "fx-webws.gateio.live"
+        },
+        "addr": "35.77.161.103:443",
+        "conn": {
+          "url": "wss://fx-webws.gateio.live/v4/ws/usdt",
+          "peer_addrs": [
+            "35.77.161.103:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 15553.383,
+          "frames": 63,
+          "events": 391,
+          "parse_errors": 1,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 22,
+          "keys_seen": 391,
+          "wins": 58,
+          "losses": 333,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.1483375959079284,
+          "lead": {
+            "n": 58,
+            "p50_us": 990.207,
+            "p95_us": 2318.335,
+            "p99_us": 2318.335,
+            "max_us": 2318.335
+          },
+          "lag": {
+            "n": 333,
+            "p50_us": 26214.399,
+            "p95_us": 174850.047,
+            "p99_us": 188481.535,
+            "max_us": 195428.351
+          }
+        }
+      },
+      {
+        "label": "fx-webws.gateio.live@35.77.161.103#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "fx-webws.gateio.live"
+        },
+        "addr": "35.77.161.103:443",
+        "conn": {
+          "url": "wss://fx-webws.gateio.live/v4/ws/usdt",
+          "peer_addrs": [
+            "35.77.161.103:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 15055.623,
+          "frames": 63,
+          "events": 391,
+          "parse_errors": 1,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 23,
+          "keys_seen": 391,
+          "wins": 64,
+          "losses": 327,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.1636828644501279,
+          "lead": {
+            "n": 64,
+            "p50_us": 603.647,
+            "p95_us": 1331.199,
+            "p99_us": 2260.991,
+            "max_us": 2260.991
+          },
+          "lag": {
+            "n": 327,
+            "p50_us": 25788.415,
+            "p95_us": 175898.623,
+            "p99_us": 187957.247,
+            "max_us": 194379.775
+          }
+        }
+      },
+      {
+        "label": "fx-webws.gateio.live@52.68.201.7#0",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "fx-webws.gateio.live"
+        },
+        "addr": "52.68.201.7:443",
+        "conn": {
+          "url": "wss://fx-webws.gateio.live/v4/ws/usdt",
+          "peer_addrs": [
+            "52.68.201.7:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 22464.824,
+          "frames": 63,
+          "events": 391,
+          "parse_errors": 1,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 24,
+          "keys_seen": 391,
+          "wins": 19,
+          "losses": 372,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.04859335038363171,
+          "lead": {
+            "n": 19,
+            "p50_us": 82.815,
+            "p95_us": 82.815,
+            "p99_us": 82.815,
+            "max_us": 82.815
+          },
+          "lag": {
+            "n": 372,
+            "p50_us": 8376.319,
+            "p95_us": 174587.903,
+            "p99_us": 190578.687,
+            "max_us": 195952.639
+          }
+        }
+      },
+      {
+        "label": "fx-webws.gateio.live@52.68.201.7#1",
+        "endpoint": {
+          "kind": "adapter",
+          "url_idx": 0,
+          "host": "fx-webws.gateio.live"
+        },
+        "addr": "52.68.201.7:443",
+        "conn": {
+          "url": "wss://fx-webws.gateio.live/v4/ws/usdt",
+          "peer_addrs": [
+            "52.68.201.7:443"
+          ],
+          "peer_addrs_truncated": false,
+          "connects": 1,
+          "connect_failures": 0,
+          "disconnects": 0,
+          "first_handshake_us": 22172.733,
+          "frames": 63,
+          "events": 391,
+          "parse_errors": 1,
+          "control_frames": 1,
+          "channel_dropped": 0,
+          "last_error": null
+        },
+        "race": {
+          "contender": 25,
+          "keys_seen": 391,
+          "wins": 0,
+          "losses": 391,
+          "ties": 0,
+          "solo": 0,
+          "late": 0,
+          "win_rate": 0.0,
+          "lead": null,
+          "lag": {
+            "n": 391,
+            "p50_us": 6148.095,
+            "p95_us": 174194.687,
+            "p99_us": 189792.255,
+            "max_us": 197656.575
+          }
+        }
+      }
+    ]
+  }
+}

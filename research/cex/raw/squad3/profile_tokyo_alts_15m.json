@@ -1,0 +1,1740 @@
+{
+  "total_events": 14802458,
+  "stall_threshold_ms": 1000,
+  "venues": [
+    {
+      "venue": "BinanceFutures",
+      "event_count": 3975638,
+      "stream_counts": {
+        "bbo": 3772436,
+        "book": 0,
+        "trade": 203198,
+        "mark_funding": 0,
+        "status": 4
+      },
+      "wire_to_parse": {
+        "count": 3975638,
+        "clamped_count": 0,
+        "mean_ns": 460.594134576639,
+        "p50_ns": 300,
+        "p95_ns": 1010,
+        "p99_ns": 1260,
+        "max_ns": 1682431,
+        "p50_us": 0.3,
+        "p95_us": 1.01,
+        "p99_us": 1.26,
+        "max_us": 1682.431
+      },
+      "parse_to_dedup": {
+        "count": 3975638,
+        "clamped_count": 0,
+        "mean_ns": 119.22474480825467,
+        "p50_ns": 60,
+        "p95_ns": 290,
+        "p99_ns": 480,
+        "max_ns": 13205503,
+        "p50_us": 0.06,
+        "p95_us": 0.29,
+        "p99_us": 0.48,
+        "max_us": 13205.503
+      },
+      "total_internal": {
+        "count": 3975638,
+        "clamped_count": 0,
+        "mean_ns": 579.8188793848936,
+        "p50_ns": 360,
+        "p95_ns": 1250,
+        "p99_ns": 1630,
+        "max_ns": 13205503,
+        "p50_us": 0.36,
+        "p95_us": 1.25,
+        "p99_us": 1.63,
+        "max_us": 13205.503
+      },
+      "exchange_to_wire": {
+        "total_samples": 3975634,
+        "missing_exchange_ts_count": 4,
+        "positive_count": 3975634,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 3975634,
+          "clamped_count": 0,
+          "mean_ms": 4.000957996648333,
+          "p50_ms": 2.177023,
+          "p95_ms": 7.720959,
+          "p99_ms": 42.008575,
+          "max_ms": 172.621823
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 4.000957996648333,
+        "min_signed_ms": 0.609036,
+        "max_signed_ms": 172.576194
+      },
+      "inter_arrival_gap_ms": {
+        "count": 3975632,
+        "clamped_count": 0,
+        "mean_ms": 0.22637814296041484,
+        "p50_ms": 0.0006,
+        "p95_ms": 1.190911,
+        "p99_ms": 3.305471,
+        "max_ms": 27.983871
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 5,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 2331800,
+          "share_pct": 58.6522213541575
+        },
+        {
+          "conn_id": 0,
+          "wins": 1643838,
+          "share_pct": 41.3477786458425
+        }
+      ]
+    },
+    {
+      "venue": "BinanceSpot",
+      "event_count": 1050949,
+      "stream_counts": {
+        "bbo": 967396,
+        "book": 0,
+        "trade": 83551,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 1050949,
+        "clamped_count": 0,
+        "mean_ns": 1003.8212748668109,
+        "p50_ns": 590,
+        "p95_ns": 1860,
+        "p99_ns": 2411,
+        "max_ns": 31178751,
+        "p50_us": 0.59,
+        "p95_us": 1.86,
+        "p99_us": 2.411,
+        "max_us": 31178.751
+      },
+      "parse_to_dedup": {
+        "count": 1050949,
+        "clamped_count": 0,
+        "mean_ns": 154.20914240367514,
+        "p50_ns": 70,
+        "p95_ns": 390,
+        "p99_ns": 580,
+        "max_ns": 1452031,
+        "p50_us": 0.07,
+        "p95_us": 0.39,
+        "p99_us": 0.58,
+        "max_us": 1452.031
+      },
+      "total_internal": {
+        "count": 1050949,
+        "clamped_count": 0,
+        "mean_ns": 1158.030417270486,
+        "p50_ns": 700,
+        "p95_ns": 2181,
+        "p99_ns": 2831,
+        "max_ns": 31178751,
+        "p50_us": 0.7,
+        "p95_us": 2.181,
+        "p99_us": 2.831,
+        "max_us": 31178.751
+      },
+      "exchange_to_wire": {
+        "total_samples": 83551,
+        "missing_exchange_ts_count": 967398,
+        "positive_count": 83551,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 83551,
+          "clamped_count": 0,
+          "mean_ms": 4.187535756304532,
+          "p50_ms": 2.619391,
+          "p95_ms": 10.936319,
+          "p99_ms": 31.326207,
+          "max_ms": 94.568447
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 4.187535756304532,
+        "min_signed_ms": 1.321705,
+        "max_signed_ms": 94.522939
+      },
+      "inter_arrival_gap_ms": {
+        "count": 1050946,
+        "clamped_count": 0,
+        "mean_ms": 0.8563607838690095,
+        "p50_ms": 0.00132,
+        "p95_ms": 4.669439,
+        "p99_ms": 12.591103,
+        "max_ms": 88.342527
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 2,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 557807,
+          "share_pct": 53.07650513964046
+        },
+        {
+          "conn_id": 0,
+          "wins": 493142,
+          "share_pct": 46.92349486035955
+        }
+      ]
+    },
+    {
+      "venue": "BybitLinear",
+      "event_count": 673325,
+      "stream_counts": {
+        "bbo": 296941,
+        "book": 0,
+        "trade": 376382,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 673325,
+        "clamped_count": 0,
+        "mean_ns": 75425.69440760405,
+        "p50_ns": 1940,
+        "p95_ns": 258687,
+        "p99_ns": 467199,
+        "max_ns": 26755071,
+        "p50_us": 1.94,
+        "p95_us": 258.687,
+        "p99_us": 467.199,
+        "max_us": 26755.071
+      },
+      "parse_to_dedup": {
+        "count": 673325,
+        "clamped_count": 0,
+        "mean_ns": 6734.826441911409,
+        "p50_ns": 420,
+        "p95_ns": 25919,
+        "p99_ns": 44479,
+        "max_ns": 11993087,
+        "p50_us": 0.42,
+        "p95_us": 25.919,
+        "p99_us": 44.479,
+        "max_us": 11993.087
+      },
+      "total_internal": {
+        "count": 673325,
+        "clamped_count": 0,
+        "mean_ns": 82160.52084951547,
+        "p50_ns": 2281,
+        "p95_ns": 284671,
+        "p99_ns": 514303,
+        "max_ns": 26755071,
+        "p50_us": 2.281,
+        "p95_us": 284.671,
+        "p99_us": 514.303,
+        "max_us": 26755.071
+      },
+      "exchange_to_wire": {
+        "total_samples": 673323,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 673323,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 673323,
+          "clamped_count": 0,
+          "mean_ms": 11.73664908452704,
+          "p50_ms": 7.577599,
+          "p95_ms": 34.832383,
+          "p99_ms": 61.931519,
+          "max_ms": 924.844031
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 11.73664908452704,
+        "min_signed_ms": 5.113282,
+        "max_signed_ms": 924.508685
+      },
+      "inter_arrival_gap_ms": {
+        "count": 673090,
+        "clamped_count": 0,
+        "mean_ms": 1.3373790199378983,
+        "p50_ms": 0.002331,
+        "p95_ms": 5.754879,
+        "p99_ms": 10.190847,
+        "max_ms": 51.937279
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 234,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 401945,
+          "share_pct": 59.695540786395874
+        },
+        {
+          "conn_id": 0,
+          "wins": 271380,
+          "share_pct": 40.304459213604126
+        }
+      ]
+    },
+    {
+      "venue": "OkxSwap",
+      "event_count": 584234,
+      "stream_counts": {
+        "bbo": 324989,
+        "book": 0,
+        "trade": 259243,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 584234,
+        "clamped_count": 0,
+        "mean_ns": 1580.1938897770415,
+        "p50_ns": 990,
+        "p95_ns": 2711,
+        "p99_ns": 3581,
+        "max_ns": 31490047,
+        "p50_us": 0.99,
+        "p95_us": 2.711,
+        "p99_us": 3.581,
+        "max_us": 31490.047
+      },
+      "parse_to_dedup": {
+        "count": 584234,
+        "clamped_count": 0,
+        "mean_ns": 305.8927946678899,
+        "p50_ns": 200,
+        "p95_ns": 490,
+        "p99_ns": 630,
+        "max_ns": 18055167,
+        "p50_us": 0.2,
+        "p95_us": 0.49,
+        "p99_us": 0.63,
+        "max_us": 18055.167
+      },
+      "total_internal": {
+        "count": 584234,
+        "clamped_count": 0,
+        "mean_ns": 1886.0866844449313,
+        "p50_ns": 1220,
+        "p95_ns": 3041,
+        "p99_ns": 4011,
+        "max_ns": 31490047,
+        "p50_us": 1.22,
+        "p95_us": 3.041,
+        "p99_us": 4.011,
+        "max_us": 31490.047
+      },
+      "exchange_to_wire": {
+        "total_samples": 584232,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 584232,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 584232,
+          "clamped_count": 0,
+          "mean_ms": 7.119242054598173,
+          "p50_ms": 5.693439,
+          "p95_ms": 14.008319,
+          "p99_ms": 34.799615,
+          "max_ms": 119.013375
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 7.119242054598173,
+        "min_signed_ms": 3.455409,
+        "max_signed_ms": 118.993411
+      },
+      "inter_arrival_gap_ms": {
+        "count": 584231,
+        "clamped_count": 0,
+        "mean_ms": 1.5403982842950819,
+        "p50_ms": 0.017503,
+        "p95_ms": 6.270975,
+        "p99_ms": 10.125311,
+        "max_ms": 63.963135
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 2,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 445676,
+          "share_pct": 76.28381778533944
+        },
+        {
+          "conn_id": 0,
+          "wins": 138558,
+          "share_pct": 23.716182214660563
+        }
+      ]
+    },
+    {
+      "venue": "GateFutures",
+      "event_count": 394257,
+      "stream_counts": {
+        "bbo": 259771,
+        "book": 0,
+        "trade": 134484,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 394257,
+        "clamped_count": 0,
+        "mean_ns": 1576.171763595827,
+        "p50_ns": 1170,
+        "p95_ns": 2861,
+        "p99_ns": 3451,
+        "max_ns": 1678335,
+        "p50_us": 1.17,
+        "p95_us": 2.861,
+        "p99_us": 3.451,
+        "max_us": 1678.335
+      },
+      "parse_to_dedup": {
+        "count": 394257,
+        "clamped_count": 0,
+        "mean_ns": 330.38116000476845,
+        "p50_ns": 220,
+        "p95_ns": 500,
+        "p99_ns": 650,
+        "max_ns": 17334271,
+        "p50_us": 0.22,
+        "p95_us": 0.5,
+        "p99_us": 0.65,
+        "max_us": 17334.271
+      },
+      "total_internal": {
+        "count": 394257,
+        "clamped_count": 0,
+        "mean_ns": 1906.5529236005955,
+        "p50_ns": 1440,
+        "p95_ns": 3141,
+        "p99_ns": 3871,
+        "max_ns": 17334271,
+        "p50_us": 1.44,
+        "p95_us": 3.141,
+        "p99_us": 3.871,
+        "max_us": 17334.271
+      },
+      "exchange_to_wire": {
+        "total_samples": 394255,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 394255,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 394255,
+          "clamped_count": 0,
+          "mean_ms": 972.469504839657,
+          "p50_ms": 10.706943,
+          "p95_ms": 8992.587775,
+          "p99_ms": 18387.828735,
+          "max_ms": 20484.980735
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 972.469504839657,
+        "min_signed_ms": 0.714042,
+        "max_signed_ms": 20482.666464
+      },
+      "inter_arrival_gap_ms": {
+        "count": 394256,
+        "clamped_count": 0,
+        "mean_ms": 2.282696494211883,
+        "p50_ms": 1.130495,
+        "p95_ms": 8.691711,
+        "p99_ms": 14.835711,
+        "max_ms": 320.602111
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 0,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 233242,
+          "share_pct": 59.15988809329955
+        },
+        {
+          "conn_id": 0,
+          "wins": 161015,
+          "share_pct": 40.84011190670045
+        }
+      ]
+    },
+    {
+      "venue": "MexcFutures",
+      "event_count": 43678,
+      "stream_counts": {
+        "bbo": 3146,
+        "book": 18773,
+        "trade": 18611,
+        "mark_funding": 3146,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 43678,
+        "clamped_count": 0,
+        "mean_ns": 5363.2990521544025,
+        "p50_ns": 4091,
+        "p95_ns": 10727,
+        "p99_ns": 22175,
+        "max_ns": 661503,
+        "p50_us": 4.091,
+        "p95_us": 10.727,
+        "p99_us": 22.175,
+        "max_us": 661.503
+      },
+      "parse_to_dedup": {
+        "count": 43678,
+        "clamped_count": 0,
+        "mean_ns": 832.9184715417373,
+        "p50_ns": 640,
+        "p95_ns": 1570,
+        "p99_ns": 3131,
+        "max_ns": 263679,
+        "p50_us": 0.64,
+        "p95_us": 1.57,
+        "p99_us": 3.131,
+        "max_us": 263.679
+      },
+      "total_internal": {
+        "count": 43678,
+        "clamped_count": 0,
+        "mean_ns": 6196.21752369614,
+        "p50_ns": 4763,
+        "p95_ns": 12495,
+        "p99_ns": 25375,
+        "max_ns": 662527,
+        "p50_us": 4.763,
+        "p95_us": 12.495,
+        "p99_us": 25.375,
+        "max_us": 662.527
+      },
+      "exchange_to_wire": {
+        "total_samples": 43676,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 43676,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 43676,
+          "clamped_count": 0,
+          "mean_ms": 191.36370590779833,
+          "p50_ms": 15.982591,
+          "p95_ms": 1218.445311,
+          "p99_ms": 1937.768447,
+          "max_ms": 2797.600767
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 191.36370590779833,
+        "min_signed_ms": 3.83702,
+        "max_signed_ms": 2795.524359
+      },
+      "inter_arrival_gap_ms": {
+        "count": 43676,
+        "clamped_count": 0,
+        "mean_ms": 20.602767621645757,
+        "p50_ms": 2.029567,
+        "p95_ms": 115.015679,
+        "p99_ms": 189.267967,
+        "max_ms": 360.972287
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 1,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 23469,
+          "share_pct": 53.731855854205776
+        },
+        {
+          "conn_id": 0,
+          "wins": 20209,
+          "share_pct": 46.268144145794224
+        }
+      ]
+    },
+    {
+      "venue": "BitgetFutures",
+      "event_count": 415185,
+      "stream_counts": {
+        "bbo": 310061,
+        "book": 0,
+        "trade": 105122,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 415185,
+        "clamped_count": 0,
+        "mean_ns": 2631.4421209822126,
+        "p50_ns": 2351,
+        "p95_ns": 3701,
+        "p99_ns": 5243,
+        "max_ns": 10821631,
+        "p50_us": 2.351,
+        "p95_us": 3.701,
+        "p99_us": 5.243,
+        "max_us": 10821.631
+      },
+      "parse_to_dedup": {
+        "count": 415185,
+        "clamped_count": 0,
+        "mean_ns": 493.3941279188795,
+        "p50_ns": 230,
+        "p95_ns": 650,
+        "p99_ns": 870,
+        "max_ns": 16187391,
+        "p50_us": 0.23,
+        "p95_us": 0.65,
+        "p99_us": 0.87,
+        "max_us": 16187.391
+      },
+      "total_internal": {
+        "count": 415185,
+        "clamped_count": 0,
+        "mean_ns": 3124.8362489010924,
+        "p50_ns": 2621,
+        "p95_ns": 4223,
+        "p99_ns": 6183,
+        "max_ns": 16187391,
+        "p50_us": 2.621,
+        "p95_us": 4.223,
+        "p99_us": 6.183,
+        "max_us": 16187.391
+      },
+      "exchange_to_wire": {
+        "total_samples": 415183,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 415183,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 415183,
+          "clamped_count": 0,
+          "mean_ms": 16.92626419378202,
+          "p50_ms": 12.206079,
+          "p95_ms": 37.552127,
+          "p99_ms": 83.820543,
+          "max_ms": 373.293055
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 16.92626419378202,
+        "min_signed_ms": 1.119113,
+        "max_signed_ms": 373.068045
+      },
+      "inter_arrival_gap_ms": {
+        "count": 415159,
+        "clamped_count": 0,
+        "mean_ms": 2.1677893024335257,
+        "p50_ms": 0.606207,
+        "p95_ms": 8.871935,
+        "p99_ms": 16.613375,
+        "max_ms": 87.687167
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 25,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 256513,
+          "share_pct": 61.78281970687765
+        },
+        {
+          "conn_id": 0,
+          "wins": 158672,
+          "share_pct": 38.21718029312235
+        }
+      ]
+    },
+    {
+      "venue": "KucoinFutures",
+      "event_count": 356573,
+      "stream_counts": {
+        "bbo": 339825,
+        "book": 0,
+        "trade": 16746,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 356573,
+        "clamped_count": 0,
+        "mean_ns": 1904.471070439994,
+        "p50_ns": 1590,
+        "p95_ns": 2881,
+        "p99_ns": 3451,
+        "max_ns": 8830975,
+        "p50_us": 1.59,
+        "p95_us": 2.881,
+        "p99_us": 3.451,
+        "max_us": 8830.975
+      },
+      "parse_to_dedup": {
+        "count": 356573,
+        "clamped_count": 0,
+        "mean_ns": 262.72396395688963,
+        "p50_ns": 190,
+        "p95_ns": 580,
+        "p99_ns": 730,
+        "max_ns": 422143,
+        "p50_us": 0.19,
+        "p95_us": 0.58,
+        "p99_us": 0.73,
+        "max_us": 422.143
+      },
+      "total_internal": {
+        "count": 356573,
+        "clamped_count": 0,
+        "mean_ns": 2167.195034396884,
+        "p50_ns": 1840,
+        "p95_ns": 3331,
+        "p99_ns": 4031,
+        "max_ns": 8830975,
+        "p50_us": 1.84,
+        "p95_us": 3.331,
+        "p99_us": 4.031,
+        "max_us": 8830.975
+      },
+      "exchange_to_wire": {
+        "total_samples": 356571,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 356571,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 356571,
+          "clamped_count": 0,
+          "mean_ms": 4.198094067534937,
+          "p50_ms": 3.297279,
+          "p95_ms": 9.273343,
+          "p99_ms": 15.359999,
+          "max_ms": 71.106559
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 4.198094067534937,
+        "min_signed_ms": 2.067661,
+        "max_signed_ms": 71.067094
+      },
+      "inter_arrival_gap_ms": {
+        "count": 356570,
+        "clamped_count": 0,
+        "mean_ms": 2.5238718709117425,
+        "p50_ms": 0.362495,
+        "p95_ms": 12.582911,
+        "p99_ms": 29.687807,
+        "max_ms": 153.485311
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 2,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 199250,
+          "share_pct": 55.87916078895485
+        },
+        {
+          "conn_id": 0,
+          "wins": 157323,
+          "share_pct": 44.120839211045144
+        }
+      ]
+    },
+    {
+      "venue": "HtxLinear",
+      "event_count": 513117,
+      "stream_counts": {
+        "bbo": 506938,
+        "book": 0,
+        "trade": 6177,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 513117,
+        "clamped_count": 0,
+        "mean_ns": 9244.123157096725,
+        "p50_ns": 7471,
+        "p95_ns": 12695,
+        "p99_ns": 18159,
+        "max_ns": 24035327,
+        "p50_us": 7.471,
+        "p95_us": 12.695,
+        "p99_us": 18.159,
+        "max_us": 24035.327
+      },
+      "parse_to_dedup": {
+        "count": 513117,
+        "clamped_count": 0,
+        "mean_ns": 218.6557997493749,
+        "p50_ns": 180,
+        "p95_ns": 470,
+        "p99_ns": 680,
+        "max_ns": 1611775,
+        "p50_us": 0.18,
+        "p95_us": 0.47,
+        "p99_us": 0.68,
+        "max_us": 1611.775
+      },
+      "total_internal": {
+        "count": 513117,
+        "clamped_count": 0,
+        "mean_ns": 9462.7789568461,
+        "p50_ns": 7671,
+        "p95_ns": 13071,
+        "p99_ns": 18703,
+        "max_ns": 24035327,
+        "p50_us": 7.671,
+        "p95_us": 13.071,
+        "p99_us": 18.703,
+        "max_us": 24035.327
+      },
+      "exchange_to_wire": {
+        "total_samples": 513115,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 513115,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 513115,
+          "clamped_count": 0,
+          "mean_ms": 6.0927912690254615,
+          "p50_ms": 5.111807,
+          "p95_ms": 10.485759,
+          "p99_ms": 18.415615,
+          "max_ms": 23269.998591
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 6.0927912690254615,
+        "min_signed_ms": 2.664777,
+        "max_signed_ms": 23263.750548
+      },
+      "inter_arrival_gap_ms": {
+        "count": 513104,
+        "clamped_count": 0,
+        "mean_ms": 1.7539997239838316,
+        "p50_ms": 0.302335,
+        "p95_ms": 5.935103,
+        "p99_ms": 22.298623,
+        "max_ms": 429.391871
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 12,
+      "winner_connections": [
+        {
+          "conn_id": 0,
+          "wins": 361879,
+          "share_pct": 70.52563060666476
+        },
+        {
+          "conn_id": 1,
+          "wins": 151238,
+          "share_pct": 29.47436939333524
+        }
+      ]
+    },
+    {
+      "venue": "KrakenFutures",
+      "event_count": 4134178,
+      "stream_counts": {
+        "bbo": 31729,
+        "book": 4090549,
+        "trade": 11898,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 4134178,
+        "clamped_count": 0,
+        "mean_ns": 1243.4840154439407,
+        "p50_ns": 880,
+        "p95_ns": 1950,
+        "p99_ns": 3691,
+        "max_ns": 23461887,
+        "p50_us": 0.88,
+        "p95_us": 1.95,
+        "p99_us": 3.691,
+        "max_us": 23461.887
+      },
+      "parse_to_dedup": {
+        "count": 4134178,
+        "clamped_count": 0,
+        "mean_ns": 118.0327605632849,
+        "p50_ns": 60,
+        "p95_ns": 240,
+        "p99_ns": 460,
+        "max_ns": 1572863,
+        "p50_us": 0.06,
+        "p95_us": 0.24,
+        "p99_us": 0.46,
+        "max_us": 1572.863
+      },
+      "total_internal": {
+        "count": 4134178,
+        "clamped_count": 0,
+        "mean_ns": 1361.5167760072256,
+        "p50_ns": 960,
+        "p95_ns": 2161,
+        "p99_ns": 4061,
+        "max_ns": 23461887,
+        "p50_us": 0.96,
+        "p95_us": 2.161,
+        "p99_us": 4.061,
+        "max_us": 23461.887
+      },
+      "exchange_to_wire": {
+        "total_samples": 4134176,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 4134176,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 4134176,
+          "clamped_count": 71,
+          "mean_ms": 293.54527973593116,
+          "p50_ms": 109.903871,
+          "p95_ms": 116.326399,
+          "p99_ms": 129.892351,
+          "max_ms": 3601330.077695
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 293.54527973593116,
+        "min_signed_ms": 107.833319,
+        "max_signed_ms": 10340005.585716
+      },
+      "inter_arrival_gap_ms": {
+        "count": 4134153,
+        "clamped_count": 0,
+        "mean_ms": 0.21753076629940887,
+        "p50_ms": 0.00139,
+        "p95_ms": 1.207295,
+        "p99_ms": 3.117055,
+        "max_ms": 430.964735
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 24,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 3701685,
+          "share_pct": 89.53859751563672
+        },
+        {
+          "conn_id": 0,
+          "wins": 432493,
+          "share_pct": 10.461402484363276
+        }
+      ]
+    },
+    {
+      "venue": "BingxSwap",
+      "event_count": 78920,
+      "stream_counts": {
+        "bbo": 0,
+        "book": 50249,
+        "trade": 28669,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 78920,
+        "clamped_count": 0,
+        "mean_ns": 16349.150418144956,
+        "p50_ns": 13911,
+        "p95_ns": 19423,
+        "p99_ns": 49919,
+        "max_ns": 22609919,
+        "p50_us": 13.911,
+        "p95_us": 19.423,
+        "p99_us": 49.919,
+        "max_us": 22609.919
+      },
+      "parse_to_dedup": {
+        "count": 78920,
+        "clamped_count": 0,
+        "mean_ns": 634.4665610745059,
+        "p50_ns": 520,
+        "p95_ns": 780,
+        "p99_ns": 1080,
+        "max_ns": 2809855,
+        "p50_us": 0.52,
+        "p95_us": 0.78,
+        "p99_us": 1.08,
+        "max_us": 2809.855
+      },
+      "total_internal": {
+        "count": 78920,
+        "clamped_count": 0,
+        "mean_ns": 16983.616979219463,
+        "p50_ns": 14431,
+        "p95_ns": 20143,
+        "p99_ns": 55967,
+        "max_ns": 22626303,
+        "p50_us": 14.431,
+        "p95_us": 20.143,
+        "p99_us": 55.967,
+        "max_us": 22626.303
+      },
+      "exchange_to_wire": {
+        "total_samples": 78918,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 78918,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 78918,
+          "clamped_count": 0,
+          "mean_ms": 46.20350380894092,
+          "p50_ms": 36.470783,
+          "p95_ms": 79.691775,
+          "p99_ms": 109.314047,
+          "max_ms": 467.927039
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 46.20350380894092,
+        "min_signed_ms": 26.606827,
+        "max_signed_ms": 467.806678
+      },
+      "inter_arrival_gap_ms": {
+        "count": 78914,
+        "clamped_count": 0,
+        "mean_ms": 11.402050825873737,
+        "p50_ms": 6.553599,
+        "p95_ms": 39.124991,
+        "p99_ms": 60.456959,
+        "max_ms": 143.917055
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 5,
+      "winner_connections": [
+        {
+          "conn_id": 0,
+          "wins": 40578,
+          "share_pct": 51.416624429802326
+        },
+        {
+          "conn_id": 1,
+          "wins": 38342,
+          "share_pct": 48.58337557019767
+        }
+      ]
+    },
+    {
+      "venue": "CoinbaseSpot",
+      "event_count": 129754,
+      "stream_counts": {
+        "bbo": 64876,
+        "book": 0,
+        "trade": 64876,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 129754,
+        "clamped_count": 0,
+        "mean_ns": 2346.897305670731,
+        "p50_ns": 2020,
+        "p95_ns": 3341,
+        "p99_ns": 4323,
+        "max_ns": 1645567,
+        "p50_us": 2.02,
+        "p95_us": 3.341,
+        "p99_us": 4.323,
+        "max_us": 1645.567
+      },
+      "parse_to_dedup": {
+        "count": 129754,
+        "clamped_count": 0,
+        "mean_ns": 268.3861692125098,
+        "p50_ns": 180,
+        "p95_ns": 660,
+        "p99_ns": 830,
+        "max_ns": 650751,
+        "p50_us": 0.18,
+        "p95_us": 0.66,
+        "p99_us": 0.83,
+        "max_us": 650.751
+      },
+      "total_internal": {
+        "count": 129754,
+        "clamped_count": 0,
+        "mean_ns": 2615.2834748832406,
+        "p50_ns": 2211,
+        "p95_ns": 3941,
+        "p99_ns": 5031,
+        "max_ns": 1645567,
+        "p50_us": 2.211,
+        "p95_us": 3.941,
+        "p99_us": 5.031,
+        "max_us": 1645.567
+      },
+      "exchange_to_wire": {
+        "total_samples": 129752,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 129752,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 129752,
+          "clamped_count": 0,
+          "mean_ms": 102.01705466552346,
+          "p50_ms": 84.672511,
+          "p95_ms": 148.766719,
+          "p99_ms": 301.465599,
+          "max_ms": 250181.844991
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 102.01705466552346,
+        "min_signed_ms": 78.853801,
+        "max_signed_ms": 250179.323422
+      },
+      "inter_arrival_gap_ms": {
+        "count": 129753,
+        "clamped_count": 0,
+        "mean_ms": 6.930574818324046,
+        "p50_ms": 0.003371,
+        "p95_ms": 42.893311,
+        "p99_ms": 131.071999,
+        "max_ms": 653.262847
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 0,
+      "winner_connections": [
+        {
+          "conn_id": 0,
+          "wins": 102240,
+          "share_pct": 78.79525872034773
+        },
+        {
+          "conn_id": 1,
+          "wins": 27514,
+          "share_pct": 21.204741279652264
+        }
+      ]
+    },
+    {
+      "venue": "Hyperliquid",
+      "event_count": 106451,
+      "stream_counts": {
+        "bbo": 71389,
+        "book": 0,
+        "trade": 35060,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 106451,
+        "clamped_count": 0,
+        "mean_ns": 15706.980723525377,
+        "p50_ns": 1190,
+        "p95_ns": 50559,
+        "p99_ns": 121855,
+        "max_ns": 2652159,
+        "p50_us": 1.19,
+        "p95_us": 50.559,
+        "p99_us": 121.855,
+        "max_us": 2652.159
+      },
+      "parse_to_dedup": {
+        "count": 106451,
+        "clamped_count": 0,
+        "mean_ns": 1165.5415167541873,
+        "p50_ns": 510,
+        "p95_ns": 5403,
+        "p99_ns": 12735,
+        "max_ns": 343807,
+        "p50_us": 0.51,
+        "p95_us": 5.403,
+        "p99_us": 12.735,
+        "max_us": 343.807
+      },
+      "total_internal": {
+        "count": 106451,
+        "clamped_count": 0,
+        "mean_ns": 16872.522240279566,
+        "p50_ns": 1680,
+        "p95_ns": 57215,
+        "p99_ns": 144511,
+        "max_ns": 2664447,
+        "p50_us": 1.68,
+        "p95_us": 57.215,
+        "p99_us": 144.511,
+        "max_us": 2664.447
+      },
+      "exchange_to_wire": {
+        "total_samples": 106449,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 106449,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 106449,
+          "clamped_count": 0,
+          "mean_ms": 450.09974323180114,
+          "p50_ms": 266.207231,
+          "p95_ms": 526.385151,
+          "p99_ms": 694.681599,
+          "max_ms": 233404.628991
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 450.09974323180114,
+        "min_signed_ms": 148.380491,
+        "max_signed_ms": 233349.832833
+      },
+      "inter_arrival_gap_ms": {
+        "count": 106450,
+        "clamped_count": 0,
+        "mean_ms": 8.453358118947863,
+        "p50_ms": 0.00165,
+        "p95_ms": 70.123519,
+        "p99_ms": 152.174591,
+        "max_ms": 493.879295
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 0,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 82214,
+          "share_pct": 77.23177800114607
+        },
+        {
+          "conn_id": 0,
+          "wins": 24237,
+          "share_pct": 22.76822199885393
+        }
+      ]
+    },
+    {
+      "venue": "Lighter",
+      "event_count": 2265916,
+      "stream_counts": {
+        "bbo": 0,
+        "book": 2233718,
+        "trade": 32168,
+        "mark_funding": 0,
+        "status": 30
+      },
+      "wire_to_parse": {
+        "count": 2265916,
+        "clamped_count": 0,
+        "mean_ns": 16056.989330142866,
+        "p50_ns": 11135,
+        "p95_ns": 28735,
+        "p99_ns": 41119,
+        "max_ns": 11878399,
+        "p50_us": 11.135,
+        "p95_us": 28.735,
+        "p99_us": 41.119,
+        "max_us": 11878.399
+      },
+      "parse_to_dedup": {
+        "count": 2265916,
+        "clamped_count": 0,
+        "mean_ns": 1789.6723885616236,
+        "p50_ns": 1270,
+        "p95_ns": 3441,
+        "p99_ns": 4431,
+        "max_ns": 1281023,
+        "p50_us": 1.27,
+        "p95_us": 3.441,
+        "p99_us": 4.431,
+        "max_us": 1281.023
+      },
+      "total_internal": {
+        "count": 2265916,
+        "clamped_count": 0,
+        "mean_ns": 17846.66171870449,
+        "p50_ns": 12423,
+        "p95_ns": 32319,
+        "p99_ns": 48895,
+        "max_ns": 11878399,
+        "p50_us": 12.423,
+        "p95_us": 32.319,
+        "p99_us": 48.895,
+        "max_us": 11878.399
+      },
+      "exchange_to_wire": {
+        "total_samples": 2265886,
+        "missing_exchange_ts_count": 30,
+        "positive_count": 2265886,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 2265886,
+          "clamped_count": 0,
+          "mean_ms": 21.544211163525436,
+          "p50_ms": 15.695871,
+          "p95_ms": 40.402943,
+          "p99_ms": 193.724415,
+          "max_ms": 175691.005951
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 21.544211163525436,
+        "min_signed_ms": 1.685535,
+        "max_signed_ms": 175638.129775
+      },
+      "inter_arrival_gap_ms": {
+        "count": 2265866,
+        "clamped_count": 0,
+        "mean_ms": 0.39717362037693316,
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "p99_ms": 12.476415,
+        "max_ms": 317.718527
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 49,
+      "winner_connections": [
+        {
+          "conn_id": 0,
+          "wins": 1554268,
+          "share_pct": 68.59336356687538
+        },
+        {
+          "conn_id": 1,
+          "wins": 711648,
+          "share_pct": 31.406636433124618
+        }
+      ]
+    },
+    {
+      "venue": "Paradex",
+      "event_count": 31454,
+      "stream_counts": {
+        "bbo": 31361,
+        "book": 0,
+        "trade": 91,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 31454,
+        "clamped_count": 0,
+        "mean_ns": 626.6557512558021,
+        "p50_ns": 560,
+        "p95_ns": 1050,
+        "p99_ns": 1360,
+        "max_ns": 125183,
+        "p50_us": 0.56,
+        "p95_us": 1.05,
+        "p99_us": 1.36,
+        "max_us": 125.183
+      },
+      "parse_to_dedup": {
+        "count": 31454,
+        "clamped_count": 0,
+        "mean_ns": 530.3383353468557,
+        "p50_ns": 450,
+        "p95_ns": 760,
+        "p99_ns": 890,
+        "max_ns": 270591,
+        "p50_us": 0.45,
+        "p95_us": 0.76,
+        "p99_us": 0.89,
+        "max_us": 270.591
+      },
+      "total_internal": {
+        "count": 31454,
+        "clamped_count": 0,
+        "mean_ns": 1156.994086602658,
+        "p50_ns": 1040,
+        "p95_ns": 1680,
+        "p99_ns": 2091,
+        "max_ns": 271359,
+        "p50_us": 1.04,
+        "p95_us": 1.68,
+        "p99_us": 2.091,
+        "max_us": 271.359
+      },
+      "exchange_to_wire": {
+        "total_samples": 31452,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 31452,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 31452,
+          "clamped_count": 0,
+          "mean_ms": 40.68561725842553,
+          "p50_ms": 36.503551,
+          "p95_ms": 81.788927,
+          "p99_ms": 117.964799,
+          "max_ms": 273.678335
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 40.68561725842553,
+        "min_signed_ms": 4.969648,
+        "max_signed_ms": 273.466202
+      },
+      "inter_arrival_gap_ms": {
+        "count": 31453,
+        "clamped_count": 0,
+        "mean_ms": 28.608608742822625,
+        "p50_ms": 20.611071,
+        "p95_ms": 82.313215,
+        "p99_ms": 141.426687,
+        "max_ms": 1353.711615
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 1,
+      "monotonic_anomalies": 0,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 30271,
+          "share_pct": 96.238952120557
+        },
+        {
+          "conn_id": 0,
+          "wins": 1183,
+          "share_pct": 3.7610478794429962
+        }
+      ]
+    },
+    {
+      "venue": "Backpack",
+      "event_count": 2,
+      "stream_counts": {
+        "bbo": 0,
+        "book": 0,
+        "trade": 0,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 2,
+        "clamped_count": 0,
+        "mean_ns": 0.0,
+        "p50_ns": 0,
+        "p95_ns": 0,
+        "p99_ns": 0,
+        "max_ns": 0,
+        "p50_us": 0.0,
+        "p95_us": 0.0,
+        "p99_us": 0.0,
+        "max_us": 0.0
+      },
+      "parse_to_dedup": {
+        "count": 2,
+        "clamped_count": 0,
+        "mean_ns": 0.0,
+        "p50_ns": 0,
+        "p95_ns": 0,
+        "p99_ns": 0,
+        "max_ns": 0,
+        "p50_us": 0.0,
+        "p95_us": 0.0,
+        "p99_us": 0.0,
+        "max_us": 0.0
+      },
+      "total_internal": {
+        "count": 2,
+        "clamped_count": 0,
+        "mean_ns": 0.0,
+        "p50_ns": 0,
+        "p95_ns": 0,
+        "p99_ns": 0,
+        "max_ns": 0,
+        "p50_us": 0.0,
+        "p95_us": 0.0,
+        "p99_us": 0.0,
+        "max_us": 0.0
+      },
+      "exchange_to_wire": {
+        "total_samples": 0,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 0,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 0.0,
+        "min_signed_ms": null,
+        "max_signed_ms": null
+      },
+      "inter_arrival_gap_ms": {
+        "count": 1,
+        "clamped_count": 0,
+        "mean_ms": 5.571468,
+        "p50_ms": 5.574655,
+        "p95_ms": 5.574655,
+        "p99_ms": 5.574655,
+        "max_ms": 5.574655
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 0,
+      "winner_connections": [
+        {
+          "conn_id": 0,
+          "wins": 1,
+          "share_pct": 50.0
+        },
+        {
+          "conn_id": 1,
+          "wins": 1,
+          "share_pct": 50.0
+        }
+      ]
+    },
+    {
+      "venue": "Deribit",
+      "event_count": 48827,
+      "stream_counts": {
+        "bbo": 29299,
+        "book": 0,
+        "trade": 19526,
+        "mark_funding": 0,
+        "status": 2
+      },
+      "wire_to_parse": {
+        "count": 48827,
+        "clamped_count": 0,
+        "mean_ns": 8045.582730866119,
+        "p50_ns": 3211,
+        "p95_ns": 23615,
+        "p99_ns": 72895,
+        "max_ns": 1534975,
+        "p50_us": 3.211,
+        "p95_us": 23.615,
+        "p99_us": 72.895,
+        "max_us": 1534.975
+      },
+      "parse_to_dedup": {
+        "count": 48827,
+        "clamped_count": 0,
+        "mean_ns": 775.5818706863006,
+        "p50_ns": 660,
+        "p95_ns": 1280,
+        "p99_ns": 1920,
+        "max_ns": 212095,
+        "p50_us": 0.66,
+        "p95_us": 1.28,
+        "p99_us": 1.92,
+        "max_us": 212.095
+      },
+      "total_internal": {
+        "count": 48827,
+        "clamped_count": 0,
+        "mean_ns": 8821.16460155242,
+        "p50_ns": 3901,
+        "p95_ns": 24911,
+        "p99_ns": 78783,
+        "max_ns": 1535999,
+        "p50_us": 3.901,
+        "p95_us": 24.911,
+        "p99_us": 78.783,
+        "max_us": 1535.999
+      },
+      "exchange_to_wire": {
+        "total_samples": 48825,
+        "missing_exchange_ts_count": 2,
+        "positive_count": 48825,
+        "negative_count": 0,
+        "negative_ratio": 0.0,
+        "positive_ms": {
+          "count": 48825,
+          "clamped_count": 0,
+          "mean_ms": 232.9952400489913,
+          "p50_ms": 184.942591,
+          "p95_ms": 439.091199,
+          "p99_ms": 554.172415,
+          "max_ms": 2015.363071
+        },
+        "negative_magnitude_ms": {
+          "count": 0,
+          "clamped_count": 0,
+          "mean_ms": 0.0,
+          "p50_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0,
+          "max_ms": 0.0
+        },
+        "signed_mean_ms": 232.9952400489913,
+        "min_signed_ms": 115.343731,
+        "max_signed_ms": 2014.69627
+      },
+      "inter_arrival_gap_ms": {
+        "count": 48826,
+        "clamped_count": 0,
+        "mean_ms": 18.41601932429443,
+        "p50_ms": 0.020303,
+        "p95_ms": 132.841471,
+        "p99_ms": 189.005823,
+        "max_ms": 283.115519
+      },
+      "stall_threshold_ms": 1000,
+      "stall_count": 0,
+      "monotonic_anomalies": 0,
+      "winner_connections": [
+        {
+          "conn_id": 1,
+          "wins": 45171,
+          "share_pct": 92.51233948430172
+        },
+        {
+          "conn_id": 0,
+          "wins": 3656,
+          "share_pct": 7.487660515698281
+        }
+      ]
+    }
+  ]
+}

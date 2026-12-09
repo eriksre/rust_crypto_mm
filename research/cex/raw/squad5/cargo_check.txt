@@ -1,0 +1,36 @@
+    Checking tokio v1.54.1
+    Checking tungstenite v0.26.2
+    Checking mm-defi-core v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/defi-core)
+    Checking alloy-eips v2.8.0
+    Checking mm-pricing v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/pricing)
+    Checking tinytemplate v1.2.1
+    Checking tracing-appender v0.2.5
+    Checking mm-risk v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/risk)
+    Checking criterion v0.5.1
+    Checking alloy-consensus v2.8.0
+    Checking mm-defi-replay v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/defi-replay)
+    Checking mm-core v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/core)
+    Checking mm-defi-evm v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/defi-evm)
+    Checking tokio-util v0.7.20
+    Checking tower v0.5.3
+    Checking tokio-rustls v0.26.6
+    Checking tokio-tungstenite v0.26.2
+    Checking deadpool v0.12.3
+    Checking tower-http v0.6.11
+    Checking h2 v0.4.21
+    Checking hyper v1.13.1
+    Checking hyper-util v0.1.21
+    Checking hyper-rustls v0.27.10
+    Checking wiremock v0.6.5
+    Checking reqwest v0.12.28
+    Checking mm-ingest v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/ingest)
+    Checking mm-recorder v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/recorder)
+    Checking mm-telemetry v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/telemetry)
+    Checking mm-execution v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/execution)
+    Checking mm-metrics v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/metrics)
+    Checking mm-replay v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/replay)
+    Checking mm-defi-rpc v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/defi-rpc)
+    Checking mm-probe v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/probe)
+    Checking mm-defi-strategies v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/defi-strategies)
+    Checking mm-cli v0.2.0 (/Users/eriksreinfelds/Documents/github/rust_crypto_mm/crates/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.82s

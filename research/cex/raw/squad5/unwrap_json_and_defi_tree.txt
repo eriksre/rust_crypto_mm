@@ -1,0 +1,82 @@
+=== non-test .unwrap() ===
+crates/cli/src/commands/probe.rs:671: let (min, max) = (warm.iter().min().unwrap(), warm.iter().max().unwrap());
+crates/cli/src/commands/probe.rs:993: row(m.maker_rank.unwrap(), m);
+crates/cli/src/commands/probe.rs:1007: row(m.taker_rank.unwrap(), m);
+crates/defi-strategies/src/dln_evm_filler.rs:751: gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::Arbitrum).unwrap().0,
+crates/defi-strategies/src/dln_evm_filler.rs:761: gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::Base).unwrap().0,
+crates/defi-strategies/src/dln_evm_filler.rs:771: gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::Bsc).unwrap().0,
+crates/defi-strategies/src/dln_evm_filler.rs:781: gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::Polygon).unwrap().0,
+crates/defi-strategies/src/dln_evm_filler.rs:791: gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::Avalanche).unwrap().0,
+crates/defi-strategies/src/dln_evm_filler.rs:801: gate_fix_fee_wei: default_gate_fixed_native_fee(ChainId::HyperEvm).unwrap().0,
+crates/execution/src/paper.rs:522: let (opp_px, opp_qty) = tob.opposite_level(intent.side).unwrap();
+crates/execution/src/paper.rs:640: let (opp_px, opp_qty) = tob.opposite_level(intent.side).unwrap();
+crates/ingest/src/venues/paradex.rs:248: let ts_us = read_i64_le(bytes, SBE_HEADER_LEN).unwrap();
+crates/ingest/src/venues/paradex.rs:249: let _seq_raw = read_i64_le(bytes, SBE_HEADER_LEN + 8).unwrap();
+crates/ingest/src/venues/paradex.rs:250: let trade_id_low = read_i64_le(bytes, SBE_HEADER_LEN + 16).unwrap();
+crates/ingest/src/venues/paradex.rs:252: let price = read_i64_le(bytes, SBE_HEADER_LEN + 25).unwrap();
+crates/ingest/src/venues/paradex.rs:253: let size = read_i64_le(bytes, SBE_HEADER_LEN + 33).unwrap();
+crates/ingest/src/venues/paradex.rs:254: let created_at_us = read_i64_le(bytes, SBE_HEADER_LEN + 41).unwrap();
+crates/ingest/src/venues/paradex.rs:335: let ts_us = read_i64_le(bytes, SBE_HEADER_LEN).unwrap();
+crates/ingest/src/venues/paradex.rs:336: let seq_raw = read_i64_le(bytes, SBE_HEADER_LEN + 8).unwrap();
+crates/probe/src/markets/model.rs:191: .unwrap()
+crates/probe/src/markets/model.rs:192: .total_cmp(&out[a].maker_capacity_usd_day.unwrap())
+crates/probe/src/markets/model.rs:204: .unwrap()
+crates/probe/src/markets/model.rs:205: .total_cmp(&out[b].taker_cost_bps.unwrap())
+
+=== serde_json::Value in src ===
+crates/cli/src/commands/probe.rs:391: serde_json::from_value(serde_json::Value::String(r.trim().to_string()))
+crates/defi-rpc/src/http_client.rs:305: serde_json::json!([serde_json::Value::Object(call_obj), block.to_rpc_string()]),
+crates/defi-rpc/src/http_client.rs:437: fn build_rpc_body(&self, method: &str, params: serde_json::Value) -> (u64, String) {
+crates/defi-rpc/src/hyperliquid_executor.rs:180: response: serde_json::Value,
+crates/defi-rpc/src/hyperliquid_executor.rs:351: fn parse_hl_ok_statuses(response: &serde_json::Value) -> Result<(bool, Option<String>), DefiExecError> {
+crates/defi-rpc/src/ws_racer.rs:541: "topics": if topic_strs.is_empty() { serde_json::Value::Null } else { serde_json::json!([topic_strs]) }
+crates/probe/src/servertime.rs:60: let doc: serde_json::Value = serde_json::from_slice(body).map_err(|e| {
+crates/probe/src/servertime.rs:70: serde_json::Value::String(s) => s.clone(),
+crates/probe/src/servertime.rs:71: serde_json::Value::Number(n) => {
+
+=== crates/execution vs crates/defi-* file tree ===
+-- execution --
+  crates/execution/src/gate.rs (1428 LOC)
+  crates/execution/src/guarded.rs (296 LOC)
+  crates/execution/src/lib.rs (30 LOC)
+  crates/execution/src/lighter.rs (2150 LOC)
+  crates/execution/src/paper.rs (869 LOC)
+  crates/execution/src/ws_util.rs (155 LOC)
+-- defi-core --
+  crates/defi-core/src/amount.rs (628 LOC)
+  crates/defi-core/src/events.rs (410 LOC)
+  crates/defi-core/src/lib.rs (21 LOC)
+  crates/defi-core/src/risk.rs (2157 LOC)
+  crates/defi-core/src/traits.rs (63 LOC)
+-- defi-rpc --
+  crates/defi-rpc/src/broadcaster.rs (593 LOC)
+  crates/defi-rpc/src/dedup.rs (347 LOC)
+  crates/defi-rpc/src/error.rs (167 LOC)
+  crates/defi-rpc/src/http_client.rs (968 LOC)
+  crates/defi-rpc/src/hyperliquid_executor.rs (554 LOC)
+  crates/defi-rpc/src/lib.rs (40 LOC)
+  crates/defi-rpc/src/live_executor.rs (784 LOC)
+  crates/defi-rpc/src/probe.rs (196 LOC)
+  crates/defi-rpc/src/ws_racer.rs (1095 LOC)
+-- defi-evm --
+  crates/defi-evm/src/abi.rs (91 LOC)
+  crates/defi-evm/src/lib.rs (18 LOC)
+  crates/defi-evm/src/math.rs (417 LOC)
+  crates/defi-evm/src/protocols/dln.rs (797 LOC)
+  crates/defi-evm/src/protocols/erc4626_pendle.rs (925 LOC)
+  crates/defi-evm/src/protocols/hyperliquid.rs (874 LOC)
+  crates/defi-evm/src/protocols/lending.rs (1322 LOC)
+  crates/defi-evm/src/protocols/mod.rs (12 LOC)
+  crates/defi-evm/src/signer.rs (289 LOC)
+-- defi-replay --
+  crates/defi-replay/src/format.rs (472 LOC)
+  crates/defi-replay/src/lib.rs (17 LOC)
+  crates/defi-replay/src/paper.rs (617 LOC)
+  crates/defi-replay/src/simulator.rs (1112 LOC)
+-- defi-strategies --
+  crates/defi-strategies/src/dln_evm_filler.rs (2623 LOC)
+  crates/defi-strategies/src/erc4626_yield_arb.rs (2350 LOC)
+  crates/defi-strategies/src/hip3_cross_dex.rs (2262 LOC)
+  crates/defi-strategies/src/isolated_liquidator.rs (2097 LOC)
+  crates/defi-strategies/src/lib.rs (283 LOC)
+  crates/defi-strategies/src/noop_smoke.rs (120 LOC)

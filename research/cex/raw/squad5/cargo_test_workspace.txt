@@ -1,0 +1,403 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running unittests src/main.rs (target/debug/build/mm-cli/4dc6f8ac7ac20d9a/out/mm-4dc6f8ac7ac20d9a)
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli_pipeline.rs (target/debug/build/mm-cli/96459395feaf79fc/out/cli_pipeline-96459395feaf79fc)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+
+     Running tests/defi_cli.rs (target/debug/build/mm-cli/1a1d676c1bdfa149/out/defi_cli-1a1d676c1bdfa149)
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/observability_cli.rs (target/debug/build/mm-cli/afb8c4a66e0cccb6/out/observability_cli-afb8c4a66e0cccb6)
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/signal_mine_cli.rs (target/debug/build/mm-cli/ef3f6720fbde7f8c/out/signal_mine_cli-ef3f6720fbde7f8c)
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/zoom_cli.rs (target/debug/build/mm-cli/41dda9620d0f2f15/out/zoom_cli-41dda9620d0f2f15)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/build/mm-core/da05e018bf36ccfe/out/mm_core-da05e018bf36ccfe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/core_invariants.rs (target/debug/build/mm-core/4719ad731525544d/out/core_invariants-4719ad731525544d)
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/mm-defi-core/82e6f07c521237d7/out/mm_defi_core-82e6f07c521237d7)
+
+running 17 tests
+.................
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/mm-defi-evm/7edc500f84f334aa/out/mm_defi_evm-7edc500f84f334aa)
+
+running 29 tests
+.............................
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/debug/build/mm-defi-replay/6ee9d77084500779/out/mm_defi_replay-6ee9d77084500779)
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/mm-defi-rpc/a0651aafc7fc5bb4/out/mm_defi_rpc-a0651aafc7fc5bb4)
+
+running 18 tests
+..................
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running unittests src/lib.rs (target/debug/build/mm-defi-strategies/a4f7696022ae3ae7/out/mm_defi_strategies-a4f7696022ae3ae7)
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/dln_evm_filler_replay.rs (target/debug/build/mm-defi-strategies/e77bd04d0f9ce5ed/out/dln_evm_filler_replay-e77bd04d0f9ce5ed)
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/erc4626_yield_arb_replay.rs (target/debug/build/mm-defi-strategies/bb7bebe0f9cd87c1/out/erc4626_yield_arb_replay-bb7bebe0f9cd87c1)
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/hip3_cross_dex_replay.rs (target/debug/build/mm-defi-strategies/b601e189bd4cdca3/out/hip3_cross_dex_replay-b601e189bd4cdca3)
+
+running 9 tests
+i........
+test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/isolated_liquidator_replay.rs (target/debug/build/mm-defi-strategies/dc0aa2aa7f4fc3ed/out/isolated_liquidator_replay-dc0aa2aa7f4fc3ed)
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/mm-execution/8c488e93c7599ba7/out/mm_execution-8c488e93c7599ba7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gate_and_lighter.rs (target/debug/build/mm-execution/ef309c5366e77ca5/out/gate_and_lighter-ef309c5366e77ca5)
+
+running 13 tests
+.............
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/paper_gateway.rs (target/debug/build/mm-execution/5b3bce87ee733fc1/out/paper_gateway-5b3bce87ee733fc1)
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/risk_guarded_gateway.rs (target/debug/build/mm-execution/d4e26cedf8b24cf1/out/risk_guarded_gateway-d4e26cedf8b24cf1)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/mm-ingest/6b68d5b4c705c100/out/mm_ingest-6b68d5b4c705c100)
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/cex_venues.rs (target/debug/build/mm-ingest/f96d14de7246f941/out/cex_venues-f96d14de7246f941)
+
+running 10 tests
+i.........
+test result: ok. 9 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/dedup_and_parsers.rs (target/debug/build/mm-ingest/2a66b0b41828d634/out/dedup_and_parsers-2a66b0b41828d634)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/dex_and_global_venues.rs (target/debug/build/mm-ingest/81088c1f058b95ea/out/dex_and_global_venues-81088c1f058b95ea)
+
+running 11 tests
+ii.........
+test result: ok. 9 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/mm-metrics/6c20f342882ffde6/out/mm_metrics-6c20f342882ffde6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/metrics_behavior.rs (target/debug/build/mm-metrics/5adf9e1049db2ba3/out/metrics_behavior-5adf9e1049db2ba3)
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/microscope_behavior.rs (target/debug/build/mm-metrics/efcf759caf55c648/out/microscope_behavior-efcf759caf55c648)
+
+running 32 tests
+................................
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs (target/debug/build/mm-pricing/f44f069e269f8765/out/mm_pricing-f44f069e269f8765)
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fair_value_tests.rs (target/debug/build/mm-pricing/20d307819e25d5b3/out/fair_value_tests-20d307819e25d5b3)
+
+running 32 tests
+................................
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/features_tests.rs (target/debug/build/mm-pricing/ff5879e7bfdb7f7b/out/features_tests-ff5879e7bfdb7f7b)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ols_tests.rs (target/debug/build/mm-pricing/36a2821808fe57a6/out/ols_tests-36a2821808fe57a6)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/signal_miner_tests.rs (target/debug/build/mm-pricing/712094a46daeda61/out/signal_miner_tests-712094a46daeda61)
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src/lib.rs (target/debug/build/mm-probe/921ad4a086b78623/out/mm_probe-921ad4a086b78623)
+
+running 78 tests
+..............................................................................
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/endpoints_fanout.rs (target/debug/build/mm-probe/441908e2228d0b05/out/endpoints_fanout-441908e2228d0b05)
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+
+     Running tests/exec_model_mock.rs (target/debug/build/mm-probe/a97cc523d084de65/out/exec_model_mock-a97cc523d084de65)
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s
+
+     Running tests/markets_mock.rs (target/debug/build/mm-probe/aae55374197766cd/out/markets_mock-aae55374197766cd)
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/ws_race_mock.rs (target/debug/build/mm-probe/db2b26aca02c9e3a/out/ws_race_mock-db2b26aca02c9e3a)
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.51s
+
+     Running unittests src/lib.rs (target/debug/build/mm-recorder/c4597efd470a1d7c/out/mm_recorder-c4597efd470a1d7c)
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/async_recorder_and_segments.rs (target/debug/build/mm-recorder/d036f1d9bc21ff11/out/async_recorder_and_segments-d036f1d9bc21ff11)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/format_and_reader.rs (target/debug/build/mm-recorder/c66681f51685a092/out/format_and_reader-c66681f51685a092)
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/r2_shipper.rs (target/debug/build/mm-recorder/6d58c8f139e7e670/out/r2_shipper-6d58c8f139e7e670)
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running unittests src/lib.rs (target/debug/build/mm-replay/3754e5394fc01482/out/mm_replay-3754e5394fc01482)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/replay_tests.rs (target/debug/build/mm-replay/2b02e31dab3891ce/out/replay_tests-2b02e31dab3891ce)
+
+running 21 tests
+.....................
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/build/mm-risk/a9f1e42e13428d46/out/mm_risk-a9f1e42e13428d46)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/risk_invariants.rs (target/debug/build/mm-risk/4080cc83575ebf1e/out/risk_invariants-4080cc83575ebf1e)
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/mm-telemetry/cef981e5c0741874/out/mm_telemetry-cef981e5c0741874)
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kb.rs (target/debug/build/mm-telemetry/356286e0ae7f3da6/out/kb-356286e0ae7f3da6)
+
+running 24 tests
+........................
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/lag.rs (target/debug/build/mm-telemetry/e63d1e4c53a0df0b/out/lag-e63d1e4c53a0df0b)
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ledger.rs (target/debug/build/mm-telemetry/fa8202f877587fe8/out/ledger-fa8202f877587fe8)
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+     Running tests/logging.rs (target/debug/build/mm-telemetry/f24e7420f246827a/out/logging-f24e7420f246827a)
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/publisher.rs (target/debug/build/mm-telemetry/06a6f5e8ab7c0a38/out/publisher-06a6f5e8ab7c0a38)
+
+running 13 tests
+.............
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+   Doc-tests mm_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_defi_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_defi_evm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_defi_replay
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_defi_rpc
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_defi_strategies
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_execution
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_ingest
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_metrics
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_pricing
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_probe
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_recorder
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_replay
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_risk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mm_telemetry
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
