@@ -596,11 +596,13 @@ main() {
   esac
 
   configure_chrony
+  # Disable/mask apport BEFORE applying sysctls: stopping apport.service resets kernel.core_pattern
+  # back to "core", which would clobber our `kernel.core_pattern = |/bin/false`.
+  disable_unused_remote_access_services
   configure_sysctl
   configure_grub_cpu_isolation
   configure_systemd_and_ulimits
   disable_background_jitter_services
-  disable_unused_remote_access_services
   configure_imds_isolation
   configure_nic_irqs_and_coalescing
 

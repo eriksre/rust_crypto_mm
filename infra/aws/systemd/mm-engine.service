@@ -46,7 +46,8 @@ KillSignal=SIGINT
 
 # Filesystem & privilege hardening. Only settings systemd applies once, at start (mounts, namespaces,
 # capability sets), so the running engine pays nothing for them. Deliberately absent:
-# SystemCallFilter=/RestrictAddressFamilies= (a seccomp BPF program on every syscall),
+# SystemCallFilter=/RestrictAddressFamilies=/ProtectKernelTunables= (attach a seccomp BPF program
+# evaluated on every syscall — non-root + empty CapabilityBoundingSet already denies /proc/sys writes),
 # IPAddressDeny= (a cgroup BPF program on every packet) and MemoryDenyWriteExecute= (the Go runtime
 # in the Lighter signer needs writable+executable mappings).
 NoNewPrivileges=true
@@ -57,7 +58,6 @@ ReadWritePaths=/var/lib/mm/state /var/lib/mm/logs/engine
 InaccessiblePaths=-/var/lib/mm/recordings -/var/lib/mm/probes -/var/lib/mm/logs/recorder
 ProtectProc=invisible
 ProcSubset=pid
-ProtectKernelTunables=true
 ProtectControlGroups=true
 CapabilityBoundingSet=
 AmbientCapabilities=

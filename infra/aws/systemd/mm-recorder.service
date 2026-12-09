@@ -45,7 +45,8 @@ KillSignal=SIGINT
 
 # Filesystem & privilege hardening. Only settings systemd applies once, at start (mounts, namespaces,
 # capability sets), so the running recorder pays nothing for them. Deliberately absent:
-# SystemCallFilter=/RestrictAddressFamilies= (a seccomp BPF program on every syscall),
+# SystemCallFilter=/RestrictAddressFamilies=/ProtectKernelTunables= (attach a seccomp BPF program
+# evaluated on every syscall — non-root + empty CapabilityBoundingSet already denies /proc/sys writes),
 # IPAddressDeny= (a cgroup BPF program on every packet) and MemoryDenyWriteExecute=.
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -55,7 +56,6 @@ ReadWritePaths=/var/lib/mm/recordings /var/lib/mm/logs/recorder
 InaccessiblePaths=-/var/lib/mm/state -/var/lib/mm/probes -/var/lib/mm/logs/engine
 ProtectProc=invisible
 ProcSubset=pid
-ProtectKernelTunables=true
 ProtectControlGroups=true
 CapabilityBoundingSet=
 AmbientCapabilities=

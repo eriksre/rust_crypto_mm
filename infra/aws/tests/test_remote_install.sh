@@ -297,7 +297,7 @@ check "systemd 255 accepts every directive (no warnings)" '[[ $RC -eq 0 && -z "$
 # Directives that attach a seccomp program (checked on every syscall) or a cgroup BPF program
 # (checked on every packet), plus W^X denial, which the Go Lighter signer cannot run under. The
 # latency-critical units must carry none of them; only mm-r2-shipper may.
-PER_EVENT='^(SystemCallFilter|SystemCallArchitectures|SystemCallLog|RestrictAddressFamilies|RestrictNamespaces|RestrictRealtime|RestrictSUIDSGID|LockPersonality|ProtectClock|ProtectKernelModules|ProtectKernelLogs|ProtectHostname|PrivateDevices|MemoryDenyWriteExecute|IPAddressDeny|IPAddressAllow|IPIngressFilterPath|IPEgressFilterPath|SocketBindAllow|SocketBindDeny|RestrictNetworkInterfaces|RestrictFileSystems)='
+PER_EVENT='^(SystemCallFilter|SystemCallArchitectures|SystemCallLog|RestrictAddressFamilies|RestrictNamespaces|RestrictRealtime|RestrictSUIDSGID|LockPersonality|ProtectClock|ProtectKernelTunables|ProtectKernelModules|ProtectKernelLogs|ProtectHostname|PrivateDevices|MemoryDenyWriteExecute|IPAddressDeny|IPAddressAllow|IPIngressFilterPath|IPEgressFilterPath|SocketBindAllow|SocketBindDeny|RestrictNetworkInterfaces|RestrictFileSystems)='
 check "mm-engine and mm-recorder carry no per-syscall or per-packet filters" \
   '! grep -hE "$PER_EVENT" /repo/systemd/mm-engine.service /repo/systemd/mm-recorder.service'
 check "mm-r2-shipper does take the seccomp-backed restrictions" 'grep -qx "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" /repo/systemd/mm-r2-shipper.service'
