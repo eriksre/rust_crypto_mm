@@ -1,8 +1,8 @@
 use std::collections::{HashMap, VecDeque};
 
 use mm_core::{
-    Fill, OrderIntent, Price, Qty, RiskContext, RiskDecision, RiskGuard, RiskViolation, SCALE,
-    Side, SymbolId, VenueId,
+    ClientOrderId, Fill, OrderIntent, Price, Qty, RiskContext, RiskDecision, RiskGuard,
+    RiskViolation, SCALE, Side, SymbolId, VenueId,
 };
 use thiserror::Error;
 use tracing::{error, warn};
@@ -12,6 +12,20 @@ use crate::limits::{HaltPolicy, RiskConfigError, RiskLimits};
 
 const SCALE_I128: i128 = SCALE as i128;
 const BPS_DENOM: i128 = 10_000;
+
+/// Maximum simultaneously reserved (submitted, not yet terminal) orders. Further submissions are
+/// rejected with [`DetailedRiskViolation::MaxOpenOrdersExceeded`] until orders are released.
+pub const MAX_TRACKED_OPEN_ORDERS: usize = 4096;
+
+/// Resting exposure of one submitted order that has not reached a terminal state yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenOrderExposure {
+    pub venue: VenueId,
+    pub symbol: SymbolId,
+    pub side: Side,
+    /// Unfilled quantity in base `1e-8` units (always `> 0` while tracked).
+    pub remaining_qty_e8: i128,
+}
 
 /// Fine-grained risk rejection reasons exposed by `HardRiskGuard::check_order_detailed`.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -52,6 +66,18 @@ pub enum DetailedRiskViolation {
         orders_in_window: u32,
         max_per_window: u32,
         window_ns: u64,
+    },
+    #[error("client_order_id {client_order_id} is duplicated in the batch or still open")]
+    DuplicateClientOrderId {
+        client_order_id: ClientOrderId,
+        price: Price,
+        qty: Qty,
+    },
+    #[error("{open} open orders + {incoming} new would exceed the {max} tracked open-order cap")]
+    MaxOpenOrdersExceeded {
+        open: usize,
+        incoming: usize,
+        max: usize,
     },
 }
 
@@ -123,6 +149,17 @@ impl DetailedRiskViolation {
                 orders_in_window: *orders_in_window,
                 max_per_sec: *max_per_window,
             },
+            Self::DuplicateClientOrderId { price, qty, .. } => RiskViolation::InvalidOrder {
+                price: *price,
+                qty: *qty,
+            },
+            // Order-count backpressure; the closest core category is the order-rate limit.
+            Self::MaxOpenOrdersExceeded { open, incoming, max } => {
+                RiskViolation::MaxOrderRateExceeded {
+                    orders_in_window: open.saturating_add(*incoming).min(u32::MAX as usize) as u32,
+                    max_per_sec: (*max).min(u32::MAX as usize) as u32,
+                }
+            }
         }
     }
 }
@@ -179,6 +216,9 @@ pub struct HardRiskGuard {
     last_market_data_mono_ns: HashMap<PositionKey, u64>,
     last_heartbeat_mono_ns: Option<u64>,
     startup_mono_ns: Option<u64>,
+    /// Resting exposure reserved by [`Self::check_and_reserve_batch`] and counted by every later
+    /// `check_batch*` call until released (terminal report, confirmed cancel, or fill).
+    open_orders: HashMap<ClientOrderId, OpenOrderExposure>,
 }
 
 impl HardRiskGuard {
@@ -219,6 +259,7 @@ impl HardRiskGuard {
             last_market_data_mono_ns: HashMap::new(),
             last_heartbeat_mono_ns: None,
             startup_mono_ns: None,
+            open_orders: HashMap::new(),
         }
     }
 
@@ -265,6 +306,93 @@ impl HardRiskGuard {
     #[inline]
     pub fn startup_mono_ns(&self) -> Option<u64> {
         self.startup_mono_ns
+    }
+
+    /// Reserved resting exposure for `cid`, if the order is still open.
+    #[inline]
+    pub fn open_order(&self, cid: ClientOrderId) -> Option<&OpenOrderExposure> {
+        self.open_orders.get(&cid)
+    }
+
+    #[inline]
+    pub fn open_order_count(&self) -> usize {
+        self.open_orders.len()
+    }
+
+    /// Releases the reserved exposure of `cid` (terminal report, confirmed cancel, or a
+    /// definitive submit rejection). Returns the released exposure, if any.
+    pub fn release_open_order(&mut self, cid: ClientOrderId) -> Option<OpenOrderExposure> {
+        self.open_orders.remove(&cid)
+    }
+
+    /// Releases every reserved order on `(venue, symbol)` after a confirmed venue `cancel_all`.
+    /// Returns the number of released orders.
+    pub fn release_open_orders_for(&mut self, venue: VenueId, symbol: SymbolId) -> usize {
+        let before = self.open_orders.len();
+        self.open_orders
+            .retain(|_, o| !(o.venue == venue && o.symbol == symbol));
+        before - self.open_orders.len()
+    }
+
+    /// Offsets the session loss baseline by net PnL (`realized - fees`) booked by earlier process
+    /// runs of the same experiment (see [`crate::ExperimentRiskLatch::carried_net_pnl_e8`]), so the
+    /// pre-trade loss kill-switch sees cumulative experiment loss instead of restarting at `$0`.
+    pub fn carry_prior_session_pnl(&mut self, prior_net_pnl_e8: i128) {
+        self.daily_pnl_baseline_e8 = self
+            .daily_pnl_baseline_e8
+            .saturating_sub(prior_net_pnl_e8);
+    }
+
+    /// Evaluates the batch like [`Self::check_batch`] and, when allowed, reserves every intent as
+    /// resting exposure so later batches are checked against it. Rejects client order ids that
+    /// are duplicated within the batch or still open, and batches that would exceed
+    /// [`MAX_TRACKED_OPEN_ORDERS`]. Callers MUST release reservations (see
+    /// [`Self::release_open_order`]) when an order turns out not to rest.
+    pub fn check_and_reserve_batch(
+        &mut self,
+        intents: &[OrderIntent],
+        now_mono_ns: u64,
+    ) -> DetailedRiskDecision {
+        let mut seen = std::collections::HashSet::with_capacity(intents.len());
+        for intent in intents {
+            if self.open_orders.contains_key(&intent.client_order_id)
+                || !seen.insert(intent.client_order_id)
+            {
+                return DetailedRiskDecision::Reject {
+                    violation: DetailedRiskViolation::DuplicateClientOrderId {
+                        client_order_id: intent.client_order_id,
+                        price: intent.price,
+                        qty: intent.qty,
+                    },
+                    requires_cancel_all: self.cancel_all_required,
+                };
+            }
+        }
+        if self.open_orders.len().saturating_add(intents.len()) > MAX_TRACKED_OPEN_ORDERS {
+            return DetailedRiskDecision::Reject {
+                violation: DetailedRiskViolation::MaxOpenOrdersExceeded {
+                    open: self.open_orders.len(),
+                    incoming: intents.len(),
+                    max: MAX_TRACKED_OPEN_ORDERS,
+                },
+                requires_cancel_all: self.cancel_all_required,
+            };
+        }
+        let decision = self.check_batch(intents, now_mono_ns);
+        if decision.is_allowed() {
+            for intent in intents {
+                self.open_orders.insert(
+                    intent.client_order_id,
+                    OpenOrderExposure {
+                        venue: intent.venue,
+                        symbol: intent.symbol,
+                        side: intent.side,
+                        remaining_qty_e8: intent.qty.raw() as i128,
+                    },
+                );
+            }
+        }
+        decision
     }
 
     /// Anchors the dead-man's switch initial liveness grace period to `startup_mono_ns`.
@@ -340,6 +468,24 @@ impl HardRiskGuard {
         false
     }
 
+    /// Evaluates the session loss kill-switch immediately (e.g. right after fills are applied,
+    /// rather than waiting for the next order). Latches HALT and returns `true` on breach.
+    pub fn check_loss_kill_switch(&mut self) -> bool {
+        let pnl = self.ledger_daily_pnl_e8();
+        if pnl >= -(self.limits.max_daily_loss_e8 as i128) {
+            return false;
+        }
+        if !self.daily_loss_latched {
+            self.daily_loss_latched = true;
+            self.latch_halt(format!(
+                "daily loss {} exceeded limit {}",
+                pnl.saturating_neg(),
+                self.limits.max_daily_loss_e8
+            ));
+        }
+        true
+    }
+
     /// Explicit operator reset of the halt and daily-loss kill-switch latches.
     ///
     /// If `reset_daily_pnl_baseline` is `true`, snapshots current ledger net PnL as the new daily
@@ -408,9 +554,11 @@ impl HardRiskGuard {
 
     /// Evaluates a batch of order intents atomically under cumulative exposure accounting.
     ///
-    /// Cumulative pending same-side quantities are tracked across all intents in the batch so
-    /// a batch of `N` smaller orders cannot bypass per-symbol or portfolio gross/net notional caps,
-    /// while normal two-sided quoting (`[Bid, Ask]`) remains permitted within caps.
+    /// Cumulative pending same-side quantities start from the resting exposure of every still-open
+    /// reserved order (see [`Self::check_and_reserve_batch`]) and accumulate across all intents in
+    /// the batch, so neither one batch of `N` smaller orders nor `N` sequential single-order
+    /// submissions can bypass per-symbol or portfolio gross/net notional caps, while normal
+    /// two-sided quoting (`[Bid, Ask]`) remains permitted within caps.
     ///
     /// If ANY intent fails, the entire batch is rejected and no rate-limit timestamps are committed
     /// (any triggered kill-switch halt remains permanently latched).
@@ -432,8 +580,7 @@ impl HardRiskGuard {
             };
         }
 
-        let mut pending_buys: HashMap<PositionKey, i128> = HashMap::new();
-        let mut pending_sells: HashMap<PositionKey, i128> = HashMap::new();
+        let (mut pending_buys, mut pending_sells) = self.resting_exposure_by_instrument();
         let mut ctx_base_pos: HashMap<PositionKey, i128> = HashMap::new();
         let mut ref_mids: HashMap<PositionKey, i128> = HashMap::new();
         let mut accepted_ts: Vec<u64> = Vec::with_capacity(intents.len());
@@ -624,7 +771,11 @@ impl HardRiskGuard {
             for (pos_key, _) in self.ledger.positions() {
                 all_keys.push(pos_key);
             }
-            for &pos_key in ctx_base_pos.keys() {
+            for &pos_key in ctx_base_pos
+                .keys()
+                .chain(pending_buys.keys())
+                .chain(pending_sells.keys())
+            {
                 if !all_keys.contains(&pos_key) {
                     all_keys.push(pos_key);
                 }
@@ -900,6 +1051,25 @@ impl HardRiskGuard {
         DetailedRiskDecision::Allow
     }
 
+    /// Sums the unfilled quantity of every reserved open order per instrument and side.
+    fn resting_exposure_by_instrument(
+        &self,
+    ) -> (HashMap<PositionKey, i128>, HashMap<PositionKey, i128>) {
+        let mut buys: HashMap<PositionKey, i128> = HashMap::new();
+        let mut sells: HashMap<PositionKey, i128> = HashMap::new();
+        for order in self.open_orders.values() {
+            let side_map = match order.side {
+                Side::Bid => &mut buys,
+                Side::Ask => &mut sells,
+            };
+            let entry = side_map
+                .entry(PositionKey::new(order.venue, order.symbol))
+                .or_insert(0);
+            *entry = entry.saturating_add(order.remaining_qty_e8);
+        }
+        (buys, sells)
+    }
+
     fn effective_instrument_pos_e8(&self, key: PositionKey, ctx: &RiskContext) -> i128 {
         if ctx.position_qty.raw() != 0 {
             ctx.position_qty.raw() as i128
@@ -942,6 +1112,27 @@ impl RiskGuard for HardRiskGuard {
     fn on_fill(&mut self, fill: &Fill) {
         self.realized_fees_e8 = self.realized_fees_e8.saturating_add(fill.fee_e8);
         self.ledger.apply_fill(fill);
+        // Filled quantity moves from resting exposure into the position ledger.
+        if let Some(order) = self.open_orders.get_mut(&fill.client_order_id) {
+            if order.venue != fill.venue || order.symbol != fill.symbol || order.side != fill.side
+            {
+                error!(
+                    client_order_id = %fill.client_order_id,
+                    order_venue = %order.venue,
+                    fill_venue = %fill.venue,
+                    order_side = ?order.side,
+                    fill_side = ?fill.side,
+                    "fill does not match its reserved open order; keeping reservation"
+                );
+                return;
+            }
+            order.remaining_qty_e8 = order
+                .remaining_qty_e8
+                .saturating_sub(fill.qty.raw() as i128);
+            if order.remaining_qty_e8 <= 0 {
+                self.open_orders.remove(&fill.client_order_id);
+            }
+        }
     }
 
     fn is_halted(&self) -> bool {
