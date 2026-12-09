@@ -104,8 +104,9 @@ check "sync: multipart ETag skips md5 but still verifies size + zstd" \
   test "$(jq -cs '[.[] | select(.key == "ticks/multipart.mmtick.zst")][0].verified' "$DEST/.r2-sync-manifest.jsonl")" = '["size","zstd_frame"]'
 check "sync: path-traversal keys are rejected and nothing escapes the mirror" \
   bash -c "grep -q 'UNSAFE key rejected' '$T/sync.out' && [[ ! -e '$T/escape.mmtick.zst' && ! -e '$T/recordings-verify/escape.mmtick.zst' ]]"
+# Global options (--endpoint-url ...) precede the subcommand in the logged argv, so match it anywhere.
 check "sync: R2 objects are never modified (read-only calls only)" \
-  bash -c "! grep -Eq 'ARGV: s3 (rm|mv|sync)|ARGV: s3api (delete|put|copy)' '$FAKE_AWS_LOG'"
+  bash -c "! grep -Eq ' s3 (rm|mv|sync) | s3 cp [^ ]+ s3://| s3api (delete|put|copy)' '$FAKE_AWS_LOG'"
 
 export R2_BUCKET=mm-ticks-sha
 B3="$FAKE_R2_DIR/mm-ticks-sha"

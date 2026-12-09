@@ -229,7 +229,7 @@ read -rsp 'R2 secret access key: ' R2_SECRET; echo   # -s: not echoed, so not in
 umask 077
 { printf 'R2_BUCKET=mm-ticks\nR2_ENDPOINT_URL=https://<cf-account-id>.r2.cloudflarestorage.com\n'
   printf 'R2_ACCESS_KEY_ID=%s\nR2_SECRET_ACCESS_KEY=%s\n' '<r2-access-key-id>' "$R2_SECRET"
-  printf 'R2_PREFIX=ticks\nMM_SHIP_POLL_SEC=15\n'; } > /etc/mm/r2-shipper.env.new
+  printf 'R2_PREFIX=ticks\nMM_SHIP_POLL_SEC=15\nMM_DISK_WARN_PCT=80\n'; } > /etc/mm/r2-shipper.env.new
 chown root:root /etc/mm/r2-shipper.env.new && chmod 0600 /etc/mm/r2-shipper.env.new
 mv /etc/mm/r2-shipper.env.new /etc/mm/r2-shipper.env && unset R2_SECRET
 exit
@@ -243,8 +243,11 @@ Venue trading keys never need typing on the host: `infra/aws/sync_trading_secret
 bash -n infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh
 terraform -chdir=infra/aws validate
 infra/aws/tests/test_provision_host.sh     # fake terraform/aws; no AWS or Docker needed
+infra/aws/tests/test_ship_r2.sh            # fake aws (R2 as a local directory); no AWS or Docker needed
 infra/aws/tests/test_remote_install.sh     # needs Docker
 ```
+
+`tests/test_ship_r2.sh` runs the real `ship_r2.sh` loop against `scripts/tests/fakes/aws` and pulls the result with the real `scripts/sync_from_r2.sh --require-sha256`. It covers the `x-amz-meta-sha256` upload and size+SHA-256 check before a segment moves to `shipped/`, the skip for segments already in R2, re-uploading pre-SHA-256 objects so they gain the metadata, keeping a segment in `finalized/` when R2 holds a different object (never overwritten), drops the metadata, or `head-object` fails with anything but 404, and the rate-limited `disk_usage_high` WARN (`MM_DISK_WARN_PCT`, default 80; `MM_DISK_WARN_EVERY_SEC`, default 900) that deletes nothing.
 
 `tests/test_provision_host.sh` drives `provision_host.sh` and `deploy_binary.sh` with fake `terraform` and `aws` binaries (the fake SSM runs the host check script against a local directory and keeps only the first 24,000 characters of stdout, as SSM does). It covers the auto-loaded tfvars guard, the pre-destroy segment check with more segments than SSM can print, an empty host proceeding to destroy, a globbing region argument, and `--patch` (refused with shipping options, sends the patch script with the 30-minute timeout, uploads nothing, reports reboot-required hosts, fails a host that never reports completion).
 

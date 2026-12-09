@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Test double for the aws CLI, covering only the calls scripts/*.sh make.
+# Test double for the aws CLI, covering only the calls scripts/*.sh and infra/aws/ship_r2.sh make.
 #   S3 (R2): objects live under $FAKE_R2_DIR/<bucket>/<key>; optional sidecars:
 #            <key>.etag (override ETag), <key>.meta.json (x-amz-meta-* map),
 #            <key>.head-fail (head-object fails as after exhausted retries).
 #            $FAKE_R2_DIR/<bucket>.extra.json adds raw listing entries (e.g. unsafe keys).
+#            Uploads (s3 cp <file> s3://...) replace the object and its metadata, as a PUT does;
+#            FAKE_R2_DROP_METADATA=1 stores them without it (an endpoint that strips x-amz-meta-*).
 #   SSM:     send-command stores the command; get-command-invocation "executes" it against
 #            $FAKE_PROBE_ARTIFACT (main probe script) or the stored gzip (dd chunk commands).
 # Every call's argv and relevant env are appended to $FAKE_AWS_LOG.
@@ -66,8 +68,17 @@ case "$service $op" in
       '{ContentLength: $s, ETag: $e, Metadata: $m}'
     ;;
   "s3 cp")
-    src="$1" dst="$2"
-    [[ "$src" == s3://* ]] || { echo "fake aws: only downloads are supported" >&2; exit 2; }
+    src="$1" dst="$2"; shift 2
+    if [[ "$dst" == s3://* ]]; then
+      f="$FAKE_R2_DIR/${dst#s3://}"
+      mkdir -p "$(dirname "$f")"
+      cp "$src" "$f"
+      rm -f "$f.meta.json" "$f.etag"
+      if meta="$(opt --metadata "$@")" && [[ -z "${FAKE_R2_DROP_METADATA:-}" ]]; then
+        printf '%s' "$meta" | jq -R 'split(",") | map(index("=") as $i | {(.[:$i]): .[$i + 1:]}) | add' > "$f.meta.json"
+      fi
+      exit 0
+    fi
     path="${src#s3://}"
     cp "$FAKE_R2_DIR/$path" "$dst"
     ;;
