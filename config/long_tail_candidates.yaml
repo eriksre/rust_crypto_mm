@@ -44,7 +44,7 @@ aws_ipv4_prefixes_checked: 10831
 
 summary:
   total_candidates: 50
-  sydney_tcp_reachable_measured: 48
+  sydney_tcp_reachable_measured: 49 # 48 active/degraded (8 + 37 + 3) + 1 sunset-assumed (arkham-exchange: arkm.com TCP 11.68ms / HTTP 200, api.arkm.com TCP 38.56ms / HTTP 405)
   direct_cloud_region_measured: 8
   cdn_edge_only_measured: 37
   degraded_or_partial_measured: 3   # bluefin (403/503), coinex (502/503), bitmart (REST NXDOMAIN)

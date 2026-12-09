@@ -1573,6 +1573,8 @@ fn l2_l6_basis_recovers_after_long_gap_and_guards_overflow_and_future_jumps() {
     let report = miner.finalize().expect("report after future jump & 120s gap");
 
     assert_eq!(report.diagnostics.future_jump_rejected_events, 1);
+    assert_eq!(report.diagnostics.backward_jump_rejected_events, 0);
+    assert_eq!(report.diagnostics.gap_reanchors, 0);
     assert_eq!(
         report.diagnostics.ooo_clamped_events, 0,
         "rejected future jump must NOT poison last_event_ts_ns"
@@ -1587,4 +1589,243 @@ fn l2_l6_basis_recovers_after_long_gap_and_guards_overflow_and_future_jumps() {
         "demeaned basis mean should stay close to 0 after gap regime shift, got {:.3}",
         basis_meta.train_mean
     );
+}
+
+#[test]
+fn ma_lb_isolated_corrupt_jumps_reject_while_real_30h_outage_reanchors_cleanly() {
+    let hour_ns: i64 = 60 * 60 * 1_000 * NS_PER_MS;
+    let day_ns: i64 = 24 * hour_ns;
+    let step_ns: i64 = 250 * NS_PER_MS;
+
+    // Part A: Isolated +365d forward spike, two mutually disagreeing spikes (+365d then +730d),
+    // and an isolated -365d backward jump must all be rejected cleanly with their dedicated
+    // counters (never triggering a re-anchor or OOO clamp) while normal ticks continue mining.
+    {
+        let mut rng = DetRng::new(0x004A_1111);
+        let mut events = Vec::new();
+        let mut ts = BASE_WALL_NS;
+        let mut mid_f = 65_000.0_f64;
+
+        for i in 0..480_u64 {
+            if i == 50 {
+                // Lone +365d corrupt forward spike.
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts + 365 * day_ns,
+                    900_001,
+                    65_000 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+            }
+            if i == 100 {
+                // Two consecutive far-future spikes that disagree by >24h (+365d then +730d):
+                // must NOT confirm a re-anchor.
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts + 365 * day_ns,
+                    900_002,
+                    65_000 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts + 730 * day_ns,
+                    900_003,
+                    65_000 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+            }
+            if i == 150 {
+                // Lone -365d corrupt backward jump (L-b dedicated counter).
+                events.push(make_bbo(
+                    VenueId::GateFutures,
+                    ts - 365 * day_ns,
+                    900_004,
+                    65_000 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+            }
+
+            let s = rng.next_normal().clamp(-2.0, 2.0);
+            let obi = (s / 2.5).clamp(-0.8, 0.8);
+            let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+            events.push(make_bbo(
+                VenueId::GateFutures,
+                ts,
+                i + 1,
+                mid_e8,
+                10 * SCALE,
+                ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64,
+                ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64,
+            ));
+
+            ts += step_ns;
+            mid_f *= 1.0 + (1.5 * s + 3.0 * rng.next_normal()) / 10_000.0;
+        }
+
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+        cfg.sample_ms = 250;
+        cfg.horizons_ms = vec![250];
+        cfg.embargo_ms = Some(250);
+        let mut miner = SignalMiner::new(cfg).expect("valid config");
+        for ev in &events {
+            miner.on_event(ev);
+        }
+        let report = miner
+            .finalize()
+            .expect("isolated corrupt jumps must not disrupt normal stream");
+
+        assert_eq!(report.diagnostics.future_jump_rejected_events, 3);
+        assert_eq!(report.diagnostics.backward_jump_rejected_events, 1);
+        assert_eq!(report.diagnostics.gap_reanchors, 0);
+        assert_eq!(report.diagnostics.ooo_clamped_events, 0);
+        assert_eq!(report.diagnostics.rejected_events, 4);
+        assert!(
+            report.splits.train_samples + report.splits.val_samples + report.splits.test_samples
+                > 400,
+            "normal ticks must keep mining around isolated corrupt timestamps"
+        );
+    }
+
+    // Part B: Real 30-hour recorder outage with a -15% price gap across the outage:
+    //   Session 1 (t = 0 .. 90s):     ~360 steps around $65,000 (Train)
+    //   --- 30-hour recorder outage (+30h) + price drops to $55,000 ---
+    //   Session 2 (t = 30h .. 30h+90s): ~360 steps around $55,000 (Val)
+    //   --- 20-hour gap (<24h, no reanchor needed) ---
+    //   Session 3 (t = 50h .. 50h+90s): ~360 steps around $55,000 (OOS Test)
+    // Promise: 2 consecutive post-outage ticks confirm the new epoch, trigger 1 gap_reanchor,
+    // preserve completed pre-outage samples, mark pre-outage tail samples stale (never resolving
+    // across the -15% outage), reset live L2Book/trackers cleanly, and keep mining post-outage.
+    {
+        let mut rng = DetRng::new(0x004A_2222);
+        let mut events = Vec::new();
+        let mut seq = 1u64;
+        let mut mid_f = 65_000.0_f64;
+
+        let sessions: [(i64, Option<f64>, f64); 3] = [
+            (BASE_WALL_NS, None, 20.0),
+            (BASE_WALL_NS + 30 * hour_ns, Some(55_000.0), 150.0),
+            (BASE_WALL_NS + 50 * hour_ns, None, 150.0),
+        ];
+
+        for (session_idx, &(start_ts, reset_mid, static_basis)) in sessions.iter().enumerate() {
+            if let Some(new_mid) = reset_mid {
+                mid_f = new_mid;
+            }
+            for i in 0..360_i64 {
+                let ts = start_ts + i * step_ns;
+                let s = rng.next_normal().clamp(-2.0, 2.0);
+                let obi = (s / 2.5).clamp(-0.8, 0.8);
+                let mid_e8 = (mid_f * (SCALE as f64)).round() as i64;
+                let bid_q = ((10.0 * (1.0 + obi)) * (SCALE as f64)).round() as i64;
+                let ask_q = ((10.0 * (1.0 - obi)) * (SCALE as f64)).round() as i64;
+
+                // Use BookSnapshot on Session 1 (leaving $65k resting bids in L2Book) and BBO on
+                // Session 2+ (at $55k) to prove live book state resets cleanly on re-anchor.
+                if session_idx == 0 {
+                    events.push(make_book_snapshot(
+                        VenueId::GateFutures,
+                        ts,
+                        seq,
+                        vec![
+                            BookLevel::new(mid_e8 - 10 * SCALE, bid_q.max(1)),
+                            BookLevel::new(mid_e8 - 50 * SCALE, 25 * SCALE),
+                        ],
+                        vec![
+                            BookLevel::new(mid_e8 + 10 * SCALE, ask_q.max(1)),
+                            BookLevel::new(mid_e8 + 50 * SCALE, 25 * SCALE),
+                        ],
+                    ));
+                } else {
+                    events.push(make_bbo(
+                        VenueId::GateFutures,
+                        ts,
+                        seq,
+                        mid_e8,
+                        10 * SCALE,
+                        bid_q.max(1),
+                        ask_q.max(1),
+                    ));
+                }
+                seq += 1;
+
+                let lead_mid_e8 = (mid_f
+                    * (1.0 + (static_basis + 2.0 * rng.next_normal()) / 10_000.0)
+                    * (SCALE as f64))
+                    .round() as i64;
+                events.push(make_bbo(
+                    VenueId::BinanceFutures,
+                    ts,
+                    seq,
+                    lead_mid_e8,
+                    10 * SCALE,
+                    10 * SCALE,
+                    10 * SCALE,
+                ));
+                seq += 1;
+
+                mid_f *= 1.0 + (1.5 * s + 3.0 * rng.next_normal()) / 10_000.0;
+            }
+        }
+
+        let mut cfg = SignalMinerConfig::new(VenueId::GateFutures, BTC);
+        cfg.sample_ms = 250;
+        cfg.horizons_ms = vec![250];
+        cfg.embargo_ms = Some(250);
+        let mut miner = SignalMiner::new(cfg).expect("valid config");
+        for ev in &events {
+            miner.on_event(ev);
+        }
+        let report = miner
+            .finalize()
+            .expect("30-hour recorder outage must re-anchor and keep mining post-outage ticks");
+
+        assert_eq!(
+            report.diagnostics.gap_reanchors, 1,
+            "expected exactly 1 gap re-anchor for the 30-hour outage"
+        );
+        assert_eq!(
+            report.diagnostics.future_jump_rejected_events, 1,
+            "only the first unconfirmed post-outage event should count as future_jump_rejected"
+        );
+        assert_eq!(report.diagnostics.backward_jump_rejected_events, 0);
+        assert_eq!(report.diagnostics.ooo_clamped_events, 0);
+        assert!(
+            report.diagnostics.dropped_stale_target_samples > 0,
+            "pre-outage pending samples spanning the outage must be marked stale"
+        );
+        assert!(
+            report.splits.train_samples > 250,
+            "completed pre-outage samples must be preserved in Train; got {}",
+            report.splits.train_samples
+        );
+        assert!(
+            report.splits.val_samples > 250,
+            "post-outage Session 2 ticks must be mined into Val; got {}",
+            report.splits.val_samples
+        );
+        assert!(
+            report.splits.test_samples > 250,
+            "post-outage Session 3 ticks must be mined into Test; got {}",
+            report.splits.test_samples
+        );
+        assert!(
+            report.splits.val_start_ns - report.splits.train_end_ns >= 29 * hour_ns,
+            "Val split must begin in the post-30h-outage epoch"
+        );
+        let h250 = report.horizon(250).expect("250ms horizon");
+        assert!(
+            h250.target_test_std_bps < 25.0,
+            "outage -15% price jump must never leak into forward returns; got std={:.3}bps",
+            h250.target_test_std_bps
+        );
+    }
 }

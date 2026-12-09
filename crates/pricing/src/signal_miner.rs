@@ -355,6 +355,13 @@ pub struct StreamDiagnostics {
     pub max_ooo_inversion_ms: u64,
     /// Events rejected due to a pathological forward timestamp jump (`> 24h`).
     pub future_jump_rejected_events: u64,
+    /// Events rejected due to a pathological backward timestamp jump (`> 24h`).
+    #[serde(default)]
+    pub backward_jump_rejected_events: u64,
+    /// Multi-day forward recording gaps (`> 24h`) confirmed by 2 consecutive agreeing events,
+    /// triggering epoch re-anchor and per-venue live state reset while preserving prior samples.
+    #[serde(default)]
+    pub gap_reanchors: u64,
     pub total_samples_captured: usize,
     pub dropped_samples_cap: u64,
     /// Samples dropped because the target quote in force at `t + h` exceeded `max_quote_staleness_ms`.
@@ -932,6 +939,16 @@ impl VenueTrackState {
             && now_ns.saturating_sub(self.last_quote_ts_ns) <= max_staleness_ns
     }
 
+    /// Resets live book, quote, trade, flow, volatility, basis, and mid-history state after a
+    /// confirmed multi-day recording outage while preserving `observed` venue identity.
+    fn reset_live_state(&mut self, basis_halflife_ms: f64, vol_halflife_ms: f64) {
+        let observed = self.observed;
+        let mut fresh = Self::new(basis_halflife_ms, vol_halflife_ms)
+            .expect("halflife config already validated in SignalMiner::new");
+        fresh.observed = observed;
+        *self = fresh;
+    }
+
     /// Applies an event; returns `(accepted, is_valid_quote_update)`.
     fn apply_event(&mut self, event: &NormalizedEvent, ts_ns: i64) -> (bool, bool) {
         let ts_u64 = ts_ns.max(0) as u64;
@@ -1081,6 +1098,10 @@ pub struct SignalMiner {
     leader_order: Vec<VenueId>,
     use_wall_clock: Option<bool>,
     last_event_ts_ns: Option<i64>,
+    /// Unconfirmed far-future timestamp (`> 24h` ahead of `last_event_ts_ns`). A second
+    /// consecutive forward-jump event within `MAX_FORWARD_JUMP_NS` of this timestamp confirms
+    /// a real multi-day recording outage and triggers epoch re-anchoring.
+    pending_forward_jump_ts_ns: Option<i64>,
     next_sample_ts_ns: Option<i64>,
     samples: Vec<RawSample>,
     /// Monotonic cursor per horizon pointing to the oldest sample awaiting its forward target quote.
@@ -1137,6 +1158,7 @@ impl SignalMiner {
             leader_order: Vec::new(),
             use_wall_clock: None,
             last_event_ts_ns: None,
+            pending_forward_jump_ts_ns: None,
             next_sample_ts_ns: None,
             samples: Vec::new(),
             pending_head: vec![0; horizon_count],
@@ -1148,6 +1170,8 @@ impl SignalMiner {
                 ooo_clamped_events: 0,
                 max_ooo_inversion_ms: 0,
                 future_jump_rejected_events: 0,
+                backward_jump_rejected_events: 0,
+                gap_reanchors: 0,
                 total_samples_captured: 0,
                 dropped_samples_cap: 0,
                 dropped_stale_target_samples: 0,
@@ -1174,7 +1198,11 @@ impl SignalMiner {
     /// - Late out-of-order events from multi-connection racing (`ts < prev_ts`) are NOT dropped
     ///   (dropping book deltas corrupts `L2Book`); instead they are causally clamped to `prev_ts`
     ///   (delaying information never leaks the future) and counted in `ooo_clamped_events`.
-    /// - Pathological timestamp jumps (`> 24h` forward or backward) are rejected and counted.
+    /// - Pathological timestamp jumps (`> 24h` forward or backward) are rejected and counted
+    ///   (`future_jump_rejected_events` / `backward_jump_rejected_events`), except when 2
+    ///   consecutive forward-jump events agree within `24h` (confirming a real multi-day outage),
+    ///   which re-anchors `last_event_ts_ns`, resets live per-venue trackers while preserving
+    ///   completed pre-outage samples, and increments `gap_reanchors`.
     /// - Any grid timestamp `t < ev_ts` is snapshotted **before** applying `ev`.
     /// - Forward targets at `t + h` are resolved using the mid **in force at `t + h`**:
     ///   on a target quote at `ts`, pending samples with `due < ts` resolve against the mid
@@ -1187,15 +1215,18 @@ impl SignalMiner {
         self.diagnostics.total_events += 1;
 
         let Some(raw_ts_ns) = self.extract_event_ts_ns(event) else {
+            self.pending_forward_jump_ts_ns = None;
             self.diagnostics.rejected_events += 1;
             return;
         };
 
         let ts_ns = if let Some(prev_ts) = self.last_event_ts_ns {
             if raw_ts_ns < prev_ts {
+                self.pending_forward_jump_ts_ns = None;
                 let inv_ns = prev_ts.saturating_sub(raw_ts_ns);
                 if inv_ns > MAX_FORWARD_JUMP_NS {
                     self.diagnostics.rejected_events += 1;
+                    self.diagnostics.backward_jump_rejected_events += 1;
                     return;
                 }
                 self.diagnostics.ooo_clamped_events += 1;
@@ -1205,10 +1236,19 @@ impl SignalMiner {
                 }
                 prev_ts
             } else if raw_ts_ns.saturating_sub(prev_ts) > MAX_FORWARD_JUMP_NS {
-                self.diagnostics.rejected_events += 1;
-                self.diagnostics.future_jump_rejected_events += 1;
-                return;
+                if let Some(pending_ts) = self.pending_forward_jump_ts_ns
+                    && raw_ts_ns.abs_diff(pending_ts) <= MAX_FORWARD_JUMP_NS as u64
+                {
+                    self.reanchor_after_gap(raw_ts_ns);
+                    raw_ts_ns
+                } else {
+                    self.pending_forward_jump_ts_ns = Some(raw_ts_ns);
+                    self.diagnostics.rejected_events += 1;
+                    self.diagnostics.future_jump_rejected_events += 1;
+                    return;
+                }
             } else {
+                self.pending_forward_jump_ts_ns = None;
                 raw_ts_ns
             }
         } else {
@@ -1297,6 +1337,32 @@ impl SignalMiner {
                 self.venues[v_idx].basis.update(l_mid, target_mid, ts_ns);
             }
         }
+    }
+
+    /// Re-anchors the stream clock after a confirmed multi-day (`> 24h`) forward recording outage.
+    ///
+    /// Completed pre-outage samples are preserved, while still-pending pre-outage samples whose
+    /// forward targets fell into the outage are marked stale so no pre-outage sample can resolve
+    /// against a post-outage quote. Per-venue live books and microstructure trackers reset cleanly
+    /// while `leader_slots`/`leader_order` stay intact for consistent feature columns.
+    fn reanchor_after_gap(&mut self, new_epoch_ts_ns: i64) {
+        let sample_count = self.samples.len();
+        for head in &mut self.pending_head {
+            for sample in &mut self.samples[*head..sample_count] {
+                sample.stale_forward_target = true;
+            }
+            *head = sample_count;
+        }
+
+        for venue in &mut self.venues {
+            venue.reset_live_state(self.config.basis_halflife_ms, self.config.vol_halflife_ms);
+        }
+        self.leader_tfi = SingleWindowTfi::new(LEADER_TFI_WINDOW_MS);
+
+        self.last_event_ts_ns = Some(new_epoch_ts_ns);
+        self.next_sample_ts_ns = None;
+        self.pending_forward_jump_ts_ns = None;
+        self.diagnostics.gap_reanchors += 1;
     }
 
     fn extract_event_ts_ns(&mut self, event: &NormalizedEvent) -> Option<i64> {
@@ -3138,7 +3204,7 @@ impl fmt::Display for SignalMineReport {
         writeln!(f, "Observed Leaders: {}", leaders_str)?;
         writeln!(
             f,
-            "Splits (span={:.1}s): Train={} | Val={} | OOS Test={} (dropped: tail={}, stale_fwd={}, embargo={}, cap={}, rejected={}, ooo_clamped={} [max={}ms])",
+            "Splits (span={:.1}s): Train={} | Val={} | OOS Test={} (dropped: tail={}, stale_fwd={}, embargo={}, cap={}, rejected={}, fwd_jump={}, bwd_jump={}, reanchors={}, ooo_clamped={} [max={}ms])",
             self.splits.span_ms as f64 / 1_000.0,
             self.splits.train_samples,
             self.splits.val_samples,
@@ -3148,6 +3214,9 @@ impl fmt::Display for SignalMineReport {
             self.diagnostics.dropped_embargo_samples,
             self.diagnostics.dropped_samples_cap,
             self.diagnostics.rejected_events,
+            self.diagnostics.future_jump_rejected_events,
+            self.diagnostics.backward_jump_rejected_events,
+            self.diagnostics.gap_reanchors,
             self.diagnostics.ooo_clamped_events,
             self.diagnostics.max_ooo_inversion_ms,
         )?;
