@@ -57,6 +57,8 @@ enum Command {
     Ledger(commands::ledger::LedgerArgs),
     /// Endpoint discovery, per-IP fingerprinting, WS racing, market scanning, exec-surface modeling.
     Probe(commands::probe::ProbeArgs),
+    /// Pure-Rust DeFi engine: strategy listing, multi-RPC probing, offline replay, shadow & live execution.
+    Defi(commands::defi::DefiArgs),
 }
 
 #[tokio::main]
@@ -96,5 +98,6 @@ async fn run(command: Command) -> Result<()> {
         Command::Kb(args) => commands::kb::run(args).await,
         Command::Ledger(args) => commands::ledger::run(args),
         Command::Probe(args) => commands::probe::run(args).await,
+        Command::Defi(args) => commands::defi::run(args).await,
     }
 }

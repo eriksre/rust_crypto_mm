@@ -1,4 +1,5 @@
 pub mod analyze;
+pub mod defi;
 pub mod ingest;
 pub mod kb;
 pub mod ledger;

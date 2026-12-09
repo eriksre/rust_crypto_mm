@@ -1,0 +1,17 @@
+[package]
+name = "mm-defi-evm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mm-defi-core.workspace = true
+alloy-primitives.workspace = true
+alloy-sol-types.workspace = true
+alloy-rlp.workspace = true
+alloy-consensus.workspace = true
+k256.workspace = true
+zeroize.workspace = true
+hex.workspace = true
+serde.workspace = true
+thiserror.workspace = true

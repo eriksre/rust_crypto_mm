@@ -1,0 +1,16 @@
+[package]
+name = "mm-defi-strategies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mm-defi-core.workspace = true
+alloy-primitives.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+mm-core.workspace = true
+mm-defi-replay.workspace = true

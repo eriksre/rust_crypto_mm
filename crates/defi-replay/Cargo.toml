@@ -1,0 +1,22 @@
+[package]
+name = "mm-defi-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mm-core.workspace = true
+mm-defi-core.workspace = true
+alloy-primitives.workspace = true
+async-trait.workspace = true
+bincode.workspace = true
+hdrhistogram.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

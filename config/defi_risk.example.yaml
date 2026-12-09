@@ -1,0 +1,26 @@
+# DeFi Risk Guard Configuration Example (Zero Secrets!)
+# Exact fixed-point 1e-8 USD units ($1.00 = 100_000_000), wei, and monotonic nanoseconds.
+# Never put private keys or RPC API keys in YAML configs — use environment variables only.
+
+max_tx_notional_usd_e8: 100000000000         # $1,000.00 max single tx notional
+max_strategy_inventory_usd_e8: 250000000000  # $2,500.00 max open non-atomic inventory
+max_daily_loss_e8: 10000000000               # $100.00 hard daily realized loss kill-switch
+max_daily_gas_burn_usd_e8: 2500000000        # $25.00 max daily gas burned on reverts/txs
+max_gas_usd_per_tx_e8: 200000000             # $2.00 max estimated gas cost per tx
+max_gas_price_wei: 500000000000              # 500 gwei max fee per gas
+max_gas_limit: 1800000                       # 1.8M gas ceiling (fits HyperEVM 2M 1s small block)
+min_net_profit_usd_e8: 50000000              # $0.50 minimum net profit after ALL fees
+min_net_profit_bps: 15                       # 15 bps minimum net edge relative to notional
+max_slippage_bps: 30                         # 30 bps hard slippage collar
+max_consecutive_reverts: 3                   # Latch permanent HALT after 3 consecutive reverts
+max_pending_nonces: 1                        # Strict 1 in-flight nonce per hot wallet/chain
+max_txs_per_window: 5                        # Max 5 tx submissions per rate window
+rate_window_ns: 60000000000                  # 60s sliding rate-limit window
+max_state_age_ns: 4000000000                 # Reject if head snapshot > 4s old
+heartbeat_timeout_ns: 15000000000            # Dead-man's switch at 15s silence
+min_healthy_ws_providers: 1                  # Require >= 1 healthy WS provider (raise to 2 for multi-RPC)
+max_head_skew_blocks: 2                      # Reject if racing RPCs diverge > 2 blocks
+require_eth_call_sim: true                   # Mandatory pre-broadcast eth_call simulation gate
+allow_sim_waiver: false                      # Do not waive eth_call sim unless explicitly enabled
+allowed_fee_on_transfer_tokens: []           # Fee-on-transfer tokens hard-rejected by default
+allowed_rebasing_tokens: []                  # Rebasing tokens (e.g. stETH) hard-rejected by default

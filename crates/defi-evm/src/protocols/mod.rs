@@ -1,0 +1,6 @@
+//! Protocol-specific ABI bindings and pure-Rust math extension seam.
+//!
+//! Wave 3B strategy builders add isolated protocol files here with zero merge conflicts:
+//! - `lending.rs` (Morpho Blue, HyperLend, Euler v2)
+//! - `erc4626_pendle.rs` (ERC-4626 Silo cooldown, Pendle v2 PT/SY)
+//! - `dln.rs` (deBridge DLN Source/Destination/Gate)

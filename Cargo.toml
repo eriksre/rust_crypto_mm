@@ -11,6 +11,11 @@ members = [
     "crates/execution",
     "crates/telemetry",
     "crates/probe",
+    "crates/defi-core",
+    "crates/defi-rpc",
+    "crates/defi-evm",
+    "crates/defi-replay",
+    "crates/defi-strategies",
     "crates/cli",
 ]
 
@@ -31,6 +36,11 @@ mm-pricing = { path = "crates/pricing" }
 mm-execution = { path = "crates/execution" }
 mm-telemetry = { path = "crates/telemetry" }
 mm-probe = { path = "crates/probe" }
+mm-defi-core = { path = "crates/defi-core" }
+mm-defi-rpc = { path = "crates/defi-rpc" }
+mm-defi-evm = { path = "crates/defi-evm" }
+mm-defi-replay = { path = "crates/defi-replay" }
+mm-defi-strategies = { path = "crates/defi-strategies" }
 
 # Async & networking (semver ranges — never exact pins)
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
@@ -47,10 +57,18 @@ async-trait = "0.1"
 libc = "0.2"
 libloading = "0.8"
 
-# Crypto / signing (pure Rust, zero OpenSSL)
+# Crypto / signing (pure Rust, zero OpenSSL, zero aws-lc-sys)
 hmac = "0.12"
 sha2 = "0.10"
 hex = "0.4"
+k256 = { version = "0.13", default-features = false, features = ["ecdsa", "arithmetic", "std"] }
+zeroize = { version = "1.8", features = ["derive"] }
+
+# DeFi / EVM core (pure Rust modular Alloy crates — NO alloy meta-crate/provider/transport)
+alloy-primitives = { version = "1.7", default-features = false, features = ["std", "serde", "k256"] }
+alloy-sol-types = { version = "1.7", default-features = false, features = ["std"] }
+alloy-rlp = { version = "0.3", default-features = false, features = ["std"] }
+alloy-consensus = { version = "2.8", default-features = false, features = ["std", "k256"] }
 
 # Serialization & config
 serde = { version = "1.0", features = ["derive"] }
