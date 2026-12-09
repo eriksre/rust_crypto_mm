@@ -215,3 +215,35 @@ fn bad_inputs_fail_loudly() {
     let out = mm(&["zoom", "--input", rec, "--from-ns", "10", "--to-ns", "5"]);
     assert!(!out.status.success(), "inverted window must be rejected");
 }
+
+#[test]
+fn flags_for_the_other_mode_are_rejected_instead_of_ignored() {
+    let dir = TempDir::new("mode_flags");
+    let rec = dir.0.join("rec.mmtick.zst");
+    write_recording(&rec);
+    let rec = rec.to_str().expect("utf8 path");
+
+    for scan_flag in [
+        ["--stall-ms", "250"],
+        ["--top-k", "5"],
+        ["--move-bps", "3"],
+        ["--max-stale-ms", "100"],
+        ["--reorder-ms", "50"],
+    ] {
+        let out = mm(&["zoom", "--input", rec, scan_flag[0], scan_flag[1]]);
+        assert!(
+            !out.status.success(),
+            "{} without --anomalies must fail, not print a tape",
+            scan_flag[0]
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("--anomalies"), "{stderr}");
+    }
+
+    let out = mm(&["zoom", "--input", rec, "--anomalies", "--limit", "10"]);
+    assert!(!out.status.success(), "--limit only applies to the tape");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--limit"));
+
+    let out = mm(&["zoom", "--input", rec, "--from-ns", "0"]);
+    assert!(!out.status.success(), "wire times are positive epoch ns");
+}

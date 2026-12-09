@@ -11,7 +11,7 @@ use mm_core::{
 };
 use mm_execution::{PaperGateway, RiskGuardedGateway};
 use mm_ingest::{MultiConnRacer, RacerConfig};
-use mm_metrics::{MarkoutConfig, MarkoutEngine};
+use mm_metrics::{MarkoutConfig, MarkoutEngine, MarkoutReport};
 use mm_replay::{build_strategy, is_cancel_intent};
 use mm_risk::{HardRiskGuard, RiskLimits};
 use parking_lot::Mutex;
@@ -116,7 +116,8 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     let risk_guard = Arc::new(Mutex::new(
         HardRiskGuard::try_new(risk_limits).context("invalid risk limits")?,
     ));
-    let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
+    // Fail closed on telemetry misconfiguration before any other setup.
+    let telemetry_plan = args.telemetry.plan()?;
 
     let clock = MonotonicClock::new();
     let paper = Arc::new(PaperGateway::new(clock));
@@ -157,6 +158,8 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
 
     let racer = MultiConnRacer::new(racer_cfg, clock, registry, canonical_symbols, adapters)
         .map_err(|e| anyhow::anyhow!(e))?;
+    // Started after every fallible setup step, so an early error never strands its sender task.
+    let mut telemetry = telemetry_plan.map(LiveTelemetry::launch).transpose()?;
     let (mut rx, racer_handle) = racer.start();
 
     // Anchor dead-man's switch grace period to loop start so WS handshakes do not trip t=1s halt.
@@ -247,7 +250,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                         &clock,
                         &racer_handle.stats_snapshot(),
                         &risk_guard,
-                        &markout,
+                        &markout.report(),
                         (target_venue, symbol_id, &canonical_symbol),
                     );
                 }
@@ -436,7 +439,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
             &clock,
             &racer_stats,
             &risk_guard,
-            &markout,
+            &report,
             (target_venue, symbol_id, &canonical_symbol),
         );
         t.finish().await;
@@ -452,7 +455,7 @@ fn publish_shadow_telemetry(
     clock: &MonotonicClock,
     race_stats: &std::collections::HashMap<VenueId, mm_ingest::RaceStatsSnapshot>,
     risk_guard: &Mutex<HardRiskGuard>,
-    markout: &MarkoutEngine,
+    markouts: &MarkoutReport,
     (venue, symbol, symbol_name): (VenueId, SymbolId, &str),
 ) {
     let ts_ms = observability::wall_ms(clock);
@@ -464,7 +467,7 @@ fn publish_shadow_telemetry(
         symbol,
         clock.now_mono_ns(),
     );
-    t.publish_markouts(ts_ms, venue, symbol_name, &markout.report());
+    t.publish_markouts(ts_ms, venue, symbol_name, markouts);
 }
 
 async fn drain_fills_and_reports(

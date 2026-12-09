@@ -92,12 +92,15 @@ impl TelemetryBatch {
             || self.risk.len() >= MAX_RISK_PER_BATCH
     }
 
-    /// Splits every array in half (used when a serialized batch exceeds the body limit).
+    /// Splits the records (in `snapshots`, `markouts`, `risk` order) into a first half of
+    /// `ceil(len / 2)` and a second half of the rest, so both halves are non-empty whenever
+    /// `len >= 2` (used when a serialized batch exceeds the body limit).
     pub fn split_in_half(mut self) -> (Self, Self) {
+        let mut keep = self.len().div_ceil(2);
         let second = Self {
-            snapshots: self.snapshots.split_off(self.snapshots.len() / 2),
-            markouts: self.markouts.split_off(self.markouts.len() / 2),
-            risk: self.risk.split_off(self.risk.len() / 2),
+            snapshots: split_after(&mut self.snapshots, &mut keep),
+            markouts: split_after(&mut self.markouts, &mut keep),
+            risk: split_after(&mut self.risk, &mut keep),
         };
         (self, second)
     }
@@ -109,6 +112,13 @@ impl TelemetryBatch {
             TelemetryRecord::Risk(r) => self.risk.push(r),
         }
     }
+}
+
+/// Keeps the first `keep` items of `v` (spending them from `keep`) and returns the rest.
+fn split_after<T>(v: &mut Vec<T>, keep: &mut usize) -> Vec<T> {
+    let kept = (*keep).min(v.len());
+    *keep -= kept;
+    v.split_off(kept)
 }
 
 /// A single queued telemetry item.

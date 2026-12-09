@@ -68,7 +68,8 @@ pub async fn run(args: RecordArgs) -> Result<()> {
 
     let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
-    let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
+    // Fail closed on telemetry misconfiguration before creating any segment files.
+    let telemetry_plan = args.telemetry.plan()?;
 
     let mut rec_cfg = RecorderConfig::new(&args.out_dir);
     rec_cfg.file_prefix = args.prefix.clone();
@@ -110,6 +111,8 @@ pub async fn run(args: RecordArgs) -> Result<()> {
 
     let racer = MultiConnRacer::new(cfg, clock, registry, canonical_symbols, adapters)
         .map_err(|e| anyhow::anyhow!(e))?;
+    // Started after every fallible setup step, so an early error never strands its sender task.
+    let mut telemetry = telemetry_plan.map(LiveTelemetry::launch).transpose()?;
     let (mut rx, racer_handle) = racer.start();
 
     let started_at = Instant::now();
@@ -184,10 +187,16 @@ pub async fn run(args: RecordArgs) -> Result<()> {
         let _ = recorder.try_record(ev);
     }
 
-    let stats = recorder
-        .finish()
-        .await
-        .context("failed to finalize AsyncTickRecorder")?;
+    let stats = match recorder.finish().await {
+        Ok(stats) => stats,
+        Err(err) => {
+            // Deliver what telemetry already queued before reporting the recorder failure.
+            if let Some(t) = telemetry {
+                t.finish().await;
+            }
+            return Err(err).context("failed to finalize AsyncTickRecorder");
+        }
+    };
 
     let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
     let compression_ratio = if stats.compressed_bytes > 0 {

@@ -1,11 +1,13 @@
 //! Append-only experiment ledger invariants.
 
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use mm_telemetry::ledger::{
-    self, GitState, LedgerError, ListFilter, NewRun, Verdict, parse_metrics_json,
+    self, GitState, LedgerError, ListFilter, MAX_LINE_BYTES, NewRun, Verdict, parse_metrics_json,
 };
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -252,4 +254,100 @@ fn git_state_detects_the_current_checkout() {
     assert_eq!(git.sha.len(), 40);
     assert!(git.sha.bytes().all(|b| b.is_ascii_hexdigit()));
     assert!(git.dirty.is_some());
+}
+
+#[test]
+fn list_waits_for_an_append_in_progress_instead_of_reading_half_a_line() {
+    let dir = TempDir::new();
+    ledger::append(&dir.ledger(), run("first", Verdict::Baseline)).unwrap();
+
+    // Act as a writer mid-append: exclusive lock held, half of the next line written.
+    let mut writer = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.ledger())
+        .unwrap();
+    writer.lock().unwrap();
+    let next = std::fs::read(dir.ledger()).unwrap();
+    let (head, tail) = next.split_at(next.len() / 2);
+    writer.write_all(head).unwrap();
+
+    let path = dir.ledger();
+    let reader = std::thread::spawn(move || all(&path));
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(
+        !reader.is_finished(),
+        "list must wait for the writer's lock"
+    );
+
+    writer.write_all(tail).unwrap();
+    writer.unlock().unwrap();
+    let entries = reader.join().unwrap();
+    assert_eq!(entries.len(), 2, "the reader sees only whole lines");
+}
+
+#[test]
+fn an_over_long_line_is_reported_without_reading_it_whole() {
+    let dir = TempDir::new();
+    ledger::append(&dir.ledger(), run("ok", Verdict::Baseline)).unwrap();
+    let mut bytes = std::fs::read(dir.ledger()).unwrap();
+    bytes.extend(std::iter::repeat_n(b'x', 3 * MAX_LINE_BYTES));
+    std::fs::write(dir.ledger(), &bytes).unwrap();
+
+    let err = ledger::list(
+        &dir.ledger(),
+        ListFilter {
+            verdict: None,
+            limit: 10,
+        },
+    )
+    .unwrap_err();
+    let LedgerError::Corrupt { line, reason, .. } = &err else {
+        panic!("expected Corrupt, got {err}");
+    };
+    assert_eq!(*line, 2);
+    assert!(reason.contains(&MAX_LINE_BYTES.to_string()), "{reason}");
+}
+
+#[test]
+fn library_callers_get_the_same_sha_and_metrics_checks_as_the_cli() {
+    let dir = TempDir::new();
+    let mut bad_sha = run("cmd", Verdict::Baseline);
+    bad_sha.git = GitState {
+        sha: "not-a-sha".into(),
+        dirty: None,
+    };
+    let err = ledger::append(&dir.ledger(), bad_sha).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LedgerError::InvalidField {
+                field: "git_sha",
+                ..
+            }
+        ),
+        "{err}"
+    );
+
+    let mut huge = run("cmd", Verdict::Baseline);
+    let mut metrics = serde_json::Map::new();
+    metrics.insert(
+        "blob".into(),
+        serde_json::Value::String("x".repeat(300 * 1024)),
+    );
+    huge.metrics_json = Some(metrics);
+    let err = ledger::append(&dir.ledger(), huge).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LedgerError::InvalidField {
+                field: "metrics_json",
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert!(
+        !dir.ledger().exists(),
+        "rejected runs must not create the ledger"
+    );
 }

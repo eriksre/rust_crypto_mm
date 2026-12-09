@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::control_plane::{
-    ApiToken, ControlPlaneEndpoint, PostError, RetryPolicy, build_http_client, post_json,
+    ApiToken, ControlPlaneConfigError, ControlPlaneEndpoint, MAX_ERROR_BODY_CHARS, PostError,
+    RetryPolicy, build_http_client, post_json, truncate_chars,
 };
 use crate::schema::utf16_len;
 use crate::utc::find_iso_date_ms;
@@ -43,16 +44,17 @@ pub enum KnowledgeStatus {
     Refuted,
 }
 
-/// A field every entry of a status must carry. Field names match case-insensitively by prefix,
-/// so `Command:` and `Command / Probe:` both satisfy "Command / Probe", and
-/// `Finding — Host Tuning:` satisfies "Finding".
+/// A field every entry of a status must carry, satisfied by a field with one of `names`
+/// (exact, optionally qualified): `Command:` and `Command / Probe:` both satisfy
+/// "Command / Probe", and `Finding — Host Tuning:` satisfies "Finding", but `Status Notes:`
+/// does not satisfy "Status".
 struct RequiredField {
     label: &'static str,
-    prefixes: &'static [&'static str],
+    names: &'static [&'static str],
 }
 
-const fn req(label: &'static str, prefixes: &'static [&'static str]) -> RequiredField {
-    RequiredField { label, prefixes }
+const fn req(label: &'static str, names: &'static [&'static str]) -> RequiredField {
+    RequiredField { label, names }
 }
 
 const MEASURED_FIELDS: &[RequiredField] = &[
@@ -69,15 +71,21 @@ const ASSUMPTION_FIELDS: &[RequiredField] = &[
     req("Claim", &["claim"]),
     req("Basis", &["basis"]),
     req("Risk If Wrong", &["risk if wrong"]),
-    req("Falsification Test", &["falsification"]),
+    req(
+        "Falsification Test",
+        &["falsification test", "falsification criterion"],
+    ),
 ];
 const HYPOTHESIS_FIELDS: &[RequiredField] = &[
     req("Status", &["status"]),
-    req("Target Venues & Horizon", &["target venues"]),
+    req("Target Venues & Horizon", &["target venues & horizon"]),
     req("Mechanism", &["mechanism"]),
     req("Expected Edge", &["expected edge"]),
     req("Required Data / Features", &["required data"]),
-    req("Falsification Criterion", &["falsification"]),
+    req(
+        "Falsification Criterion",
+        &["falsification criterion", "falsification test"],
+    ),
 ];
 const REFUTED_FIELDS: &[RequiredField] = &[
     req("Status", &["status"]),
@@ -85,8 +93,23 @@ const REFUTED_FIELDS: &[RequiredField] = &[
     req("Date Refuted", &["date refuted"]),
     req("Evidence", &["evidence"]),
     req("Why It Failed", &["why it failed"]),
-    req("What Replaced It", &["what replaced"]),
+    req("What Replaced It", &["what replaced it"]),
 ];
+
+/// Separators that may follow a field's name to qualify it (`Date (UTC)`, `Finding — Host`,
+/// `Command / Probe`).
+const QUALIFIER_SEPARATORS: [&str; 5] = [" (", " — ", " – ", " - ", " / "];
+
+/// `field_name` is `name` (ASCII case-insensitive), optionally followed by a qualifier.
+fn field_name_matches(field_name: &str, name: &str) -> bool {
+    let field_name = field_name.trim();
+    let Some(head) = field_name.get(..name.len()) else {
+        return false;
+    };
+    let rest = &field_name[name.len()..];
+    head.eq_ignore_ascii_case(name)
+        && (rest.is_empty() || QUALIFIER_SEPARATORS.iter().any(|sep| rest.starts_with(sep)))
+}
 
 impl KnowledgeStatus {
     pub const ALL: [Self; 4] = [
@@ -139,7 +162,7 @@ impl KnowledgeStatus {
     }
 
     /// The field whose `YYYY-MM-DD` date stamps the entry (`updated_at`), if the status has one.
-    fn date_prefix(self) -> Option<&'static str> {
+    fn date_field(self) -> Option<&'static str> {
         match self {
             Self::Measured => Some("date"),
             Self::Refuted => Some("date refuted"),
@@ -177,11 +200,12 @@ pub struct KnowledgeEntry {
 }
 
 impl KnowledgeEntry {
-    /// First field whose lower-cased name starts with `prefix`.
-    pub fn field(&self, prefix: &str) -> Option<&KnowledgeField> {
+    /// First field called `name` (ASCII case-insensitive), optionally followed by a qualifier
+    /// such as ` (UTC)`, ` — Host Tuning` or ` / Probe`.
+    pub fn field(&self, name: &str) -> Option<&KnowledgeField> {
         self.fields
             .iter()
-            .find(|f| f.name.to_ascii_lowercase().starts_with(prefix))
+            .find(|f| field_name_matches(&f.name, name))
     }
 
     /// Repo-relative pointer to the entry's source line, shown as "Evidence:" on the dashboard.
@@ -189,10 +213,11 @@ impl KnowledgeEntry {
         format!("knowledge/{}:{}", self.status.file_name(), self.line)
     }
 
-    /// UTC-midnight epoch ms of the entry's date field (MEASURED / REFUTED only).
+    /// UTC-midnight epoch ms of the entry's date field (MEASURED / REFUTED only). Dates on or
+    /// before 1970-01-01 are `None`: the Worker requires `updated_at >= 1`.
     pub fn dated_at_ms(&self) -> Option<i64> {
-        let prefix = self.status.date_prefix()?;
-        find_iso_date_ms(&self.field(prefix)?.value)
+        let name = self.status.date_field()?;
+        find_iso_date_ms(&self.field(name)?.value).filter(|&ms| ms >= 1)
     }
 }
 
@@ -221,8 +246,12 @@ pub enum KbError {
     Invalid(Vec<KbIssue>),
     #[error("{0}")]
     Http(#[from] PostError),
-    #[error("failed to build HTTP client: {0}")]
-    HttpClient(#[from] reqwest::Error),
+    #[error(transparent)]
+    Config(#[from] ControlPlaneConfigError),
+    /// The Worker rejects an empty sync, so nothing could confirm the URL and token.
+    #[error("knowledge base has no entries to sync (wrong --dir?)")]
+    NothingToSync,
+    /// `body` holds at most [`MAX_ERROR_BODY_CHARS`] characters of the response.
     #[error("unexpected knowledge sync response (sent {sent} entries): {body}")]
     UnexpectedResponse { sent: usize, body: String },
 }
@@ -420,6 +449,9 @@ pub async fn push_sync(
     http_timeout: std::time::Duration,
     retry: RetryPolicy,
 ) -> Result<SyncReport, KbError> {
+    if entries.is_empty() {
+        return Err(KbError::NothingToSync);
+    }
     let client = build_http_client(http_timeout)?;
     let url = endpoint.knowledge_sync_url();
     let mut report = SyncReport {
@@ -427,13 +459,13 @@ pub async fn push_sync(
         requests: 0,
     };
     for (count, body) in sync_request_bodies(entries) {
-        let ok = post_json(&client, &url, token, &body, retry, "knowledge_sync").await?;
+        let ok = post_json(&client, &url, token, body, retry, "knowledge_sync").await?;
         match serde_json::from_str::<SyncResponse>(&ok.body) {
             Ok(SyncResponse { ok: true, synced }) if synced == count => {}
             _ => {
                 return Err(KbError::UnexpectedResponse {
                     sent: count,
-                    body: ok.body,
+                    body: truncate_chars(&ok.body, MAX_ERROR_BODY_CHARS),
                 });
             }
         }
@@ -726,8 +758,10 @@ fn validate_entry(entry: &KnowledgeEntry, issues: &mut Vec<KbIssue>) {
 
     for required in entry.status.required_fields() {
         let present = entry.fields.iter().any(|f| {
-            let name = f.name.to_ascii_lowercase();
-            required.prefixes.iter().any(|p| name.starts_with(p))
+            required
+                .names
+                .iter()
+                .any(|n| field_name_matches(&f.name, n))
         });
         if !present {
             issues.push(issue(
@@ -763,15 +797,18 @@ fn validate_entry(entry: &KnowledgeEntry, issues: &mut Vec<KbIssue>) {
         }
     }
 
-    if let Some(prefix) = entry.status.date_prefix()
-        && let Some(field) = entry.field(prefix)
+    if let Some(name) = entry.status.date_field()
+        && let Some(field) = entry.field(name)
         && !field.value.is_empty()
-        && find_iso_date_ms(&field.value).is_none()
+        && entry.dated_at_ms().is_none()
     {
         issues.push(issue(
             entry,
             field.line,
-            format!("field `{}` has no valid YYYY-MM-DD date", field.name),
+            format!(
+                "field `{}` has no valid YYYY-MM-DD date after 1970-01-01",
+                field.name
+            ),
         ));
     }
 }

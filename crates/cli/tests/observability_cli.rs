@@ -43,6 +43,7 @@ fn mm() -> Command {
     for var in [
         "MM_API_TOKEN",
         "MM_TELEMETRY_URL",
+        "MM_CONTROL_PLANE_URL",
         "MM_HOST",
         "MM_LOG_FORMAT",
         "MM_LOG_FILE",
@@ -163,6 +164,93 @@ fn kb_sync_fails_closed_without_token() {
 }
 
 #[test]
+fn kb_sync_checks_destination_and_token_before_reading_the_knowledge_base() {
+    let out = run(mm().args([
+        "kb",
+        "sync",
+        "--url",
+        "https://mm.example.workers.dev",
+        "--dir",
+        "/nonexistent/knowledge",
+    ]));
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("MM_API_TOKEN is not set"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn mm_control_plane_url_is_accepted_wherever_mm_telemetry_url_is() {
+    let token = "0123456789abcdef0123";
+    // kb sync: the alias is the destination (and is validated like the flag).
+    let out = run(mm()
+        .env("MM_CONTROL_PLANE_URL", "http://mm.example.workers.dev")
+        .env("MM_API_TOKEN", token)
+        .args(["kb", "sync", "--dir"])
+        .arg(knowledge_dir()));
+    assert!(!out.status.success());
+    let err = stderr(&out);
+    assert!(err.contains("MM_CONTROL_PLANE_URL"), "{err}");
+    assert!(
+        err.contains("plain http is only allowed for loopback"),
+        "{err}"
+    );
+
+    // record: the alias turns telemetry on, so the rest of its config is required.
+    let out = run(mm()
+        .env("MM_CONTROL_PLANE_URL", "https://mm.example.workers.dev")
+        .env("MM_API_TOKEN", token)
+        .args([
+            "record",
+            "--venues",
+            "binance-futures",
+            "--symbols",
+            "BTC-USDT",
+            "--seconds",
+            "1",
+        ]));
+    assert!(!out.status.success());
+    let err = stderr(&out);
+    assert!(
+        err.contains("--host") && err.contains("MM_CONTROL_PLANE_URL"),
+        "{err}"
+    );
+
+    // Both names set to different Workers is ambiguous.
+    let out = run(mm()
+        .env("MM_CONTROL_PLANE_URL", "https://a.example.workers.dev")
+        .env("MM_TELEMETRY_URL", "https://b.example.workers.dev")
+        .env("MM_API_TOKEN", token)
+        .args(["kb", "sync", "--dir"])
+        .arg(knowledge_dir()));
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("differ"), "{}", stderr(&out));
+}
+
+#[test]
+fn telemetry_interval_is_bounded_at_the_flag() {
+    for bad in ["0", "86401", "18446744073709551615"] {
+        let out = run(mm().args([
+            "record",
+            "--venues",
+            "binance-futures",
+            "--symbols",
+            "BTC-USDT",
+            "--telemetry-interval-secs",
+            bad,
+        ]));
+        assert_eq!(out.status.code(), Some(2), "{bad}: {}", stderr(&out));
+        assert!(
+            stderr(&out).contains("--telemetry-interval-secs"),
+            "{}",
+            stderr(&out)
+        );
+    }
+}
+
+#[test]
 fn ledger_log_then_list_round_trips_through_the_cli() {
     let dir = TempDir::new("ledger");
     let ledger = dir.path().join("experiments/ledger.jsonl");
@@ -242,6 +330,34 @@ fn json_log_file_captures_command_failures_as_jsonl() {
             .unwrap()
             .contains("does not exist")
     );
+    // The log went to a file, so the terminal still gets the plain error.
+    assert!(stderr(&out).contains("Error: ledger"), "{}", stderr(&out));
+}
+
+#[test]
+fn json_logs_on_stderr_stay_pure_jsonl_when_a_command_fails() {
+    let dir = TempDir::new("json_stderr");
+    let out = run(mm()
+        .args(["--log-format", "json", "ledger", "list", "--ledger"])
+        .arg(dir.path().join("missing.jsonl")));
+    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(1));
+    let err = stderr(&out);
+    let lines: Vec<Value> = err
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSONL ({e}): {l}")))
+        .collect();
+    assert_eq!(lines.len(), 1, "{err}");
+    assert_eq!(lines[0]["message"], "mm command failed");
+}
+
+#[test]
+fn an_empty_mm_log_file_means_unset() {
+    let out = run(mm()
+        .env("MM_LOG_FILE", "")
+        .args(["kb", "status", "--dir"])
+        .arg(knowledge_dir()));
+    assert!(out.status.success(), "{}", stderr(&out));
 }
 
 #[test]

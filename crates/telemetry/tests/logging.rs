@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use mm_telemetry::logging::{LogFormat, build_subscriber, non_blocking_writer, open_log_file};
+use mm_telemetry::logging::{
+    LineAppendFile, LogFormat, build_subscriber, non_blocking_writer, open_log_file,
+};
 use serde_json::Value;
 use tracing_subscriber::EnvFilter;
 
@@ -167,4 +169,22 @@ fn slow_sink_never_blocks_callers_and_every_line_is_written_or_counted_dropped()
         EVENTS,
         "written={written} dropped={dropped}"
     );
+}
+
+#[test]
+fn the_file_sink_only_ever_receives_whole_lines() {
+    let dir = TempDir::new("line_append");
+    let path = dir.path().join("mm.jsonl");
+    let mut sink = LineAppendFile::new(open_log_file(&path).unwrap());
+
+    sink.write_all(b"{\"a\":").unwrap();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"",
+        "half a line must not reach the file"
+    );
+    sink.write_all(b"1}\n{\"b\":").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"{\"a\":1}\n");
+    sink.write_all(b"2}\n").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"{\"a\":1}\n{\"b\":2}\n");
 }

@@ -2,6 +2,8 @@ mod commands;
 mod common;
 mod observability;
 
+use std::process::ExitCode;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
@@ -58,16 +60,23 @@ enum Command {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
     let cli = Cli::parse();
-    let _log_guard = observability::init_logging(&cli.log)?;
-    let result = run(cli.command).await;
-    if let Err(err) = &result
-        && cli.log.is_structured()
-    {
-        tracing::error!(error = format!("{err:#}"), "mm command failed");
+    let log = cli.log.resolve();
+    let _log_guard = match observability::init_logging(&log) {
+        Ok(guard) => guard,
+        Err(err) => {
+            eprintln!("Error: {err:?}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(cli.command).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            observability::report_failure(&log, &err);
+            ExitCode::FAILURE
+        }
     }
-    result
 }
 
 async fn run(command: Command) -> Result<()> {
@@ -83,7 +92,7 @@ async fn run(command: Command) -> Result<()> {
         Command::Replay(args) => commands::replay::run(args),
         Command::Shadow(args) => commands::shadow::run(args).await,
         Command::SignalMine(args) => commands::signal_mine::run(args),
-        Command::Zoom(args) => commands::zoom::run(args),
+        Command::Zoom(args) => commands::zoom::run(args).await,
         Command::Kb(args) => commands::kb::run(args).await,
         Command::Ledger(args) => commands::ledger::run(args),
         Command::Probe(args) => commands::probe::run(args).await,

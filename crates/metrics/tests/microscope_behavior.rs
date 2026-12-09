@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mm_core::{
-    BookLevel, EventTimings, MarketEvent, NormalizedEvent, Side, SymbolId, TickSink, VenueId,
-    parse_fixed_e8,
+    BookLevel, EventTimings, FeedStatusKind, MarketEvent, NormalizedEvent, Side, SymbolId,
+    TickSink, VenueId, parse_fixed_e8,
 };
 use mm_metrics::microscope::{
     ArbCloseReason, EventFilter, EventKind, MicroscopeError, MoveDirection, NS_PER_MS, Recording,
-    ScanConfig, StallEnd, TapePayload, TimeWindow, TradeSide, WindowQuery, extract_window,
-    scan_anomalies,
+    ScanConfig, StallEnd, TapePayload, TimeWindow, TradeSide, VENUE_WIDE_SYMBOL, WindowQuery,
+    extract_window, scan_anomalies,
 };
 use mm_recorder::{ArchiveHeader, TickWriter};
 
@@ -130,6 +130,7 @@ fn scan_cfg() -> ScanConfig {
         move_window_ms: 500,
         follow_window_ms: 500,
         max_stale_ms: 2_000,
+        reorder_window_ms: 250,
     }
 }
 
@@ -360,6 +361,10 @@ fn move_episode_lists_leader_then_followers_with_exact_lags() {
         late.follow_window_truncated,
         "recording ends 0ms after its t0"
     );
+    assert!(
+        late.non_followers.is_empty(),
+        "an unfinished follow window cannot show who missed"
+    );
 
     let stats = |v: VenueId| {
         report
@@ -373,7 +378,9 @@ fn move_episode_lists_leader_then_followers_with_exact_lags() {
     assert_eq!(stats(follower_a).followed, 1);
     assert_eq!(stats(follower_a).mean_follow_lag_ns, Some(ms(12) as f64));
     assert_eq!(stats(follower_b).mean_follow_lag_ns, Some(ms(45) as f64));
-    assert_eq!(stats(never).missed, 2);
+    // Missed only the completed episode; the truncated one counts against nobody.
+    assert_eq!(stats(never).missed, 1);
+    assert_eq!(stats(follower_a).missed, 0);
 }
 
 #[test]
@@ -816,6 +823,10 @@ fn invalid_windows_and_configs_are_rejected() {
     assert!(TimeWindow::between(Some(10), Some(9)).is_err());
     assert!(TimeWindow::around(at(0), 0).is_err());
     assert!(TimeWindow::around(i64::MAX - 1, 1).is_err());
+    // Every recorded event has a positive wire time; a non-positive bound is a typo.
+    assert!(TimeWindow::between(Some(0), None).is_err());
+    assert!(TimeWindow::between(None, Some(-5)).is_err());
+    assert!(TimeWindow::around(0, 10).is_err());
     for bad in [
         ScanConfig {
             top_k: 0,
@@ -829,7 +840,531 @@ fn invalid_windows_and_configs_are_rejected() {
             max_stale_ms: 0,
             ..scan_cfg()
         },
+        ScanConfig {
+            reorder_window_ms: 0,
+            ..scan_cfg()
+        },
     ] {
         assert!(bad.validate().is_err(), "{bad:?} should be rejected");
     }
+}
+
+// -------------------------------------------------------------------------------------------
+// Event builders for L2 / status / funding streams
+// -------------------------------------------------------------------------------------------
+
+fn event(
+    venue: VenueId,
+    symbol: SymbolId,
+    offset_ns: i64,
+    payload: MarketEvent,
+) -> NormalizedEvent {
+    NormalizedEvent {
+        venue,
+        symbol,
+        seq: 0,
+        timings: timings(offset_ns),
+        payload,
+    }
+}
+
+fn snapshot(
+    venue: VenueId,
+    symbol: SymbolId,
+    offset_ns: i64,
+    bid: &str,
+    ask: &str,
+) -> NormalizedEvent {
+    event(
+        venue,
+        symbol,
+        offset_ns,
+        MarketEvent::BookSnapshot {
+            bids: vec![BookLevel::new(e8(bid), e8("1"))],
+            asks: vec![BookLevel::new(e8(ask), e8("1"))],
+        },
+    )
+}
+
+fn delta(
+    venue: VenueId,
+    symbol: SymbolId,
+    offset_ns: i64,
+    side: Side,
+    price_e8: i64,
+    last: bool,
+) -> NormalizedEvent {
+    event(
+        venue,
+        symbol,
+        offset_ns,
+        MarketEvent::BookDelta {
+            side,
+            price: price_e8,
+            qty: e8("1"),
+            is_last_in_batch: last,
+        },
+    )
+}
+
+/// Venue-wide status as the racer emits it: always tagged with symbol id 0.
+fn status(venue: VenueId, offset_ns: i64, status: FeedStatusKind) -> NormalizedEvent {
+    event(
+        venue,
+        SymbolId(0),
+        offset_ns,
+        MarketEvent::FeedStatus { conn_id: 0, status },
+    )
+}
+
+fn funding(venue: VenueId, symbol: SymbolId, offset_ns: i64) -> NormalizedEvent {
+    event(
+        venue,
+        symbol,
+        offset_ns,
+        MarketEvent::MarkFunding {
+            mark_px: e8("100"),
+            index_px: e8("100"),
+            funding_rate_e8: 1_000,
+            next_funding_ts_ns: at(ms(3_600_000)),
+        },
+    )
+}
+
+fn window_from(from_offset_ns: i64) -> EventFilter {
+    EventFilter {
+        window: TimeWindow::between(Some(at(from_offset_ns)), None).expect("window"),
+        ..btc_only()
+    }
+}
+
+// -------------------------------------------------------------------------------------------
+// Write order != wire order
+// -------------------------------------------------------------------------------------------
+
+#[test]
+fn a_pre_window_quote_written_after_the_window_opened_cannot_break_open_windows() {
+    let dir = TempDir::new("late_before");
+    let bn = VenueId::BinanceFutures;
+    let lt = VenueId::Lighter;
+    let events = vec![
+        bbo(bn, BTC, ms(1_001), ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(1_002), ["100.20", "1", "100.30", "1"]), // lt bid crosses bn ask
+        bbo(bn, BTC, ms(1_400), ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(1_400), ["100.20", "1", "100.30", "1"]),
+        // Written ~400ms late, from before the window start: Binance's own book crossed.
+        bbo(bn, BTC, ms(999), ["100.50", "1", "100.40", "1"]),
+        bbo(lt, BTC, ms(1_410), ["100.20", "1", "100.30", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &window_from(ms(1_000)), scan_cfg()).expect("scan");
+    let arbs = &report.crossed_books;
+    assert_eq!(arbs.total_windows, 1);
+    let w = &arbs.top[0];
+    assert_eq!((w.sell_venue, w.buy_venue), (lt, bn));
+    assert_eq!((w.open_ns, w.close_ns), (at(ms(1_002)), at(ms(1_410))));
+    assert_eq!(w.close_reason, ArbCloseReason::EndOfData);
+    assert_eq!(
+        report.stats.late_events, 1,
+        "the late write is dropped and counted"
+    );
+    assert_eq!(report.stats.invalid_quotes, 0);
+}
+
+#[test]
+fn a_slightly_late_pre_window_quote_is_put_back_in_wire_order() {
+    let dir = TempDir::new("late_before_rewind");
+    let bn = VenueId::BinanceFutures;
+    let lt = VenueId::Lighter;
+    let events = vec![
+        bbo(bn, BTC, ms(1_001), ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(1_002), ["100.20", "1", "100.30", "1"]),
+        bbo(bn, BTC, ms(1_005), ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(1_005), ["100.20", "1", "100.30", "1"]),
+        // 20ms older than the window start, written after the window's first events.
+        bbo(bn, BTC, ms(980), ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(1_006), ["100.20", "1", "100.30", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+    let cfg = ScanConfig {
+        max_stale_ms: 10,
+        ..scan_cfg()
+    };
+
+    let report = scan_anomalies(&rec, &window_from(ms(1_000)), cfg).expect("scan");
+    let arbs = &report.crossed_books;
+    assert_eq!(arbs.total_windows, 1);
+    let w = &arbs.top[0];
+    assert_eq!((w.open_ns, w.close_ns), (at(ms(1_002)), at(ms(1_006))));
+    assert_eq!(w.duration_ns, ms(4));
+    assert_eq!(w.close_reason, ArbCloseReason::EndOfData);
+    assert_eq!(
+        report.stats.late_events, 0,
+        "20ms late is inside the reorder window"
+    );
+}
+
+#[test]
+fn venues_written_out_of_wire_order_are_scanned_in_wire_order() {
+    let dir = TempDir::new("wire_order");
+    let bn = VenueId::BinanceFutures;
+    let ok = VenueId::OkxSwap;
+    let events = vec![
+        bbo_mid(bn, BTC, 0, "100.00"),
+        bbo_mid(ok, BTC, 0, "100.00"),
+        // Binance moved first (1000ms) and OKX followed (1002ms), but OKX's task wrote first.
+        bbo_mid(ok, BTC, ms(1_002), "100.10"),
+        bbo_mid(bn, BTC, ms(1_000), "100.10"),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.moves.total_episodes, 1);
+    let ep = &report.moves.top[0];
+    assert_eq!(ep.leader, bn);
+    let order: Vec<(VenueId, i64)> = ep.arrivals.iter().map(|a| (a.venue, a.lag_ns)).collect();
+    assert_eq!(order, vec![(bn, 0), (ok, ms(2))]);
+
+    // The real 2ms window where Binance's new bid sat above OKX's stale ask; no 0ns phantom.
+    let arbs = &report.crossed_books;
+    assert_eq!(arbs.total_windows, 1);
+    let w = &arbs.top[0];
+    assert_eq!((w.sell_venue, w.buy_venue), (bn, ok));
+    assert_eq!((w.open_ns, w.duration_ns), (at(ms(1_000)), ms(2)));
+}
+
+#[test]
+fn a_same_venue_quote_written_long_after_its_wire_time_never_replaces_a_newer_one() {
+    let dir = TempDir::new("late_same_venue");
+    let bn = VenueId::BinanceFutures;
+    let lt = VenueId::Lighter;
+    let events = vec![
+        bbo(bn, BTC, ms(10_000), ["99.90", "1", "100.05", "1"]),
+        bbo(lt, BTC, ms(10_001), ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(10_300), ["100.00", "1", "100.10", "1"]),
+        // An 8s-old Binance quote written now; applied, its bid would cross Lighter's ask.
+        bbo(bn, BTC, ms(2_000), ["100.50", "1", "100.60", "1"]),
+        bbo(lt, BTC, ms(10_310), ["100.00", "1", "100.10", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.crossed_books.total_windows, 0);
+    assert_eq!(
+        report.stalls.total, 0,
+        "no stall is fabricated from the late write"
+    );
+    assert_eq!(report.stats.late_events, 1);
+}
+
+// -------------------------------------------------------------------------------------------
+// Mixed BBO + L2 venues
+// -------------------------------------------------------------------------------------------
+
+#[test]
+fn one_sided_deltas_without_a_snapshot_leave_a_live_bbo_quote_alone() {
+    let dir = TempDir::new("bybit_one_sided");
+    let bn = VenueId::BinanceFutures;
+    let by = VenueId::BybitLinear; // `orderbook.1`: BBO when both sides change, else one delta
+    let events = vec![
+        bbo(bn, BTC, 0, ["100.00", "1", "100.10", "1"]),
+        bbo(by, BTC, ms(1), ["100.20", "1", "100.30", "1"]),
+        delta(by, BTC, ms(5), Side::Ask, e8("100.25"), true),
+        bbo(by, BTC, ms(20), ["100.05", "1", "100.15", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.stats.invalid_quotes, 0);
+    assert_eq!(report.crossed_books.total_windows, 1);
+    let w = &report.crossed_books.top[0];
+    assert_eq!((w.sell_venue, w.buy_venue), (by, bn));
+    assert_eq!((w.open_ns, w.close_ns), (at(ms(1)), at(ms(20))));
+    assert_eq!(w.close_reason, ArbCloseReason::Uncrossed);
+    assert_eq!(report.stats.unseeded_book_deltas, 1);
+}
+
+#[test]
+fn deltas_on_an_unseeded_book_never_build_a_stale_or_self_crossed_quote() {
+    let dir = TempDir::new("unseeded_deltas");
+    let bn = VenueId::BinanceFutures;
+    let by = VenueId::BybitLinear;
+    let events = vec![
+        bbo(bn, BTC, 0, ["100.00", "1", "100.10", "1"]),
+        delta(by, BTC, ms(1), Side::Bid, e8("100.00"), true),
+        delta(by, BTC, ms(2), Side::Ask, e8("100.10"), true),
+        // Price drops; a depth-1 feed never deletes 100.00, so an L2 rebuild keeps it as best bid.
+        delta(by, BTC, ms(3), Side::Bid, e8("99.00"), true),
+        delta(by, BTC, ms(4), Side::Ask, e8("99.50"), true),
+        bbo(bn, BTC, ms(5), ["98.00", "1", "99.20", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.stats.invalid_quotes, 0);
+    assert_eq!(report.crossed_books.total_windows, 0);
+    assert_eq!(report.stats.unseeded_book_deltas, 4);
+}
+
+#[test]
+fn a_dual_stream_venue_is_quoted_from_its_bbo_stream_not_a_lagging_l2_book() {
+    let dir = TempDir::new("dual_stream");
+    let db = VenueId::Deribit;
+    let events = vec![
+        snapshot(db, BTC, 0, "100.00", "100.02"),
+        bbo(db, BTC, ms(10), ["100.09", "1", "100.11", "1"]), // +9 bps
+        snapshot(db, BTC, ms(12), "100.00", "100.02"),        // L2 stream lagging behind
+        bbo(db, BTC, ms(20), ["100.09", "1", "100.11", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.moves.total_episodes, 1, "{:?}", report.moves.top);
+    assert_eq!(report.moves.top[0].direction, MoveDirection::Up);
+    assert_eq!(report.moves.top[0].t0_ns, at(ms(10)));
+}
+
+#[test]
+fn a_delta_with_a_non_positive_price_invalidates_instead_of_refreshing_the_quote() {
+    let dir = TempDir::new("bad_delta");
+    let ok = VenueId::OkxSwap;
+    let lt = VenueId::Lighter;
+    let events = vec![
+        snapshot(ok, BTC, 0, "100.00", "100.10"),
+        delta(ok, BTC, ms(1_500), Side::Bid, 0, true),
+        // OKX's last real update is 2.5s old (> max_stale 2s): no window may open against it.
+        bbo(lt, BTC, ms(2_500), ["100.20", "1", "100.30", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.stats.invalid_quotes, 1);
+    assert_eq!(report.crossed_books.total_windows, 0);
+}
+
+// -------------------------------------------------------------------------------------------
+// Feed status
+// -------------------------------------------------------------------------------------------
+
+#[test]
+fn feed_status_reaches_symbol_filtered_scans_and_a_sequence_gap_resets_the_venue() {
+    let dir = TempDir::new("feed_reset");
+    let ok = VenueId::OkxSwap;
+    let lt = VenueId::Lighter;
+    let events = vec![
+        snapshot(ok, ETH, 0, "3.00", "3.01"),
+        bbo(lt, ETH, ms(1), ["3.02", "1", "3.03", "1"]), // lt bid crosses ok ask
+        status(
+            ok,
+            ms(50),
+            FeedStatusKind::SequenceGap {
+                expected: 7,
+                got: 9,
+            },
+        ),
+        // OKX's book is unknown until its next snapshot; this delta must not rebuild a quote.
+        delta(ok, ETH, ms(60), Side::Ask, e8("3.015"), true),
+        bbo(lt, ETH, ms(100), ["3.02", "1", "3.03", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+    let eth_only = EventFilter {
+        symbol: Some("ETH-USDT".to_string()),
+        ..EventFilter::default()
+    };
+
+    let report = scan_anomalies(&rec, &eth_only, scan_cfg()).expect("scan");
+    assert_eq!(report.stats.status_events, 1);
+    assert_eq!(report.stats.feed_resets, 1);
+    assert_eq!(report.stats.unseeded_book_deltas, 1);
+    let arbs = &report.crossed_books;
+    assert_eq!(
+        arbs.total_windows, 1,
+        "nothing reopens against OKX's discarded quote"
+    );
+    let w = &arbs.top[0];
+    assert_eq!((w.sell_venue, w.buy_venue), (lt, ok));
+    assert_eq!((w.open_ns, w.close_ns), (at(ms(1)), at(ms(50))));
+    assert_eq!(w.close_reason, ArbCloseReason::FeedReset);
+
+    let tape = extract_window(
+        &rec,
+        &WindowQuery {
+            filter: eth_only,
+            limit: 10,
+        },
+    )
+    .expect("tape");
+    let kinds: Vec<EventKind> = tape.rows.iter().map(|r| r.kind()).collect();
+    assert_eq!(tape.rows[2].symbol, VENUE_WIDE_SYMBOL);
+    assert_eq!(
+        kinds,
+        vec![
+            EventKind::L2Snapshot,
+            EventKind::Bbo,
+            EventKind::Status,
+            EventKind::L2Delta,
+            EventKind::Bbo
+        ]
+    );
+    let TapePayload::L2Delta { book, .. } = &tape.rows[3].payload else {
+        panic!("expected L2 delta row");
+    };
+    assert_eq!(*book, None, "the gap discarded OKX's book");
+}
+
+// -------------------------------------------------------------------------------------------
+// Moves, latency and stalls edge cases
+// -------------------------------------------------------------------------------------------
+
+#[test]
+fn move_trackers_warm_up_before_the_window_so_the_first_in_window_tick_can_move() {
+    let dir = TempDir::new("move_warmup");
+    let bn = VenueId::BinanceFutures;
+    let ok = VenueId::OkxSwap;
+    let events = vec![
+        bbo_mid(bn, BTC, 0, "100.00"),
+        bbo_mid(ok, BTC, 0, "100.00"),
+        bbo_mid(bn, BTC, ms(500), "100.00"),
+        bbo_mid(ok, BTC, ms(500), "100.00"),
+        bbo_mid(bn, BTC, ms(1_000), "100.10"),
+        bbo_mid(ok, BTC, ms(1_020), "100.10"),
+    ];
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &window_from(ms(1_000)), scan_cfg()).expect("scan");
+    assert_eq!(report.moves.total_episodes, 1);
+    let ep = &report.moves.top[0];
+    let order: Vec<(VenueId, i64)> = ep.arrivals.iter().map(|a| (a.venue, a.lag_ns)).collect();
+    assert_eq!(order, vec![(bn, 0), (ok, ms(20))]);
+}
+
+#[test]
+fn one_slow_frame_of_many_deltas_is_one_latency_outlier() {
+    let dir = TempDir::new("delta_latency");
+    let ok = VenueId::OkxSwap;
+    let bn = VenueId::BinanceFutures;
+    let with_parse_ns = |mut ev: NormalizedEvent, parse_ns: u64| {
+        ev.timings.parsed_mono_ns = ev.timings.wire_recv_mono_ns + parse_ns;
+        ev.timings.deduped_mono_ns = ev.timings.parsed_mono_ns + 500;
+        ev
+    };
+    let mut events = vec![snapshot(ok, BTC, 0, "100.00", "100.10")];
+    // One WS frame carrying five deltas: identical timings, only the last settles the batch.
+    for i in 0..5i64 {
+        let ev = delta(ok, BTC, ms(10), Side::Bid, e8("99.90") - i, i == 4);
+        events.push(with_parse_ns(ev, 900_000));
+    }
+    events.push(with_parse_ns(bbo_mid(bn, BTC, ms(20), "100.00"), 500_000));
+    events.push(with_parse_ns(bbo_mid(bn, BTC, ms(30), "100.00"), 300_000));
+    let rec = write_recording(&dir, &events);
+    let cfg = ScanConfig {
+        top_k: 3,
+        ..scan_cfg()
+    };
+
+    let report = scan_anomalies(&rec, &btc_only(), cfg).expect("scan");
+    let parse: Vec<i64> = report
+        .latency
+        .wire_to_parse
+        .iter()
+        .map(|s| s.value_ns)
+        .collect();
+    assert_eq!(parse, vec![900_000, 500_000, 300_000]);
+}
+
+#[test]
+fn funding_heartbeats_do_not_hide_a_quote_stall() {
+    let dir = TempDir::new("funding_stall");
+    let bn = VenueId::BinanceFutures;
+    let mut events = vec![bbo_mid(bn, BTC, 0, "100.00")];
+    for i in 1..=5 {
+        events.push(funding(bn, BTC, ms(i * 500)));
+    }
+    events.push(bbo_mid(bn, BTC, ms(3_000), "100.00"));
+    let rec = write_recording(&dir, &events);
+
+    let report = scan_anomalies(&rec, &btc_only(), scan_cfg()).expect("scan");
+    assert_eq!(report.stalls.total, 1);
+    let s = &report.stalls.top[0];
+    assert_eq!((s.start_ns, s.end_ns), (at(0), at(ms(3_000))));
+    assert_eq!(s.end, StallEnd::Resumed);
+}
+
+#[test]
+fn huge_staleness_and_follow_windows_saturate_instead_of_overflowing() {
+    let dir = TempDir::new("saturate");
+    let bn = VenueId::BinanceFutures;
+    let lt = VenueId::Lighter;
+    let events = vec![
+        bbo(bn, BTC, 0, ["100.00", "1", "100.10", "1"]),
+        bbo(lt, BTC, ms(1), ["100.20", "1", "100.30", "1"]),
+        bbo(bn, BTC, ms(2), ["100.50", "1", "100.60", "1"]),
+    ];
+    let rec = write_recording(&dir, &events);
+    let max_ms = (i64::MAX / NS_PER_MS) as u64;
+    let cfg = ScanConfig {
+        max_stale_ms: max_ms,
+        follow_window_ms: max_ms,
+        move_window_ms: max_ms,
+        stall_ms: max_ms,
+        ..scan_cfg()
+    };
+    assert!(cfg.validate().is_ok());
+
+    let report = scan_anomalies(&rec, &btc_only(), cfg).expect("scan");
+    let arbs = &report.crossed_books;
+    assert_eq!(arbs.total_windows, 2);
+    assert!(arbs.top.iter().all(|w| w.duration_ns >= 0));
+    assert_eq!(report.moves.total_episodes, 1);
+    assert!(report.moves.top[0].follow_window_truncated);
+}
+
+// -------------------------------------------------------------------------------------------
+// Symbols and display values
+// -------------------------------------------------------------------------------------------
+
+#[test]
+fn symbol_names_differing_only_in_case_share_one_book() {
+    let dir = TempDir::new("symbol_case");
+    let bn = VenueId::BinanceFutures;
+    let lt = VenueId::Lighter;
+    write_segment(
+        &dir.file("a.mmtick.zst"),
+        &["BTC-USDT"],
+        0,
+        &[bbo(bn, SymbolId(0), 0, ["100.00", "1", "100.10", "1"])],
+    );
+    write_segment(
+        &dir.file("b.mmtick.zst"),
+        &["btc-usdt"],
+        ms(1),
+        &[bbo(lt, SymbolId(0), ms(1), ["100.20", "1", "100.30", "1"])],
+    );
+    let rec = Recording::open(&dir.0).expect("open dir");
+
+    let report = scan_anomalies(&rec, &EventFilter::default(), scan_cfg()).expect("scan");
+    assert_eq!(report.crossed_books.total_windows, 1);
+    assert_eq!(report.crossed_books.top[0].symbol, "BTC-USDT");
+}
+
+#[test]
+fn a_one_sided_bbo_has_no_spread_in_bps() {
+    let dir = TempDir::new("one_sided_spread");
+    let rec = write_recording(
+        &dir,
+        &[bbo_e8(VenueId::OkxSwap, BTC, 0, [0, 0, e8("100"), e8("1")])],
+    );
+    let tape = extract_window(
+        &rec,
+        &WindowQuery {
+            filter: btc_only(),
+            limit: 10,
+        },
+    )
+    .expect("tape");
+    let TapePayload::Bbo { book } = &tape.rows[0].payload else {
+        panic!("expected BBO row");
+    };
+    assert_eq!(book.spread_bps, None);
 }

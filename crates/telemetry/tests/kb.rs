@@ -473,3 +473,85 @@ async fn sync_fails_loudly_on_auth_rejection_and_count_mismatch() {
     .unwrap_err();
     assert!(matches!(err, KbError::UnexpectedResponse { .. }), "{err}");
 }
+
+#[test]
+fn dates_on_or_before_the_epoch_fail_validation_like_the_worker_would() {
+    for date in ["1970-01-01", "0026-12-09"] {
+        let (_d, kb) = kb_with(&MEASURED.replace("2026-12-08", date));
+        assert_single_issue(&kb, "has no valid YYYY-MM-DD date after 1970-01-01");
+        assert!(matches!(kb.sync_entries(), Err(KbError::Invalid(_))));
+    }
+}
+
+#[test]
+fn required_fields_match_by_name_not_by_prefix() {
+    // `Status Notes` is not `Status`; `Date Refuted` is not `Date`.
+    let (_d, kb) = kb_with(
+        &MEASURED
+            .replace("- **Status:**", "- **Status Notes:**")
+            .replace("- **Date (UTC):**", "- **Date Refuted:**"),
+    );
+    let issues = issue_messages(&kb);
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.contains("missing required MEASURED field `Status`")),
+        "{issues:#?}"
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.contains("missing required MEASURED field `Date (UTC)`")),
+        "{issues:#?}"
+    );
+
+    // Qualified names still count: `Finding — Host` is a Finding, `Command` a Command / Probe.
+    let (_d, kb) = kb_with(
+        &MEASURED
+            .replace("- **Finding:**", "- **Finding — Host Tuning:**")
+            .replace("- **Command / Probe:**", "- **Command:**"),
+    );
+    assert!(kb.validate().is_empty(), "{:#?}", issue_messages(&kb));
+}
+
+#[tokio::test]
+async fn an_empty_knowledge_base_refuses_to_report_a_successful_sync() {
+    let server = MockServer::start().await;
+    let err = push_sync(
+        &ControlPlaneEndpoint::parse(&server.uri()).unwrap(),
+        &ApiToken::new(TOKEN).unwrap(),
+        &[],
+        Duration::from_secs(2),
+        fast_retry(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, KbError::NothingToSync), "{err}");
+}
+
+#[tokio::test]
+async fn an_unexpected_success_body_is_truncated_in_the_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>".repeat(200_000)))
+        .mount(&server)
+        .await;
+    let entries = real_kb().sync_entries().unwrap();
+    let err = push_sync(
+        &ControlPlaneEndpoint::parse(&server.uri()).unwrap(),
+        &ApiToken::new(TOKEN).unwrap(),
+        &entries,
+        Duration::from_secs(5),
+        fast_retry(),
+    )
+    .await
+    .unwrap_err();
+    let KbError::UnexpectedResponse { body, .. } = &err else {
+        panic!("expected UnexpectedResponse, got {err}");
+    };
+    assert!(
+        body.chars().count() <= 513,
+        "{} chars kept",
+        body.chars().count()
+    );
+}

@@ -2,18 +2,23 @@
 //!
 //! State per (symbol, venue) is fixed-size, ranked outputs are fixed-capacity top-K heaps,
 //! and totals count every anomaly so nothing dropped from a ranked list goes unreported.
+//!
+//! Recordings are written in arrival order, which trails wire order by each venue task's
+//! pipeline latency. The scanner therefore holds events in a bounded wire-time reorder buffer
+//! and runs its state machines strictly in wire order; an event older than one already scanned
+//! is dropped and counted ([`ScanStats::late_events`]) rather than applied out of order.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::ops::ControlFlow;
 
-use mm_core::{MarketEvent, SCALE, VenueId};
+use mm_core::{MarketEvent, NormalizedEvent, SCALE, VenueId};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BookTracker, EventFilter, EventKind, MicroscopeError, NS_PER_MS, QuoteEffect, Recording,
+    BookTracker, EventFilter, EventKind, MicroscopeError, NS_PER_MS, QuoteUpdate, Recording,
     ScopedEvent, StreamStats, SymbolKey, TopOfBook, WindowPosition, bps, parse_to_dedup_ns,
-    venue_name, venue_names, wire_to_parse_ns,
+    resets_book, venue_name, venue_names, wire_to_parse_ns,
 };
 
 const VENUES: usize = VenueId::COUNT;
@@ -22,6 +27,10 @@ const VENUES: usize = VenueId::COUNT;
 /// drops the oldest sample (shortening the effective window) and is counted in
 /// [`ScanStats::move_window_overflows`].
 const MOVE_WINDOW_CAP: usize = 4_096;
+
+/// Events held for wire-time reordering. Past this the oldest held event is released before its
+/// reorder window has elapsed, counted in [`ScanStats::reorder_overflows`].
+const REORDER_CAP: usize = 1 << 18;
 
 #[inline]
 fn venue_at(idx: usize) -> VenueId {
@@ -52,6 +61,9 @@ pub struct ScanConfig {
     /// Quotes older than this are not live: they cannot open crossed-book windows, they close
     /// open ones at `last_update + max_stale_ms`, and they never serve as a move baseline.
     pub max_stale_ms: u64,
+    /// How long an event is held so events written later with an earlier wire time can still be
+    /// scanned before it. Events arriving later than that are dropped and counted.
+    pub reorder_window_ms: u64,
 }
 
 impl ScanConfig {
@@ -77,6 +89,7 @@ impl ScanConfig {
             ("move_window_ms", self.move_window_ms),
             ("follow_window_ms", self.follow_window_ms),
             ("max_stale_ms", self.max_stale_ms),
+            ("reorder_window_ms", self.reorder_window_ms),
         ] {
             if ms == 0 {
                 return invalid(format!("{name} must be >= 1"));
@@ -167,6 +180,8 @@ pub enum ArbCloseReason {
     QuoteStale,
     /// One side published an invalid quote (e.g. its own book crossed).
     QuoteInvalid,
+    /// One side's feed reported a sequence gap or resync, discarding its book and quote.
+    FeedReset,
     /// Still crossed at the scan's last event.
     EndOfData,
 }
@@ -270,6 +285,7 @@ pub struct MoveEpisode {
     /// Leader first (lag 0), then followers in arrival order.
     pub arrivals: Vec<MoveArrival>,
     /// Venues with a live quote at `t0` that did not cross the threshold within the follow window.
+    /// Empty when `follow_window_truncated`: an unfinished window cannot show who missed.
     #[serde(with = "venue_names")]
     pub non_followers: Vec<VenueId>,
     /// The recording ended before `t0 + follow_window_ms`.
@@ -283,6 +299,7 @@ pub struct VenueMoveStats {
     pub venue: VenueId,
     pub led: u64,
     pub followed: u64,
+    /// Episodes with a completed follow window that this venue was live for but did not follow.
     pub missed: u64,
     pub mean_follow_lag_ns: Option<f64>,
 }
@@ -303,12 +320,20 @@ pub struct ScanStats {
     pub first_ns: Option<i64>,
     pub last_ns: Option<i64>,
     pub status_events: u64,
+    /// In-window sequence-gap / resync statuses; each discarded its venue's books and quotes.
+    pub feed_resets: u64,
     pub missing_parse_ts: u64,
     pub missing_dedup_ts: u64,
     pub missing_exchange_ts: u64,
     /// Settled book updates that were not a valid quote (empty side, own book crossed, bad price).
     pub invalid_quotes: u64,
+    /// In-window L2 deltas ignored because no snapshot had seeded their book yet.
+    pub unseeded_book_deltas: u64,
     pub move_window_overflows: u64,
+    /// Events written more than the reorder window after a later-stamped event; dropped unscanned.
+    pub late_events: u64,
+    /// Events released before their reorder window elapsed because the buffer was full.
+    pub reorder_overflows: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -484,7 +509,7 @@ impl MoveTracker {
         threshold_bps: f64,
         overflows: &mut u64,
     ) -> Option<MoveTrigger> {
-        let cutoff = now - window_ns;
+        let cutoff = now.saturating_sub(window_ns);
         let mut overflowed = false;
         for (deque, keep_below) in [(&mut self.mins, true), (&mut self.maxs, false)] {
             if let Some(last) = deque.back_mut() {
@@ -543,6 +568,13 @@ impl MoveTracker {
     }
 }
 
+/// Sharp-move thresholds in scan units.
+#[derive(Debug, Clone, Copy)]
+struct MoveParams {
+    window_ns: i64,
+    bps: f64,
+}
+
 #[derive(Debug)]
 struct OpenEpisode {
     t0_ns: i64,
@@ -593,7 +625,37 @@ impl SymbolState {
     fn arb_expiry(&self, idx: usize, stale_ns: i64) -> i64 {
         let seller = self.quotes[idx / VENUES].expect("open window implies a seller quote");
         let buyer = self.quotes[idx % VENUES].expect("open window implies a buyer quote");
-        seller.updated_ns.min(buyer.updated_ns) + stale_ns
+        seller
+            .updated_ns
+            .min(buyer.updated_ns)
+            .saturating_add(stale_ns)
+    }
+
+    /// Stores `venue`'s new valid quote stamped `now` and feeds its mid to the move tracker.
+    fn store_quote(
+        &mut self,
+        venue: usize,
+        top: TopOfBook,
+        now: i64,
+        stale_ns: i64,
+        moves: MoveParams,
+        overflows: &mut u64,
+    ) -> Option<MoveTrigger> {
+        if !self.is_live(venue, now, stale_ns) {
+            // A quote resuming after going stale is not a move from its old price.
+            self.trackers[venue].clear();
+        }
+        self.quotes[venue] = Some(LiveQuote {
+            top,
+            updated_ns: now,
+        });
+        self.trackers[venue].observe(now, top.mid_e8(), moves.window_ns, moves.bps, overflows)
+    }
+
+    /// Forgets `venue`'s quote and move baseline (invalid quote or feed reset).
+    fn drop_quote(&mut self, venue: usize) {
+        self.quotes[venue] = None;
+        self.trackers[venue].clear();
     }
 
     fn close_arb(
@@ -723,7 +785,10 @@ impl SymbolState {
     fn expire_episodes(&mut self, now: i64, follow_ns: i64, sink: &mut MoveSink) {
         for direction in MoveDirection::ALL {
             let slot = &mut self.episodes[direction.index()];
-            if slot.as_ref().is_some_and(|ep| ep.t0_ns + follow_ns < now) {
+            if slot
+                .as_ref()
+                .is_some_and(|ep| ep.t0_ns.saturating_add(follow_ns) < now)
+            {
                 let ep = slot.take().expect("checked above");
                 sink.record(&self.name, direction, ep, false);
             }
@@ -739,27 +804,24 @@ impl SymbolState {
             from_mid_e8: trigger.from_mid_e8,
             to_mid_e8: trigger.to_mid_e8,
         };
+        if let Some(ep) = &mut self.episodes[trigger.direction.index()] {
+            if !ep.arrivals.iter().any(|a| a.venue == arrival.venue) {
+                ep.arrivals.push(MoveArrival {
+                    lag_ns: now - ep.t0_ns,
+                    ..arrival
+                });
+            }
+            return;
+        }
         let mut live_at_open = [false; VENUES];
         for (other, live) in live_at_open.iter_mut().enumerate() {
             *live = other != venue && self.is_live(other, now, stale_ns);
         }
-        match &mut self.episodes[trigger.direction.index()] {
-            Some(ep) => {
-                if !ep.arrivals.iter().any(|a| a.venue == arrival.venue) {
-                    ep.arrivals.push(MoveArrival {
-                        lag_ns: now - ep.t0_ns,
-                        ..arrival
-                    });
-                }
-            }
-            slot @ None => {
-                *slot = Some(OpenEpisode {
-                    t0_ns: now,
-                    arrivals: vec![arrival],
-                    live_at_open,
-                });
-            }
-        }
+        self.episodes[trigger.direction.index()] = Some(OpenEpisode {
+            t0_ns: now,
+            arrivals: vec![arrival],
+            live_at_open,
+        });
     }
 }
 
@@ -899,10 +961,16 @@ impl MoveSink {
             acc.followed += 1;
             acc.follow_lag_sum_ns += follower.lag_ns as i128;
         }
-        let non_followers: Vec<VenueId> = (0..VENUES)
-            .filter(|&v| ep.live_at_open[v] && !ep.arrivals.iter().any(|a| venue_idx(a.venue) == v))
-            .map(venue_at)
-            .collect();
+        let non_followers: Vec<VenueId> = if follow_window_truncated {
+            Vec::new()
+        } else {
+            (0..VENUES)
+                .filter(|&v| {
+                    ep.live_at_open[v] && !ep.arrivals.iter().any(|a| venue_idx(a.venue) == v)
+                })
+                .map(venue_at)
+                .collect()
+        };
         for &venue in &non_followers {
             self.venues[venue_idx(venue)].missed += 1;
         }
@@ -924,12 +992,52 @@ impl MoveSink {
 struct Counters {
     first_ns: Option<i64>,
     status_events: u64,
+    feed_resets: u64,
     missing_parse_ts: u64,
     missing_dedup_ts: u64,
     missing_exchange_ts: u64,
     invalid_quotes: u64,
+    unseeded_book_deltas: u64,
     move_window_overflows: u64,
+    late_events: u64,
+    reorder_overflows: u64,
 }
+
+/// An event held in the reorder buffer until no earlier-stamped event can still arrive.
+struct Pending {
+    wire_ns: i64,
+    /// Recording order; equal wire stamps keep the order they were written in.
+    arrival: u64,
+    symbol: SymbolKey,
+    position: WindowPosition,
+    event: NormalizedEvent,
+}
+
+impl Pending {
+    fn key(&self) -> (i64, u64) {
+        (self.wire_ns, self.arrival)
+    }
+}
+
+impl Ord for Pending {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.key().cmp(&other.key())
+    }
+}
+
+impl PartialOrd for Pending {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Pending {
+    fn eq(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+}
+
+impl Eq for Pending {}
 
 // ---------------------------------------------------------------------------------------------
 // Scanner
@@ -937,16 +1045,23 @@ struct Counters {
 
 /// Streams events once and ranks the moments worth zooming into.
 ///
-/// Events before the time window only seed book and quote state; events after it are ignored.
-/// The cross-venue state machine runs on a monotonic scan clock (`max` wire time seen), so a
-/// recording written slightly out of wire order never moves time backwards; how often that
-/// happened is in [`StreamStats::out_of_order_events`].
+/// Events before the time window only seed book, quote and move-baseline state; events after it
+/// are ignored. Events are released from a bounded reorder buffer in wire order once
+/// `reorder_window_ms` of later wire time has been seen (or at [`AnomalyScanner::finish`]), so
+/// the scan clock never moves backwards and every quote is the venue's newest.
 pub struct AnomalyScanner {
     cfg: ScanConfig,
     stall_ns: i64,
-    move_window_ns: i64,
+    moves_params: MoveParams,
     follow_ns: i64,
     stale_ns: i64,
+    reorder_ns: i64,
+    pending: BinaryHeap<Reverse<Pending>>,
+    next_arrival: u64,
+    max_wire_ns: i64,
+    /// Wire time of the last event released to the state machines.
+    released_ns: Option<i64>,
+    /// Wire time of the last in-window event (the scan clock).
     clock_ns: Option<i64>,
     counters: Counters,
     books: BookTracker,
@@ -966,9 +1081,17 @@ impl AnomalyScanner {
         Ok(Self {
             cfg,
             stall_ns: ns(cfg.stall_ms),
-            move_window_ns: ns(cfg.move_window_ms),
+            moves_params: MoveParams {
+                window_ns: ns(cfg.move_window_ms),
+                bps: cfg.move_bps,
+            },
             follow_ns: ns(cfg.follow_window_ms),
             stale_ns: ns(cfg.max_stale_ms),
+            reorder_ns: ns(cfg.reorder_window_ms),
+            pending: BinaryHeap::new(),
+            next_arrival: 0,
+            max_wire_ns: i64::MIN,
+            released_ns: None,
             clock_ns: None,
             counters: Counters::default(),
             books: BookTracker::default(),
@@ -994,63 +1117,142 @@ impl AnomalyScanner {
         })
     }
 
+    /// Buffers one streamed event and scans every buffered event that can no longer be
+    /// overtaken by a later write.
     pub fn on_event(&mut self, ev: &ScopedEvent<'_>) {
         if ev.position() == WindowPosition::After {
             return;
         }
-        let key = ev.symbol();
-        if self.symbols.len() <= key.index() {
-            self.symbols
-                .resize_with(key.index() + 1, SymbolState::default);
-        }
-        let e = ev.event();
-        let venue = venue_idx(e.venue);
-        if self.symbols[key.index()].name.is_empty() {
-            self.symbols[key.index()].name = ev.symbol_name().to_string();
-        }
-        let effect = self.books.apply(key, e);
-
-        if ev.position() == WindowPosition::Before {
-            // Warm-up: the window inherits the book state it opened with.
-            if let QuoteEffect::Book { top, settled: true } = effect {
-                self.symbols[key.index()].quotes[venue] =
-                    top.filter(TopOfBook::is_valid).map(|top| LiveQuote {
-                        top,
-                        updated_ns: ev.wire_ns(),
-                    });
-            }
+        let wire_ns = ev.wire_ns();
+        if self.released_ns.is_some_and(|released| wire_ns < released) {
+            // Older than an event already scanned: applying it now would rewind quotes, books
+            // and the scan clock, so it is dropped and counted instead.
+            self.counters.late_events += 1;
             return;
         }
-
-        let ts = ev.wire_ns();
-        let now = self.clock_ns.map_or(ts, |clock| clock.max(ts));
-        self.clock_ns = Some(now);
-        self.counters.first_ns = Some(self.counters.first_ns.map_or(ts, |first| first.min(ts)));
-
-        if let MarketEvent::FeedStatus { .. } = e.payload {
-            self.counters.status_events += 1;
-            return;
-        }
-        self.record_latency(ev);
-        self.record_arrival(key, e.venue, ts);
-
-        if let QuoteEffect::Book { top, settled: true } = effect {
-            let valid = top.filter(TopOfBook::is_valid);
-            if valid.is_none() {
-                self.counters.invalid_quotes += 1;
+        if !ev.is_venue_wide() {
+            let idx = ev.symbol().index();
+            if self.symbols.len() <= idx {
+                self.symbols.resize_with(idx + 1, SymbolState::default);
             }
-            self.on_quote(key, venue, valid, now);
+            if self.symbols[idx].name.is_empty() {
+                self.symbols[idx].name = ev.symbol_name().to_string();
+            }
+        }
+        self.pending.push(Reverse(Pending {
+            wire_ns,
+            arrival: self.next_arrival,
+            symbol: ev.symbol(),
+            position: ev.position(),
+            event: ev.event().clone(),
+        }));
+        self.next_arrival += 1;
+        self.max_wire_ns = self.max_wire_ns.max(wire_ns);
+
+        let horizon = self.max_wire_ns.saturating_sub(self.reorder_ns);
+        while let Some(head_ns) = self.pending.peek().map(|Reverse(p)| p.wire_ns) {
+            if head_ns > horizon {
+                if self.pending.len() <= REORDER_CAP {
+                    break;
+                }
+                self.counters.reorder_overflows += 1;
+            }
+            let Some(Reverse(next)) = self.pending.pop() else {
+                break;
+            };
+            self.process(next);
         }
     }
 
-    fn record_latency(&mut self, ev: &ScopedEvent<'_>) {
-        let e = ev.event();
+    /// Runs one event through the state machines; called in non-decreasing wire order.
+    fn process(&mut self, p: Pending) {
+        let Pending {
+            wire_ns: ts,
+            symbol: key,
+            position,
+            event: e,
+            ..
+        } = p;
+        self.released_ns = Some(ts);
+        let update = self.books.apply(key, &e);
+        let venue = venue_idx(e.venue);
+        let inside = position == WindowPosition::Inside;
+        if inside {
+            self.clock_ns = Some(ts);
+            self.counters.first_ns.get_or_insert(ts);
+        } else {
+            // Release is in wire order, so warm-up ends before the first in-window event and a
+            // pre-window event written later is dropped as late instead of reaching window state.
+            debug_assert!(
+                self.clock_ns.is_none(),
+                "pre-window event released after the window opened"
+            );
+        }
+
+        if let MarketEvent::FeedStatus { status, .. } = e.payload {
+            if inside {
+                self.counters.status_events += 1;
+            }
+            if resets_book(status) {
+                if inside {
+                    self.counters.feed_resets += 1;
+                }
+                self.reset_venue(venue, ts, inside);
+            }
+            return;
+        }
+
+        if !inside {
+            // Warm-up: the window inherits the quotes and move baselines it opens with.
+            if let QuoteUpdate::Set(top) = update.quote {
+                let st = &mut self.symbols[key.index()];
+                match top.filter(TopOfBook::is_valid) {
+                    Some(top) => {
+                        // A move before the window is not an episode; only the baseline counts.
+                        let _ = st.store_quote(
+                            venue,
+                            top,
+                            ts,
+                            self.stale_ns,
+                            self.moves_params,
+                            &mut self.counters.move_window_overflows,
+                        );
+                    }
+                    None => st.drop_quote(venue),
+                }
+            }
+            return;
+        }
+
+        // One frame's deltas share its timings; only the batch-closing one is a latency sample.
+        if !matches!(
+            e.payload,
+            MarketEvent::BookDelta {
+                is_last_in_batch: false,
+                ..
+            }
+        ) {
+            self.record_latency(key, &e);
+        }
+        // Mark/funding heartbeats can keep flowing while the book and trade streams are stuck.
+        if !matches!(e.payload, MarketEvent::MarkFunding { .. }) {
+            self.record_arrival(key, e.venue, ts);
+        }
+        match update.quote {
+            QuoteUpdate::Unchanged => {}
+            QuoteUpdate::UnseededDelta => self.counters.unseeded_book_deltas += 1,
+            QuoteUpdate::Set(top) => self.on_quote(key, venue, top, ts),
+        }
+    }
+
+    fn record_latency(&mut self, key: SymbolKey, e: &NormalizedEvent) {
         let t = &e.timings;
+        let symbol = &self.symbols[key.index()].name;
         let spike = |value_ns: i64| LatencySpike {
-            zoom_ns: ev.wire_ns(),
+            zoom_ns: t.wire_recv_wall_ns,
             value_ns,
             venue: e.venue,
-            symbol: ev.symbol_name().to_string(),
+            symbol: symbol.clone(),
             conn_id: t.winner_conn_id,
             kind: EventKind::of(&e.payload),
             seq: e.seq,
@@ -1075,6 +1277,7 @@ impl AnomalyScanner {
         }
     }
 
+    /// Book and trade arrivals on one (venue, symbol) stream; `ts` never goes backwards.
     fn record_arrival(&mut self, key: SymbolKey, venue: VenueId, ts: i64) {
         let st = &mut self.symbols[key.index()];
         let slot = &mut st.streams[venue_idx(venue)];
@@ -1088,9 +1291,6 @@ impl AnomalyScanner {
             return;
         };
         clock.events += 1;
-        if ts <= clock.last_ns {
-            return;
-        }
         let gap = ts - clock.last_ns;
         clock.max_gap_ns = clock.max_gap_ns.max(gap);
         if gap >= self.stall_ns {
@@ -1106,7 +1306,8 @@ impl AnomalyScanner {
         st.expire_arbs(key, now, self.stale_ns, &mut self.arbs);
         st.expire_episodes(now, self.follow_ns, &mut self.moves);
 
-        let Some(top) = top else {
+        let Some(top) = top.filter(TopOfBook::is_valid) else {
+            self.counters.invalid_quotes += 1;
             st.close_arbs_involving(
                 key,
                 venue,
@@ -1114,33 +1315,42 @@ impl AnomalyScanner {
                 ArbCloseReason::QuoteInvalid,
                 &mut self.arbs,
             );
-            st.quotes[venue] = None;
-            st.trackers[venue].clear();
+            st.drop_quote(venue);
             return;
         };
 
-        if !st.is_live(venue, now, self.stale_ns) {
-            // A quote resuming after going stale is not a move from its old price.
-            st.trackers[venue].clear();
-        }
-        st.quotes[venue] = Some(LiveQuote {
+        let trigger = st.store_quote(
+            venue,
             top,
-            updated_ns: now,
-        });
-        st.evaluate_arbs(key, venue, now, self.stale_ns, &mut self.arbs);
-        if let Some(trigger) = st.trackers[venue].observe(
             now,
-            top.mid_e8(),
-            self.move_window_ns,
-            self.cfg.move_bps,
+            self.stale_ns,
+            self.moves_params,
             &mut self.counters.move_window_overflows,
-        ) {
+        );
+        st.evaluate_arbs(key, venue, now, self.stale_ns, &mut self.arbs);
+        if let Some(trigger) = trigger {
             st.on_move_trigger(venue, trigger, now, self.stale_ns);
+        }
+    }
+
+    /// A sequence gap or resync on `venue`: its books are already discarded by the
+    /// [`BookTracker`]; its quotes go too, closing every window they backed.
+    fn reset_venue(&mut self, venue: usize, now: i64, inside: bool) {
+        for (idx, st) in self.symbols.iter_mut().enumerate() {
+            if inside {
+                let key = SymbolKey(idx as u32);
+                st.expire_arbs(key, now, self.stale_ns, &mut self.arbs);
+                st.close_arbs_involving(key, venue, now, ArbCloseReason::FeedReset, &mut self.arbs);
+            }
+            st.drop_quote(venue);
         }
     }
 
     /// Closes everything still open at the last event and assembles the ranked report.
     pub fn finish(mut self, stream: StreamStats) -> AnomalyReport {
+        while let Some(Reverse(next)) = self.pending.pop() {
+            self.process(next);
+        }
         if let Some(end) = self.clock_ns {
             for (idx, st) in self.symbols.iter_mut().enumerate() {
                 let key = SymbolKey(idx as u32);
@@ -1157,7 +1367,7 @@ impl AnomalyScanner {
                 }
                 for direction in MoveDirection::ALL {
                     if let Some(ep) = st.episodes[direction.index()].take() {
-                        let truncated = ep.t0_ns + self.follow_ns > end;
+                        let truncated = ep.t0_ns.saturating_add(self.follow_ns) > end;
                         self.moves.record(&st.name, direction, ep, truncated);
                     }
                 }
@@ -1254,11 +1464,15 @@ impl AnomalyScanner {
                 first_ns: self.counters.first_ns,
                 last_ns: self.clock_ns,
                 status_events: self.counters.status_events,
+                feed_resets: self.counters.feed_resets,
                 missing_parse_ts: self.counters.missing_parse_ts,
                 missing_dedup_ts: self.counters.missing_dedup_ts,
                 missing_exchange_ts: self.counters.missing_exchange_ts,
                 invalid_quotes: self.counters.invalid_quotes,
+                unseeded_book_deltas: self.counters.unseeded_book_deltas,
                 move_window_overflows: self.counters.move_window_overflows,
+                late_events: self.counters.late_events,
+                reorder_overflows: self.counters.reorder_overflows,
             },
             latency: LatencyOutliers {
                 wire_to_parse: self.wire_to_parse.into_ranked(),

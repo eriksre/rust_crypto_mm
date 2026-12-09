@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use mm_core::{EventTimings, L2Book, MarketEvent, NormalizedEvent, VenueId};
+use mm_core::{EventTimings, FeedStatusKind, L2Book, MarketEvent, NormalizedEvent, VenueId};
 use mm_recorder::{RecorderError, SegmentDirReader, TickReader};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -91,8 +91,18 @@ impl TimeWindow {
         }
     }
 
-    /// `[from_ns, to_ns]` (either bound optional); rejects `from_ns > to_ns`.
+    /// `[from_ns, to_ns]` (either bound optional); rejects non-positive bounds (every recorded
+    /// event has `wire_ns > 0`) and `from_ns > to_ns`.
     pub fn between(from_ns: Option<i64>, to_ns: Option<i64>) -> Result<Self, MicroscopeError> {
+        for (name, bound) in [("start", from_ns), ("end", to_ns)] {
+            if let Some(ns) = bound
+                && ns <= 0
+            {
+                return Err(MicroscopeError::InvalidConfig(format!(
+                    "window {name} must be a positive UTC epoch-ns timestamp, got {ns}"
+                )));
+            }
+        }
         if let (Some(from), Some(to)) = (from_ns, to_ns)
             && from > to
         {
@@ -103,8 +113,13 @@ impl TimeWindow {
         Ok(Self { from_ns, to_ns })
     }
 
-    /// `[center_ns - half_width_ms, center_ns + half_width_ms]`.
+    /// `[center_ns - half_width_ms, center_ns + half_width_ms]`; `center_ns` must be positive.
     pub fn around(center_ns: i64, half_width_ms: u64) -> Result<Self, MicroscopeError> {
+        if center_ns <= 0 {
+            return Err(MicroscopeError::InvalidConfig(format!(
+                "window center must be a positive UTC epoch-ns timestamp, got {center_ns}"
+            )));
+        }
         if half_width_ms == 0 {
             return Err(MicroscopeError::InvalidConfig(
                 "window half-width must be >= 1 ms".to_string(),
@@ -175,6 +190,8 @@ impl SymbolKey {
 }
 
 /// Interned symbol names, bounded by the symbols listed in the recording's segment headers.
+/// Names match case-insensitively (the same rule as the `--symbol` filter); the first spelling
+/// seen is the one reported.
 #[derive(Debug, Default)]
 struct SymbolTable {
     names: Vec<String>,
@@ -182,7 +199,7 @@ struct SymbolTable {
 
 impl SymbolTable {
     fn intern(&mut self, name: &str) -> SymbolKey {
-        if let Some(idx) = self.names.iter().position(|n| n == name) {
+        if let Some(idx) = self.names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
             return SymbolKey(idx as u32);
         }
         self.names.push(name.to_string());
@@ -203,9 +220,16 @@ pub enum WindowPosition {
     After,
 }
 
+/// Symbol name shown for venue-wide events ([`MarketEvent::FeedStatus`]).
+pub const VENUE_WIDE_SYMBOL: &str = "*";
+
 /// One event delivered by [`Recording::stream`], already matched against the symbol and venue
 /// filter. Events outside the time window are still delivered (with their [`WindowPosition`])
 /// so consumers can warm up book and quote state before the window starts.
+///
+/// [`MarketEvent::FeedStatus`] events describe a whole venue connection (the racer tags them
+/// with a placeholder symbol id), so they pass any `--symbol` filter and report
+/// [`VENUE_WIDE_SYMBOL`] as their name.
 ///
 /// Invariant: `wire_ns() > 0` (events without a wire timestamp are counted and skipped).
 pub struct ScopedEvent<'a> {
@@ -240,6 +264,17 @@ impl<'a> ScopedEvent<'a> {
     pub fn wire_ns(&self) -> i64 {
         self.event.timings.wire_recv_wall_ns
     }
+
+    /// The event applies to every symbol of its venue.
+    #[inline]
+    pub fn is_venue_wide(&self) -> bool {
+        is_venue_wide(&self.event.payload)
+    }
+}
+
+#[inline]
+fn is_venue_wide(payload: &MarketEvent) -> bool {
+    matches!(payload, MarketEvent::FeedStatus { .. })
 }
 
 /// Read-side accounting for one streaming pass.
@@ -358,14 +393,17 @@ impl Recording {
             })?;
             stats.segments_read += 1;
 
-            // Segment-local SymbolId index -> recording-wide key (None = filtered out).
-            let remap: Vec<Option<SymbolKey>> = reader
+            // Segment-local SymbolId index -> (recording-wide key, kept by the symbol filter).
+            let remap: Vec<(SymbolKey, bool)> = reader
                 .header()
                 .symbols
                 .iter()
-                .map(|name| match filter.symbol.as_deref() {
-                    Some(wanted) if !name.eq_ignore_ascii_case(wanted) => None,
-                    _ => Some(symbols.intern(name)),
+                .map(|name| {
+                    let wanted = filter
+                        .symbol
+                        .as_deref()
+                        .is_none_or(|wanted| name.eq_ignore_ascii_case(wanted));
+                    (symbols.intern(name), wanted)
                 })
                 .collect();
 
@@ -397,7 +435,7 @@ impl Recording {
                 }
 
                 let sym_idx = ev.symbol.as_u16() as usize;
-                let Some(&slot) = remap.get(sym_idx) else {
+                let Some(&(key, wanted)) = remap.get(sym_idx) else {
                     return Err(MicroscopeError::SymbolIdOutOfRange {
                         path: path.clone(),
                         event_index,
@@ -405,8 +443,8 @@ impl Recording {
                         header_symbols: remap.len(),
                     });
                 };
-                let Some(key) = slot else { continue };
-                if !venue_mask[ev.venue.as_u8() as usize] {
+                let venue_wide = is_venue_wide(&ev.payload);
+                if !(wanted || venue_wide) || !venue_mask[ev.venue.as_u8() as usize] {
                     continue;
                 }
 
@@ -425,7 +463,11 @@ impl Recording {
                 let scoped = ScopedEvent {
                     event: &ev,
                     symbol: key,
-                    symbol_name: symbols.name(key),
+                    symbol_name: if venue_wide {
+                        VENUE_WIDE_SYMBOL
+                    } else {
+                        symbols.name(key)
+                    },
                     position,
                 };
                 if on_event(&scoped).is_break() {
@@ -504,49 +546,86 @@ impl TopOfBook {
     }
 }
 
-/// What an event did to its venue's top of book.
-#[derive(Debug, Clone, Copy)]
-enum QuoteEffect {
-    /// Trades, funding and status events do not touch the book.
-    Untouched,
-    /// Top of book after applying the event. `top` is `None` when a book side is empty;
-    /// `settled` is false for a delta in the middle of a batch.
-    Book {
-        top: Option<TopOfBook>,
-        settled: bool,
-    },
+/// How one event changes its venue's quote (the top of book the anomaly scanner trusts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuoteUpdate {
+    /// No change: trades, funding, status, mid-batch deltas, or L2 updates on a venue whose quote
+    /// comes from its BBO stream.
+    Unchanged,
+    /// The venue's quote is now this top. `None` means there is no valid two-sided top (a side is
+    /// empty, or a delta carried a non-positive price).
+    Set(Option<TopOfBook>),
+    /// An L2 delta arrived before any snapshot seeded the book. Its reconstructed top would be a
+    /// guess (e.g. a depth-1 feed's one-sided update), so the quote is left as it was.
+    UnseededDelta,
 }
 
-/// Latest top of book per (symbol, venue), rebuilt from BBO, L2 snapshot and L2 delta events.
+/// What one event did to its (symbol, venue) book state.
+#[derive(Debug, Clone, Copy)]
+struct BookUpdate {
+    /// Top of this event's own stream after applying it: the BBO itself, or the reconstructed L2
+    /// top. `None` for non-book events, an unseeded L2 book, a bad delta or an empty side.
+    stream_top: Option<TopOfBook>,
+    quote: QuoteUpdate,
+}
+
+impl BookUpdate {
+    const UNTOUCHED: Self = Self {
+        stream_top: None,
+        quote: QuoteUpdate::Unchanged,
+    };
+}
+
+#[derive(Default)]
+struct VenueBook {
+    l2: L2Book<10>,
+    /// A snapshot seeded `l2` since it was created or last reset.
+    seeded: bool,
+    /// The venue publishes a BBO stream for this symbol. Once one arrives it alone sets the quote,
+    /// so a venue publishing both streams never steps back to whichever one lags.
+    bbo_stream: bool,
+}
+
+/// Per-(symbol, venue) book state rebuilt from BBO, L2 snapshot and L2 delta events.
 /// Bounded by recording symbols x [`VenueId::COUNT`] fixed-depth books.
 #[derive(Default)]
 struct BookTracker {
-    books: HashMap<(SymbolKey, VenueId), L2Book<10>>,
+    books: HashMap<(SymbolKey, VenueId), VenueBook>,
 }
 
 impl BookTracker {
-    fn apply(&mut self, symbol: SymbolKey, ev: &NormalizedEvent) -> QuoteEffect {
+    fn apply(&mut self, symbol: SymbolKey, ev: &NormalizedEvent) -> BookUpdate {
         match &ev.payload {
             MarketEvent::Bbo {
                 bid_px,
                 bid_qty,
                 ask_px,
                 ask_qty,
-            } => QuoteEffect::Book {
-                top: Some(TopOfBook {
+            } => {
+                self.books.entry((symbol, ev.venue)).or_default().bbo_stream = true;
+                let top = TopOfBook {
                     bid_px_e8: *bid_px,
                     bid_qty_e8: *bid_qty,
                     ask_px_e8: *ask_px,
                     ask_qty_e8: *ask_qty,
-                }),
-                settled: true,
-            },
+                };
+                BookUpdate {
+                    stream_top: Some(top),
+                    quote: QuoteUpdate::Set(Some(top)),
+                }
+            }
             MarketEvent::BookSnapshot { bids, asks } => {
                 let book = self.books.entry((symbol, ev.venue)).or_default();
-                book.apply_snapshot(bids, asks, ev.seq);
-                QuoteEffect::Book {
-                    top: top_of(book),
-                    settled: true,
+                book.l2.apply_snapshot(bids, asks, ev.seq);
+                book.seeded = true;
+                let top = top_of(&book.l2);
+                BookUpdate {
+                    stream_top: top,
+                    quote: if book.bbo_stream {
+                        QuoteUpdate::Unchanged
+                    } else {
+                        QuoteUpdate::Set(top)
+                    },
                 }
             }
             MarketEvent::BookDelta {
@@ -555,18 +634,57 @@ impl BookTracker {
                 qty,
                 is_last_in_batch,
             } => {
+                if *price <= 0 {
+                    // Corrupt input: `L2Book` would ignore it, which must not read as a fresh,
+                    // unchanged quote.
+                    return BookUpdate {
+                        stream_top: None,
+                        quote: QuoteUpdate::Set(None),
+                    };
+                }
                 let book = self.books.entry((symbol, ev.venue)).or_default();
-                book.apply_delta(*side, *price, *qty, ev.seq);
-                QuoteEffect::Book {
-                    top: top_of(book),
-                    settled: *is_last_in_batch,
+                if !book.seeded {
+                    return BookUpdate {
+                        stream_top: None,
+                        quote: QuoteUpdate::UnseededDelta,
+                    };
+                }
+                book.l2.apply_delta(*side, *price, *qty, ev.seq);
+                let top = top_of(&book.l2);
+                BookUpdate {
+                    stream_top: top,
+                    quote: if book.bbo_stream || !is_last_in_batch {
+                        QuoteUpdate::Unchanged
+                    } else {
+                        QuoteUpdate::Set(top)
+                    },
                 }
             }
-            MarketEvent::Trade { .. }
-            | MarketEvent::MarkFunding { .. }
-            | MarketEvent::FeedStatus { .. } => QuoteEffect::Untouched,
+            MarketEvent::FeedStatus { status, .. } => {
+                if resets_book(*status) {
+                    for ((_, venue), book) in &mut self.books {
+                        if *venue == ev.venue {
+                            book.l2.clear();
+                            book.seeded = false;
+                        }
+                    }
+                }
+                BookUpdate::UNTOUCHED
+            }
+            MarketEvent::Trade { .. } | MarketEvent::MarkFunding { .. } => BookUpdate::UNTOUCHED,
         }
     }
+}
+
+/// Statuses after which a venue's L2 books no longer match the exchange (messages were missed)
+/// until the next snapshot. Connect/disconnect statuses are per racing connection and leave the
+/// venue's merged feed intact.
+#[inline]
+fn resets_book(status: FeedStatusKind) -> bool {
+    matches!(
+        status,
+        FeedStatusKind::SequenceGap { .. } | FeedStatusKind::Resyncing
+    )
 }
 
 fn top_of(book: &L2Book<10>) -> Option<TopOfBook> {

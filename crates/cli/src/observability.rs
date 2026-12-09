@@ -1,7 +1,7 @@
 //! CLI glue for structured logging flags and live control-plane telemetry.
 //!
 //! Live commands (`ingest`, `record`, `shadow`) hold an `Option<LiveTelemetry>`: `None` unless
-//! `--telemetry-url` / `MM_TELEMETRY_URL` is set. Per event they only call [`LiveTelemetry::observe`]
+//! `--telemetry-url`, `MM_TELEMETRY_URL` or `MM_CONTROL_PLANE_URL` is set. Per event they only call [`LiveTelemetry::observe`]
 //! (one array write); on each telemetry tick they hand over engine stats, which are converted into
 //! Worker records and queued without blocking.
 
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use mm_core::{MonotonicClock, NormalizedEvent, RiskGuard, SCALE, SymbolId, VenueId};
 use mm_ingest::RaceStatsSnapshot;
@@ -22,6 +22,9 @@ use mm_telemetry::{
     RiskState, TelemetryConfig, TelemetryPublisher, TelemetryRecord, VenueSnapshot,
 };
 
+/// Environment fallback for `--log-file`; an empty value means unset.
+pub const LOG_FILE_ENV: &str = "MM_LOG_FILE";
+
 /// Global logging flags (valid before or after the subcommand).
 #[derive(Args, Debug, Clone)]
 pub struct LogArgs {
@@ -30,50 +33,170 @@ pub struct LogArgs {
     pub log_format: LogFormat,
 
     /// Append logs to this file (via a non-blocking background writer) instead of stderr.
-    #[arg(long, global = true, env = "MM_LOG_FILE")]
+    /// Defaults to MM_LOG_FILE when that is set and non-empty.
+    #[arg(long, global = true)]
     pub log_file: Option<PathBuf>,
 }
 
 impl LogArgs {
-    /// Whether logs go somewhere other than the terminal's plain-text stderr, so a fatal command
-    /// error must also be logged there (on plain stderr it would just repeat `Error: ...`).
-    pub fn is_structured(&self) -> bool {
-        self.log_file.is_some() || self.log_format == LogFormat::Json
+    /// Where logs go: `--log-file`, else a non-empty `MM_LOG_FILE`, else stderr.
+    pub fn resolve(&self) -> LogConfig {
+        LogConfig {
+            format: self.log_format,
+            file: self.log_file.clone().or_else(|| {
+                std::env::var_os(LOG_FILE_ENV)
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            }),
+        }
     }
 }
 
 /// Installs the global subscriber; keep the guard alive until exit so queued lines flush.
-pub fn init_logging(args: &LogArgs) -> Result<LogGuard> {
-    mm_telemetry::logging::init(&LogConfig {
-        format: args.log_format,
-        file: args.log_file.clone(),
-    })
-    .context("failed to initialise logging")
+pub fn init_logging(cfg: &LogConfig) -> Result<LogGuard> {
+    mm_telemetry::logging::init(cfg).context("failed to initialise logging")
+}
+
+/// Reports a failed command once per destination: as a structured log line when logs are JSON or
+/// go to a file, and as plain `Error: ...` on stderr unless stderr is itself the JSONL stream that
+/// already carries it.
+pub fn report_failure(cfg: &LogConfig, err: &anyhow::Error) {
+    let structured = cfg.file.is_some() || cfg.format == LogFormat::Json;
+    let logged = structured && tracing::enabled!(tracing::Level::ERROR);
+    if logged {
+        tracing::error!(error = format!("{err:#}"), "mm command failed");
+    }
+    let stderr_is_jsonl = cfg.format == LogFormat::Json && cfg.file.is_none();
+    if !(logged && stderr_is_jsonl) {
+        eprintln!("Error: {err:?}");
+    }
+}
+
+/// Primary environment variable for the control-plane Worker base URL.
+pub const TELEMETRY_URL_ENV: &str = "MM_TELEMETRY_URL";
+/// Alias used by the research and probe scripts (`scripts/lib/common.sh`).
+pub const CONTROL_PLANE_URL_ENV: &str = "MM_CONTROL_PLANE_URL";
+
+/// A control-plane URL and where it came from (named in configuration errors).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlPlaneUrl {
+    pub url: String,
+    pub source: String,
+}
+
+/// The Worker base URL: `flag` if given, else `MM_TELEMETRY_URL`, else `MM_CONTROL_PLANE_URL`.
+/// Empty values count as unset; the two variables set to different URLs is an error.
+pub fn control_plane_url(flag: Option<&str>, flag_name: &str) -> Result<Option<ControlPlaneUrl>> {
+    let env = |name: &str| -> Result<Option<String>> {
+        match std::env::var(name) {
+            Ok(v) if v.trim().is_empty() => Ok(None),
+            Ok(v) => Ok(Some(v)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(anyhow!("{name} is not valid UTF-8")),
+        }
+    };
+    resolve_control_plane_url(
+        flag,
+        flag_name,
+        env(TELEMETRY_URL_ENV)?,
+        env(CONTROL_PLANE_URL_ENV)?,
+    )
+}
+
+fn resolve_control_plane_url(
+    flag: Option<&str>,
+    flag_name: &str,
+    telemetry_env: Option<String>,
+    control_plane_env: Option<String>,
+) -> Result<Option<ControlPlaneUrl>> {
+    let found = |url: String, source: &str| {
+        Some(ControlPlaneUrl {
+            url,
+            source: source.to_string(),
+        })
+    };
+    if let Some(url) = flag {
+        return Ok(found(url.to_string(), flag_name));
+    }
+    match (telemetry_env, control_plane_env) {
+        (Some(a), Some(b)) if a.trim() != b.trim() => bail!(
+            "{TELEMETRY_URL_ENV} and {CONTROL_PLANE_URL_ENV} are both set but differ; unset one or pass {flag_name}"
+        ),
+        (Some(url), _) => Ok(found(url, TELEMETRY_URL_ENV)),
+        (None, Some(url)) => Ok(found(url, CONTROL_PLANE_URL_ENV)),
+        (None, None) => Ok(None),
+    }
 }
 
 /// Optional live telemetry to the Cloudflare control plane.
 #[derive(Args, Debug, Clone)]
 pub struct TelemetryArgs {
-    /// Control-plane Worker base URL (e.g. https://mm-control-plane.<sub>.workers.dev). Enables
-    /// telemetry; requires MM_API_TOKEN (>= 16 chars) in the environment and --host.
-    #[arg(long, env = "MM_TELEMETRY_URL")]
+    /// Control-plane Worker base URL (e.g. https://mm-control-plane.<sub>.workers.dev), else
+    /// MM_TELEMETRY_URL or MM_CONTROL_PLANE_URL. Enables telemetry; requires MM_API_TOKEN
+    /// (>= 16 chars) in the environment and --host.
+    #[arg(long)]
     pub telemetry_url: Option<String>,
 
     /// Host label attached to telemetry rows (e.g. mm-tokyo-1). Required with --telemetry-url.
     #[arg(long, env = "MM_HOST")]
     pub host: Option<String>,
 
-    /// Seconds between telemetry snapshots (>= 1).
-    #[arg(long, default_value_t = 10)]
+    /// Seconds between telemetry snapshots (1..=86400).
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..=86_400))]
     pub telemetry_interval_secs: u64,
+}
+
+/// Validated telemetry settings; nothing is spawned or connected yet.
+pub struct TelemetryPlan {
+    endpoint: ControlPlaneEndpoint,
+    token: ApiToken,
+    host: String,
+    period: Duration,
+}
+
+impl TelemetryArgs {
+    /// Validates every telemetry setting without side effects, so a live command can fail closed
+    /// before opening files or connections. `None` when no control-plane URL is configured.
+    pub fn plan(&self) -> Result<Option<TelemetryPlan>> {
+        let Some(ControlPlaneUrl { url, source }) =
+            control_plane_url(self.telemetry_url.as_deref(), "--telemetry-url")?
+        else {
+            return Ok(None);
+        };
+        let endpoint = ControlPlaneEndpoint::parse(&url)
+            .with_context(|| format!("telemetry URL from {source}"))?;
+        let token = ApiToken::from_env()?;
+        let host = self
+            .host
+            .as_deref()
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .with_context(|| {
+                format!("--host (or MM_HOST) is required when telemetry is enabled (by {source})")
+            })?
+            .to_string();
+        if utf16_len(&host) > MAX_HOST_LEN {
+            bail!("--host must be at most {MAX_HOST_LEN} characters");
+        }
+        Ok(Some(TelemetryPlan {
+            endpoint,
+            token,
+            host,
+            period: Duration::from_secs(self.telemetry_interval_secs),
+        }))
+    }
 }
 
 /// Markout horizons the Worker schema needs (`net_1s_bps`, `net_10s_bps`, `net_60s_bps`).
 pub const TELEMETRY_MARKOUT_HORIZONS_MS: [u64; 3] = [1_000, 10_000, 60_000];
 
-const SHUTDOWN_FLUSH_DEADLINE: Duration = Duration::from_secs(5);
+/// Leaves room for one full HTTP timeout plus the retry backoff after it, so a single slow
+/// request cannot use up the whole flush.
+const SHUTDOWN_FLUSH_DEADLINE: Duration =
+    TelemetryConfig::DEFAULT_HTTP_TIMEOUT.saturating_add(Duration::from_secs(2));
 const MAX_HOST_LEN: usize = 128;
-const MAX_HALT_REASON_CHARS: usize = 512;
+/// Worker limit on `halt_reason`, in UTF-16 code units (JavaScript string length).
+const MAX_HALT_REASON_UNITS: usize = 512;
 const SCALE_F64: f64 = SCALE as f64;
 
 pub struct LiveTelemetry {
@@ -88,31 +211,22 @@ pub struct LiveTelemetry {
 }
 
 impl LiveTelemetry {
-    /// Validates telemetry flags and starts the publisher. Fails closed on any misconfiguration
-    /// before the caller opens market-data connections.
+    /// [`TelemetryArgs::plan`] then [`LiveTelemetry::launch`] in one step. Commands with fallible
+    /// setup of their own should call the two separately, launching last.
     pub fn start(args: &TelemetryArgs) -> Result<Option<Self>> {
-        if args.telemetry_interval_secs == 0 {
-            bail!("--telemetry-interval-secs must be >= 1");
-        }
-        let Some(raw_url) = args.telemetry_url.as_deref() else {
-            return Ok(None);
-        };
-        let endpoint = ControlPlaneEndpoint::parse(raw_url)?;
-        let token = ApiToken::from_env()?;
-        let host = args
-            .host
-            .as_deref()
-            .map(str::trim)
-            .filter(|h| !h.is_empty())
-            .context("--host (or MM_HOST) is required when --telemetry-url is set")?
-            .to_string();
-        if utf16_len(&host) > MAX_HOST_LEN {
-            bail!("--host must be at most {MAX_HOST_LEN} characters");
-        }
+        args.plan()?.map(Self::launch).transpose()
+    }
 
+    /// Starts the publisher for an already validated plan.
+    pub fn launch(plan: TelemetryPlan) -> Result<Self> {
+        let TelemetryPlan {
+            endpoint,
+            token,
+            host,
+            period,
+        } = plan;
         let publisher = TelemetryPublisher::spawn(TelemetryConfig::new(endpoint.clone(), token))
             .context("failed to start telemetry publisher")?;
-        let period = Duration::from_secs(args.telemetry_interval_secs);
         let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -120,9 +234,9 @@ impl LiveTelemetry {
             "Telemetry: publishing to {} as host '{}' every {}s",
             endpoint.base(),
             host,
-            args.telemetry_interval_secs
+            period.as_secs()
         );
-        Ok(Some(Self {
+        Ok(Self {
             publisher,
             host,
             interval,
@@ -130,7 +244,7 @@ impl LiveTelemetry {
             withheld_snapshots: 0,
             withheld_markouts: 0,
             withheld_risk: 0,
-        }))
+        })
     }
 
     /// Per-event hook: records exchange-to-wire lag. O(1), no allocation.
@@ -187,14 +301,7 @@ impl LiveTelemetry {
         let daily_pnl_e8 = guard
             .risk_context_for(venue, symbol, now_mono_ns)
             .daily_pnl_e8;
-        let halt_reason = guard.halted_reason().map(|r| {
-            if r.chars().count() > MAX_HALT_REASON_CHARS {
-                let cut: String = r.chars().take(MAX_HALT_REASON_CHARS - 1).collect();
-                format!("{cut}…")
-            } else {
-                r.to_string()
-            }
-        });
+        let halt_reason = guard.halted_reason().map(halt_reason_for_wire);
         self.publish(RiskState {
             ts_ms,
             host: self.host.clone(),
@@ -246,6 +353,26 @@ impl LiveTelemetry {
             self.withheld_risk,
         );
     }
+}
+
+/// `reason` cut to the Worker's [`MAX_HALT_REASON_UNITS`] UTF-16 code units, ending in `…` when
+/// cut, so a long kill-switch reason never gets the halt record itself rejected.
+fn halt_reason_for_wire(reason: &str) -> String {
+    if utf16_len(reason) <= MAX_HALT_REASON_UNITS {
+        return reason.to_string();
+    }
+    let budget = MAX_HALT_REASON_UNITS - '…'.len_utf16();
+    let mut units = 0;
+    let mut cut = String::new();
+    for c in reason.chars() {
+        units += c.len_utf16();
+        if units > budget {
+            break;
+        }
+        cut.push(c);
+    }
+    cut.push('…');
+    cut
 }
 
 #[derive(Debug, PartialEq)]
@@ -315,6 +442,64 @@ mod tests {
 
     fn px(v: f64) -> Price {
         Price::from_f64_checked(v).unwrap()
+    }
+
+    #[test]
+    fn long_halt_reasons_are_cut_to_the_workers_utf16_limit() {
+        let risk = |reason: String| {
+            TelemetryRecord::from(mm_telemetry::RiskState {
+                ts_ms: 1_796_800_000_000,
+                host: "mm-test".into(),
+                halted: true,
+                halt_reason: Some(reason),
+                gross_notional_usd: 0.0,
+                net_notional_usd: 0.0,
+                daily_pnl_usd: 0.0,
+            })
+        };
+        // Each emoji is one `char` but two UTF-16 units.
+        for raw in [
+            "🚨".repeat(600),
+            "x".repeat(600),
+            format!("{}🚨", "x".repeat(511)),
+        ] {
+            let wire = halt_reason_for_wire(&raw);
+            assert!(
+                utf16_len(&wire) <= MAX_HALT_REASON_UNITS,
+                "{} units",
+                utf16_len(&wire)
+            );
+            assert!(wire.ends_with('…'));
+            assert!(risk(wire).validate().is_ok());
+        }
+        assert_eq!(halt_reason_for_wire("daily loss limit"), "daily loss limit");
+    }
+
+    #[test]
+    fn control_plane_url_falls_back_to_either_env_name_and_rejects_conflicts() {
+        let url = |u: &str| Some(u.to_string());
+        let resolve = |flag, a, b| resolve_control_plane_url(flag, "--url", a, b);
+        assert_eq!(resolve(None, None, None).unwrap(), None);
+        let got = resolve(None, None, url("https://cp.example.workers.dev"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (got.url.as_str(), got.source.as_str()),
+            ("https://cp.example.workers.dev", CONTROL_PLANE_URL_ENV)
+        );
+        let got = resolve(
+            Some("https://flag.example"),
+            url("https://a"),
+            url("https://b"),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(got.source, "--url", "an explicit flag wins over both");
+        assert!(resolve(None, url("https://a"), url("https://b")).is_err());
+        let same = resolve(None, url("https://a"), url("https://a"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(same.source, TELEMETRY_URL_ENV);
     }
 
     #[test]

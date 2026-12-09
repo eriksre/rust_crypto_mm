@@ -1,9 +1,10 @@
 //! Append-only experiment ledger (`experiments/ledger.jsonl`).
 //!
 //! One JSON object per line. The writer only ever opens the file in append mode under an
-//! exclusive advisory lock, writes a complete line in one call and `fsync`s it; nothing in this
-//! module can rewrite, truncate or delete earlier runs. Readers are strict: a malformed line is an
-//! error naming its line number, never skipped.
+//! exclusive advisory lock, writes a complete line in one call and `fsync`s it; if that write
+//! fails it cuts the file back to its previous length, so nothing in this module can rewrite,
+//! truncate or delete earlier runs. Readers take a shared lock (never seeing a line mid-write) and
+//! are strict: a malformed or over-long line is an error naming its line number, never skipped.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -22,6 +23,8 @@ use crate::utc::format_rfc3339_millis;
 pub const DEFAULT_LEDGER_PATH: &str = "experiments/ledger.jsonl";
 const MAX_TEXT_BYTES: usize = 16 * 1024;
 const MAX_METRICS_BYTES: usize = 256 * 1024;
+/// Longest line `append` writes and `list` reads; bounds reader memory on a corrupt file.
+pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -250,8 +253,25 @@ fn clean_optional(field: &'static str, value: Option<&str>) -> Result<Option<Str
     value.map(|v| clean_text(field, v)).transpose()
 }
 
+fn too_big(field: &'static str, bytes: usize, max: usize) -> LedgerError {
+    LedgerError::InvalidField {
+        field,
+        reason: format!("{bytes} bytes exceeds {max}"),
+    }
+}
+
 /// Appends one run and returns the stored entry. Creates the file (and parent dirs) on first use.
 pub fn append(path: &Path, run: NewRun) -> Result<LedgerEntry, LedgerError> {
+    // `NewRun` fields are public, so the CLI-side checks are repeated for every caller.
+    let git_sha = validate_sha(run.git.sha.trim())?;
+    if let Some(metrics) = &run.metrics_json {
+        let bytes = serde_json::to_vec(metrics)
+            .expect("JSON maps hold only JSON-native values")
+            .len();
+        if bytes > MAX_METRICS_BYTES {
+            return Err(too_big("metrics_json", bytes, MAX_METRICS_BYTES));
+        }
+    }
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| LedgerError::InvalidField {
@@ -262,7 +282,7 @@ pub fn append(path: &Path, run: NewRun) -> Result<LedgerEntry, LedgerError> {
     let entry = LedgerEntry {
         run_id: uuid::Uuid::now_v7().to_string(),
         ts_utc: format_rfc3339_millis(now_ms),
-        git_sha: run.git.sha,
+        git_sha,
         git_dirty: run.git.dirty,
         command: clean_text("command", &run.command)?,
         dataset: clean_optional("dataset", run.dataset.as_deref())?,
@@ -274,6 +294,9 @@ pub fn append(path: &Path, run: NewRun) -> Result<LedgerEntry, LedgerError> {
     };
     let mut line = serde_json::to_vec(&entry).expect("ledger entries hold only JSON-native values");
     line.push(b'\n');
+    if line.len() > MAX_LINE_BYTES {
+        return Err(too_big("ledger entry", line.len(), MAX_LINE_BYTES));
+    }
 
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(io_err(parent))?;
@@ -298,8 +321,31 @@ pub fn append(path: &Path, run: NewRun) -> Result<LedgerEntry, LedgerError> {
             });
         }
     }
-    file.write_all(&line).map_err(io_err(path))?;
+    if let Err(write_err) = file.write_all(&line) {
+        // Still holding the exclusive lock: cut off the partial line so the ledger stays usable.
+        let source = match file.set_len(len) {
+            Ok(()) => write_err,
+            Err(rollback_err) => io::Error::new(
+                write_err.kind(),
+                format!("{write_err}; rolling back to {len} bytes also failed: {rollback_err}"),
+            ),
+        };
+        return Err(LedgerError::Io {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
     file.sync_data().map_err(io_err(path))?;
+    if len == 0 {
+        // First entry: make the new file's directory entry durable too.
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(io_err(dir))?;
+    }
     Ok(entry)
 }
 
@@ -322,14 +368,36 @@ pub fn list(path: &Path, filter: ListFilter) -> Result<Vec<LedgerEntry>, LedgerE
         }
         Err(e) => return Err(io_err(path)(e)),
     };
+    // Waits for an in-progress `append`; released when `file` closes.
+    file.lock_shared().map_err(io_err(path))?;
+    let mut reader = BufReader::new(file);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut line_no = 0usize;
     let mut kept: VecDeque<LedgerEntry> = VecDeque::with_capacity(filter.limit.min(4096));
-    for (idx, line) in BufReader::new(file).lines().enumerate() {
-        let line = line.map_err(io_err(path))?;
-        let entry: LedgerEntry = serde_json::from_str(&line).map_err(|e| LedgerError::Corrupt {
+    loop {
+        buf.clear();
+        let read = (&mut reader)
+            .take(MAX_LINE_BYTES as u64 + 1)
+            .read_until(b'\n', &mut buf)
+            .map_err(io_err(path))?;
+        if read == 0 {
+            break;
+        }
+        line_no += 1;
+        let corrupt = |reason: String| LedgerError::Corrupt {
             path: path.to_path_buf(),
-            line: idx + 1,
-            reason: e.to_string(),
-        })?;
+            line: line_no,
+            reason,
+        };
+        if buf.last() == Some(&b'\n') {
+            buf.pop();
+        } else if buf.len() > MAX_LINE_BYTES {
+            return Err(corrupt(format!(
+                "line exceeds {MAX_LINE_BYTES} bytes without a newline"
+            )));
+        }
+        let entry: LedgerEntry =
+            serde_json::from_slice(&buf).map_err(|e| corrupt(e.to_string()))?;
         if filter.verdict.is_some_and(|v| v != entry.verdict) || filter.limit == 0 {
             continue;
         }

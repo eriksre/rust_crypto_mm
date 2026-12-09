@@ -6,7 +6,7 @@ use mm_core::{FeedStatusKind, MarketEvent, Side, VenueId};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BookTracker, EventFilter, EventKind, MicroscopeError, QuoteEffect, Recording, ScopedEvent,
+    BookTracker, BookUpdate, EventFilter, EventKind, MicroscopeError, Recording, ScopedEvent,
     StreamStats, TimeWindow, TopOfBook, WindowPosition, bps, parse_to_dedup_ns, venue_name,
     wire_to_parse_ns,
 };
@@ -32,7 +32,7 @@ pub struct BookView {
     pub mid_e8: i64,
     /// `ask - bid`; negative when the book is crossed.
     pub spread_e8: i64,
-    /// `None` when the mid is not positive.
+    /// `None` unless both sides have a positive price (a one-sided quote has no spread).
     pub spread_bps: Option<f64>,
 }
 
@@ -47,7 +47,7 @@ impl From<TopOfBook> for BookView {
             ask_qty_e8: top.ask_qty_e8,
             mid_e8,
             spread_e8,
-            spread_bps: (mid_e8 > 0).then(|| bps(spread_e8, mid_e8)),
+            spread_bps: (top.bid_px_e8 > 0 && top.ask_px_e8 > 0).then(|| bps(spread_e8, mid_e8)),
         }
     }
 }
@@ -87,7 +87,8 @@ pub enum TapePayload {
         px_e8: i64,
         qty_e8: i64,
         last_in_batch: bool,
-        /// Reconstructed top of book after the delta (mid-batch when `last_in_batch` is false).
+        /// Reconstructed top of book after the delta (mid-batch when `last_in_batch` is false);
+        /// `None` until a snapshot has seeded the book (or after a sequence gap reset it).
         book: Option<BookView>,
     },
     Trade {
@@ -144,13 +145,10 @@ impl TapeRow {
         }
     }
 
-    fn build(ev: &ScopedEvent<'_>, effect: QuoteEffect, delta_prev_ns: Option<i64>) -> Self {
+    fn build(ev: &ScopedEvent<'_>, update: BookUpdate, delta_prev_ns: Option<i64>) -> Self {
         let e = ev.event();
         let t = &e.timings;
-        let book = match effect {
-            QuoteEffect::Book { top, .. } => top.map(BookView::from),
-            QuoteEffect::Untouched => None,
-        };
+        let l2_book = || update.stream_top.map(BookView::from);
         let payload = match &e.payload {
             MarketEvent::Bbo {
                 bid_px,
@@ -168,7 +166,7 @@ impl TapeRow {
             MarketEvent::BookSnapshot { bids, asks } => TapePayload::L2Snapshot {
                 bid_levels: bids.len(),
                 ask_levels: asks.len(),
-                book,
+                book: l2_book(),
             },
             MarketEvent::BookDelta {
                 side,
@@ -180,7 +178,7 @@ impl TapeRow {
                 px_e8: *price,
                 qty_e8: *qty,
                 last_in_batch: *is_last_in_batch,
-                book,
+                book: l2_book(),
             },
             MarketEvent::Trade {
                 price,
@@ -256,7 +254,7 @@ pub fn extract_window(
     let mut truncated = false;
 
     let stream = recording.stream(&query.filter, |ev| {
-        let effect = books.apply(ev.symbol(), ev.event());
+        let update = books.apply(ev.symbol(), ev.event());
         if ev.position() != WindowPosition::Inside {
             return ControlFlow::Continue(());
         }
@@ -265,7 +263,7 @@ pub fn extract_window(
             return ControlFlow::Break(());
         }
         let delta_prev_ns = rows.last().map(|prev| ev.wire_ns() - prev.wire_recv_ns);
-        rows.push(TapeRow::build(ev, effect, delta_prev_ns));
+        rows.push(TapeRow::build(ev, update, delta_prev_ns));
         ControlFlow::Continue(())
     })?;
 
