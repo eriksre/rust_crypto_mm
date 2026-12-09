@@ -6,9 +6,10 @@
 # name these accounts are installed or restarted.
 #
 #   account      writes                                         used by
-#   mm-recorder  /var/lib/mm/recordings/** (group mm-rec)       mm-recorder.service
+#   mm-recorder  /var/lib/mm/recordings/** (group mm-rec),      mm-recorder.service
+#                /var/lib/mm/logs/recorder
 #   mm-shipper   /var/lib/mm/recordings/** (group mm-rec)       mm-r2-shipper.service
-#   mm-engine    /var/lib/mm/state, /var/lib/mm/logs            mm-engine.service
+#   mm-engine    /var/lib/mm/state, /var/lib/mm/logs/engine     mm-engine.service
 #   mm-probe     /var/lib/mm/probes                             scripts/run_tokyo_probe.sh
 #
 # No account can read another's directories. /etc/mm holds the secrets (*.env); systemd reads
@@ -87,9 +88,13 @@ find /var/lib/mm/recordings -type d \( ! -perm -g=rwx -o -perm /o=rwx \) -exec c
 install -d -m 2770 -o root -g mm-rec \
   /var/lib/mm/recordings /var/lib/mm/recordings/finalized /var/lib/mm/recordings/shipped
 
-install -d -m 0700 -o mm-engine -g mm-engine /var/lib/mm/state /var/lib/mm/logs
+install -d -m 0755 -o root -g root /var/lib/mm/logs
+install -d -m 0700 -o mm-engine -g mm-engine /var/lib/mm/state /var/lib/mm/logs/engine
 own_tree /var/lib/mm/state mm-engine mm-engine
-own_tree /var/lib/mm/logs mm-engine mm-engine
+own_tree /var/lib/mm/logs/engine mm-engine mm-engine
+
+install -d -m 0700 -o mm-recorder -g mm-recorder /var/lib/mm/logs/recorder
+own_tree /var/lib/mm/logs/recorder mm-recorder mm-recorder
 
 install -d -m 0750 -o mm-probe -g mm-probe /var/lib/mm/probes
 own_tree /var/lib/mm/probes mm-probe mm-probe

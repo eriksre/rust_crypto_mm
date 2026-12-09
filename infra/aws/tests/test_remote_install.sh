@@ -197,8 +197,10 @@ check "recorder writes a segment that inherits group mm-rec (umask 0007 -> 0660)
   'as mm-recorder bash -c "umask 0007; echo tick > /var/lib/mm/recordings/finalized/seg_new.mmtick.zst" && [[ "$(mode /var/lib/mm/recordings/finalized/seg_new.mmtick.zst)" == "mm-recorder:mm-rec:660" ]]'
 check "shipper reads both segments and moves them to shipped/" \
   'as mm-shipper bash -c "cat /var/lib/mm/recordings/finalized/seg_new.mmtick.zst /var/lib/mm/recordings/finalized/seg_legacy.mmtick.zst >/dev/null && mv /var/lib/mm/recordings/finalized/seg_*.mmtick.zst /var/lib/mm/recordings/shipped/" && [[ -f /var/lib/mm/recordings/shipped/seg_legacy.mmtick.zst ]]'
-check "engine owns state/ and logs/ (0700) and can write there" \
-  '[[ "$(mode /var/lib/mm/state)" == "mm-engine:mm-engine:700" && "$(mode /var/lib/mm/state/engine.state)" == "mm-engine:mm-engine:640" ]] && as mm-engine touch /var/lib/mm/logs/engine.jsonl'
+check "engine owns state/ and logs/engine/ (0700) and can write there" \
+  '[[ "$(mode /var/lib/mm/state)" == "mm-engine:mm-engine:700" && "$(mode /var/lib/mm/state/engine.state)" == "mm-engine:mm-engine:640" && "$(mode /var/lib/mm/logs/engine)" == "mm-engine:mm-engine:700" ]] && as mm-engine touch /var/lib/mm/logs/engine/engine.jsonl'
+check "recorder owns logs/recorder/ (0700), can write there, and engine/recorder cannot cross-read logs" \
+  '[[ "$(mode /var/lib/mm/logs/recorder)" == "mm-recorder:mm-recorder:700" ]] && as mm-recorder touch /var/lib/mm/logs/recorder/recorder.jsonl && ! as mm-recorder ls /var/lib/mm/logs/engine >/dev/null 2>&1 && ! as mm-engine ls /var/lib/mm/logs/recorder >/dev/null 2>&1'
 check "engine cannot read recordings; recorder, shipper and probe cannot read state" \
   '! as mm-engine ls /var/lib/mm/recordings >/dev/null 2>&1 && for u in mm-recorder mm-shipper mm-probe; do ! as "$u" ls /var/lib/mm/state >/dev/null 2>&1 || exit 1; done'
 check "legacy mm keeps nothing: no recordings, no state" '! as mm ls /var/lib/mm/recordings >/dev/null 2>&1 && ! as mm ls /var/lib/mm/state >/dev/null 2>&1'

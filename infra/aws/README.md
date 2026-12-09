@@ -146,9 +146,9 @@ The Docker path needs only Docker. It builds on the Docker daemon's own architec
 
 | Account | Writes | Reads | Runs |
 |---|---|---|---|
-| `mm-recorder` (+ group `mm-rec`) | `/var/lib/mm/recordings/**` | — | `mm-recorder.service` (`UMask=0007`) |
+| `mm-recorder` (+ group `mm-rec`) | `/var/lib/mm/recordings/**`, `/var/lib/mm/logs/recorder` (`0700`) | — | `mm-recorder.service` (`UMask=0007`) |
 | `mm-shipper` (+ group `mm-rec`) | moves segments `finalized/` → `shipped/` | segments | `mm-r2-shipper.service` (`UMask=0007`) |
-| `mm-engine` | `/var/lib/mm/state`, `/var/lib/mm/logs` (`0700`) | — | `mm-engine.service` (`UMask=0077`) |
+| `mm-engine` | `/var/lib/mm/state`, `/var/lib/mm/logs/engine` (`0700`) | — | `mm-engine.service` (`UMask=0077`) |
 | `mm-probe` | `/var/lib/mm/probes` (`0750`) | — | `scripts/run_tokyo_probe.sh` (`runuser -u mm-probe`) |
 | `mm` (pre-split hosts only) | nothing | nothing | nothing; left in place, still fenced off IMDS |
 
