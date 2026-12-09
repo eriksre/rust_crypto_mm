@@ -45,8 +45,10 @@ infra/aws/sync_trading_secrets.sh --profile personal --default   # push to AWS +
 
 - **Hot wallet**: `new-evm-wallet` creates it once and refuses to overwrite (a replaced funded key
   is lost money). Fund it from MetaMask with only what agents may lose.
-- **Hyperliquid API wallet**: `hl-approve-agent` (needs a deposit on the hot wallet's HL account
-  first). Valid 180 days; re-run with `--replace` to rotate.
+- **Hyperliquid API wallet**: `hl-approve-agent` (the hot wallet's HL account must have received
+  funds first; the cheapest way is a HyperCore Send from the owner's HL account, which costs a
+  1 USDC fee to a never-used address). Valid 180 days (current key: until 2027-06-07, checked with
+  `extraAgents`); re-run with `--replace` to rotate. Funds sent this way land in the spot balance.
 - **Bybit**: `bybit-oauth --create` opens a PKCE flow; the owner approves in the browser with 2FA
   and the key lands in the Keychain via a localhost callback. If the browser blocks the callback,
   Bybit shows a one-time code on the page: `bybit-oauth-redeem --create` reads it from stdin
