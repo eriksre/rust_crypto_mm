@@ -318,7 +318,14 @@ impl VenueAdapter for ExtendedAdapter {
             Some("SNAPSHOT") => Self::parse_bbo(env.data, env.ts, registry, timings, out),
             None => match env.seq {
                 // Connect-time replay of the last 50 trades: history, not live prints.
-                Some(CONNECT_REPLAY_SEQ) => ParseOutcome::Control,
+                // Verify `data` is a JSON array so error/status/non-trade frames with seq=1
+                // fail loudly rather than being silently swallowed as Control.
+                Some(CONNECT_REPLAY_SEQ) if env.data.get().starts_with('[') => {
+                    ParseOutcome::Control
+                }
+                Some(CONNECT_REPLAY_SEQ) => ParseOutcome::Error(
+                    "extended seq=1 frame without type has non-array data payload".to_string(),
+                ),
                 Some(seq) if seq > CONNECT_REPLAY_SEQ => {
                     Self::parse_trades(env.data, registry, timings, out)
                 }

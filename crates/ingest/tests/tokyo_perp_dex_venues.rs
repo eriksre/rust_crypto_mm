@@ -626,6 +626,14 @@ fn extended_connect_replay_is_a_control_frame_and_never_counts_as_race_savings()
     );
     assert_eq!(outcome, ParseOutcome::Control);
     assert!(events.is_empty());
+
+    // A non-array data payload with seq=1 and no type must fail loudly, not be swallowed as Control.
+    assert_error_mentions(
+        &ExtendedAdapter,
+        r#"{"data":{"error":"bad stream"},"seq":1}"#,
+        "non-array",
+    );
+    assert_error_mentions(&ExtendedAdapter, r#"{"data":null,"seq":1}"#, "non-array");
 }
 
 /// A live `publicTrades` frame for trade `k` of a synthetic run built from a real live frame:
