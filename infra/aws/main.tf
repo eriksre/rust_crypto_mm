@@ -5,7 +5,18 @@ locals {
   ec2_arch = local.is_arm64 ? "arm64" : "x86_64"
 
   offered_azs = sort(data.aws_ec2_instance_type_offerings.selected.locations)
-  selected_az = coalesce(var.availability_zone, local.offered_azs[0])
+
+  # AZ names (ap-northeast-1a) are shuffled per AWS account; AZ IDs (apne1-az4) name the physical
+  # data center. Resolve a pinned ID to this account's name so the host lands next to the venue.
+  az_name_by_id = zipmap(data.aws_availability_zones.region.zone_ids, data.aws_availability_zones.region.names)
+  az_id_by_name = zipmap(data.aws_availability_zones.region.names, data.aws_availability_zones.region.zone_ids)
+
+  selected_az = (
+    var.availability_zone_id != null ? local.az_name_by_id[var.availability_zone_id] :
+    var.availability_zone != null ? var.availability_zone :
+    local.offered_azs[0]
+  )
+  selected_az_id = local.az_id_by_name[local.selected_az]
 
   vpc_id = var.create_vpc ? aws_vpc.mm[0].id : (
     var.existing_vpc_id != null ? var.existing_vpc_id : data.aws_vpc.default[0].id
@@ -18,6 +29,38 @@ locals {
   has_optional_iam = length(var.allowed_s3_bucket_arns) > 0 || length(var.allowed_secrets_arns) > 0
 }
 
+data "aws_caller_identity" "current" {}
+
+# Available standard AZs in aws_region (Local/Wavelength zones excluded).
+data "aws_availability_zones" "region" {
+  state = "available"
+
+  filter {
+    name   = "zone-type"
+    values = ["availability-zone"]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = var.availability_zone_id == null || contains(self.zone_ids, var.availability_zone_id)
+      error_message = "availability_zone_id '${coalesce(var.availability_zone_id, "(unset)")}' is not an available AZ in ${var.aws_region}. Available AZ IDs: ${join(", ", self.zone_ids)}."
+    }
+
+    postcondition {
+      condition     = var.availability_zone == null || contains(self.names, var.availability_zone)
+      error_message = "availability_zone '${coalesce(var.availability_zone, "(unset)")}' is not an available AZ in ${var.aws_region}. Available AZs: ${join(", ", self.names)}."
+    }
+
+    postcondition {
+      condition = (
+        var.availability_zone_id == null || var.availability_zone == null ||
+        try(self.names[index(self.zone_ids, var.availability_zone_id)] == var.availability_zone, false)
+      )
+      error_message = "availability_zone '${coalesce(var.availability_zone, "(unset)")}' and availability_zone_id '${coalesce(var.availability_zone_id, "(unset)")}' name different data centers in this AWS account (AZ names are shuffled per account). Drop availability_zone and keep the AZ ID."
+    }
+  }
+}
+
 # Verify which AZs in the target region offer the chosen instance type (e.g. c7a.xlarge).
 data "aws_ec2_instance_type_offerings" "selected" {
   location_type = "availability-zone"
@@ -25,6 +68,13 @@ data "aws_ec2_instance_type_offerings" "selected" {
   filter {
     name   = "instance-type"
     values = [var.instance_type]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.locations) > 0
+      error_message = "${var.instance_type} is not offered in any AZ of ${var.aws_region}. Pick an instance type this region sells (e.g. c7g/c8g Graviton where c7a is absent)."
+    }
   }
 }
 
@@ -343,7 +393,21 @@ resource "aws_instance" "mm" {
   }))
 
   lifecycle {
-    ignore_changes = [ami]
+    # user_data only runs on first boot (cloud-init per-instance), and changing it makes the AWS
+    # provider STOP/START the instance. Existing hosts take script/tuning changes via
+    # `deploy_binary.sh --sync-scripts --retune`; new hosts get the current scripts at creation.
+    # Rebuild a host from scratch deliberately with `terraform apply -replace=aws_instance.mm`.
+    ignore_changes = [ami, user_data_base64]
+
+    precondition {
+      condition     = var.host_profile == null || var.host_profile == terraform.workspace
+      error_message = "host_profile '${coalesce(var.host_profile, "(unset)")}' does not match the selected Terraform workspace '${terraform.workspace}'. Applying it here would move or replace another host. Use ./provision_host.sh --host ${coalesce(var.host_profile, "(unset)")}."
+    }
+
+    precondition {
+      condition     = contains(local.offered_azs, local.selected_az)
+      error_message = "${var.instance_type} is not offered in ${local.selected_az} (${local.selected_az_id}). AZs offering it in ${var.aws_region}: ${join(", ", local.offered_azs)}."
+    }
   }
 
   tags = {

@@ -1,3 +1,5 @@
+# Ad-hoc single host in the `default` workspace. For repeatable hosts in any AZ/region, use the
+# committed profiles instead: ./provision_host.sh --list (one workspace per profile).
 # Copy to terraform.tfvars (gitignored) before running `terraform plan` / `terraform apply`.
 # Primary recommendation from docs/aws_linux_topology.md:
 #   - ap-northeast-1 (Tokyo): <3ms AWS-internal peering to Binance, Gate.io, Backpack.
@@ -10,6 +12,10 @@ name_prefix   = "mm-tokyo"
 instance_type = "c7a.xlarge"
 # instance_type = "c7g.2xlarge"
 # instance_type = "c7i.xlarge"
+
+# Pin the physical AZ by ID (same data center in every AWS account); AZ names are shuffled per account.
+# apne1-az4 holds Binance Spot/Futures (M-010). Leave unset to take the first AZ offering instance_type.
+# availability_zone_id = "apne1-az4"
 
 # Dedicated minimal single-AZ public VPC (no NAT gateway cost).
 # Set create_vpc = false to launch in your account's default VPC instead.

@@ -1,111 +1,172 @@
 # AWS EC2 Low-Latency Trading & Recording Infrastructure (`infra/aws/`)
 
-Repeatable Terraform IaC, kernel/NIC/clock low-latency tuning, systemd services, and zero-SSH SSM deployment for running `rust_crypto_mm` in **`ap-northeast-1` (Tokyo)**.
+Repeatable Terraform IaC, kernel/NIC/clock low-latency tuning, systemd services, and zero-SSH SSM deployment for running `rust_crypto_mm` next to the venues it trades, in any AZ or region.
 
-Architecture and pricing tradeoffs are documented in [`docs/aws_linux_topology.md`](../../docs/aws_linux_topology.md).
+Architecture and pricing tradeoffs are documented in [`docs/aws_linux_topology.md`](../../docs/aws_linux_topology.md); measured Tokyo results are `M-010` in [`knowledge/measured.md`](../../knowledge/measured.md).
 
 ## Key Design Decisions
 
-- **Region & Sizing ($100–$200/mo target):**
-  - Default region: **`ap-northeast-1` (Tokyo)** — `<3 ms` AWS-internal peering to Binance Futures/Spot, Gate.io Futures, and Backpack, with zero US geo-blocks.
-  - Default instance: **`c7a.xlarge`** (4 dedicated physical 3.7 GHz AMD EPYC Genoa cores, no SMT, `$188.6/mo` On-Demand / `$124.4/mo` 1-yr SP).
-  - ARM64 scale option: **`c7g.2xlarge`** (8 dedicated physical Graviton3 cores, 16 GiB RAM, no SMT, `$175.1/mo` 1-yr SP).
-  - Intel option: **`c7i.xlarge`** (`$164.0/mo` On-Demand / `$108.2/mo` 1-yr SP).
-  - Burstable (`t*`) and flex (`*-flex`) types are **rejected by Terraform variable validation** to prevent CPU credit throttling and tail-latency spikes.
-- **Automatic Architecture AMI Lookup:** Canonical's official Ubuntu 24.04 LTS (`noble`) `gp3` AMI is resolved automatically for `x86_64` (`c7a`/`c7i`) or `arm64` (`c7g`).
-- **Zero-SSH Security Posture:** Security Group has **zero inbound rules** (no port 22, no SSH keypair). All interactive shells and binary deployments run strictly over **AWS Systems Manager (SSM) Session Manager** with IMDSv2 enforced (`http_tokens = "required"`).
-- **Dedicated Encrypted Tick Volume (Zero TTL):** Separate `150 GiB` `gp3` volume (`3000 IOPS`, `250 MB/s`) mounted at `/var/lib/mm` for zstd `.mmtick.zst` segments before R2 shipping. Nothing is auto-deleted on a timer.
-- **Core Isolation & NIC Tuning (`tune_linux.sh`):**
-  - Locks `chrony` onto AWS Time Sync (`169.254.169.123` + `/dev/ptp0` PHC if present).
-  - Configures persistent `/etc/sysctl.d/99-mm-low-latency.conf` (`busy_poll=50`, `busy_read=50`, 16 MiB socket buffers, BBR + `fq`, `swappiness=1`).
-  - Computes `isolcpus`, `nohz_full`, `rcu_nocbs`, and `irqaffinity` dynamically from `nproc` (core `0` housekeeping, cores `1..(nproc-1)` isolated; adds x86 cstate caps on `x86_64` only).
-  - Disables `irqbalance`, pins ENA NIC IRQs to core `0`, and disables adaptive interrupt coalescing (`ethtool -C` best-effort) on every boot via `mm-nic-tune.service`.
+- **Colocate by AZ ID, not AZ name.** AWS shuffles AZ names per account (`ap-northeast-1a` in one account can be a different building in another); AZ IDs (`apne1-az4`) name the physical data center. Every host profile pins `availability_zone_id`, Terraform resolves it to this account's AZ name, and plan fails loudly if the ID does not exist in the region, disagrees with an explicit `availability_zone`, or the AZ does not sell the instance type.
+- **One host = one profile = one Terraform workspace.** `profiles/<name>.tfvars` is the whole definition of a host; `provision_host.sh` runs it in a workspace of the same name, so every host has isolated state. A `host_profile` precondition refuses to apply a profile in any other workspace (that would move or replace another host).
+- **Instance sizing:** `c7a.xlarge` (4 physical 3.7 GHz AMD Genoa cores, no SMT) is the default. Graviton (`c7g`/`c8g`, no SMT) where scale or region availability calls for it. Burstable (`t*`) and flex (`*-flex`) types are rejected by variable validation.
+- **Automatic architecture AMI lookup:** Canonical Ubuntu 24.04 LTS `gp3` AMI for `x86_64` or `arm64`, picked from the instance family.
+- **Zero-SSH:** the security group has no inbound rules and no key pair. Shells and deploys go through **AWS Systems Manager** with IMDSv2 enforced.
+- **Dedicated encrypted tick volume, no TTL:** separate `gp3` volume at `/var/lib/mm` for `.mmtick.zst` segments before R2 shipping. Nothing is deleted on a timer, and `provision_host.sh --action destroy` refuses while unshipped segments remain.
+- **Core isolation & NIC tuning (`tune_linux.sh`):** chrony on AWS Time Sync + `/dev/ptp0`, persistent low-latency sysctls, `isolcpus`/`nohz_full`/`rcu_nocbs` computed from `nproc`, `irqbalance` off, ENA IRQs pinned to housekeeping core 0, ring resize then coalescing off on every boot (`mm-nic-tune.service`).
+- **Linux settings are code, applied the same way everywhere.** New hosts get `tune_linux.sh` and the systemd units through `user_data` at first boot. Running hosts get the same files through `deploy_binary.sh --sync-scripts --retune`. Terraform ignores later `user_data` changes on purpose: changing it would make the AWS provider stop/start a live host, and cloud-init would not re-run it anyway.
 
-## Provisioning Workflow
+## Host Profiles (`profiles/`)
 
-1. **Authenticate AWS CLI** (use your dedicated target AWS profile, e.g. `sandbox` or personal account — never commit credentials):
-   ```bash
-   env -u BROWSER aws sso login --profile <your-profile>
-   aws sts get-caller-identity --profile <your-profile>
-   ```
-2. **Create `terraform.tfvars`** (gitignored):
-   ```bash
-   cd infra/aws
-   cp terraform.tfvars.example terraform.tfvars
-   # Edit instance_type / tags / associate_eip as needed
-   ```
-3. **Initialize, plan, and apply:**
-   ```bash
-   AWS_PROFILE=<your-profile> terraform init
-   AWS_PROFILE=<your-profile> terraform plan -out=tfplan
-   AWS_PROFILE=<your-profile> terraform apply tfplan
-   ```
-   *(Optional: add a remote S3 backend block in `backend.tf` once you have a dedicated Terraform state bucket.)*
-4. **Wait ~2 minutes** for cloud-init package install, kernel tuning, and the one-time automatic reboot that activates GRUB `isolcpus`/`nohz_full`.
+| Profile | Region | AZ ID (name in the M-010 account) | Instance | Purpose | On-Demand |
+|---|---|---|---|---|---:|
+| `tokyo-1a-c7a` | `ap-northeast-1` | `apne1-az4` (`1a`) | `c7a.xlarge` | Same AZ as Binance Spot/Futures (0.20–0.36 ms TCP, M-010) | $188.6/mo |
+| `tokyo-1c-c7a` | `ap-northeast-1` | `apne1-az1` (`1c`) | `c7a.xlarge` | AZ sweep for Gate.io / Backpack / Bybit | $188.6/mo |
+| `tokyo-1d-c7a` | `ap-northeast-1` | `apne1-az2` (`1d`) | `c7a.xlarge` | AZ sweep for Gate.io / Backpack / Bybit | $188.6/mo |
+| `tokyo-1a-c7g-scale` | `ap-northeast-1` | `apne1-az4` (`1a`) | `c7g.2xlarge` (arm64) | Scale phase: 8 physical cores next to Binance | $265.6/mo |
+| `singapore-c7a` | `ap-southeast-1` | `apse1-az1` (placeholder) | `c7a.xlarge` | Singapore-hosted venues (BingX origin) | $172.8/mo |
+| `seoul-c8g` | `ap-northeast-2` | `apne2-az1` (placeholder) | `c8g.xlarge` (arm64) | KRW venues. Seoul sells no `c7a`; `c8g` keeps 4 physical cores, no SMT | $131.0/mo |
+| `dublin-c7a` | `eu-west-1` | `euw1-az1` (placeholder) | `c7a.xlarge` | Dublin-hosted EU venues | $160.8/mo |
+| `london-c7a` | `eu-west-2` | `euw2-az1` (placeholder) | `c7a.xlarge` | London-hosted venues (Deribit LD4, Kraken Futures per M-010) | $178.1/mo |
 
-## Post-Boot Verification (over SSM — Zero SSH)
+"Placeholder" AZs are not venue-measured. Before trading from one, measure venue RTT from each AZ in that region and pin the AZ ID that sits with the venue's matching engine. To add a host, copy a profile, rename it, and set `host_profile` to the new file name.
 
-Connect using the Terraform output command (`TMPDIR=/tmp` avoids macOS `session-manager-plugin` temp-path quirks):
+Prices are AWS On-Demand Linux list prices (December 2026) × 730 h, excluding EBS and data transfer.
+
+## Provision, Move and Tear Down Hosts (`provision_host.sh`)
 
 ```bash
-TMPDIR=/tmp AWS_PROFILE=<your-profile> aws ssm start-session \
-  --target "$(terraform output -raw instance_id)" \
-  --region "$(terraform output -raw availability_zone | sed 's/[a-z]$//')"
+cd infra/aws
+env -u BROWSER aws login --profile <aws-profile>        # or: aws sso login --profile <aws-profile>
+
+./provision_host.sh --list                                         # profiles, regions, AZ IDs, workspaces
+./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile>     # plan (default, read-only)
+./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile> --action apply
+./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile> --action output
+./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile> --action destroy
 ```
 
-Run these checks on the host:
+Safety rails:
+- `apply` saves the plan, asks you to type the host name, and applies exactly that plan. Plans that delete or replace the instance or its data volume are refused without `--allow-replace`.
+- `destroy` first lists `/var/lib/mm/recordings/finalized` over SSM and refuses while unshipped segments remain (or if the host cannot be checked); `--allow-data-loss` overrides.
+- Each workspace records its AWS account; using a profile for a different account is refused instead of planning a duplicate host.
+- `--yes` skips the typed confirmation for automation.
+- The workspace is passed through `TF_WORKSPACE` for that run only, so your own selected workspace (for example `default`) never changes.
+
+First boot runs cloud-init (packages, tuning, one automatic reboot for `isolcpus`/`nohz_full`), about 2–3 minutes.
+
+**Moving a host to another AZ or region** is a new host, never an in-place edit: apply the target profile, deploy to it, verify it, then destroy the old one.
 
 ```bash
-# 1. Confirm sub-100 us UTC clock lock
-chronyc tracking
-chronyc sources -v
+./provision_host.sh --host tokyo-1c-c7a --profile <aws-profile> --action apply
+./deploy_binary.sh --host-profile tokyo-1c-c7a --profile <aws-profile> --sync-scripts
+./provision_host.sh --host tokyo-1a-c7a --profile <aws-profile> --action destroy
+```
 
-# 2. Confirm CPU isolation & tickless cores
-cat /sys/devices/system/cpu/isolated
-cat /sys/devices/system/cpu/nohz_full
-cat /etc/mm/cpu-layout.env
+### Migrating the pre-profile Tokyo host
 
-# 3. Confirm NIC IRQ pinning & coalescing
+The original Tokyo host lives in the `default` workspace with a hand-written `terraform.tfvars`. `tokyo-1a-c7a` uses the same `name_prefix` (`mm-tokyo`) and tags, so moving its state only adds the `HostProfile` tag. Do not apply `tokyo-1a-c7a` before migrating, or you get a second host in `apne1-az4`.
+
+```bash
+cd infra/aws
+terraform workspace select default
+terraform state pull > ~/Documents/mm-tokyo-default-$(date +%Y%m%d).tfstate          # backup
+terraform workspace new -state="$HOME/Documents/mm-tokyo-default-$(date +%Y%m%d).tfstate" tokyo-1a-c7a
+terraform workspace select default
+./provision_host.sh --host tokyo-1a-c7a --profile <aws-profile>   # expect only tag updates (+ HostProfile)
+```
+
+Once that plan shows only tag changes, apply it, then make `default` forget the host (forget, not destroy) so two workspaces never own it:
+
+```bash
+terraform workspace select default
+terraform state list | while IFS= read -r addr; do terraform state rm "$addr"; done
+```
+
+### Limits to know
+
+- **VPC quota:** each profile creates its own VPC, and AWS allows 5 VPCs per region by default, including the default VPC. Running all four Tokyo profiles at once needs a quota increase or `create_vpc = false`.
+- **State is local** (`terraform.tfstate.d/<workspace>/`, gitignored) on the machine that ran `provision_host.sh`. To run it from more than one machine, add an S3 backend with locking; workspaces map onto it unchanged.
+- **Elastic IPs belong to their host's workspace.** Set `associate_eip = true` in a profile when a venue API key needs an IP allowlist; destroying that host releases the address.
+
+## Fleet Deploy (`deploy_binary.sh`)
+
+Builds `mm` for Linux, packs it (plus the Lighter signer and optionally the host scripts and units) into a SHA-256 verified bundle, uploads it to Cloudflare R2, and installs it over SSM. Hosts update one at a time; the rollout stops at the first failure and lists the hosts it did not reach.
+
+```bash
+export R2_ENDPOINT_URL="https://<cf-account-id>.r2.cloudflarestorage.com"
+export R2_ACCESS_KEY_ID="<r2-access-key>"
+export R2_SECRET_ACCESS_KEY="<r2-secret-key>"
+
+# One host by profile (region comes from the profile)
+./infra/aws/deploy_binary.sh --host-profile tokyo-1a-c7a --profile <aws-profile>
+
+# Every Project=rust_crypto_mm host in every profile region; x86_64 and arm64 are built as needed
+./infra/aws/deploy_binary.sh --all-tagged --profile <aws-profile> --dry-run    # show targets only
+./infra/aws/deploy_binary.sh --all-tagged --profile <aws-profile> --sync-scripts
+
+# Push a Linux tuning change (edit tune_linux.sh / systemd/*.service first) to the whole fleet
+./infra/aws/deploy_binary.sh --all-tagged --profile <aws-profile> --scripts-only --retune
+
+# Explicit instances, other tags, other services
+./infra/aws/deploy_binary.sh --instance-ids i-aaa,i-bbb --profile <aws-profile> --restart mm-recorder,mm-engine
+./infra/aws/deploy_binary.sh --tag-filter Environment=prod --profile <aws-profile>
+```
+
+On each host the installer:
+- runs the new `mm --version` **before** touching `/opt/mm/bin/mm` (wrong architecture or missing libraries leave the live binary in place);
+- swaps every file in with an atomic rename and keeps the previous binary at `/opt/mm/bin/mm.prev`;
+- runs `systemctl daemon-reload` only when a unit changed;
+- with `--retune`, re-runs `tune_linux.sh` with the host's own `/etc/mm/cpu-layout.env` and reports hosts that need a reboot for new kernel boot arguments. Re-running it resizes ENA rings, which briefly resets NIC queues, so retune trading hosts in a quiet window;
+- restarts the `--restart` services and fails if one is not still running with the same PID 4 seconds later (the error prints the rollback command).
+
+Before building, the script checks that every target exists, is running, has the expected architecture and is Online in SSM. Stopped hosts are never skipped silently.
+
+**Build tools** (`--build-tool`, default `auto`): `cargo` on a same-architecture Linux host, else `cargo-zigbuild`, `cross`, then `docker`. Every path builds with `--locked`.
+
+The Docker path needs only Docker. It builds on the Docker daemon's own architecture and cross-compiles to the target, so an Apple Silicon Mac builds `x86_64` and `arm64` at native speed with no emulation. It derives a small `mm-linux-builder:<arch>` image from the official `rust:1-bookworm` (`--docker-image` to change it) that adds the gcc cross toolchain and both rustup targets; Docker caches it after the first run. The repository is mounted read-only, and named volumes (`mm-cargo-registry`, `mm-cargo-git`, `mm-cargo-target`) keep the cargo registry and build output between runs. bookworm's glibc (2.36) is older than Ubuntu 24.04's (2.39), so the binaries run on the hosts. An emulated `--platform linux/amd64` build was tried and rejected: under QEMU, gcc segfaulted compiling `ring`.
+
+**Transport:** R2 is the default. The laptop uploads with the `R2_*` variables above; hosts download with the credentials already in their `/etc/mm/r2-shipper.env`, so no secret travels in SSM parameters or CloudTrail. `--transport s3 --s3-bucket <bucket>` uses an S3 bucket instead; hosts read it with their instance role, so add the bucket ARN to `allowed_s3_bucket_arns` in the profile.
+
+## Post-Boot Verification (over SSM)
+
+```bash
+TMPDIR=/tmp aws ssm start-session --profile <aws-profile> --region ap-northeast-1 \
+  --target "$(TF_WORKSPACE=tokyo-1a-c7a terraform -chdir=infra/aws output -raw instance_id)"
+```
+
+```bash
+chronyc tracking                                   # sub-microsecond PHC lock
+cat /sys/devices/system/cpu/isolated /sys/devices/system/cpu/nohz_full /etc/mm/cpu-layout.env
 NIC=$(ip -o -4 route show to default | awk '{print $5; exit}')
-grep "$NIC" /proc/interrupts
-ethtool -c "$NIC"
+grep "$NIC" /proc/interrupts; ethtool -c "$NIC"; ethtool -g "$NIC"
 sysctl net.core.busy_poll net.core.busy_read net.ipv4.tcp_slow_start_after_idle
-
-# 4. Confirm dedicated /var/lib/mm mount
 df -h /var/lib/mm
 ```
 
-## Configure R2 Credentials & Deploy the `mm` Binary
+## R2 Credentials & Services on a New Host
 
-1. On the host (via SSM), populate `/etc/mm/r2-shipper.env` with your Cloudflare R2 bucket, endpoint, and S3-compatible access key/secret (`chmod 0640`, owned `root:mm`).
-2. From your local machine, build and deploy with **zero SSH keys**:
+1. Over SSM, fill in `/etc/mm/r2-shipper.env` (bucket, endpoint, access key, secret; `0640 root:mm`).
+2. Deploy: `./infra/aws/deploy_binary.sh --host-profile <name> --profile <aws-profile>`.
+3. Enable recording and shipping:
    ```bash
-   # Requires cargo-zigbuild (macOS -> Linux cross-compile) or cross, plus R2 env vars
-   export R2_ENDPOINT_URL="https://<cf-account-id>.r2.cloudflarestorage.com"
-   export R2_ACCESS_KEY_ID="<r2-access-key>"
-   export R2_SECRET_ACCESS_KEY="<r2-secret-key>"
-
-   ./infra/aws/deploy_binary.sh \
-     --instance-id "$(terraform -chdir=infra/aws output -raw instance_id)" \
-     --region ap-northeast-1 \
-     --profile <your-profile> \
-     --arch x86_64 \
-     --restart mm-recorder
-   ```
-   Use `--arch arm64` when targeting `c7g.2xlarge`.
-3. Enable recording and R2 shipping on the host:
-   ```bash
-   sudo systemctl enable --now mm-r2-shipper.service
-   sudo systemctl enable --now mm-recorder.service
+   sudo systemctl enable --now mm-r2-shipper.service mm-recorder.service
    journalctl -u mm-recorder -u mm-r2-shipper -f
    ```
 
-## Clean Teardown Checklist
-
-Before destroying a host, ensure any finalized segments in `/var/lib/mm/recordings/` have shipped to R2 (or snapshot the EBS data volume). Then run:
+## Tests
 
 ```bash
-AWS_PROFILE=<your-profile> terraform -chdir=infra/aws destroy
+bash -n infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh
+terraform -chdir=infra/aws validate
+infra/aws/tests/test_remote_install.sh     # needs Docker
 ```
 
-This terminates the EC2 instance, detaches and deletes the EBS data volume, and releases any Elastic IP so zero orphaned charges remain.
+`tests/test_remote_install.sh` builds real bundles, renders the exact SSM command `deploy_binary.sh` sends, and runs it as root in an Ubuntu 24.04 container laid out like a bootstrapped host (only the AWS CLI and systemd are faked). It covers install and rollback copy, unchanged re-deploys, the bash guard when run as `sh`, a binary that cannot execute, a SHA-256 mismatch, a crash-looping service, `--retune`, and a host without R2 credentials.
+
+## Teardown
+
+```bash
+./infra/aws/provision_host.sh --host <name> --profile <aws-profile> --action destroy
+```
+
+This terminates the instance and deletes its data volume, VPC, IAM role and any Elastic IP, so nothing keeps billing. Stop `mm-recorder` and let `mm-r2-shipper` drain `finalized/` first; the script refuses otherwise.

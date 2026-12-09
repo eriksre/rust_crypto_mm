@@ -19,6 +19,7 @@ provider "aws" {
         ManagedBy = "terraform"
         Component = "trading-host"
       },
+      var.host_profile == null ? {} : { HostProfile = var.host_profile },
       var.tags
     )
   }
