@@ -7,6 +7,7 @@
 //! - `cancel`
 //! - `updateLeverage` (isolated / cross)
 //! - `updateIsolatedMargin` (automated isolated margin top-up / withdrawal)
+//! - `scheduleCancel` (exchange-side dead-man's switch: cancel all open orders at `time`)
 
 use alloy_primitives::{Address, B256, Signature, U256, keccak256};
 use alloy_sol_types::{Eip712Domain, sol};
@@ -33,6 +34,9 @@ pub const HYPERLIQUID_MAX_PRICE_SIG_FIGS: u32 = 5;
 
 /// Fixed-point decimal scale exponent (`1e-8` = `8` decimal places).
 const FIXED_E8_DECIMALS: u32 = 8;
+
+/// Minimum lead time Hyperliquid accepts for a `scheduleCancel` trigger (5 seconds).
+pub const HYPERLIQUID_MIN_SCHEDULE_CANCEL_LEAD_MS: u64 = 5_000;
 
 sol! {
     /// Hyperliquid L1 phantom agent EIP-712 struct signed under domain `"Exchange"` v1 (`chainId = 1337`).
@@ -64,6 +68,10 @@ pub enum HyperliquidCodecError {
     },
     #[error("updateIsolatedMargin delta must be non-zero")]
     ZeroMarginDelta,
+    #[error("updateIsolatedMargin on asset {asset} requires the known position side (long/short)")]
+    MissingPositionSide { asset: u32 },
+    #[error("order on asset {asset} requires its szDecimals for price/size quantization")]
+    MissingSzDecimals { asset: u32 },
     #[error("updateIsolatedMargin delta_usd_e8={0} overflows Hyperliquid ntli i64 (1e-6 USDC)")]
     MarginDeltaOverflow(i128),
     #[error("msgpack encoding limit exceeded: {0}")]
@@ -427,17 +435,27 @@ pub enum HlExchangeAction {
         is_buy: bool,
         ntli: i64,
     },
+    /// Exchange-side dead-man's switch: cancel every open order at UTC millisecond `time`
+    /// (>= now + 5s). `time: None` removes the scheduled cancel.
+    #[serde(rename = "scheduleCancel")]
+    ScheduleCancel {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time: Option<u64>,
+    },
 }
 
 impl HlExchangeAction {
-    /// Converts a strategy-emitted [`HyperliquidActionKind`] into its canonical wire payload,
-    /// rounding order price to 5 significant figures + `max(0, 6 - sz_decimals)` decimals
-    /// (down for buys, up for sells) and flooring order size to `sz_decimals`.
-    pub fn from_core_action_with_sz_decimals(
+    /// Converts a strategy-emitted [`HyperliquidActionKind`] into its canonical wire payload for
+    /// live submission, failing loudly instead of assuming defaults:
+    /// - `PlaceOrder` requires the asset's `sz_decimals`; the price is rounded to 5 significant
+    ///   figures and `max(0, 6 - sz_decimals)` decimals (down for buys, up for sells) and the size
+    ///   floored to `sz_decimals`.
+    /// - `UpdateIsolatedMargin` requires the known position side (`Some(true)` = long).
+    pub fn from_core_action_checked(
         action: &HyperliquidActionKind,
         asset_id: u32,
-        sz_decimals: u8,
-        is_long_position: bool,
+        sz_decimals: Option<u8>,
+        position_is_long: Option<bool>,
     ) -> Result<Self, HyperliquidCodecError> {
         match action {
             HyperliquidActionKind::PlaceOrder {
@@ -448,6 +466,8 @@ impl HlExchangeAction {
                 reduce_only,
                 ..
             } => {
+                let sz_decimals =
+                    sz_decimals.ok_or(HyperliquidCodecError::MissingSzDecimals { asset: asset_id })?;
                 let tif = if *post_only {
                     TimeInForce::Alo
                 } else {
@@ -468,7 +488,16 @@ impl HlExchangeAction {
                     grouping: OrderGrouping::Na,
                 })
             }
-            _ => Self::from_core_action(action, asset_id, is_long_position),
+            HyperliquidActionKind::UpdateIsolatedMargin { .. } => {
+                let is_long = position_is_long
+                    .ok_or(HyperliquidCodecError::MissingPositionSide { asset: asset_id })?;
+                Self::from_core_action(action, asset_id, is_long)
+            }
+            HyperliquidActionKind::CancelOrder { .. }
+            | HyperliquidActionKind::UpdateLeverage { .. } => {
+                // Neither variant reads the position side.
+                Self::from_core_action(action, asset_id, false)
+            }
         }
     }
 
@@ -562,6 +591,7 @@ impl HlExchangeAction {
                     return Err(HyperliquidCodecError::ZeroMarginDelta);
                 }
             }
+            Self::ScheduleCancel { .. } => {}
         }
         Ok(())
     }
@@ -647,6 +677,15 @@ impl HlExchangeAction {
                 mp_bool(&mut buf, *is_buy);
                 mp_str(&mut buf, "ntli")?;
                 mp_i64(&mut buf, *ntli);
+            }
+            Self::ScheduleCancel { time } => {
+                mp_map_len(&mut buf, if time.is_some() { 2 } else { 1 })?;
+                mp_str(&mut buf, "type")?;
+                mp_str(&mut buf, "scheduleCancel")?;
+                if let Some(t) = time {
+                    mp_str(&mut buf, "time")?;
+                    mp_u64(&mut buf, *t);
+                }
             }
         }
         Ok(buf)
@@ -1170,5 +1209,74 @@ mod tests {
         expected.extend_from_slice(b"leverage");
         expected.push(0x02); // positive fixint 2
         assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn schedule_cancel_encodes_like_the_reference_sdk_and_signs() {
+        let arm = HlExchangeAction::ScheduleCancel {
+            time: Some(1_796_814_777_000),
+        };
+        let mut expected = vec![0x82, 0xa4];
+        expected.extend_from_slice(b"type");
+        expected.push(0xae);
+        expected.extend_from_slice(b"scheduleCancel");
+        expected.push(0xa4);
+        expected.extend_from_slice(b"time");
+        expected.push(0xcf); // uint64
+        expected.extend_from_slice(&1_796_814_777_000u64.to_be_bytes());
+        assert_eq!(arm.encode_msgpack().unwrap(), expected);
+
+        let disarm = HlExchangeAction::ScheduleCancel { time: None };
+        let mut expected = vec![0x81, 0xa4];
+        expected.extend_from_slice(b"type");
+        expected.push(0xae);
+        expected.extend_from_slice(b"scheduleCancel");
+        assert_eq!(disarm.encode_msgpack().unwrap(), expected);
+
+        let signer = LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap();
+        let signed = sign_l1_action(&signer, &arm, None, 1, None, true).unwrap();
+        assert_eq!(signed.recover_signer().unwrap(), TEST_ADDR_0);
+    }
+
+    #[test]
+    fn checked_core_action_requires_sz_decimals_and_position_side_instead_of_defaults() {
+        let order = HyperliquidActionKind::PlaceOrder {
+            dex: "xyz".into(),
+            coin: "NVDA".into(),
+            is_buy: true,
+            price_e8: 128_67890000,
+            size_e8: 4_56789000,
+            post_only: true,
+            reduce_only: false,
+        };
+        assert!(matches!(
+            HlExchangeAction::from_core_action_checked(&order, 110_002, None, None),
+            Err(HyperliquidCodecError::MissingSzDecimals { asset: 110_002 })
+        ));
+        let wire = HlExchangeAction::from_core_action_checked(&order, 110_002, Some(2), None).unwrap();
+        let HlExchangeAction::Order { orders, .. } = wire else {
+            panic!("expected order");
+        };
+        // 5 sig figs + max(0, 6 - 2) decimals, buy rounds down; size floors to 2 decimals.
+        assert_eq!(orders[0].p, "128.67");
+        assert_eq!(orders[0].s, "4.56");
+
+        let margin = HyperliquidActionKind::UpdateIsolatedMargin {
+            dex: "xyz".into(),
+            coin: "NVDA".into(),
+            delta_usd_e8: UsdE8::from_dollars(10),
+        };
+        assert!(matches!(
+            HlExchangeAction::from_core_action_checked(&margin, 110_002, None, None),
+            Err(HyperliquidCodecError::MissingPositionSide { asset: 110_002 })
+        ));
+        assert_eq!(
+            HlExchangeAction::from_core_action_checked(&margin, 110_002, None, Some(false)).unwrap(),
+            HlExchangeAction::UpdateIsolatedMargin {
+                asset: 110_002,
+                is_buy: false,
+                ntli: 10_000_000,
+            }
+        );
     }
 }

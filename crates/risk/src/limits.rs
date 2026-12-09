@@ -48,7 +48,8 @@ pub struct RiskLimits {
     pub max_portfolio_gross_notional_e8: i128,
     /// Maximum portfolio-wide net notional across all venues and symbols (`|sum notional|`) in `1e-8` units.
     pub max_portfolio_net_notional_e8: i128,
-    /// Maximum daily loss magnitude (positive number, e.g. `250 * SCALE` = $250 loss kill-switch).
+    /// Maximum session loss magnitude (positive number, e.g. `35 * SCALE` = $35 loss kill-switch).
+    /// Combine with [`crate::ExperimentRiskLatch`] so the cap survives process restarts.
     pub max_daily_loss_e8: i64,
     /// Maximum accepted orders within `rate_window_ns`.
     #[serde(alias = "max_orders_per_sec")]
@@ -89,7 +90,8 @@ impl Default for RiskLimits {
             max_symbol_position_notional_e8: 2_000 * SCALE as i128,
             max_portfolio_gross_notional_e8: 10_000 * SCALE as i128,
             max_portfolio_net_notional_e8: 5_000 * SCALE as i128,
-            max_daily_loss_e8: 250 * SCALE,
+            // $35: the operator's `$30–$40` per-experiment live canary loss cap (AGENTS.md).
+            max_daily_loss_e8: crate::experiment::DEFAULT_MAX_EXPERIMENT_LOSS_E8,
             max_orders_per_window: 20,
             rate_window_ns: default_rate_window_ns(),
             max_price_deviation_bps: 150,

@@ -2731,6 +2731,7 @@ version = "0.2.0"
 dependencies = [
  "mm-core",
  "serde",
+ "serde_json",
  "serde_yaml",
  "thiserror",
  "tracing",

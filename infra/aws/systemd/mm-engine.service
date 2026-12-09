@@ -40,6 +40,9 @@ Environment=LD_LIBRARY_PATH=/opt/mm/lib
 ExecStart=/usr/bin/env bash -euo pipefail -c 'exec /opt/mm/bin/mm ${MM_ENGINE_ARGS:?MM_ENGINE_ARGS required in /etc/mm/engine.env}'
 
 Restart=on-failure
+# Exit 42 = mm_risk::RISK_HALT_EXIT_CODE: the persisted $30-$40 experiment loss-cap latch tripped.
+# Never auto-restart into another loss budget; only a new signed-off experiment may run again.
+RestartPreventExitStatus=42
 RestartSec=2s
 TimeoutStopSec=10s
 KillSignal=SIGINT

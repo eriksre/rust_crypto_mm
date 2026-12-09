@@ -8,15 +8,16 @@ use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, Mac};
 use mm_core::{
-    CancelRequest, ClientOrderId, ExchangeOrderId, ExecutionGateway, ExecutionReport, GatewayError,
-    MonotonicClock, OrderAck, OrderIntent, OrderStatus, Price, Qty, Side, SymbolId,
+    CancelRequest, ClientOrderId, ExchangeOrderId, ExecutionGateway, ExecutionReport, Fill,
+    GatewayError, MonotonicClock, OrderAck, OrderIntent, OrderStatus, Price, Qty, Side, SymbolId,
     SymbolRegistry, TimeInForce, VenueId, parse_fixed_e8,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha512};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, error, info, warn};
 
@@ -26,13 +27,16 @@ use crate::ws_util::{
 
 type HmacSha512 = Hmac<Sha512>;
 
-pub const GATE_DEFAULT_REST_BASE: &str = "https://api.gateio.ws";
+/// Futures-dedicated REST host: 0.65 ms warm TTFB from Tokyo vs 14.34 ms for `api.gateio.ws`
+/// (`knowledge/measured.md` M-011, Squad 2).
+pub const GATE_DEFAULT_REST_BASE: &str = "https://fx-api.gateio.ws";
 pub const GATE_DEFAULT_WS_BASE: &str = "wss://fx-ws.gateio.ws/v4/ws";
 pub const GATE_DEFAULT_SETTLE: &str = "usdt";
 
 const GATE_CLIENT_ID_MAX_BYTES: usize = 28;
 const GATE_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
 const MAX_PENDING_REPORTS: usize = 4096;
+const MAX_PENDING_FILLS: usize = 4096;
 const WS_OUTBOUND_QUEUE_CAP: usize = 512;
 
 /// Pure-Rust SHA-512 hex digest (lowercase).
@@ -167,6 +171,10 @@ pub struct GateConfig {
     pub max_idempotent_retries: u32,
     pub retry_base_delay: Duration,
     pub retry_max_delay: Duration,
+    /// First private-WS reconnect delay (doubles per failed attempt, +/-25% jitter).
+    pub reconnect_base_delay: Duration,
+    /// Cap on the private-WS reconnect delay.
+    pub reconnect_max_delay: Duration,
 }
 
 impl Default for GateConfig {
@@ -181,6 +189,8 @@ impl Default for GateConfig {
             max_idempotent_retries: 3,
             retry_base_delay: Duration::from_millis(150),
             retry_max_delay: Duration::from_secs(2),
+            reconnect_base_delay: Duration::from_millis(250),
+            reconnect_max_delay: Duration::from_secs(30),
         }
     }
 }
@@ -206,6 +216,13 @@ impl GateConfig {
         {
             return Err(GatewayError::InvalidRequest(
                 "Gate timeouts must be > 0".to_string(),
+            ));
+        }
+        if self.reconnect_base_delay.is_zero()
+            || self.reconnect_max_delay < self.reconnect_base_delay
+        {
+            return Err(GatewayError::InvalidRequest(
+                "Gate reconnect delays must satisfy 0 < base <= max".to_string(),
             ));
         }
         Ok(())
@@ -669,26 +686,75 @@ pub fn is_gate_post_only_reject(label: Option<&str>) -> bool {
 
 const MAX_TRACKED_SUBMITTED_CIDS: usize = 10_000;
 
+/// Cumulative fill state of one submitted order, built from `futures.usertrades` deltas.
+#[derive(Debug, Clone, Copy)]
+struct GateOrderFills {
+    symbol: SymbolId,
+    side: Side,
+    /// Submitted contract count (`None` for trades of orders this process did not submit).
+    size_contracts: Option<i128>,
+    filled_contracts: i128,
+    /// `sum(qty_e8 * price_e8)` (unscaled `1e-16`) for the exact VWAP.
+    notional_e16: i128,
+    fee_e8: i128,
+}
+
+#[derive(Default)]
 struct GateSharedState {
     outbound_tx: Option<mpsc::Sender<String>>,
     pending_reqs: HashMap<String, oneshot::Sender<GateWsIncomingFrame>>,
     reports: VecDeque<ExecutionReport>,
+    fills: VecDeque<Fill>,
     submitted_cids: HashSet<ClientOrderId>,
     submitted_cids_fifo: VecDeque<ClientOrderId>,
+    order_fills: HashMap<ClientOrderId, GateOrderFills>,
+    order_fills_fifo: VecDeque<ClientOrderId>,
     contract_meta: HashMap<SymbolId, GateContractMeta>,
     resolved_uid: Option<String>,
     missing_contract_meta_drops: u64,
+    trade_parse_errors: u64,
+    fee_parse_errors: u64,
+    dropped_fills: u64,
+    ws_reconnects: u64,
+    supervisor_running: bool,
 }
 
 /// Asynchronous Gate.io USDT Perpetual Futures execution gateway.
 pub struct GateExecutionGateway {
     config: GateConfig,
     credentials: GateCredentials,
-    symbols: SymbolRegistry,
+    symbols: Arc<SymbolRegistry>,
     clock: MonotonicClock,
     http: reqwest::Client,
-    req_seq: AtomicU64,
+    req_seq: Arc<AtomicU64>,
     state: Arc<Mutex<GateSharedState>>,
+    /// Dropping the gateway drops this sender, which stops the WS reconnect supervisor.
+    shutdown_tx: watch::Sender<()>,
+}
+
+/// Everything a (re)connection of the private WebSocket needs, shareable with background tasks.
+#[derive(Clone)]
+struct GateWsSession {
+    config: GateConfig,
+    credentials: GateCredentials,
+    symbols: Arc<SymbolRegistry>,
+    state: Arc<Mutex<GateSharedState>>,
+    req_seq: Arc<AtomicU64>,
+}
+
+/// One live private-WS connection: its reader/writer tasks and the channel reporting its death.
+struct GateWsConn {
+    conn_id: u64,
+    closed_rx: mpsc::Receiver<String>,
+    tasks: [JoinHandle<()>; 2],
+}
+
+impl GateWsConn {
+    fn abort(&self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
 }
 
 impl GateExecutionGateway {
@@ -706,23 +772,20 @@ impl GateExecutionGateway {
             .map_err(|e| GatewayError::Internal(format!("build Gate HTTP client: {e}")))?;
 
         let initial_uid = credentials.uid().map(ToOwned::to_owned);
+        let (shutdown_tx, _) = watch::channel(());
         Ok(Self {
             config,
             credentials,
-            symbols,
+            symbols: Arc::new(symbols),
             clock,
             http,
-            req_seq: AtomicU64::new(1),
+            req_seq: Arc::new(AtomicU64::new(1)),
             state: Arc::new(Mutex::new(GateSharedState {
-                outbound_tx: None,
-                pending_reqs: HashMap::new(),
                 reports: VecDeque::with_capacity(256),
-                submitted_cids: HashSet::new(),
-                submitted_cids_fifo: VecDeque::new(),
-                contract_meta: HashMap::new(),
                 resolved_uid: initial_uid,
-                missing_contract_meta_drops: 0,
+                ..GateSharedState::default()
             })),
+            shutdown_tx,
         })
     }
 
@@ -743,6 +806,27 @@ impl GateExecutionGateway {
     /// Number of `ClientOrderId` entries currently retained in the bounded deduplication set.
     pub fn tracked_submitted_cid_count(&self) -> usize {
         self.state.lock().submitted_cids.len()
+    }
+
+    /// `futures.usertrades` entries dropped because a required field was missing or invalid.
+    pub fn trade_parse_errors(&self) -> u64 {
+        self.state.lock().trade_parse_errors
+    }
+
+    /// Trades whose `fee` could not be parsed. While non-zero, `submit()` refuses new orders.
+    pub fn fee_parse_errors(&self) -> u64 {
+        self.state.lock().fee_parse_errors
+    }
+
+    /// Successful private-WS reconnections. Fills during a gap are not replayed by Gate; callers
+    /// should reconcile positions over REST whenever this increases.
+    pub fn ws_reconnects(&self) -> u64 {
+        self.state.lock().ws_reconnects
+    }
+
+    /// Drains per-trade venue fills (signed side from the trade size, exact price, fee, role).
+    pub fn poll_fills(&self) -> Vec<Fill> {
+        self.state.lock().fills.drain(..).collect()
     }
 
     /// Converts an [`OrderIntent`] into a typed [`GateOrderParam`] using registered contract meta.
@@ -779,124 +863,42 @@ impl GateExecutionGateway {
     }
 
     fn next_req_id(&self, prefix: &str) -> String {
-        let seq = self.req_seq.fetch_add(1, Ordering::Relaxed);
-        let ts_ms = unix_timestamp_ns() / 1_000_000;
-        format!("{prefix}-{ts_ms}-{seq}")
+        next_req_id(&self.req_seq, prefix)
+    }
+
+    fn ws_session(&self) -> GateWsSession {
+        GateWsSession {
+            config: self.config.clone(),
+            credentials: self.credentials.clone(),
+            symbols: Arc::clone(&self.symbols),
+            state: Arc::clone(&self.state),
+            req_seq: Arc::clone(&self.req_seq),
+        }
     }
 
     /// Connects the private WebSocket, performs `futures.login`, subscribes `futures.usertrades`,
-    /// and starts the background reader + 25s ping heartbeat loop.
+    /// and starts the background reader + 25s ping heartbeat loop. The initial connection fails
+    /// loudly to the caller; afterwards a supervisor reconnects with capped exponential backoff +
+    /// jitter whenever the connection drops (submits fail with `Connection` while disconnected).
     pub async fn connect(&self) -> Result<(), GatewayError> {
-        let ws = connect_ws_with_timeout(&self.config.ws_url, self.config.connect_timeout).await?;
-        let (mut ws_write, mut ws_read) = ws.split();
-        let (tx, mut rx) = mpsc::channel::<String>(WS_OUTBOUND_QUEUE_CAP);
-
         {
-            self.state.lock().outbound_tx = Some(tx.clone());
-        }
-
-        // Writer + heartbeat task.
-        let writer_state = Arc::clone(&self.state);
-        tokio::spawn(async move {
-            let mut ping_interval = tokio::time::interval(GATE_HEARTBEAT_INTERVAL);
-            ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            ping_interval.tick().await; // skip immediate first tick
-
-            loop {
-                tokio::select! {
-                    maybe_msg = rx.recv() => {
-                        match maybe_msg {
-                            Some(payload) => {
-                                if let Err(err) = ws_write.send(Message::Text(payload.into())).await {
-                                    warn!(error = %err, "Gate WS write failed; closing sender");
-                                    break;
-                                }
-                            }
-                            None => break,
-                        }
-                    }
-                    _ = ping_interval.tick() => {
-                        let ping = GateWsPing {
-                            time: unix_timestamp_secs(),
-                            channel: "futures.ping",
-                            event: "ping",
-                        };
-                        if let Ok(json) = serde_json::to_string(&ping)
-                            && let Err(err) = ws_write.send(Message::Text(json.into())).await
-                        {
-                            warn!(error = %err, "Gate WS heartbeat ping failed");
-                            break;
-                        }
-                    }
-                }
-            }
-            writer_state.lock().outbound_tx = None;
-        });
-
-        // Reader task dispatching pending req_id responses and usertrades fills.
-        let reader_state = Arc::clone(&self.state);
-        let symbols = self.symbols.clone();
-        tokio::spawn(async move {
-            while let Some(frame_res) = ws_read.next().await {
-                match frame_res {
-                    Ok(Message::Text(text)) => {
-                        Self::handle_ws_text(&reader_state, &symbols, &text);
-                    }
-                    Ok(Message::Ping(_)) | Ok(Message::Pong(_)) | Ok(Message::Binary(_)) => {}
-                    Ok(Message::Close(_)) => {
-                        info!("Gate WS closed by remote");
-                        break;
-                    }
-                    Err(err) => {
-                        warn!(error = %err, "Gate WS read error");
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-            let mut st = reader_state.lock();
-            st.outbound_tx = None;
-            st.pending_reqs.clear();
-        });
-
-        // Perform futures.login.
-        let login_req_id = self.next_req_id("login");
-        let login_payload = build_gate_login_payload(
-            &self.credentials,
-            login_req_id.clone(),
-            unix_timestamp_secs(),
-        )?;
-        let login_resp = self.send_ws_request(login_req_id, login_payload).await?;
-        validate_gate_ws_response(&login_resp)?;
-
-        let uid_from_login = login_resp
-            .data
-            .as_ref()
-            .and_then(|d| d.result.as_deref())
-            .and_then(|raw| serde_json::from_str::<GateWsLoginResult>(raw.get()).ok())
-            .and_then(|res| res.uid);
-
-        let uid = {
             let mut st = self.state.lock();
-            if let Some(u) = uid_from_login {
-                st.resolved_uid = Some(u);
+            if st.supervisor_running {
+                return Err(GatewayError::InvalidRequest(
+                    "Gate private WS is already connected and supervised".to_string(),
+                ));
             }
-            st.resolved_uid.clone()
-        };
-
-        if let Some(uid_str) = uid {
-            let sub_payload = build_gate_usertrades_subscribe_payload(
-                &self.credentials,
-                &uid_str,
-                unix_timestamp_secs(),
-            )?;
-            tx.send(sub_payload)
-                .await
-                .map_err(|_| GatewayError::Connection("Gate WS closed during subscribe".into()))?;
-        } else {
-            warn!("Gate login succeeded without uid and GATE_UID is unset; usertrades not subscribed");
+            st.supervisor_running = true;
         }
-
+        let session = self.ws_session();
+        let conn = match session.establish(1).await {
+            Ok(conn) => conn,
+            Err(err) => {
+                self.state.lock().supervisor_running = false;
+                return Err(err);
+            }
+        };
+        tokio::spawn(supervise_gate_ws(session, conn, self.shutdown_tx.subscribe()));
         Ok(())
     }
 
@@ -927,65 +929,47 @@ impl GateExecutionGateway {
         // Handle private usertrades stream updates.
         if frame.channel.as_deref() == Some("futures.usertrades")
             && frame.event.as_deref() == Some("update")
-            && let Some(raw_res) = frame.result.as_deref()
-            && let Ok(trades) = serde_json::from_str::<Vec<GateWsUserTrade>>(raw_res.get())
         {
+            let parsed = frame
+                .result
+                .as_deref()
+                .map(|raw| serde_json::from_str::<Vec<GateWsUserTrade>>(raw.get()));
             let mut st = state.lock();
-            for trade in trades {
-                let Some(cid) = trade.text.as_deref().and_then(parse_gate_client_order_id) else {
-                    continue;
-                };
-                let Some(symbol) = trade
-                    .contract
-                    .as_deref()
-                    .and_then(|c| symbols.resolve_venue_symbol(c))
-                else {
-                    continue;
-                };
-                let Some(meta) = st.contract_meta.get(&symbol) else {
-                    st.missing_contract_meta_drops =
-                        st.missing_contract_meta_drops.saturating_add(1);
+            match parsed {
+                Some(Ok(trades)) => {
+                    for trade in &trades {
+                        if let Err(reason) = apply_user_trade(&mut st, symbols, trade) {
+                            st.trade_parse_errors = st.trade_parse_errors.saturating_add(1);
+                            error!(
+                                venue = "gate",
+                                reason = %reason,
+                                order_id = ?trade.order_id,
+                                text = ?trade.text,
+                                contract = ?trade.contract,
+                                parse_errors = st.trade_parse_errors,
+                                "dropping invalid Gate futures.usertrades entry"
+                            );
+                        }
+                    }
+                }
+                Some(Err(err)) => {
+                    st.trade_parse_errors = st.trade_parse_errors.saturating_add(1);
                     error!(
-                        client_order_id = %cid,
-                        symbol = %symbol,
-                        contract = ?trade.contract,
-                        order_id = ?trade.order_id,
-                        dropped_count = st.missing_contract_meta_drops,
-                        "dropping Gate futures.usertrades fill: missing contract_meta (quanto_multiplier); refusing to assume 1.0"
+                        venue = "gate",
+                        error = %err,
+                        snippet = %truncate_for_log(text),
+                        parse_errors = st.trade_parse_errors,
+                        "unparseable Gate futures.usertrades update; fills in this frame are lost"
                     );
-                    continue;
-                };
-                let quanto_e8 = meta.quanto_multiplier_e8;
-                let contracts = trade.size.unwrap_or(0).abs();
-                let filled_qty = Qty::from_raw(contracts.saturating_mul(quanto_e8));
-                let avg_fill_price = trade
-                    .price
-                    .as_deref()
-                    .and_then(Price::from_str_fast);
-                let fee_e8 = trade
-                    .fee
-                    .as_deref()
-                    .and_then(|f| parse_fixed_e8(f.as_bytes()))
-                    .unwrap_or(0);
-                let ts_wall_ns = trade
-                    .create_time_ms
-                    .map_or_else(unix_timestamp_ns, |ms| ms.saturating_mul(1_000_000));
-
-                push_report(
-                    &mut st,
-                    ExecutionReport {
-                        client_order_id: cid,
-                        exchange_order_id: trade.order_id.map(ExchangeOrderId),
-                        venue: VenueId::GateFutures,
-                        symbol,
-                        status: OrderStatus::Filled,
-                        filled_qty,
-                        avg_fill_price,
-                        fee_e8,
-                        reject_reason: None,
-                        ts_wall_ns,
-                    },
-                );
+                }
+                None => {
+                    st.trade_parse_errors = st.trade_parse_errors.saturating_add(1);
+                    error!(
+                        venue = "gate",
+                        snippet = %truncate_for_log(text),
+                        "Gate futures.usertrades update without result"
+                    );
+                }
             }
         }
     }
@@ -995,38 +979,7 @@ impl GateExecutionGateway {
         req_id: String,
         payload: String,
     ) -> Result<GateWsIncomingFrame, GatewayError> {
-        let (resp_tx, resp_rx) = oneshot::channel();
-        let outbound = {
-            let mut st = self.state.lock();
-            let Some(tx) = st.outbound_tx.clone() else {
-                return Err(GatewayError::Connection(
-                    "Gate WS is not connected".to_string(),
-                ));
-            };
-            st.pending_reqs.insert(req_id.clone(), resp_tx);
-            tx
-        };
-
-        if let Err(err) = outbound.send(payload).await {
-            self.state.lock().pending_reqs.remove(&req_id);
-            return Err(GatewayError::Connection(format!(
-                "failed to enqueue Gate WS request {req_id}: {err}"
-            )));
-        }
-
-        match tokio::time::timeout(self.config.ws_request_timeout, resp_rx).await {
-            Ok(Ok(frame)) => Ok(frame),
-            Ok(Err(_)) => Err(GatewayError::Connection(format!(
-                "Gate WS closed waiting for response to {req_id}"
-            ))),
-            Err(_) => {
-                self.state.lock().pending_reqs.remove(&req_id);
-                Err(GatewayError::Timeout(format!(
-                    "Gate WS request {req_id} timed out after {:?}",
-                    self.config.ws_request_timeout
-                )))
-            }
-        }
+        send_ws_request(&self.state, self.config.ws_request_timeout, req_id, payload).await
     }
 
     // ========================================================================
@@ -1213,6 +1166,12 @@ impl ExecutionGateway for GateExecutionGateway {
         // Never blind-retry non-idempotent order submission!
         let params = {
             let mut st = self.state.lock();
+            if st.fee_parse_errors > 0 {
+                return Err(GatewayError::Rejected(format!(
+                    "Gate fee accounting degraded ({} unparseable trade fees); refusing new orders until operator reconciliation",
+                    st.fee_parse_errors
+                )));
+            }
             let mut batch_seen = HashSet::with_capacity(intents.len());
             for intent in intents {
                 if st.submitted_cids.contains(&intent.client_order_id)
@@ -1228,7 +1187,7 @@ impl ExecutionGateway for GateExecutionGateway {
             for intent in intents {
                 built.push(Self::build_order_param_locked(&self.symbols, &st, intent)?);
             }
-            for intent in intents {
+            for (intent, param) in intents.iter().zip(&built) {
                 if st.submitted_cids.insert(intent.client_order_id) {
                     st.submitted_cids_fifo.push_back(intent.client_order_id);
                     while st.submitted_cids.len() > MAX_TRACKED_SUBMITTED_CIDS {
@@ -1239,6 +1198,18 @@ impl ExecutionGateway for GateExecutionGateway {
                         }
                     }
                 }
+                track_order_fills(
+                    &mut st,
+                    intent.client_order_id,
+                    GateOrderFills {
+                        symbol: intent.symbol,
+                        side: intent.side,
+                        size_contracts: Some(param.size.unsigned_abs() as i128),
+                        filled_contracts: 0,
+                        notional_e16: 0,
+                        fee_e8: 0,
+                    },
+                );
             }
             built
         };
@@ -1283,6 +1254,7 @@ impl ExecutionGateway for GateExecutionGateway {
                         actual = results.len(),
                         "Gate order_batch_place response truncated; failing closed as Rejected"
                     );
+                    st.order_fills.remove(&intent.client_order_id);
                     push_report(
                         &mut st,
                         ExecutionReport {
@@ -1317,6 +1289,7 @@ impl ExecutionGateway for GateExecutionGateway {
                             label.unwrap_or("ORDER_REJECTED"),
                             item.message.as_deref().unwrap_or("")
                         );
+                        st.order_fills.remove(&intent.client_order_id);
                         push_report(
                             &mut st,
                             ExecutionReport {
@@ -1425,4 +1398,462 @@ fn push_report(state: &mut GateSharedState, report: ExecutionReport) {
         state.reports.pop_front();
     }
     state.reports.push_back(report);
+}
+
+fn push_fill(state: &mut GateSharedState, fill: Fill) {
+    if state.fills.len() >= MAX_PENDING_FILLS {
+        state.fills.pop_front();
+        state.dropped_fills = state.dropped_fills.saturating_add(1);
+        error!(
+            venue = "gate",
+            dropped_fills = state.dropped_fills,
+            "Gate fill queue full; dropped oldest Fill (cumulative reports still carry the totals)"
+        );
+    }
+    state.fills.push_back(fill);
+}
+
+/// Starts tracking cumulative fills for `cid`, evicting the oldest tracked order past the cap.
+fn track_order_fills(state: &mut GateSharedState, cid: ClientOrderId, entry: GateOrderFills) {
+    if state.order_fills.insert(cid, entry).is_none() {
+        state.order_fills_fifo.push_back(cid);
+    }
+    while state.order_fills.len() > MAX_TRACKED_SUBMITTED_CIDS {
+        let Some(oldest) = state.order_fills_fifo.pop_front() else {
+            break;
+        };
+        if state.order_fills.remove(&oldest).is_some() {
+            warn!(
+                venue = "gate",
+                client_order_id = %oldest,
+                "evicting oldest tracked Gate order; later trades for it report without a known size"
+            );
+        }
+    }
+    if state.order_fills_fifo.len() > MAX_TRACKED_SUBMITTED_CIDS * 2 {
+        let live = &state.order_fills;
+        state.order_fills_fifo.retain(|cid| live.contains_key(cid));
+    }
+}
+
+/// Applies one `futures.usertrades` entry: accumulates the order's cumulative fill, then emits a
+/// cumulative [`ExecutionReport`] (`PartiallyFilled` until the submitted size is reached) and the
+/// per-trade [`Fill`] (side from the trade size sign). Returns `Err(reason)` for invalid entries.
+fn apply_user_trade(
+    st: &mut GateSharedState,
+    symbols: &SymbolRegistry,
+    trade: &GateWsUserTrade,
+) -> Result<(), String> {
+    let cid = trade
+        .text
+        .as_deref()
+        .and_then(parse_gate_client_order_id)
+        .ok_or_else(|| "trade text is not a gateway client order id (t-<u64>)".to_string())?;
+    let contract = trade
+        .contract
+        .as_deref()
+        .ok_or_else(|| "missing contract".to_string())?;
+    let symbol = symbols
+        .resolve_venue_symbol(contract)
+        .ok_or_else(|| format!("unknown contract {contract}"))?;
+    let Some(meta) = st.contract_meta.get(&symbol).copied() else {
+        st.missing_contract_meta_drops = st.missing_contract_meta_drops.saturating_add(1);
+        error!(
+            client_order_id = %cid,
+            symbol = %symbol,
+            contract = %contract,
+            order_id = ?trade.order_id,
+            dropped_count = st.missing_contract_meta_drops,
+            "dropping Gate futures.usertrades fill: missing contract_meta (quanto_multiplier); refusing to assume 1.0"
+        );
+        return Ok(());
+    };
+    let size = trade
+        .size
+        .filter(|s| *s != 0)
+        .ok_or_else(|| "missing or zero trade size".to_string())?;
+    // Gate futures trade size is signed: `> 0` buy, `< 0` sell.
+    let side = if size > 0 { Side::Bid } else { Side::Ask };
+    let contracts = size.unsigned_abs() as i128;
+    let qty_e8 = contracts
+        .checked_mul(meta.quanto_multiplier_e8 as i128)
+        .filter(|q| *q > 0 && *q <= i64::MAX as i128)
+        .ok_or_else(|| format!("trade qty overflows: {contracts} contracts x quanto"))?;
+    let price = trade
+        .price
+        .as_deref()
+        .and_then(Price::from_str_fast)
+        .filter(|p| p.is_positive())
+        .ok_or_else(|| format!("invalid trade price {:?}", trade.price))?;
+    let fee_e8 = match trade.fee.as_deref().and_then(|f| parse_fixed_e8(f.as_bytes())) {
+        Some(fee) => fee,
+        None => {
+            // The trade's quantity and price still reach the position (dropping them would
+            // corrupt it); its unknown fee is excluded and `submit()` now refuses new orders.
+            st.fee_parse_errors = st.fee_parse_errors.saturating_add(1);
+            error!(
+                venue = "gate",
+                client_order_id = %cid,
+                order_id = ?trade.order_id,
+                raw_fee = ?trade.fee,
+                fee_parse_errors = st.fee_parse_errors,
+                "unparseable Gate trade fee; fee accounting degraded, refusing new orders"
+            );
+            0
+        }
+    };
+    let ts_wall_ns = trade
+        .create_time_ms
+        .map_or_else(unix_timestamp_ns, |ms| ms.saturating_mul(1_000_000));
+
+    let order = st.order_fills.entry(cid).or_insert_with(|| {
+        warn!(
+            venue = "gate",
+            client_order_id = %cid,
+            "trade for an order this gateway did not submit (or evicted); total size unknown"
+        );
+        GateOrderFills {
+            symbol,
+            side,
+            size_contracts: None,
+            filled_contracts: 0,
+            notional_e16: 0,
+            fee_e8: 0,
+        }
+    });
+    if order.symbol != symbol || order.side != side {
+        error!(
+            venue = "gate",
+            client_order_id = %cid,
+            order_symbol = %order.symbol,
+            trade_symbol = %symbol,
+            order_side = ?order.side,
+            trade_side = ?side,
+            "Gate trade disagrees with the submitted order; venue trade is authoritative"
+        );
+    }
+    order.filled_contracts = order.filled_contracts.saturating_add(contracts);
+    order.notional_e16 = order
+        .notional_e16
+        .saturating_add(qty_e8.saturating_mul(price.raw() as i128));
+    order.fee_e8 = order.fee_e8.saturating_add(fee_e8 as i128);
+    let cum_qty_e8 = order
+        .filled_contracts
+        .saturating_mul(meta.quanto_multiplier_e8 as i128)
+        .min(i64::MAX as i128);
+    let vwap_e8 = (order.notional_e16 / cum_qty_e8.max(1)).min(i64::MAX as i128);
+    let complete = order
+        .size_contracts
+        .is_some_and(|size| order.filled_contracts >= size);
+    let cum_fee_e8 = order.fee_e8.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+    if complete {
+        st.order_fills.remove(&cid);
+    }
+
+    let exchange_order_id = trade.order_id.clone().map(ExchangeOrderId);
+    push_report(
+        st,
+        ExecutionReport {
+            client_order_id: cid,
+            exchange_order_id: exchange_order_id.clone(),
+            venue: VenueId::GateFutures,
+            symbol,
+            status: if complete {
+                OrderStatus::Filled
+            } else {
+                OrderStatus::PartiallyFilled
+            },
+            filled_qty: Qty::from_raw(cum_qty_e8 as i64),
+            avg_fill_price: Some(Price::from_raw(vwap_e8 as i64)),
+            fee_e8: cum_fee_e8,
+            reject_reason: None,
+            ts_wall_ns,
+        },
+    );
+    push_fill(
+        st,
+        Fill {
+            client_order_id: cid,
+            exchange_order_id,
+            venue: VenueId::GateFutures,
+            symbol,
+            side,
+            price,
+            qty: Qty::from_raw(qty_e8 as i64),
+            fee_e8,
+            is_maker: trade.role.as_deref() == Some("maker"),
+            fill_wall_ns: ts_wall_ns,
+        },
+    );
+    Ok(())
+}
+
+fn next_req_id(seq: &AtomicU64, prefix: &str) -> String {
+    let seq = seq.fetch_add(1, Ordering::Relaxed);
+    let ts_ms = unix_timestamp_ns() / 1_000_000;
+    format!("{prefix}-{ts_ms}-{seq}")
+}
+
+fn truncate_for_log(text: &str) -> &str {
+    let mut end = text.len().min(256);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+async fn send_ws_request(
+    state: &Mutex<GateSharedState>,
+    timeout: Duration,
+    req_id: String,
+    payload: String,
+) -> Result<GateWsIncomingFrame, GatewayError> {
+    let (resp_tx, resp_rx) = oneshot::channel();
+    let outbound = {
+        let mut st = state.lock();
+        let Some(tx) = st.outbound_tx.clone() else {
+            return Err(GatewayError::Connection(
+                "Gate WS is not connected".to_string(),
+            ));
+        };
+        st.pending_reqs.insert(req_id.clone(), resp_tx);
+        tx
+    };
+
+    if let Err(err) = outbound.send(payload).await {
+        state.lock().pending_reqs.remove(&req_id);
+        return Err(GatewayError::Connection(format!(
+            "failed to enqueue Gate WS request {req_id}: {err}"
+        )));
+    }
+
+    match tokio::time::timeout(timeout, resp_rx).await {
+        Ok(Ok(frame)) => Ok(frame),
+        Ok(Err(_)) => Err(GatewayError::Connection(format!(
+            "Gate WS closed waiting for response to {req_id}"
+        ))),
+        Err(_) => {
+            state.lock().pending_reqs.remove(&req_id);
+            Err(GatewayError::Timeout(format!(
+                "Gate WS request {req_id} timed out after {timeout:?}"
+            )))
+        }
+    }
+}
+
+impl GateWsSession {
+    /// Opens one private-WS connection: spawns writer (+25s ping) and reader tasks, logs in, and
+    /// subscribes `futures.usertrades`. Tasks are aborted if any step fails.
+    async fn establish(&self, conn_id: u64) -> Result<GateWsConn, GatewayError> {
+        let ws = connect_ws_with_timeout(&self.config.ws_url, self.config.connect_timeout).await?;
+        let (mut ws_write, mut ws_read) = ws.split();
+        let (tx, mut rx) = mpsc::channel::<String>(WS_OUTBOUND_QUEUE_CAP);
+        let (closed_tx, closed_rx) = mpsc::channel::<String>(2);
+
+        self.state.lock().outbound_tx = Some(tx.clone());
+
+        let writer_closed = closed_tx.clone();
+        let writer = tokio::spawn(async move {
+            let mut ping_interval = tokio::time::interval(GATE_HEARTBEAT_INTERVAL);
+            ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ping_interval.tick().await; // skip immediate first tick
+
+            let reason = loop {
+                tokio::select! {
+                    maybe_msg = rx.recv() => {
+                        match maybe_msg {
+                            Some(payload) => {
+                                if let Err(err) = ws_write.send(Message::Text(payload.into())).await {
+                                    break format!("WS write failed: {err}");
+                                }
+                            }
+                            None => break "outbound queue closed".to_string(),
+                        }
+                    }
+                    _ = ping_interval.tick() => {
+                        let ping = GateWsPing {
+                            time: unix_timestamp_secs(),
+                            channel: "futures.ping",
+                            event: "ping",
+                        };
+                        match serde_json::to_string(&ping) {
+                            Ok(json) => {
+                                if let Err(err) = ws_write.send(Message::Text(json.into())).await {
+                                    break format!("WS heartbeat ping failed: {err}");
+                                }
+                            }
+                            Err(err) => break format!("encode Gate ping: {err}"),
+                        }
+                    }
+                }
+            };
+            let _ = writer_closed.try_send(reason);
+        });
+
+        let reader_state = Arc::clone(&self.state);
+        let symbols = Arc::clone(&self.symbols);
+        let reader = tokio::spawn(async move {
+            let reason = loop {
+                match ws_read.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        GateExecutionGateway::handle_ws_text(&reader_state, &symbols, &text);
+                    }
+                    Some(Ok(Message::Close(frame))) => break format!("closed by remote: {frame:?}"),
+                    Some(Ok(_)) => {}
+                    Some(Err(err)) => break format!("WS read error: {err}"),
+                    None => break "WS stream ended".to_string(),
+                }
+            };
+            let _ = closed_tx.try_send(reason);
+        });
+
+        let conn = GateWsConn {
+            conn_id,
+            closed_rx,
+            tasks: [writer, reader],
+        };
+        match self.login_and_subscribe(&tx).await {
+            Ok(()) => {
+                info!(venue = "gate", conn_id, "Gate private WS connected and subscribed");
+                Ok(conn)
+            }
+            Err(err) => {
+                conn.abort();
+                self.mark_disconnected();
+                Err(err)
+            }
+        }
+    }
+
+    async fn login_and_subscribe(&self, tx: &mpsc::Sender<String>) -> Result<(), GatewayError> {
+        let login_req_id = next_req_id(&self.req_seq, "login");
+        let login_payload = build_gate_login_payload(
+            &self.credentials,
+            login_req_id.clone(),
+            unix_timestamp_secs(),
+        )?;
+        let login_resp = send_ws_request(
+            &self.state,
+            self.config.ws_request_timeout,
+            login_req_id,
+            login_payload,
+        )
+        .await?;
+        validate_gate_ws_response(&login_resp)?;
+
+        let uid_from_login = login_resp
+            .data
+            .as_ref()
+            .and_then(|d| d.result.as_deref())
+            .and_then(|raw| serde_json::from_str::<GateWsLoginResult>(raw.get()).ok())
+            .and_then(|res| res.uid);
+
+        let uid = {
+            let mut st = self.state.lock();
+            if let Some(u) = uid_from_login {
+                st.resolved_uid = Some(u);
+            }
+            st.resolved_uid.clone()
+        };
+
+        let Some(uid_str) = uid else {
+            // Without a uid the fill stream cannot be subscribed: trading would be blind.
+            return Err(GatewayError::Auth(
+                "Gate login returned no uid and GATE_UID is unset; cannot subscribe futures.usertrades"
+                    .to_string(),
+            ));
+        };
+        let sub_payload = build_gate_usertrades_subscribe_payload(
+            &self.credentials,
+            &uid_str,
+            unix_timestamp_secs(),
+        )?;
+        tx.send(sub_payload)
+            .await
+            .map_err(|_| GatewayError::Connection("Gate WS closed during subscribe".into()))
+    }
+
+    /// Clears the outbound sender and fails every in-flight request of the dead connection.
+    fn mark_disconnected(&self) {
+        let mut st = self.state.lock();
+        st.outbound_tx = None;
+        st.pending_reqs.clear();
+    }
+}
+
+/// Keeps the private WS alive: on every disconnect, reconnects with capped exponential backoff +
+/// jitter until the gateway is dropped.
+async fn supervise_gate_ws(
+    session: GateWsSession,
+    mut conn: GateWsConn,
+    mut shutdown: watch::Receiver<()>,
+) {
+    loop {
+        let reason = tokio::select! {
+            reason = conn.closed_rx.recv() => {
+                reason.unwrap_or_else(|| "connection tasks ended".to_string())
+            }
+            _ = shutdown.changed() => {
+                conn.abort();
+                session.mark_disconnected();
+                session.state.lock().supervisor_running = false;
+                return;
+            }
+        };
+        conn.abort();
+        session.mark_disconnected();
+        error!(
+            venue = "gate",
+            conn_id = conn.conn_id,
+            reason = %reason,
+            "Gate private WS disconnected; reconnecting (fills during the gap need REST reconciliation)"
+        );
+
+        let mut attempt: u32 = 0;
+        let mut conn_id = conn.conn_id;
+        conn = loop {
+            let delay = jittered_backoff(
+                session.config.reconnect_base_delay,
+                attempt,
+                session.config.reconnect_max_delay,
+            );
+            conn_id = conn_id.saturating_add(1);
+            warn!(
+                venue = "gate",
+                conn_id,
+                attempt = attempt + 1,
+                sleep_ms = delay.as_millis() as u64,
+                reason = %reason,
+                "Gate private WS reconnect scheduled"
+            );
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = shutdown.changed() => {
+                    session.state.lock().supervisor_running = false;
+                    return;
+                }
+            }
+            match session.establish(conn_id).await {
+                Ok(new_conn) => {
+                    let reconnects = {
+                        let mut st = session.state.lock();
+                        st.ws_reconnects = st.ws_reconnects.saturating_add(1);
+                        st.ws_reconnects
+                    };
+                    info!(venue = "gate", conn_id, reconnects, "Gate private WS reconnected");
+                    break new_conn;
+                }
+                Err(err) => {
+                    error!(
+                        venue = "gate",
+                        conn_id,
+                        attempt = attempt + 1,
+                        error = %err,
+                        "Gate private WS reconnect failed"
+                    );
+                    attempt = attempt.saturating_add(1);
+                }
+            }
+        };
+    }
 }

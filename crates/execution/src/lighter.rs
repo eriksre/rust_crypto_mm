@@ -13,14 +13,16 @@ use futures_util::{SinkExt, StreamExt};
 use libloading::{Library, Symbol};
 use mm_core::{
     CancelRequest, ClientOrderId, ExchangeOrderId, ExecutionGateway, ExecutionReport, GatewayError,
-    MonotonicClock, OrderAck, OrderIntent, OrderStatus, Price, Qty, Side, SymbolId, TimeInForce,
-    VenueId,
+    MonotonicClock, OrderAck, OrderIntent, OrderStatus, Price, Qty, SCALE, Side, SymbolId,
+    TimeInForce, VenueId, parse_fixed_e8,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, mpsc, oneshot};
+use serde_json::value::RawValue;
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
-use tracing::{debug, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::ws_util::{
     connect_ws_with_timeout, jittered_backoff, unix_timestamp_ns, unix_timestamp_secs,
@@ -38,6 +40,8 @@ pub const LIGHTER_RATE_LIMIT_CODE: i64 = 23_000;
 const LIGHTER_GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 const LIGHTER_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
 const LIGHTER_AUTH_TOKEN_TTL_SECS: i64 = 600;
+/// Default re-subscription cadence with a fresh auth token (well inside the 600s TTL).
+const LIGHTER_DEFAULT_AUTH_REFRESH: Duration = Duration::from_secs(300);
 const MAX_PENDING_REPORTS: usize = 4096;
 const MAX_TRACKED_ORDER_INDICES: usize = 10_000;
 const LIGHTER_MAX_CANCEL_BATCH_SIZE: usize = 20;
@@ -494,11 +498,16 @@ unsafe fn take_c_string(ptr: *mut c_char) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
-const fn lighter_tif_code(tif: TimeInForce) -> c_int {
+/// Maps [`TimeInForce`] to the signer's `tif` code. Lighter has no fill-or-kill; `Fok` fails
+/// loudly instead of being silently downgraded to IOC (which could leave a partial fill).
+fn lighter_tif_code(tif: TimeInForce) -> Result<c_int, GatewayError> {
     match tif {
-        TimeInForce::Ioc | TimeInForce::Fok => 0,
-        TimeInForce::Gtc => 1,
-        TimeInForce::PostOnly => 2,
+        TimeInForce::Ioc => Ok(0),
+        TimeInForce::Gtc => Ok(1),
+        TimeInForce::PostOnly => Ok(2),
+        TimeInForce::Fok => Err(GatewayError::InvalidRequest(
+            "Lighter does not support FOK orders; use IOC explicitly".to_string(),
+        )),
     }
 }
 
@@ -509,6 +518,7 @@ unsafe fn ffi_sign_create_order(
     api_key_idx: i32,
     account_idx: i64,
 ) -> Result<SignedLighterTx, GatewayError> {
+    let tif_code = lighter_tif_code(req.tif)?;
     if use_v1 {
         let func: Symbol<'_, FnSignCreateOrderV1> = unsafe { lib.get(b"SignCreateOrder\0") }
             .map_err(|e| GatewayError::Internal(format!("missing SignCreateOrder: {e}")))?;
@@ -520,7 +530,7 @@ unsafe fn ffi_sign_create_order(
                 req.price as c_int,
                 c_int::from(req.is_ask),
                 0, // Limit
-                lighter_tif_code(req.tif),
+                tif_code,
                 c_int::from(req.reduce_only),
                 0, // trigger_price
                 LIGHTER_ORDER_EXPIRY_DEFAULT as c_longlong,
@@ -565,7 +575,7 @@ unsafe fn ffi_sign_create_order(
                 req.price as c_int,
                 c_int::from(req.is_ask),
                 0,
-                lighter_tif_code(req.tif),
+                tif_code,
                 c_int::from(req.reduce_only),
                 0,
                 LIGHTER_ORDER_EXPIRY_DEFAULT as c_longlong,
@@ -1044,6 +1054,106 @@ pub struct LighterWsFrame {
     pub error: Option<LighterWsError>,
     #[serde(default)]
     pub txs: Option<Vec<LighterAccountTx>>,
+    /// `update/account_orders` payload: `{"<market_index>": [order, ...]}` (parsed separately so
+    /// one malformed order is counted instead of discarding the whole frame).
+    #[serde(default)]
+    pub orders: Option<Box<RawValue>>,
+}
+
+/// One order from Lighter's `account_orders` channel. Amounts are decimal strings in base /
+/// quote units; the channel carries no fee field (standard Lighter accounts trade fee-free).
+#[derive(Debug, Clone, Deserialize)]
+pub struct LighterWsOrder {
+    pub order_index: i64,
+    pub client_order_index: i64,
+    pub market_index: u8,
+    pub initial_base_amount: String,
+    pub filled_base_amount: String,
+    pub filled_quote_amount: String,
+    pub is_ask: bool,
+    pub status: String,
+}
+
+/// Maps a Lighter order status to [`OrderStatus`] (`None` for statuses outside the spec).
+pub fn map_lighter_order_status(status: &str, filled_base_e8: i64) -> Option<OrderStatus> {
+    match status {
+        "in-progress" | "pending" | "open" => Some(if filled_base_e8 > 0 {
+            OrderStatus::PartiallyFilled
+        } else {
+            OrderStatus::New
+        }),
+        "filled" => Some(OrderStatus::Filled),
+        "canceled-expired" => Some(OrderStatus::Expired),
+        // The venue refused the order outright (it never rested).
+        "canceled-post-only"
+        | "canceled-reduce-only"
+        | "canceled-position-not-allowed"
+        | "canceled-margin-not-allowed" => Some(OrderStatus::Rejected),
+        "canceled"
+        | "canceled-too-much-slippage"
+        | "canceled-not-enough-liquidity"
+        | "canceled-self-trade"
+        | "canceled-oco"
+        | "canceled-child"
+        | "canceled-liquidation" => Some(OrderStatus::Canceled),
+        _ => None,
+    }
+}
+
+/// Converts one `account_orders` entry into a cumulative [`ExecutionReport`].
+pub fn lighter_order_to_report(
+    order: &LighterWsOrder,
+    symbol: SymbolId,
+    ts_wall_ns: i64,
+) -> Result<ExecutionReport, String> {
+    if order.client_order_index <= 0 {
+        return Err(format!(
+            "order_index {} has no client_order_index; not placed by this gateway",
+            order.order_index
+        ));
+    }
+    let filled_base = parse_fixed_e8(order.filled_base_amount.as_bytes())
+        .filter(|v| *v >= 0)
+        .ok_or_else(|| format!("invalid filled_base_amount {:?}", order.filled_base_amount))?;
+    let filled_quote = parse_fixed_e8(order.filled_quote_amount.as_bytes())
+        .filter(|v| *v >= 0)
+        .ok_or_else(|| format!("invalid filled_quote_amount {:?}", order.filled_quote_amount))?;
+    parse_fixed_e8(order.initial_base_amount.as_bytes())
+        .filter(|v| *v > 0 && *v >= filled_base)
+        .ok_or_else(|| {
+            format!(
+                "invalid initial_base_amount {:?} (filled {:?})",
+                order.initial_base_amount, order.filled_base_amount
+            )
+        })?;
+    let status = map_lighter_order_status(&order.status, filled_base)
+        .ok_or_else(|| format!("unknown order status {:?}", order.status))?;
+    let avg_fill_price = if filled_base > 0 {
+        let px = (filled_quote as i128) * (SCALE as i128) / (filled_base as i128);
+        if px <= 0 || px > i64::MAX as i128 {
+            return Err(format!(
+                "filled quote {:?} / base {:?} gives invalid price",
+                order.filled_quote_amount, order.filled_base_amount
+            ));
+        }
+        Some(Price::from_raw(px as i64))
+    } else {
+        None
+    };
+    Ok(ExecutionReport {
+        client_order_id: ClientOrderId(order.client_order_index as u64),
+        exchange_order_id: Some(ExchangeOrderId(order.order_index.to_string())),
+        venue: VenueId::Lighter,
+        symbol,
+        status,
+        filled_qty: Qty::from_raw(filled_base),
+        avg_fill_price,
+        // `account_orders` has no fee field; see `LighterWsOrder`.
+        fee_e8: 0,
+        reject_reason: matches!(status, OrderStatus::Rejected | OrderStatus::Canceled)
+            .then(|| order.status.clone()),
+        ts_wall_ns,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -1266,6 +1376,12 @@ pub struct LighterConfig {
     pub max_idempotent_retries: u32,
     pub retry_base_delay: Duration,
     pub retry_max_delay: Duration,
+    /// Re-subscribe private channels with a fresh auth token this often (must be < 600s TTL).
+    pub auth_refresh_interval: Duration,
+    /// First WS reconnect delay (doubles per failed attempt, +/-25% jitter).
+    pub reconnect_base_delay: Duration,
+    /// Cap on the WS reconnect delay.
+    pub reconnect_max_delay: Duration,
 }
 
 impl Default for LighterConfig {
@@ -1285,6 +1401,9 @@ impl Default for LighterConfig {
             max_idempotent_retries: 3,
             retry_base_delay: Duration::from_millis(150),
             retry_max_delay: Duration::from_secs(2),
+            auth_refresh_interval: LIGHTER_DEFAULT_AUTH_REFRESH,
+            reconnect_base_delay: Duration::from_millis(250),
+            reconnect_max_delay: Duration::from_secs(30),
         }
     }
 }
@@ -1309,6 +1428,20 @@ impl LighterConfig {
                 "Lighter timeouts must be > 0".to_string(),
             ));
         }
+        if self.auth_refresh_interval.is_zero()
+            || self.auth_refresh_interval.as_secs() as i64 >= LIGHTER_AUTH_TOKEN_TTL_SECS
+        {
+            return Err(GatewayError::InvalidRequest(format!(
+                "Lighter auth_refresh_interval must be in (0, {LIGHTER_AUTH_TOKEN_TTL_SECS}s)"
+            )));
+        }
+        if self.reconnect_base_delay.is_zero()
+            || self.reconnect_max_delay < self.reconnect_base_delay
+        {
+            return Err(GatewayError::InvalidRequest(
+                "Lighter reconnect delays must satisfy 0 < base <= max".to_string(),
+            ));
+        }
         Ok(())
     }
 }
@@ -1317,6 +1450,7 @@ struct PendingBatchMeta {
     reply: oneshot::Sender<Result<(), GatewayError>>,
 }
 
+#[derive(Default)]
 struct LighterSharedState {
     outbound_tx: Option<mpsc::Sender<String>>,
     pending_batches: HashMap<String, PendingBatchMeta>,
@@ -1324,8 +1458,15 @@ struct LighterSharedState {
     order_index_by_cid: HashMap<ClientOrderId, (i64, u64)>,
     order_index_fifo: VecDeque<(ClientOrderId, u64)>,
     order_index_seq: u64,
+    /// Last `(status, filled_base_e8)` reported per order, so repeated `account_orders`
+    /// snapshots (every subscribe / auth refresh) do not re-emit unchanged reports.
+    last_order_state: HashMap<ClientOrderId, (OrderStatus, i64)>,
     markets: HashMap<SymbolId, LighterMarketMeta>,
     reports: VecDeque<ExecutionReport>,
+    order_parse_errors: u64,
+    ws_reconnects: u64,
+    auth_refreshes: u64,
+    supervisor_running: bool,
 }
 
 /// Asynchronous zkLighter DEX execution gateway.
@@ -1338,6 +1479,33 @@ pub struct LighterExecutionGateway {
     rate_limiter: Arc<SendTxRateLimiter>,
     batch_seq: AtomicU64,
     state: Arc<Mutex<LighterSharedState>>,
+    /// Dropping the gateway drops this sender, which stops the WS supervisor.
+    shutdown_tx: watch::Sender<()>,
+}
+
+/// Everything a (re)connection of the Lighter WebSocket needs, shareable with background tasks.
+#[derive(Clone)]
+struct LighterWsSession {
+    config: LighterConfig,
+    signer: Arc<dyn LighterSigner>,
+    clock: MonotonicClock,
+    nonce_manager: Arc<NonceManager>,
+    rate_limiter: Arc<SendTxRateLimiter>,
+    state: Arc<Mutex<LighterSharedState>>,
+}
+
+struct LighterWsConn {
+    conn_id: u64,
+    closed_rx: mpsc::Receiver<String>,
+    tasks: [JoinHandle<()>; 2],
+}
+
+impl LighterWsConn {
+    fn abort(&self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
 }
 
 impl LighterExecutionGateway {
@@ -1357,6 +1525,7 @@ impl LighterExecutionGateway {
             .build()
             .map_err(|e| GatewayError::Internal(format!("build Lighter HTTP client: {e}")))?;
 
+        let (shutdown_tx, _) = watch::channel(());
         Ok(Self {
             config,
             signer,
@@ -1366,15 +1535,10 @@ impl LighterExecutionGateway {
             rate_limiter,
             batch_seq: AtomicU64::new(1),
             state: Arc::new(Mutex::new(LighterSharedState {
-                outbound_tx: None,
-                pending_batches: HashMap::new(),
-                pending_tx_hashes: HashMap::new(),
-                order_index_by_cid: HashMap::new(),
-                order_index_fifo: VecDeque::new(),
-                order_index_seq: 0,
-                markets: HashMap::new(),
                 reports: VecDeque::with_capacity(256),
+                ..LighterSharedState::default()
             })),
+            shutdown_tx,
         })
     }
 
@@ -1399,6 +1563,32 @@ impl LighterExecutionGateway {
         self.state.lock().pending_tx_hashes.len()
     }
 
+    /// `account_orders` entries dropped because they did not match the documented schema.
+    pub fn order_parse_errors(&self) -> u64 {
+        self.state.lock().order_parse_errors
+    }
+
+    /// Successful WS reconnections (each one triggers a nonce refresh and a fresh order snapshot).
+    pub fn ws_reconnects(&self) -> u64 {
+        self.state.lock().ws_reconnects
+    }
+
+    /// Private-channel re-subscriptions with a renewed auth token.
+    pub fn auth_refreshes(&self) -> u64 {
+        self.state.lock().auth_refreshes
+    }
+
+    fn ws_session(&self) -> LighterWsSession {
+        LighterWsSession {
+            config: self.config.clone(),
+            signer: Arc::clone(&self.signer),
+            clock: self.clock,
+            nonce_manager: Arc::clone(&self.nonce_manager),
+            rate_limiter: Arc::clone(&self.rate_limiter),
+            state: Arc::clone(&self.state),
+        }
+    }
+
     fn next_batch_id(&self) -> String {
         let seq = self.batch_seq.fetch_add(1, Ordering::Relaxed);
         format!("txb-{seq}")
@@ -1406,148 +1596,32 @@ impl LighterExecutionGateway {
 
     /// Connects the Lighter WebSocket stream, awaits the initial greeting frame (5s timeout),
     /// subscribes to `account_tx` and `account_orders` for all registered markets, and spawns
-    /// background reader/heartbeat tasks.
+    /// background reader/heartbeat tasks. The initial connection fails loudly to the caller;
+    /// afterwards a supervisor re-subscribes with a fresh auth token every
+    /// `auth_refresh_interval` and reconnects with capped exponential backoff + jitter.
     pub async fn connect(&self) -> Result<(), GatewayError> {
-        let mut ws =
-            connect_ws_with_timeout(&self.config.ws_url, self.config.connect_timeout).await?;
-
-        // Wait for initial server greeting frame before subscribing (5s timeout per protocol notes).
-        let greeting = tokio::time::timeout(LIGHTER_GREETING_TIMEOUT, ws.next())
-            .await
-            .map_err(|_| {
-                GatewayError::Timeout("Lighter WS greeting frame timed out after 5s".to_string())
-            })?;
-        if greeting.is_none() {
-            return Err(GatewayError::Connection(
-                "Lighter WS closed before initial greeting".to_string(),
-            ));
-        }
-
-        let (mut ws_write, mut ws_read) = ws.split();
-        let (tx, mut rx) = mpsc::channel::<String>(WS_OUTBOUND_QUEUE_CAP);
-
         {
-            self.state.lock().outbound_tx = Some(tx.clone());
+            let mut st = self.state.lock();
+            if st.supervisor_running {
+                return Err(GatewayError::InvalidRequest(
+                    "Lighter WS is already connected and supervised".to_string(),
+                ));
+            }
+            st.supervisor_running = true;
         }
-
-        // Writer + 20s ping heartbeat task.
-        let writer_state = Arc::clone(&self.state);
-        tokio::spawn(async move {
-            let mut ping_interval = tokio::time::interval(LIGHTER_HEARTBEAT_INTERVAL);
-            ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            ping_interval.tick().await;
-
-            loop {
-                tokio::select! {
-                    maybe_msg = rx.recv() => {
-                        match maybe_msg {
-                            Some(payload) => {
-                                if let Err(err) = ws_write.send(Message::Text(payload.into())).await {
-                                    warn!(error = %err, "Lighter WS write failed");
-                                    break;
-                                }
-                            }
-                            None => break,
-                        }
-                    }
-                    _ = ping_interval.tick() => {
-                        let ping = LighterPingPong { msg_type: "ping" };
-                        if let Ok(json) = serde_json::to_string(&ping)
-                            && let Err(err) = ws_write.send(Message::Text(json.into())).await
-                        {
-                            warn!(error = %err, "Lighter WS ping failed");
-                            break;
-                        }
-                    }
-                }
+        let session = self.ws_session();
+        let conn = match session.establish(1).await {
+            Ok(conn) => conn,
+            Err(err) => {
+                self.state.lock().supervisor_running = false;
+                return Err(err);
             }
-            writer_state.lock().outbound_tx = None;
-        });
-
-        // Reader task handling server pings, batch responses, and update/account_tx confirmations.
-        let reader_state = Arc::clone(&self.state);
-        let reader_nonce = Arc::clone(&self.nonce_manager);
-        let reader_limiter = Arc::clone(&self.rate_limiter);
-        let reader_clock = self.clock;
-        let quota_cooldown_ns = self.config.quota_penalty_cooldown.as_nanos() as u64;
-        let pong_tx = tx.clone();
-
-        tokio::spawn(async move {
-            while let Some(frame_res) = ws_read.next().await {
-                match frame_res {
-                    Ok(Message::Text(text)) => {
-                        if let Ok(frame) = serde_json::from_str::<LighterWsFrame>(&text) {
-                            if frame.msg_type.as_deref() == Some("ping") {
-                                if let Ok(pong) =
-                                    serde_json::to_string(&LighterPingPong { msg_type: "pong" })
-                                {
-                                    let _ = pong_tx.try_send(pong);
-                                }
-                                continue;
-                            }
-                            Self::handle_ws_frame(
-                                &reader_state,
-                                &reader_nonce,
-                                &reader_limiter,
-                                reader_clock.now_mono_ns(),
-                                quota_cooldown_ns,
-                                frame,
-                            );
-                        } else {
-                            debug!("ignoring unrecognized Lighter WS frame");
-                        }
-                    }
-                    Ok(Message::Close(_)) => {
-                        info!("Lighter WS closed by remote");
-                        break;
-                    }
-                    Err(err) => {
-                        warn!(error = %err, "Lighter WS read error");
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-            let mut st = reader_state.lock();
-            st.outbound_tx = None;
-            st.pending_batches.clear();
-        });
-
-        // Subscribe to private channels using a freshly signed auth token (now + 600s).
-        let deadline = unix_timestamp_secs() as i64 + LIGHTER_AUTH_TOKEN_TTL_SECS;
-        let auth_token = self.signer.create_auth_token(deadline).await?;
-
-        let tx_sub = LighterSubscribeMsg {
-            msg_type: "subscribe",
-            channel: format!("account_tx/{}", self.config.account_index),
-            auth: auth_token.clone(),
         };
-        tx.send(serde_json::to_string(&tx_sub).map_err(|e| {
-            GatewayError::Internal(format!("encode Lighter account_tx subscribe: {e}"))
-        })?)
-        .await
-        .map_err(|_| GatewayError::Connection("Lighter WS closed during subscribe".into()))?;
-
-        let market_indices: Vec<u8> = self
-            .state
-            .lock()
-            .markets
-            .values()
-            .map(|m| m.market_index)
-            .collect();
-        for mid in market_indices {
-            let ord_sub = LighterSubscribeMsg {
-                msg_type: "subscribe",
-                channel: format!("account_orders/{mid}/{}", self.config.account_index),
-                auth: auth_token.clone(),
-            };
-            tx.send(serde_json::to_string(&ord_sub).map_err(|e| {
-                GatewayError::Internal(format!("encode Lighter account_orders subscribe: {e}"))
-            })?)
-            .await
-            .map_err(|_| GatewayError::Connection("Lighter WS closed during subscribe".into()))?;
-        }
-
+        tokio::spawn(supervise_lighter_ws(
+            session,
+            conn,
+            self.shutdown_tx.subscribe(),
+        ));
         Ok(())
     }
 
@@ -1663,6 +1737,15 @@ impl LighterExecutionGateway {
                     LighterTxOutcome::Pending => {}
                 }
             }
+        }
+
+        // Process `account_orders` snapshots/updates into cumulative fill/status reports.
+        if matches!(
+            frame.msg_type.as_deref(),
+            Some("update/account_orders" | "subscribed/account_orders")
+        ) && let Some(raw_orders) = frame.orders.as_deref()
+        {
+            apply_account_orders(state, raw_orders.get());
         }
     }
 
@@ -1956,6 +2039,15 @@ impl ExecutionGateway for LighterExecutionGateway {
         if intents.is_empty() {
             return Ok(Vec::new());
         }
+        // Validate TIF before spending rate-limit tokens or nonces.
+        for intent in intents {
+            lighter_tif_code(intent.tif).map_err(|err| {
+                GatewayError::InvalidRequest(format!(
+                    "client_order_id {}: {err}",
+                    intent.client_order_id
+                ))
+            })?;
+        }
 
         // Enforce token-bucket `sendtx` quota BEFORE reserving nonces or signing.
         let now_mono = self.clock.now_mono_ns();
@@ -2039,16 +2131,9 @@ impl ExecutionGateway for LighterExecutionGateway {
             return Ok(());
         }
 
-        let now_mono = self.clock.now_mono_ns();
-        let cost = u32::try_from(cancels.len()).map_err(|_| {
-            GatewayError::InvalidRequest("Lighter cancel batch exceeds u32".to_string())
-        })?;
-        if let Err(wait_ns) = self.rate_limiter.try_acquire(cost, now_mono) {
-            return Err(GatewayError::RateLimited(format!(
-                "Lighter sendtx token bucket exhausted for {cost} cancels; retry after {wait_ns}ns"
-            )));
-        }
-
+        // Resolve every exchange order index first: Lighter cancels by `order_index`, which is
+        // only known once `account_tx` / `account_orders` confirmed the order. Never substitute
+        // the client order id (it would cancel a different order or nothing).
         let resolved: Vec<(u8, i64, ClientOrderId, SymbolId)> = {
             let st = self.state.lock();
             cancels
@@ -2064,11 +2149,26 @@ impl ExecutionGateway for LighterExecutionGateway {
                         .order_index_by_cid
                         .get(&c.client_order_id)
                         .map(|&(oi, _)| oi)
-                        .unwrap_or(c.client_order_id.0 as i64);
+                        .ok_or_else(|| {
+                            GatewayError::InvalidRequest(format!(
+                                "unknown Lighter order_index for client_order_id {} (not yet confirmed by account_tx/account_orders, or already terminal); retry after confirmation or use cancel_all",
+                                c.client_order_id
+                            ))
+                        })?;
                     Ok((meta.market_index, cancel_idx, c.client_order_id, c.symbol))
                 })
                 .collect::<Result<_, GatewayError>>()?
         };
+
+        let now_mono = self.clock.now_mono_ns();
+        let cost = u32::try_from(cancels.len()).map_err(|_| {
+            GatewayError::InvalidRequest("Lighter cancel batch exceeds u32".to_string())
+        })?;
+        if let Err(wait_ns) = self.rate_limiter.try_acquire(cost, now_mono) {
+            return Err(GatewayError::RateLimited(format!(
+                "Lighter sendtx token bucket exhausted for {cost} cancels; retry after {wait_ns}ns"
+            )));
+        }
 
         self.send_resolved_cancels(&resolved).await
     }
@@ -2088,6 +2188,16 @@ impl ExecutionGateway for LighterExecutionGateway {
         let active = self.reconcile_active_orders(market_id).await?;
         if active.is_empty() {
             return Ok(());
+        }
+        // A dropped connection or timed-out batch leaves the nonce unknown; the kill-switch path
+        // re-syncs it from REST instead of failing until someone else reconciles.
+        if self.nonce_manager.needs_refresh() {
+            warn!(
+                venue = "lighter",
+                market_id,
+                "nonce needs refresh before kill-switch cancel_all; reconciling via /api/v1/nextNonce"
+            );
+            self.reconcile_nonce().await?;
         }
         // Emergency kill-switch cancel_all intentionally bypasses SendTxRateLimiter and chunks
         // into exchange-safe batches so risk halts always clear resting orders.
@@ -2124,6 +2234,7 @@ fn insert_order_index(state: &mut LighterSharedState, cid: ClientOrderId, order_
                 .is_some_and(|&(_, s)| s == oldest_seq)
             {
                 state.order_index_by_cid.remove(&oldest_cid);
+                state.last_order_state.remove(&oldest_cid);
             }
         } else {
             break;
@@ -2142,9 +2253,337 @@ fn insert_order_index(state: &mut LighterSharedState, cid: ClientOrderId, order_
 fn push_report(state: &mut LighterSharedState, report: ExecutionReport) {
     if report.status.is_terminal() {
         state.order_index_by_cid.remove(&report.client_order_id);
+        state.last_order_state.remove(&report.client_order_id);
     }
     if state.reports.len() >= MAX_PENDING_REPORTS {
         state.reports.pop_front();
     }
     state.reports.push_back(report);
+}
+
+/// Parses an `account_orders` payload (`{"<market_index>": [order, ...]}`), records exchange order
+/// indices for cancels, and emits a report whenever an order's status or filled amount changed.
+fn apply_account_orders(state: &Mutex<LighterSharedState>, raw_orders: &str) {
+    let wall_ns = unix_timestamp_ns();
+    let mut st = state.lock();
+    let by_market: HashMap<String, Vec<Box<RawValue>>> = match serde_json::from_str(raw_orders) {
+        Ok(map) => map,
+        Err(err) => {
+            st.order_parse_errors = st.order_parse_errors.saturating_add(1);
+            error!(
+                venue = "lighter",
+                error = %err,
+                snippet = %truncate_for_log(raw_orders),
+                parse_errors = st.order_parse_errors,
+                "unparseable Lighter account_orders payload; order updates in this frame are lost"
+            );
+            return;
+        }
+    };
+    for raw in by_market.values().flatten() {
+        let parsed = serde_json::from_str::<LighterWsOrder>(raw.get())
+            .map_err(|e| format!("schema mismatch: {e}"))
+            .and_then(|order| {
+                let symbol = st
+                    .markets
+                    .iter()
+                    .find(|(_, m)| m.market_index == order.market_index)
+                    .map(|(sym, _)| *sym)
+                    .ok_or_else(|| format!("unregistered market_index {}", order.market_index))?;
+                lighter_order_to_report(&order, symbol, wall_ns).map(|r| (order, r))
+            });
+        let (order, report) = match parsed {
+            Ok(ok) => ok,
+            Err(reason) => {
+                st.order_parse_errors = st.order_parse_errors.saturating_add(1);
+                error!(
+                    venue = "lighter",
+                    reason = %reason,
+                    snippet = %truncate_for_log(raw.get()),
+                    parse_errors = st.order_parse_errors,
+                    "dropping invalid Lighter account_orders entry"
+                );
+                continue;
+            }
+        };
+        let cid = report.client_order_id;
+        let current = (report.status, report.filled_qty.raw());
+        if st.last_order_state.get(&cid) == Some(&current) {
+            continue;
+        }
+        if !report.status.is_terminal() {
+            insert_order_index(&mut st, cid, order.order_index);
+            st.last_order_state.insert(cid, current);
+        }
+        push_report(&mut st, report);
+    }
+}
+
+fn truncate_for_log(text: &str) -> &str {
+    let mut end = text.len().min(256);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+impl LighterWsSession {
+    /// Opens one WS connection: awaits the greeting, spawns writer (+20s ping) and reader tasks,
+    /// and subscribes the private channels with a fresh auth token. Aborts the tasks on failure.
+    async fn establish(&self, conn_id: u64) -> Result<LighterWsConn, GatewayError> {
+        let mut ws =
+            connect_ws_with_timeout(&self.config.ws_url, self.config.connect_timeout).await?;
+
+        // Wait for initial server greeting frame before subscribing (5s timeout per protocol notes).
+        let greeting = tokio::time::timeout(LIGHTER_GREETING_TIMEOUT, ws.next())
+            .await
+            .map_err(|_| {
+                GatewayError::Timeout("Lighter WS greeting frame timed out after 5s".to_string())
+            })?;
+        if greeting.is_none() {
+            return Err(GatewayError::Connection(
+                "Lighter WS closed before initial greeting".to_string(),
+            ));
+        }
+
+        let (mut ws_write, mut ws_read) = ws.split();
+        let (tx, mut rx) = mpsc::channel::<String>(WS_OUTBOUND_QUEUE_CAP);
+        let (closed_tx, closed_rx) = mpsc::channel::<String>(2);
+        self.state.lock().outbound_tx = Some(tx.clone());
+
+        let writer_closed = closed_tx.clone();
+        let writer = tokio::spawn(async move {
+            let mut ping_interval = tokio::time::interval(LIGHTER_HEARTBEAT_INTERVAL);
+            ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ping_interval.tick().await;
+
+            let reason = loop {
+                tokio::select! {
+                    maybe_msg = rx.recv() => {
+                        match maybe_msg {
+                            Some(payload) => {
+                                if let Err(err) = ws_write.send(Message::Text(payload.into())).await {
+                                    break format!("WS write failed: {err}");
+                                }
+                            }
+                            None => break "outbound queue closed".to_string(),
+                        }
+                    }
+                    _ = ping_interval.tick() => {
+                        match serde_json::to_string(&LighterPingPong { msg_type: "ping" }) {
+                            Ok(json) => {
+                                if let Err(err) = ws_write.send(Message::Text(json.into())).await {
+                                    break format!("WS ping failed: {err}");
+                                }
+                            }
+                            Err(err) => break format!("encode Lighter ping: {err}"),
+                        }
+                    }
+                }
+            };
+            let _ = writer_closed.try_send(reason);
+        });
+
+        // Reader task handling server pings, batch responses, account_tx and account_orders.
+        let reader_state = Arc::clone(&self.state);
+        let reader_nonce = Arc::clone(&self.nonce_manager);
+        let reader_limiter = Arc::clone(&self.rate_limiter);
+        let reader_clock = self.clock;
+        let quota_cooldown_ns = self.config.quota_penalty_cooldown.as_nanos() as u64;
+        let pong_tx = tx.clone();
+        let reader = tokio::spawn(async move {
+            let reason = loop {
+                match ws_read.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        match serde_json::from_str::<LighterWsFrame>(&text) {
+                            Ok(frame) if frame.msg_type.as_deref() == Some("ping") => {
+                                if let Ok(pong) =
+                                    serde_json::to_string(&LighterPingPong { msg_type: "pong" })
+                                {
+                                    let _ = pong_tx.try_send(pong);
+                                }
+                            }
+                            Ok(frame) => LighterExecutionGateway::handle_ws_frame(
+                                &reader_state,
+                                &reader_nonce,
+                                &reader_limiter,
+                                reader_clock.now_mono_ns(),
+                                quota_cooldown_ns,
+                                frame,
+                            ),
+                            Err(err) => {
+                                debug!(error = %err, "ignoring unrecognized Lighter WS frame");
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Close(frame))) => break format!("closed by remote: {frame:?}"),
+                    Some(Ok(_)) => {}
+                    Some(Err(err)) => break format!("WS read error: {err}"),
+                    None => break "WS stream ended".to_string(),
+                }
+            };
+            let _ = closed_tx.try_send(reason);
+        });
+
+        let conn = LighterWsConn {
+            conn_id,
+            closed_rx,
+            tasks: [writer, reader],
+        };
+        match self.subscribe_private(&tx).await {
+            Ok(()) => {
+                info!(venue = "lighter", conn_id, "Lighter WS connected and subscribed");
+                Ok(conn)
+            }
+            Err(err) => {
+                conn.abort();
+                self.mark_disconnected();
+                Err(err)
+            }
+        }
+    }
+
+    /// Subscribes `account_tx` and every registered market's `account_orders` with a freshly
+    /// signed auth token (`now + 600s`).
+    async fn subscribe_private(&self, tx: &mpsc::Sender<String>) -> Result<(), GatewayError> {
+        let deadline = unix_timestamp_secs() as i64 + LIGHTER_AUTH_TOKEN_TTL_SECS;
+        let auth_token = self.signer.create_auth_token(deadline).await?;
+        let market_indices: Vec<u8> = self
+            .state
+            .lock()
+            .markets
+            .values()
+            .map(|m| m.market_index)
+            .collect();
+        let account = self.config.account_index;
+        let channels = std::iter::once(format!("account_tx/{account}")).chain(
+            market_indices
+                .into_iter()
+                .map(|mid| format!("account_orders/{mid}/{account}")),
+        );
+        for channel in channels {
+            let msg = serde_json::to_string(&LighterSubscribeMsg {
+                msg_type: "subscribe",
+                channel,
+                auth: auth_token.clone(),
+            })
+            .map_err(|e| GatewayError::Internal(format!("encode Lighter subscribe: {e}")))?;
+            tx.send(msg)
+                .await
+                .map_err(|_| GatewayError::Connection("Lighter WS closed during subscribe".into()))?;
+        }
+        Ok(())
+    }
+
+    /// Clears the outbound sender and fails every in-flight batch of the dead connection; nonce
+    /// state is unknown afterwards, so it is marked for refresh.
+    fn mark_disconnected(&self) {
+        {
+            let mut st = self.state.lock();
+            st.outbound_tx = None;
+            st.pending_batches.clear();
+            st.pending_tx_hashes.clear();
+        }
+        self.nonce_manager.mark_needs_refresh();
+    }
+}
+
+/// Keeps the Lighter WS alive: renews the private subscriptions' auth token every
+/// `auth_refresh_interval`, and reconnects with capped exponential backoff + jitter on drops.
+async fn supervise_lighter_ws(
+    session: LighterWsSession,
+    mut conn: LighterWsConn,
+    mut shutdown: watch::Receiver<()>,
+) {
+    let mut refresh = tokio::time::interval(session.config.auth_refresh_interval);
+    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    refresh.tick().await; // the connection was just subscribed with a fresh token
+    loop {
+        let reason = tokio::select! {
+            reason = conn.closed_rx.recv() => {
+                reason.unwrap_or_else(|| "connection tasks ended".to_string())
+            }
+            _ = refresh.tick() => {
+                let outbound = session.state.lock().outbound_tx.clone();
+                let result = match outbound {
+                    Some(tx) => session.subscribe_private(&tx).await,
+                    None => Err(GatewayError::Connection("Lighter WS not connected".into())),
+                };
+                match result {
+                    Ok(()) => {
+                        let refreshes = {
+                            let mut st = session.state.lock();
+                            st.auth_refreshes = st.auth_refreshes.saturating_add(1);
+                            st.auth_refreshes
+                        };
+                        debug!(venue = "lighter", conn_id = conn.conn_id, refreshes, "renewed Lighter private subscriptions");
+                        continue;
+                    }
+                    Err(err) => format!("auth token renewal failed: {err}"),
+                }
+            }
+            _ = shutdown.changed() => {
+                conn.abort();
+                session.mark_disconnected();
+                session.state.lock().supervisor_running = false;
+                return;
+            }
+        };
+        conn.abort();
+        session.mark_disconnected();
+        error!(
+            venue = "lighter",
+            conn_id = conn.conn_id,
+            reason = %reason,
+            "Lighter WS disconnected; reconnecting (nonce marked for refresh)"
+        );
+
+        let mut attempt: u32 = 0;
+        let mut conn_id = conn.conn_id;
+        conn = loop {
+            let delay = jittered_backoff(
+                session.config.reconnect_base_delay,
+                attempt,
+                session.config.reconnect_max_delay,
+            );
+            conn_id = conn_id.saturating_add(1);
+            warn!(
+                venue = "lighter",
+                conn_id,
+                attempt = attempt + 1,
+                sleep_ms = delay.as_millis() as u64,
+                reason = %reason,
+                "Lighter WS reconnect scheduled"
+            );
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = shutdown.changed() => {
+                    session.state.lock().supervisor_running = false;
+                    return;
+                }
+            }
+            match session.establish(conn_id).await {
+                Ok(new_conn) => {
+                    let reconnects = {
+                        let mut st = session.state.lock();
+                        st.ws_reconnects = st.ws_reconnects.saturating_add(1);
+                        st.ws_reconnects
+                    };
+                    info!(venue = "lighter", conn_id, reconnects, "Lighter WS reconnected");
+                    refresh.reset();
+                    break new_conn;
+                }
+                Err(err) => {
+                    error!(
+                        venue = "lighter",
+                        conn_id,
+                        attempt = attempt + 1,
+                        error = %err,
+                        "Lighter WS reconnect failed"
+                    );
+                    attempt = attempt.saturating_add(1);
+                }
+            }
+        };
+    }
 }
