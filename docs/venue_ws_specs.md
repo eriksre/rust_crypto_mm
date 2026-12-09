@@ -1,4 +1,4 @@
-# Public WebSocket Specifications & Live-Verified Schemas (18 Venues)
+# Public WebSocket Specifications & Live-Verified Schemas (20 Venues)
 
 > **Verification metadata**
 > - **Captured:** `2026-12-08T15:44Z–15:48Z` (`git HEAD`: `c86893e24ae07783c912bac0098810ac491fedf0`)
@@ -31,6 +31,8 @@
 | 16 | **dYdX v4** | DEX | `wss://indexer.dydx.trade/v4/ws` | Plain JSON | RFC6455 Ping/Pong (server ping ~30s) | `BTC-USD` / `ETH-USD` / `SOL-USD` | OB: NO cross-conn seq (`message_id` is per-conn!); Trade: `id` (hex str) | Trade `createdAt` — **ISO-8601 ms** (OB deltas have NO ts!) | OK |
 | 17 | **Paradex** | DEX | `wss://ws.api.prod.paradex.trade/v1?sbeSchemaId=1&sbeSchemaVersion=3` | **Hybrid: JSON-RPC ctrl + SBE binary data** | RFC6455 Ping/Pong | `BTC-USD-PERP` / `ETH-USD-PERP` / `SOL-USD-PERP` | SBE payload `seq_no` / `id` inside fixed binary block (8-byte SBE hdr) | SBE payload timestamp (**µs**); JSON-RPC `usIn`/`usOut` (**µs**) | OK (**SBE required!**) |
 | 18 | **Backpack** | DEX/CEX | `wss://ws.backpack.exchange` | Plain JSON | Server RFC6455 Ping (60s) -> Pong | `BTC_USDC_PERP` / `ETH_USDC_PERP` / `SOL_USDC_PERP` | BBO/Depth: `data.u` (u64, Depth has `U`..`u`); Trade: `data.t` (u64) | `T` (engine), `E` (event) — **µs** (16 digits!) | OK |
+| 19 | **Aevo** *(added 2026-12-09, §3.4)* | DEX | `wss://ws.aevo.xyz` | Plain JSON | Client `{"op":"ping"}`; idle sockets dropped after 15 min | `BTC-PERP` / `ETH-PERP` / `SOL-PERP` | BBO: none, `(timestamp, payload)` hash; Trade: base58 `trade_id` (no order) | `data.timestamp` / `created_timestamp` — **ns** (19-digit string) | OK |
+| 20 | **Extended (x10)** *(added 2026-12-09, §3.4)* | DEX | `wss://api.starknet.extended.exchange/stream.extended.exchange/v1/<stream>/<market>` (stream in path, **User-Agent required**) | Plain JSON | Server RFC6455 Ping (15s) -> Pong (<10s) | `BTC-USD` / `ETH-USD` / `SOL-USD` | BBO: `seq` is **per-connection**, use `(ts, payload)` hash; Trade: `data[].i` (u64, increasing) | `ts` / `T` — **ms** | OK |
 
 ---
 
@@ -438,6 +440,107 @@
   ```
   ```json
   {"data":{"E":1796744680233173,"T":1796744680233011,"U":8760559696,"a":[["46562.2","0.00000"]],"b":[],"e":"depth","s":"BTC_USDC_PERP","u":8760559696},"stream":"depth.BTC_USDC_PERP"}
+  ```
+
+### 3.4 Tokyo Same-AZ Perp DEXs (captured 2026-12-09 UTC)
+
+Captured `2026-12-09T14:26Z–14:45Z` UTC (2026-12-10 AEDT) from the Sydney macOS host with a read-only
+Node 26 WebSocket probe (`~/Documents/rust_crypto_mm_probes/ws_schema_2026-12-10/`). Frames below are verbatim; the
+test fixtures in `crates/ingest/tests/fixtures/{aevo,extended}/` are the same raw frames. All three hosts resolve to AWS
+`ap-northeast-1` (`M-012`, `M-013`).
+
+#### 19. Aevo
+- **URL (LIVE):** `wss://ws.aevo.xyz` (EKS ELB `k8s-reflecto-...ap-northeast-1.elb.amazonaws.com`).
+- **Subscription:** `{"op":"subscribe","data":["book-ticker:BTC-PERP","trades:BTC-PERP"]}`. **Send one message per symbol:**
+  if any channel in a batch is unknown the whole batch is rejected with
+  `{"error":"CHANNEL_NOT_FOUND","data":[...]}` and none of it streams.
+- **Channels that exist:** `book-ticker:<INST>` (top of book on every change, ~6/s on BTC), `trades:<INST>`,
+  `orderbook-100ms:<INST>` (snapshot then level updates), `ticker-500ms:<INST>`. **Unthrottled `orderbook:` and `ticker:`
+  return `CHANNEL_NOT_FOUND`.** `book-ticker:BTC:PERPETUAL` (asset form) also works.
+- **Symbols:** `<BASE>-PERP`, USDC-quoted (`GET https://api.aevo.xyz/markets?instrument_type=PERPETUAL`, 102 perps incl.
+  RWA/FX names like `NVDA-PERP`, `USDJPY-PERP`).
+- **Keepalive:** none from the server. Docs: connections time out after **15 min without a client operation**; send
+  `{"op":"ping"}` (adapter: every 30 s). Reply: `{"data":{"name":"...","success":true,"timestamp":"<ns>"}}` (echoes `"id"`
+  if one was sent).
+- **Timestamps:** **nanoseconds as 19-digit decimal strings** (`timestamp`, `created_timestamp`, `last_updated`,
+  `write_ts`).
+- **Dedup:** no sequence numbers. Two live sockets delivered the same `book-ticker` update with an identical `timestamp`
+  and payload (193/193 shared updates) → hash dedup on `(timestamp, payload)` is exact. Each socket's first frame is a
+  snapshot stamped at its own subscribe time.
+- **Trade side:** `side` is the **taker** side: 15/15 live prints executed at the prior touch on that side
+  (`buy` at the ask, `sell` at the bid). `trade_id` is an opaque base58 string (the docs' `0x…` hash is outdated).
+- **Captured Raw Frames:**
+  ```json
+  {"data":["book-ticker:BTC-PERP","trades:BTC-PERP"]}
+  ```
+  ```json
+  {"channel":"book-ticker:BTC-PERP","data":{"timestamp":"1796826646147052249","tickers":[{"instrument_id":"3396","instrument_name":"BTC-PERP","instrument_type":"PERPETUAL","bid":{"price":"49718.7","amount":"0.15"},"ask":{"price":"50401","amount":"0.005"}}]}}
+  ```
+  ```json
+  {"channel":"book-ticker:ETH-PERP","data":{"timestamp":"1796826473208371000","tickers":[{"instrument_id":"1","instrument_name":"ETH-PERP","instrument_type":"PERPETUAL","bid":{"price":"1476.77","amount":"1.67"},"ask":{"price":"1477.28","amount":"1.61"}}]},"write_ts":"1796826473208661360"}
+  ```
+  ```json
+  {"channel":"trades:BTC-PERP","data":{"trade_id":"FTzxCUj8QHsz8fBTuPn9UzrAshepSzkUoYgzt2dqJu9h","instrument_id":"3396","instrument_name":"BTC-PERP","instrument_type":"PERPETUAL","side":"buy","price":"49563.7","amount":"0.027","created_timestamp":"1796826475151685489"}}
+  ```
+  ```json
+  {"channel":"orderbook-100ms:BTC-PERP","data":{"type":"update","instrument_id":"3396","instrument_name":"BTC-PERP","instrument_type":"PERPETUAL","bids":[["49560.4","0"]],"asks":[],"last_updated":"1796826473292494873"}}
+  ```
+  ```json
+  {"error":"CHANNEL_NOT_FOUND","data":["book-ticker:NOPE-PERP","trades:NOPE-PERP"]}
+  ```
+
+#### 20. Extended (ex-x10, Starknet)
+- **URL (LIVE):** `wss://api.starknet.extended.exchange/stream.extended.exchange/v1/` + stream path. **No subscribe
+  message**: the path selects the stream (`orderbooks/{market}[?depth=1]`, `publicTrades/{market}`,
+  `prices/mark/{market}`, `funding/{market}`; omitting `{market}` streams all markets).
+- **User-Agent required:** the AWS ALB answers `HTTP 403 Forbidden` (`Server: awselb/2.0`) to an upgrade without a
+  `User-Agent` and `101 Switching Protocols` with one. `crates/ingest/src/ws.rs` sends `mm-ingest/<version>` on every
+  handshake; with the header removed the live suite got 0 Extended events.
+- **Unknown market:** upgrade succeeds, then **no frames and no error** (5 s probe on `NOPE-USD`).
+- **Symbols:** `<BASE>-USD` (422 markets on `GET /api/v1/info/markets`, needs a `User-Agent` too).
+- **Keepalive:** server RFC6455 Ping every 15 s, Pong expected within 10 s (docs; handled by `racer.rs`).
+- **`?depth=1`:** a full one-level `SNAPSHOT` (`"d":"1"`) every change, ~10 ms cadence (2,402 frames in 90 s on BTC).
+  Top-level `ts` is **epoch ms**.
+- **`seq` is per connection:** two concurrent sockets carried the same `ts` and payload as `seq` 35 and `seq` 1. It
+  cannot dedup racing sockets; `(ts, payload)` can (30/30 shared frames identical, no `ts` repeated within a socket).
+- **Full book (no `depth`):** `SNAPSHOT` (`"d":"f"`, ~100+ levels) then `DELTA` frames where `q` is the **size change**
+  (negative = removal) and `c` the absolute size. Not used by the adapter.
+- **Trades:** `S` is the **taker** side (401/410 live prints hit that side's prevailing touch; the other 9 swept several
+  levels). `T` is match time in **ms**; `i` increases per market but is not contiguous. **Every (re)connect first replays
+  the last 50 trades** (`seq` 1, `ts` up to minutes after the newest `T`); using `i` as the dedup sequence drops the replay.
+  `tT` ∈ `TRADE` | `LIQUIDATION` | `DELEVERAGE` (ADL, off-book; skipped by the adapter).
+- **Captured Raw Frames:**
+  ```json
+  {"type":"SNAPSHOT","data":{"t":"SNAPSHOT","m":"BTC-USD","b":[{"q":"1.34868","p":"49578"}],"a":[{"q":"0.05321","p":"49579"}],"d":"1"},"ts":1796826496641,"seq":35}
+  ```
+  ```json
+  {"type":"SNAPSHOT","data":{"t":"SNAPSHOT","m":"BTC-USD","b":[{"q":"1.34868","p":"49578"}],"a":[{"q":"0.05321","p":"49579"}],"d":"1"},"ts":1796826496641,"seq":1}
+  ```
+  ```json
+  {"data":[{"i":2130671054501187585,"m":"BTC-USD","S":"SELL","tT":"TRADE","T":1796826540004,"p":"49533","q":"0.00010"},{"i":2130671054501187586,"m":"BTC-USD","S":"SELL","tT":"TRADE","T":1796826540004,"p":"49532","q":"0.00010"},{"i":2130671054501187587,"m":"BTC-USD","S":"SELL","tT":"TRADE","T":1796826540004,"p":"49528","q":"0.00014"}],"ts":1796826540011,"seq":2}
+  ```
+  ```json
+  {"type":"DELTA","data":{"t":"DELTA","m":"SOL-USD","b":[{"q":"93.0","p":"61.837","c":"93.0"},{"q":"-0.1","p":"61.826","c":"404.05"},{"q":"-93.0","p":"61.817","c":"4040.17"}],"a":[{"q":"3.60","p":"61.856","c":"7.20"},{"q":"3.60","p":"61.857","c":"505.42"},{"q":"-93.0","p":"61.872","c":"0.10"},{"q":"93.0","p":"61.875","c":"93.0"}],"d":"f"},"ts":1796826474940,"seq":2}
+  ```
+
+#### Ethereal → Meridian (NOT wired)
+- **Ethereal is gone (`R-008`):** `ws.ethereal.trade`, `ws2.ethereal.trade` and `api.ethereal.trade` return
+  `HTTP 503 Service Temporarily Unavailable` (`awselb/2.0`) on every path tried, including `/v1/stream` and Socket.IO
+  `/socket.io/?EIO=4`; `docs.ethereal.trade` fails TLS. The `ethereal.trade` site's links point to Meridian.
+- **Successor, schema verified live but no adapter:** `wss://ws.meridian.xyz/v1/stream` (AWS `ap-northeast-1`), native
+  JSON, symbols `BTCUSD`/`ETHUSD`/`SOLUSD` (13 products on `GET https://api.meridian.xyz/v1/product`, 0 / 0.5 bps
+  maker/taker). Subscribe `{"event":"subscribe","data":{"type":"L2Book"|"Ticker"|"TradeFill","symbol":"BTCUSD"}}` → `{"ok":true}`
+  (`{"ok":false,"code":"UNKNOWN_PRODUCT"}` for bad symbols). Timestamps **ms**. No BBO stream: `L2Book` sends a 100-level
+  snapshot then absolute-size level updates every ~200–300 ms linked by `pt` (previous `t`); `Ticker` (bid/ask/mark/OI)
+  arrives ~1/s. `TradeFill.sd` is the taker side (0 = buy). Docs: connections close after 239 min.
+  ```json
+  {"e":"L2Book","t":1796826830575,"data":{"s":"BTCUSD","t":1796826830528,"pt":1796826830088,"a":[["49748","0"]],"b":[["49737","0.17946"],["49735","0"]]}}
+  ```
+  ```json
+  {"e":"Ticker","t":1796826831142,"data":{"s":"BTCUSD","t":1796826830990,"bidPx":"49702","askPx":"49762","bidAmt":"0.45215","askAmt":"0.04522","markPx":"49756.86015151","markPx24h":"47524.11004701","vol24h":"10.8353","oi":"3.81558","fr1h":"0.000011415"}}
+  ```
+  ```json
+  {"e":"TradeFill","t":1796826876110,"data":{"s":"ETHUSD","t":1796826876091,"d":[{"id":"01a25b3a-48c0-72bb-b5fd-2fb73538c9ae","px":"1491.1","sz":"0.898","sd":0,"sids":["01a108d8-3af3-777e-bcb7-87dbd07bcaf2","01a06b74-185a-765c-8593-c1e044cf79e0"]}]}}
   ```
 
 ---

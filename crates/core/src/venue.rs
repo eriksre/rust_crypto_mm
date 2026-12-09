@@ -33,10 +33,12 @@ pub enum VenueId {
     Paradex = 15,
     Backpack = 16,
     Deribit = 17,
+    Aevo = 18,
+    Extended = 19,
 }
 
 impl VenueId {
-    pub const COUNT: usize = 18;
+    pub const COUNT: usize = 20;
 
     pub const ALL: [VenueId; Self::COUNT] = [
         VenueId::BinanceFutures,
@@ -57,6 +59,8 @@ impl VenueId {
         VenueId::Paradex,
         VenueId::Backpack,
         VenueId::Deribit,
+        VenueId::Aevo,
+        VenueId::Extended,
     ];
 
     #[inline]
@@ -90,6 +94,8 @@ impl VenueId {
             15 => Some(Self::Paradex),
             16 => Some(Self::Backpack),
             17 => Some(Self::Deribit),
+            18 => Some(Self::Aevo),
+            19 => Some(Self::Extended),
             _ => None,
         }
     }
@@ -115,6 +121,8 @@ impl VenueId {
             Self::Paradex => "paradex",
             Self::Backpack => "backpack",
             Self::Deribit => "deribit",
+            Self::Aevo => "aevo",
+            Self::Extended => "extended",
         }
     }
 
@@ -209,6 +217,18 @@ impl VenueId {
                 maker_bps: 0.0,
                 taker_bps: 5.0,
             },
+            // Official perpetuals schedule (aevo.xyz/docs .../fees/perpetuals-fees): 0.035% maker /
+            // 0.065% taker on every perp, before staking discounts or volume cashback.
+            Self::Aevo => FeeSchedule {
+                maker_bps: 3.5,
+                taker_bps: 6.5,
+            },
+            // Flat 0% maker / 0.025% taker (third-party fee comparisons, Sep 2026; Extended's own
+            // docs only expose fees via the private `GET fees` endpoint). Verify on first live fill.
+            Self::Extended => FeeSchedule {
+                maker_bps: 0.0,
+                taker_bps: 2.5,
+            },
         }
     }
 }
@@ -247,6 +267,8 @@ impl FromStr for VenueId {
             "paradex" => Ok(Self::Paradex),
             "backpack" => Ok(Self::Backpack),
             "deribit" => Ok(Self::Deribit),
+            "aevo" => Ok(Self::Aevo),
+            "extended" | "x10" => Ok(Self::Extended),
             _ => Err(VenueParseError(s.to_string())),
         }
     }

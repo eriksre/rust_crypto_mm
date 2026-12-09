@@ -1,3 +1,4 @@
+pub mod aevo;
 pub mod backpack;
 pub mod binance_futures;
 pub mod binance_spot;
@@ -7,6 +8,7 @@ pub mod bybit_linear;
 pub mod coinbase_spot;
 pub mod deribit;
 pub mod dydx_v4;
+pub mod extended;
 pub mod gate_futures;
 pub mod htx_linear;
 pub mod hyperliquid;
@@ -25,6 +27,7 @@ use serde_json::value::RawValue;
 
 use crate::adapter::VenueAdapter;
 
+pub use aevo::AevoAdapter;
 pub use backpack::BackpackAdapter;
 pub use binance_futures::BinanceFuturesAdapter;
 pub use binance_spot::BinanceSpotAdapter;
@@ -34,6 +37,7 @@ pub use bybit_linear::BybitLinearAdapter;
 pub use coinbase_spot::CoinbaseSpotAdapter;
 pub use deribit::DeribitAdapter;
 pub use dydx_v4::DydxV4Adapter;
+pub use extended::ExtendedAdapter;
 pub use gate_futures::GateFuturesAdapter;
 pub use htx_linear::HtxLinearAdapter;
 pub use hyperliquid::HyperliquidAdapter;
@@ -270,10 +274,12 @@ pub fn adapter_for_venue(venue: VenueId) -> Option<Arc<dyn VenueAdapter>> {
         VenueId::Paradex => Some(Arc::new(ParadexAdapter)),
         VenueId::Backpack => Some(Arc::new(BackpackAdapter)),
         VenueId::Deribit => Some(Arc::new(DeribitAdapter)),
+        VenueId::Aevo => Some(Arc::new(AevoAdapter)),
+        VenueId::Extended => Some(Arc::new(ExtendedAdapter)),
     }
 }
 
-/// Lists all 18 venues currently wired with live market-data adapters.
+/// Lists every venue wired with a live market-data adapter (all of [`VenueId::all`]).
 pub fn implemented_venues() -> &'static [VenueId] {
     VenueId::all()
 }

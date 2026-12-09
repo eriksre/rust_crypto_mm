@@ -238,3 +238,31 @@
     - **bitFlyer** (`ws.lightstream.bitflyer.com`): **2.99 ms TCP / 7.55 ms WS upgrade**; **WOO X** (`api.woox.io` HTTP 200): **2.28 ms TCP / 9.02 ms warm TTFB**; **Orderly** (`api-evm.orderly.org` HTTP 200): **2.84 ms TCP / 9.45 ms warm TTFB**; **GRVT** (`market-data.grvt.io`): **10.0 ms warm TTFB**; **CoinEx** (`socket.coinex.com` HTTP 200): **8.76 ms / 13.6 ms WS**; **Poloniex** (`ws.poloniex.com` 101): **14.6 ms WS**.
     - *(Note: `vapi.phemex.com`, `api.exchange.bullish.com`, `gateway.prod.nado.xyz`, `dapi.api.sui-prod.bluefin.io` returned HTTP 403 at `NRT` CDN WAF edge — origin RTT unmeasured.)*
 - **Implication:** **Aevo, Ethereal, Extended/x10, and Pacifica** sit in our exact Tokyo AZ/metro (`0.28–3.99 ms`) right beside Binance Spot/Futures (`1.7 ms` one-way lag), making them the highest-leverage next long-tail adapters; fix `dydx-v4`'s `426` WS handshake header/path in `crates/ingest/src/venues/dydx_v4.rs`.
+
+### M-013: Aevo, Extended & Ethereal Public WS Wire Schemas (Read-Only Live Capture)
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (14:26Z–14:47Z)
+- **Git SHA:** `6ab045c` (adapters land in the commit that adds this entry)
+- **Command / Probe:** read-only Node 26 `WebSocket` capture script + `curl` upgrade checks
+  (`~/Documents/rust_crypto_mm_probes/ws_schema_2026-12-10/`), then the 2-socket racer suite
+  `cargo test -p mm-ingest --test dex_and_global_venues live_tokyo_perp_dex_venues -- --ignored`.
+- **Dataset / Vantage:** Sydney macOS host (not Tokyo; latencies here are not colo numbers). BTC/ETH/SOL perps.
+- **Sample Size (N):** Aevo 2,204 frames / 120 s + 2-socket 314/195-frame comparison + 15 trades; Extended 2,402 BBO
+  frames / 90 s + 410 trades + 2-socket 70/30-frame comparison + 630 full-book frames; racer suite 20 s × 2 sockets.
+- **Finding:**
+  - **Extended's ALB rejects WS upgrades without `User-Agent` (`HTTP 403`, `awselb/2.0`)** and accepts them with one
+    (`101`). With the header removed from `crates/ingest/src/ws.rs`, the live suite got **0** Extended events; with it,
+    **1,993 accepted (1,757 BBO, 236 trades), 0 parse errors**.
+  - **Extended top-level `seq` is per connection** (same `ts`+payload = `seq` 35 on one socket, `seq` 1 on the other);
+    `(ts, payload)` matched on 30/30 shared frames. Every (re)connect replays the last 50 trades first.
+  - **Extended `S` and Aevo `side` are the taker side** (401/410 and 15/15 prints at the prior touch on that side).
+  - **Aevo `book-ticker` timestamps are identical across sockets** (193/193 shared updates), so hash dedup is exact;
+    timestamps are 19-digit **ns** strings. A subscribe batch containing one unknown channel is rejected whole
+    (`CHANNEL_NOT_FOUND`); unthrottled `orderbook:`/`ticker:` do not exist.
+  - **Ethereal endpoints all return `HTTP 503`** (`R-008`); the product continues as Meridian
+    (`wss://ws.meridian.xyz/v1/stream`, AWS `ap-northeast-1`, live schema in `docs/venue_ws_specs.md` §3.4).
+  - Racer suite from Sydney: Aevo 620 accepted (611 BBO, 9 trades), Extended 1,993 accepted; both **0 parse errors**,
+    ~50% duplicates dropped (2 sockets), parse p50 42.5 µs / 34.3 µs (debug test build).
+- **Implication:** `aevo` and `extended` are wired as live long-tail venues (`VenueId` 18/19). Re-measure exchange-to-wire
+  lag and race savings from the Tokyo node before ranking them. Meridian needs a book-snapshot design decision before an
+  adapter (no BBO stream; `L2Book` every ~200–300 ms, `Ticker` ~1/s).

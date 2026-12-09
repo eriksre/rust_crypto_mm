@@ -16,7 +16,7 @@ use mm_ingest::{
 };
 
 #[test]
-fn all_18_venues_are_implemented_and_registered() {
+fn every_venue_is_implemented_and_registered() {
     let wired = implemented_venues();
     assert_eq!(wired.len(), VenueId::COUNT);
     for &venue in VenueId::all() {
@@ -930,7 +930,13 @@ async fn live_dex_and_global_venues() {
 }
 
 #[tokio::test]
-#[ignore = "hits all 18 live public exchange WebSockets simultaneously for 10 seconds"]
-async fn live_all_18_venues() {
-    run_live_suite(VenueId::all(), 10, "live_all_18_venues").await;
+#[ignore = "hits live Aevo and Extended public WebSockets for 20 seconds"]
+async fn live_tokyo_perp_dex_venues() {
+    run_live_suite(&[VenueId::Aevo, VenueId::Extended], 20, "live_tokyo_perp_dex_venues").await;
+}
+
+#[tokio::test]
+#[ignore = "hits every live public exchange WebSocket simultaneously for 10 seconds"]
+async fn live_all_venues() {
+    run_live_suite(VenueId::all(), 10, "live_all_venues").await;
 }

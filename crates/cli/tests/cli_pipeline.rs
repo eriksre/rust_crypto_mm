@@ -201,7 +201,7 @@ fn risk_example_yaml_loads_and_validates() {
 }
 
 #[test]
-fn venues_command_lists_all_18_implemented_venues() {
+fn venues_command_lists_every_implemented_venue() {
     let out = Command::new(mm_bin())
         .args(["venues", "--json"])
         .output()
@@ -220,6 +220,19 @@ fn venues_command_lists_all_18_implemented_venues() {
     let long_tail = rows.iter().filter(|r| r["category"] == "long-tail").count();
     assert_eq!(leaders + long_tail, VenueId::COUNT);
     assert!(leaders > 0 && long_tail > 0);
+
+    // Tokyo same-AZ perp DEXs (M-012) are listed as live long-tail venues.
+    for name in ["aevo", "extended"] {
+        let row = rows
+            .iter()
+            .find(|r| r["venue"] == name)
+            .unwrap_or_else(|| panic!("`mm venues` is missing {name}"));
+        assert_eq!(row["category"], "long-tail", "{name}");
+        assert_eq!(row["adapter_wired"], true, "{name}");
+        let maker = row["maker_bps"].as_f64().unwrap();
+        let taker = row["taker_bps"].as_f64().unwrap();
+        assert!(maker >= 0.0 && maker <= taker, "{name}: maker {maker} taker {taker}");
+    }
 }
 
 #[test]

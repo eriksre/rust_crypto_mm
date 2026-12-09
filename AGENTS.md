@@ -52,6 +52,8 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Multi-conn out-of-order writes:** Recordings arrive slightly out of `wire_recv_ns` order across tasks; reorder/clamp, never drop deltas (`M-010`, `signal_miner.rs`).
 - **Direct-Tokyo long-tail DEXs:** Aevo (0.28 ms), Ethereal (0.30 ms), Extended/x10 (0.41 ms), Pacifica (3.99 ms WS) live in Tokyo (`M-012`).
 - **2-way WS race savings:** Live Tokyo racing saves 0.6 ms (Binance) to 95–972 ms p95 (Lighter/Gate/MEXC); `dydx-v4` hits 426 from Tokyo AWS (`M-012`).
+- **Extended needs User-Agent:** ALB 403s UA-less WS upgrades; its `seq` is per-connection, never dedup on it (`M-013`).
+- **Ethereal is dead:** all hosts 503; successor Meridian `ws.meridian.xyz` is Tokyo, not yet wired (`R-008`).
 
 ## Operator & Trading Constraints (Hard Rules)
 

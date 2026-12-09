@@ -1,0 +1,1 @@
+{"channel":"book-ticker:ETH-PERP","data":{"timestamp":"1796826473208371000","tickers":[{"instrument_id":"1","instrument_name":"ETH-PERP","instrument_type":"PERPETUAL","bid":{"price":"1476.77","amount":"1.67"},"ask":{"price":"1477.28","amount":"1.61"}}]},"write_ts":"1796826473208661360"}
