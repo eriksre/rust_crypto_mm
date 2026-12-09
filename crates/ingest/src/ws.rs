@@ -284,6 +284,29 @@ pub async fn connect_ws(
     connect_ws_addrs(url_str, &target, &addrs, cfg, tls_config, conn_index).await
 }
 
+/// [`connect_ws`] over operator-pinned edge addresses for the URL's host instead of DNS (e.g. a
+/// measured same-AZ IP, `M-010`, or several IPs fronting distinct LB shards, `M-011`).
+///
+/// `conn_index` spreads racing sockets across `addrs` and the remaining addresses are fallbacks
+/// within the connect budget, exactly as for resolved A records. TLS SNI, certificate
+/// verification, and the HTTP `Host` header still use the URL host.
+pub async fn connect_ws_pinned(
+    url_str: &str,
+    addrs: &[SocketAddr],
+    cfg: &SocketConfig,
+    tls_config: Arc<ClientConfig>,
+    conn_index: usize,
+) -> Result<WsStream, WsError> {
+    let target = parse_ws_url(url_str)?;
+    if addrs.is_empty() {
+        return Err(WsError::NoAddresses {
+            host: target.host,
+            port: target.port,
+        });
+    }
+    connect_ws_addrs(url_str, &target, addrs, cfg, tls_config, conn_index).await
+}
+
 async fn connect_ws_addrs(
     url_str: &str,
     target: &WsTarget,

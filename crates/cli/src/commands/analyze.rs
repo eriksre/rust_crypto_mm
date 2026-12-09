@@ -4,7 +4,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use mm_metrics::{LeadLagAnalyzer, LeadLagConfig, StageProfiler};
 use mm_recorder::{
-    SegmentDirReader, TickReader, export_to_csv, export_to_ndjson, inspect_path,
+    PARQUET_ZSTD_LEVEL, SegmentDirReader, TickReader, export_to_csv, export_to_ndjson,
+    export_to_parquet, inspect_path,
 };
 
 use crate::common::{
@@ -26,6 +27,8 @@ pub struct InspectArgs {
 pub enum ExportFormat {
     Csv,
     Ndjson,
+    /// zstd columnar Parquet sorted by (venue, symbol, event_type, wire time); exact `i64` values.
+    Parquet,
 }
 
 #[derive(Args, Debug)]
@@ -34,7 +37,7 @@ pub struct ExportArgs {
     #[arg(long)]
     pub input: PathBuf,
 
-    /// Output file format (`csv` or `ndjson`).
+    /// Output file format (`csv`, `ndjson`, or `parquet`).
     #[arg(long, value_enum)]
     pub format: ExportFormat,
 
@@ -185,6 +188,29 @@ pub fn run_export(args: ExportArgs) -> Result<()> {
                 )
             })?,
         ),
+        ExportFormat::Parquet => {
+            let stats = export_to_parquet(&args.input, &args.out).with_context(|| {
+                format!(
+                    "failed to export {} to Parquet {}",
+                    args.input.display(),
+                    args.out.display()
+                )
+            })?;
+            println!(
+                "Parquet zstd-{PARQUET_ZSTD_LEVEL}: {} segment(s) -> {} row group(s); {} -> {} ({:.2}x smaller than .mmtick.zst, {:.2} B/event)",
+                stats.segments,
+                stats.row_groups,
+                fmt_bytes(stats.input_bytes),
+                fmt_bytes(stats.output_bytes),
+                stats.compression_vs_input(),
+                if stats.events > 0 {
+                    stats.output_bytes as f64 / stats.events as f64
+                } else {
+                    0.0
+                },
+            );
+            ("Parquet", stats.events)
+        }
     };
 
     println!(

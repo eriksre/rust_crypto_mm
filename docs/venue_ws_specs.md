@@ -23,10 +23,10 @@
 | 8 | **Bitget USDT Futures** | Tier-2 | `wss://ws.bitget.com/v2/ws/public` | Plain JSON | Client text `"ping"` -> `"pong"` (30s) | `BTCUSDT` / `ETHUSDT` / `SOLUSDT` (`USDT-FUTURES`) | Books1/5: `data[0].seq` (u64); Trade: `data[].tradeId` (str->u64) | `data[].ts` (str) / outer `ts` (u64) — **ms** | OK |
 | 9 | **KuCoin Futures** | Tier-2 | Dynamic via `POST /api/v1/bullet-public` (`wss://ws-api-futures.kucoin.com/?token=...`) | Plain JSON | Client `{"id":"...","type":"ping"}` every `pingInterval` (18s) | `XBTUSDTM` / `ETHUSDTM` / `SOLUSDTM` | TickerV2: `data.sequence` (`sn`); Depth5: `data.sequence`; Exec: `data.sequence` / `tradeId` | `data.ts` — **ns** (19 digits!); Depth5 `timestamp` — **ms** | OK |
 | 10 | **HTX Linear Swap** | Tier-2 | `wss://api.hbdm.com/linear-swap-ws` | **GZIP binary** | Server `{"ping":<ms>}` (gzipped) -> reply `{"pong":<ms>}` | `BTC-USDT` / `ETH-USDT` / `SOL-USDT` | BBO/Depth: `tick.mrid` (`version`, u64); Trade: `tick.data[].id` (u64) | `tick.ts` / outer `ts` — **ms** | OK |
-| 11 | **Kraken Futures** | Tier-2 | `wss://futures.kraken.com/ws/v1` | Plain JSON | RFC6455 Ping / `{"event":"subscribe","feed":"heartbeat"}` | `PF_XBTUSD` / `PF_ETHUSD` / `PF_SOLUSD` | Book: `seq` (u64); Trade: `seq` (u64) / `uid` | Book `timestamp`, Trade `time` — **ms** (`ticker_lite` has NO ts) | OK |
+| 11 | **Kraken Futures** | Tier-2 | `wss://futures.kraken.com/ws/v1` | Plain JSON | RFC6455 Ping / `{"event":"subscribe","feed":"heartbeat"}` | `PF_XBTUSD` / `PF_ETHUSD` / `PF_SOLUSD` | Book: `seq` (u64, contiguous per product); Trade: `seq` (u64) / `uid` | Book `timestamp`, Trade / `ticker` `time` — **ms** (`ticker_lite` has NO ts) | OK |
 | 12 | **BingX Perp Swap** | Tier-2 | `wss://open-api-swap.bingx.com/swap-market` | **GZIP binary** | Server gzipped `"Ping"` (or `{"ping":...}`) -> reply `"Pong"` | `BTC-USDT` / `ETH-USDT` / `SOL-USDT` | BBO: `data.u` (u64); Trade: `data[].t` (str->u64); Depth5: `ts` (no seq!) | BBO `T`/`E`, Trade `T`, Depth5 `ts` — **ms** | OK |
 | 13 | **Deribit** | Tier-2 | `wss://www.deribit.com/ws/api/v2` | Plain JSON | `public/set_heartbeat` + reply `public/test` on `test_request` | `BTC-PERPETUAL` / `ETH-PERPETUAL` / `SOL_USDC-PERPETUAL` | Book: `data.change_id` (u64); Trade: `data[].trade_seq` (u64); Quote: `data.timestamp` | `data.timestamp` — **ms** (RPC ack `usIn`/`usOut` — **µs**) | OK |
-| 14 | **Hyperliquid** | DEX | `wss://api.hyperliquid.xyz/ws` | Plain JSON | Client `{"method":"ping"}` -> `{"channel":"pong"}` (<60s) | `BTC` / `ETH` / `SOL` | Trade: `data[].tid` (u64); BBO/l2Book: `data.time` (u64, NO seq!) | `data.time` — **ms** | OK |
+| 14 | **Hyperliquid** | DEX | `wss://api-ui.hyperliquid.xyz/ws` (+ `api.hyperliquid.xyz` raced) | Plain JSON | Client `{"method":"ping"}` -> `{"channel":"pong"}` (<60s) | `BTC` / `ETH` / `SOL` | Trade: `data[].tid` (u64); BBO/l2Book: `data.time` (u64, NO seq!) | `data.time` — **ms** | OK |
 | 15 | **Lighter** | DEX | `wss://mainnet.zklighter.elliot.ai/stream` | Plain JSON | Server `{"type":"ping"}` -> `{"type":"pong"}` + RFC6455 Ping | Numeric `market_id` via REST (`ETH=0`, `BTC=1`, `SOL=2`) | OB: `offset` (u64); Trade: `trade_id` (u64); Stats: `market_id` + hash/ts | OB `last_updated_at` — **µs** (16 digits!) | OK |
 | 16 | **dYdX v4** | DEX | `wss://indexer.dydx.trade/v4/ws` | Plain JSON | RFC6455 Ping/Pong (server ping ~30s) | `BTC-USD` / `ETH-USD` / `SOL-USD` | OB: NO cross-conn seq (`message_id` is per-conn!); Trade: `id` (hex str) | Trade `createdAt` — **ISO-8601 ms** (OB deltas have NO ts!) | OK |
 | 17 | **Paradex** | DEX | `wss://ws.api.prod.paradex.trade/v1?sbeSchemaId=1&sbeSchemaVersion=3` | **Hybrid: JSON-RPC ctrl + SBE binary data** | RFC6455 Ping/Pong | `BTC-USD-PERP` / `ETH-USD-PERP` / `SOL-USD-PERP` | SBE payload `seq_no` / `id` inside fixed binary block (8-byte SBE hdr) | SBE payload timestamp (**µs**); JSON-RPC `usIn`/`usOut` (**µs**) | OK (**SBE required!**) |
@@ -278,14 +278,13 @@
 
 #### 11. Kraken Futures
 - **URL (LIVE):** `wss://futures.kraken.com/ws/v1`
-- **Subscription:**
-  - `{"event":"subscribe","feed":"book","product_ids":["PF_XBTUSD"]}`
+- **Subscription (adapter):** sized BBO `ticker` + `trade` only. The full-depth `book` feed is not subscribed: from Tokyo it was 34–38% of all recorded ticks for a London venue whose BBO `ticker` already carries (`M-013`). `ticker_lite` has no sizes and is rejected as a parse error.
   - `{"event":"subscribe","feed":"trade","product_ids":["PF_XBTUSD"]}`
-  - `{"event":"subscribe","feed":"ticker_lite","product_ids":["PF_XBTUSD"]}`
+  - `{"event":"subscribe","feed":"ticker","product_ids":["PF_XBTUSD"]}`
 - **Keepalive:** RFC6455 Ping/Pong + optional `{"event":"subscribe","feed":"heartbeat"}` (1s server heartbeats).
 - **Compression:** Plain UTF-8 JSON.
 - **Symbols:** `PF_XBTUSD` (**NOT** `PF_BTCUSD`!) / `PF_ETHUSD` / `PF_SOLUSD` (linear multi-collateral perps; `PI_XBTUSD` is inverse).
-- **Dedup & Timestamps:** `book` & `book_snapshot` -> monotonic `seq` (`u64`), `timestamp` (**ms**). `trade` & `trade_snapshot` -> `seq` (`u64`) + `uid` (UUID), `time` (**ms**). `ticker_lite` has **no** `seq` or `timestamp`. Note: initial `book_snapshot` is large (~88 KB for BTC); subsequent `book` deltas are tiny single-level frames (`~125 B`).
+- **Dedup & Timestamps:** `book` & `book_snapshot` -> monotonic `seq` (`u64`, contiguous per product: 279,428 / 279,428 deltas in a Tokyo recording, so the racer announces skips as `SequenceGap`), `timestamp` (**ms**). `ticker` -> sized BBO with `time` (**ms**), no `seq`. `trade` & `trade_snapshot` -> `seq` (`u64`) + `uid` (UUID), `time` (**ms**). `ticker_lite` has **no** `seq` or `timestamp`. Note: initial `book_snapshot` is large (~88 KB for BTC); subsequent `book` deltas are tiny single-level frames (`~125 B`).
 - **Captured Raw Frames:**
   ```json
   {"feed":"book","product_id":"PF_XBTUSD","side":"sell","seq":875562132,"price":46602.0,"qty":0.4912,"timestamp":1796744680785}
@@ -342,7 +341,7 @@
 ### 3.3 DEX Perpetuals / Low-Fee Venues
 
 #### 14. Hyperliquid
-- **URL (LIVE):** `wss://api.hyperliquid.xyz/ws`
+- **URL (LIVE):** `wss://api-ui.hyperliquid.xyz/ws`; `wss://api.hyperliquid.xyz/ws` serves the same streams on a separate CloudFront distribution (raced on odd connections). `api-ui` won 70.1% of contested Tokyo ticks against `api`; `api2.hyperliquid.xyz` is not raced (Tokyo WS pings spiked to 209 ms, `research/cex/wave2_adversarial_verify.md` §2C).
 - **Subscription:**
   - `{"method":"subscribe","subscription":{"type":"bbo","coin":"BTC"}}`
   - `{"method":"subscribe","subscription":{"type":"trades","coin":"BTC"}}`

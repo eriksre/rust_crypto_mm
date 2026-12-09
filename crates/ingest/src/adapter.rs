@@ -58,6 +58,17 @@ pub trait VenueAdapter: Send + Sync {
         false
     }
 
+    /// True only when every `MarketEvent::BookDelta` for a symbol carries
+    /// `seq == previous_seq + 1` on the merged racing feed, so a jump is a real lost update.
+    ///
+    /// When true, the racer emits `FeedStatusKind::SequenceGap` before a book delta whose `seq`
+    /// skips ahead; downstream L2 consumers then treat that book as unseeded until the next
+    /// snapshot. Venues whose book `seq` legitimately jumps (shared cross-stream sequence,
+    /// exchange offsets, or `seq = 0` multi-level frames) must leave this `false`.
+    fn book_seq_contiguous(&self) -> bool {
+        false
+    }
+
     /// Optional application-level heartbeat interval.
     fn heartbeat_interval(&self) -> Option<Duration> {
         None

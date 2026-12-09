@@ -21,12 +21,15 @@ use tracing::{error, info, warn};
 
 use crate::error::{format_reqwest_error, redact_url};
 
-/// Default Hyperliquid L1 mainnet exchange endpoint. `api2` served `/exchange` at a steady
-/// 4.27–5.21 ms from Tokyo with zero of the 43–118 ms spikes seen on `api` (Squad 2).
-pub const HYPERLIQUID_MAINNET_EXCHANGE_URL: &str = "https://api2.hyperliquid.xyz/exchange";
+/// Default Hyperliquid L1 mainnet exchange endpoint, on the same host the market-data racer
+/// prefers. Wave 2A's 30 s Tokyo `--cpu 2` run (`research/cex/wave2_adversarial_verify.md` §2C)
+/// measured `api-ui` WS pings at 2.55 ms p50 / 7.32 ms max with 0 errors while `api2` (Squad 2's
+/// earlier pick) spiked to 143.4 ms p95 / 209.2 ms max; HTTP `/info` p50 / p95 were 26.2 / 72.7 ms
+/// on `api-ui` vs 27.8 / 85.1 ms on `api2`. Squad 2 timed `api-ui` `/exchange` at 3.22 ms.
+pub const HYPERLIQUID_MAINNET_EXCHANGE_URL: &str = "https://api-ui.hyperliquid.xyz/exchange";
 
 /// Default Hyperliquid L1 mainnet info endpoint (same host as the exchange endpoint).
-pub const HYPERLIQUID_MAINNET_INFO_URL: &str = "https://api2.hyperliquid.xyz/info";
+pub const HYPERLIQUID_MAINNET_INFO_URL: &str = "https://api-ui.hyperliquid.xyz/info";
 
 /// Default Hyperliquid L1 testnet exchange API endpoint.
 pub const HYPERLIQUID_TESTNET_EXCHANGE_URL: &str = "https://api.hyperliquid-testnet.xyz/exchange";
@@ -951,10 +954,10 @@ mod tests {
     }
 
     #[test]
-    fn defaults_use_the_spike_free_api2_host() {
+    fn defaults_use_the_spike_free_api_ui_host() {
         let cfg = LiveHyperliquidConfig::default();
-        assert_eq!(cfg.exchange_url, "https://api2.hyperliquid.xyz/exchange");
-        assert_eq!(cfg.info_url, "https://api2.hyperliquid.xyz/info");
+        assert_eq!(cfg.exchange_url, "https://api-ui.hyperliquid.xyz/exchange");
+        assert_eq!(cfg.info_url, "https://api-ui.hyperliquid.xyz/info");
     }
 
     #[tokio::test]

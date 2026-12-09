@@ -6,16 +6,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mm_core::{NormalizedEvent, SinkError, SymbolRegistry, TickSink};
+use mm_core::{NormalizedEvent, SinkError, SymbolRegistry, TickSink, VenueId};
 use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use crate::checkpoint::BookCheckpoints;
 use crate::format::{
     ArchiveHeader, RecorderError, SEGMENT_EXTENSION, SEGMENT_TMP_EXTENSION, TickWriter, now_wall_ns,
 };
 
 const DRAIN_BATCH_SIZE: usize = 512;
+
+/// A due rotation waits for in-flight delta batches to complete (a checkpoint taken mid-batch
+/// would hand readers a half-applied venue update) for at most this long...
+const ROTATION_DEFER_GRACE: Duration = Duration::from_millis(50);
+/// ...or this many further events, whichever comes first. Batches normally complete within a
+/// few events; one left open (e.g. its tail was dropped under backpressure) forces rotation.
+const MAX_ROTATION_DEFER_EVENTS: u64 = 8_192;
 
 /// Configuration for [`AsyncTickRecorder`].
 #[derive(Debug, Clone)]
@@ -84,11 +92,19 @@ impl RecorderConfig {
 }
 
 /// Metadata for a single finalized `.mmtick.zst` segment.
+///
+/// A segment holds `checkpoint_events + events_written` frames: first the reconstructed
+/// `BookSnapshot` checkpoints, then the recorded market events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentInfo {
     pub path: PathBuf,
     pub created_wall_ns: i64,
+    /// Recorded market events (excludes checkpoints).
     pub events_written: u64,
+    /// Reconstructed `BookSnapshot` checkpoints written at the start of the segment, one per
+    /// seeded L2 book, so the segment replays standalone.
+    #[serde(default)]
+    pub checkpoint_events: u64,
     pub uncompressed_bytes: u64,
     pub compressed_bytes: u64,
 }
@@ -96,7 +112,15 @@ pub struct SegmentInfo {
 /// Cumulative statistics returned when [`AsyncTickRecorder`] finishes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecorderStats {
+    /// Recorded market events (excludes checkpoints).
     pub events_written: u64,
+    /// Reconstructed `BookSnapshot` checkpoints written at segment starts.
+    #[serde(default)]
+    pub checkpoint_events: u64,
+    /// Rotations that could not wait for an in-flight delta batch to complete (its checkpoint
+    /// carries the half-applied state actually recorded).
+    #[serde(default)]
+    pub forced_mid_batch_rotations: u64,
     pub dropped_events: u64,
     pub uncompressed_bytes: u64,
     pub compressed_bytes: u64,
@@ -277,6 +301,11 @@ impl TickSink for RecorderHandle {
 /// pushes onto a bounded queue in O(1) without ever touching disk or blocking Tokio workers.
 /// A dedicated OS writer thread compresses batches into `.mmtick.zst.tmp` segments, rotates on
 /// uncompressed byte size or duration thresholds, fsyncs, and atomically renames to `.mmtick.zst`.
+///
+/// Segments are self-contained: the writer thread folds every recorded L2 event into a per
+/// `(venue, symbol)` `L2Book<10>` and opens each new segment with one reconstructed
+/// `BookSnapshot` checkpoint per seeded book (see [`SegmentInfo::checkpoint_events`]), so a reader
+/// starting at any segment reconstructs the same books as one that replayed every earlier segment.
 pub struct AsyncTickRecorder {
     shared: Arc<SharedQueue>,
     done_rx: Option<oneshot::Receiver<Result<RecorderStats, RecorderError>>>,
@@ -428,12 +457,61 @@ struct ActiveSegment {
     final_path: PathBuf,
     created_wall_ns: i64,
     opened_at: Instant,
+    checkpoint_events: u64,
+    /// When a due rotation first waited for an in-flight delta batch.
+    deferred_since: Option<Instant>,
+    /// Events written while a due rotation waited.
+    deferred_events: u64,
+}
+
+impl ActiveSegment {
+    fn rotation_due(&self, cfg: &RecorderConfig) -> bool {
+        self.writer.uncompressed_bytes_written() >= cfg.max_segment_uncompressed_bytes
+            || self.opened_at.elapsed() >= cfg.max_segment_duration
+    }
+
+    /// The waiting rotation has exhausted its grace (time or events) and must happen now.
+    fn deferral_exhausted(&self) -> bool {
+        self.deferred_events >= MAX_ROTATION_DEFER_EVENTS
+            || self
+                .deferred_since
+                .is_some_and(|t| t.elapsed() >= ROTATION_DEFER_GRACE)
+    }
+
+    /// When the idle writer must wake to rotate this segment.
+    fn wake_at(&self, cfg: &RecorderConfig) -> Instant {
+        let rotate_at = self.opened_at + cfg.max_segment_duration;
+        match self.deferred_since {
+            Some(t) => rotate_at.max(t + ROTATION_DEFER_GRACE),
+            None => rotate_at,
+        }
+    }
+}
+
+/// Rotates now unless a delta batch is in flight and the rotation may still wait for it.
+/// Returns `true` when the caller must finalize the segment.
+fn rotate_now(seg: &mut ActiveSegment, books: &BookCheckpoints, stats: &mut RecorderStats) -> bool {
+    if !books.has_open_batch() {
+        return true;
+    }
+    if seg.deferral_exhausted() {
+        stats.forced_mid_batch_rotations += 1;
+        tracing::warn!(
+            deferred_events = seg.deferred_events,
+            open_batches = ?books.open_batch_books(),
+            "rotating segment while delta batches are still open; their checkpoints carry the half-applied recorded state"
+        );
+        return true;
+    }
+    seg.deferred_since.get_or_insert_with(Instant::now);
+    false
 }
 
 fn open_next_segment(
     cfg: &RecorderConfig,
     symbols: &[String],
     segment_seq: &mut u64,
+    books: &BookCheckpoints,
 ) -> Result<ActiveSegment, RecorderError> {
     let created_wall_ns = now_wall_ns();
     // Ensure we never collide with or overwrite an existing finalized or in-progress segment.
@@ -449,14 +527,28 @@ fn open_next_segment(
     };
 
     let header = ArchiveHeader::new(created_wall_ns, symbols.to_vec());
-    let writer = TickWriter::create(&tmp_path, &header, cfg.zstd_level)?;
+    let mut writer = TickWriter::create(&tmp_path, &header, cfg.zstd_level)?;
+    let checkpoints = books.checkpoint_events();
+    for checkpoint in &checkpoints {
+        writer.write_event(checkpoint).map_err(sink_to_recorder_error)?;
+    }
     Ok(ActiveSegment {
         writer,
         tmp_path,
         final_path,
         created_wall_ns,
         opened_at: Instant::now(),
+        checkpoint_events: checkpoints.len() as u64,
+        deferred_since: None,
+        deferred_events: 0,
     })
+}
+
+fn sink_to_recorder_error(err: SinkError) -> RecorderError {
+    match err {
+        SinkError::Io(io_err) => RecorderError::Io(io_err),
+        SinkError::Encode(msg) => RecorderError::Codec(msg),
+    }
 }
 
 fn finalize_segment(
@@ -464,6 +556,7 @@ fn finalize_segment(
     fsync: bool,
     output_dir: &Path,
 ) -> Result<SegmentInfo, RecorderError> {
+    let checkpoint_events = seg.checkpoint_events;
     let finish_stats = seg.writer.finish_with_stats(fsync)?;
     std::fs::rename(&seg.tmp_path, &seg.final_path)?;
     if fsync {
@@ -475,7 +568,8 @@ fn finalize_segment(
     Ok(SegmentInfo {
         path: seg.final_path,
         created_wall_ns: seg.created_wall_ns,
-        events_written: finish_stats.events_written,
+        events_written: finish_stats.events_written - checkpoint_events,
+        checkpoint_events,
         uncompressed_bytes: finish_stats.uncompressed_bytes,
         compressed_bytes: finish_stats.compressed_bytes,
     })
@@ -490,6 +584,7 @@ fn run_writer_loop(
     let mut segment_seq: u64 = 0;
     let mut batch: Vec<NormalizedEvent> = Vec::with_capacity(DRAIN_BATCH_SIZE);
     let mut stats = RecorderStats::default();
+    let mut books = BookCheckpoints::new(VenueId::COUNT * symbols.len().max(1));
 
     let result: Result<(), RecorderError> = (|| {
         loop {
@@ -497,12 +592,11 @@ fn run_writer_loop(
                 let mut guard = shared.state.lock();
                 while guard.queue.is_empty() && !guard.closed && !guard.flush_requested {
                     if let Some(seg) = active.as_ref() {
-                        let elapsed = seg.opened_at.elapsed();
-                        if elapsed >= cfg.max_segment_duration {
+                        let wake_at = seg.wake_at(&cfg);
+                        if Instant::now() >= wake_at {
                             break;
                         }
-                        let remaining = cfg.max_segment_duration - elapsed;
-                        shared.not_empty.wait_for(&mut guard, remaining);
+                        shared.not_empty.wait_until(&mut guard, wake_at);
                     } else {
                         shared.not_empty.wait(&mut guard);
                     }
@@ -515,9 +609,11 @@ fn run_writer_loop(
                 (flush, exit)
             };
 
-            // Check duration-based rotation even when the market is quiet.
-            if let Some(seg) = active.as_ref()
-                && seg.opened_at.elapsed() >= cfg.max_segment_duration
+            // Duration-based rotation while the market is quiet (nothing drained to write).
+            if batch.is_empty()
+                && let Some(seg) = active.as_mut()
+                && seg.rotation_due(&cfg)
+                && rotate_now(seg, &books, &mut stats)
             {
                 let seg = active.take().expect("checked Some");
                 let info = finalize_segment(seg, cfg.fsync_on_finalize, &cfg.output_dir)?;
@@ -526,20 +622,25 @@ fn run_writer_loop(
 
             for event in batch.drain(..) {
                 if active.is_none() {
-                    active = Some(open_next_segment(&cfg, &symbols, &mut segment_seq)?);
+                    active = Some(open_next_segment(&cfg, &symbols, &mut segment_seq, &books)?);
                 }
 
                 let should_rotate = {
                     let seg = active.as_mut().expect("opened above");
                     seg.writer
                         .write_event(&event)
-                        .map_err(|e| match e {
-                            SinkError::Io(io_err) => RecorderError::Io(io_err),
-                            SinkError::Encode(msg) => RecorderError::Codec(msg),
-                        })?;
+                        .map_err(sink_to_recorder_error)?;
                     shared.events_written.fetch_add(1, Ordering::Relaxed);
-                    seg.writer.uncompressed_bytes_written() >= cfg.max_segment_uncompressed_bytes
-                        || seg.opened_at.elapsed() >= cfg.max_segment_duration
+                    books.observe(&event);
+                    if seg.rotation_due(&cfg) {
+                        let rotate = rotate_now(seg, &books, &mut stats);
+                        if !rotate {
+                            seg.deferred_events += 1;
+                        }
+                        rotate
+                    } else {
+                        false
+                    }
                 };
 
                 if should_rotate {
@@ -550,12 +651,7 @@ fn run_writer_loop(
             }
 
             if do_flush && let Some(seg) = active.as_mut() {
-                seg.writer
-                    .flush()
-                    .map_err(|e| match e {
-                        SinkError::Io(io_err) => RecorderError::Io(io_err),
-                        SinkError::Encode(msg) => RecorderError::Codec(msg),
-                    })?;
+                seg.writer.flush().map_err(sink_to_recorder_error)?;
             }
 
             if should_exit {
@@ -582,6 +678,7 @@ fn run_writer_loop(
 
 fn record_finalized_segment(stats: &mut RecorderStats, shared: &SharedQueue, info: SegmentInfo) {
     stats.events_written += info.events_written;
+    stats.checkpoint_events += info.checkpoint_events;
     stats.uncompressed_bytes += info.uncompressed_bytes;
     stats.compressed_bytes += info.compressed_bytes;
     stats.segments.push(info);

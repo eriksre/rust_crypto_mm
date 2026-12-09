@@ -10,6 +10,7 @@ bincode.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zstd.workspace = true
+parquet.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
@@ -19,3 +20,7 @@ hex.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+# Integration tests prove rotated segments against the real `mm zoom` anomaly scanner.
+mm-metrics.workspace = true

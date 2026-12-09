@@ -1,8 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use clap::Args;
 use mm_core::{SCALE, SymbolId, SymbolRegistry, VenueId};
 use mm_ingest::{VenueAdapter, adapter_for_venue, implemented_venues};
 use mm_recorder::{ArchiveHeader, SegmentDirReader, TickReader};
@@ -15,6 +17,37 @@ pub fn validate_conns(conns: u8) -> Result<()> {
         bail!("--conns must be in 1..=4, got {conns}");
     }
     Ok(())
+}
+
+/// `--pin-ws` for commands that race venue WebSockets through `MultiConnRacer`.
+#[derive(Args, Debug, Default)]
+pub struct PinWsArgs {
+    /// Dial a WS hostname at a fixed edge address instead of DNS (`HOST=IP:PORT`, repeatable;
+    /// e.g. a same-AZ IP found with `mm probe`). TLS SNI and the HTTP `Host` header keep the
+    /// hostname; racing sockets spread across a host's pinned addresses like DNS A records.
+    #[arg(long = "pin-ws", value_name = "HOST=IP:PORT")]
+    pub pin_ws: Vec<String>,
+}
+
+impl PinWsArgs {
+    /// Groups the `--pin-ws` flags into per-host address lists (hosts lowercased, as in URLs).
+    pub fn pinned_ws_addrs(&self) -> Result<HashMap<String, Vec<SocketAddr>>> {
+        let mut out: HashMap<String, Vec<SocketAddr>> = HashMap::new();
+        for entry in &self.pin_ws {
+            let Some((host, addr)) = entry.split_once('=') else {
+                bail!("--pin-ws expects HOST=IP:PORT, got '{entry}'");
+            };
+            let host = host.trim();
+            if host.is_empty() {
+                bail!("--pin-ws '{entry}' has an empty HOST");
+            }
+            let addr: SocketAddr = addr.trim().parse().with_context(|| {
+                format!("--pin-ws '{entry}': '{addr}' is not an IP:PORT socket address")
+            })?;
+            out.entry(host.to_ascii_lowercase()).or_default().push(addr);
+        }
+        Ok(out)
+    }
 }
 
 /// Expands venue tokens (`all`, `leaders`, `long-tail`, or explicit venue names) into a
@@ -223,5 +256,47 @@ pub fn fmt_bytes(bytes: u64) -> String {
         format!("{:.2} KiB", b / KIB)
     } else {
         format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pins(flags: &[&str]) -> Result<HashMap<String, Vec<SocketAddr>>> {
+        PinWsArgs {
+            pin_ws: flags.iter().map(|f| f.to_string()).collect(),
+        }
+        .pinned_ws_addrs()
+    }
+
+    #[test]
+    fn pin_ws_groups_repeated_hosts_and_rejects_malformed_entries() {
+        let got = pins(&[
+            "FStream.Binance.com=13.230.1.2:443",
+            "fstream.binance.com=13.230.1.3:443",
+            "stream.bytick.com=[2600:9000::1]:443",
+        ])
+        .unwrap();
+        assert_eq!(
+            got["fstream.binance.com"],
+            vec![
+                "13.230.1.2:443".parse::<SocketAddr>().unwrap(),
+                "13.230.1.3:443".parse().unwrap()
+            ]
+        );
+        assert_eq!(
+            got["stream.bytick.com"],
+            vec!["[2600:9000::1]:443".parse::<SocketAddr>().unwrap()]
+        );
+
+        for bad in [
+            "fstream.binance.com",
+            "=13.230.1.2:443",
+            "fstream.binance.com=13.230.1.2",
+            "fstream.binance.com=not-an-ip:443",
+        ] {
+            assert!(pins(&[bad]).is_err(), "'{bad}' must be rejected");
+        }
     }
 }
