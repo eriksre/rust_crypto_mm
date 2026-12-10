@@ -241,6 +241,58 @@ pub fn find_symbol_in_header(header: &ArchiveHeader, canonical: &str) -> Result<
     bail!("symbol '{canonical}' not present in archive header")
 }
 
+/// Ctrl-C (`SIGINT`) and `SIGTERM` listeners, installed when constructed.
+///
+/// Install once before an event loop and `select!` on [`ShutdownSignal::recv`] every iteration.
+/// The handlers stay registered between polls, so a signal that lands while the loop is busy (a
+/// slow RPC poll, an order submit) is delivered at the next `recv`. Calling [`shutdown_signal`]
+/// afresh inside a loop instead re-registers each iteration: a signal between two registrations
+/// is lost, and one before the first poll kills the process before its exit sequence runs.
+pub struct ShutdownSignal {
+    #[cfg(unix)]
+    sigint: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    sigterm: tokio::signal::unix::Signal,
+}
+
+impl ShutdownSignal {
+    /// Installs the handlers now; fails loudly if the OS refuses one.
+    pub fn install() -> Result<Self> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Ok(Self {
+                sigint: signal(SignalKind::interrupt())
+                    .context("failed to install the SIGINT handler")?,
+                sigterm: signal(SignalKind::terminate())
+                    .context("failed to install the SIGTERM handler")?,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Self {})
+        }
+    }
+
+    /// Resolves with the name of the first signal received. Cancel-safe: a `select!` that drops
+    /// this future loses no signal.
+    pub async fn recv(&mut self) -> &'static str {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = self.sigint.recv() => "SIGINT",
+                _ = self.sigterm.recv() => "SIGTERM",
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            // No persistent listener off Unix: a Ctrl-C between two polls is lost.
+            let _ = tokio::signal::ctrl_c().await;
+            "SIGINT"
+        }
+    }
+}
+
 /// Awaits either Ctrl-C (`SIGINT`) or `SIGTERM` (on Unix) for clean operator/systemd shutdown.
 pub async fn shutdown_signal() -> &'static str {
     #[cfg(unix)]

@@ -46,6 +46,8 @@ use serde::Deserialize;
 use tokio::time::Instant;
 use tracing::{error, info, warn};
 
+use crate::common::ShutdownSignal;
+
 /// Hard daily loss cap enforced by default in `mm defi run` per AGENTS.md ($40.00 in `1e-8` USD).
 const MAX_DEFAULT_LIVE_DAILY_LOSS_E8: i128 = 4_000_000_000;
 
@@ -906,10 +908,14 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
     let mut poll_interval = tokio::time::interval(Duration::from_millis(poll_ms));
     poll_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-    let deadline = Instant::now() + Duration::from_secs(args.seconds.max(1));
     let mut metrics = LoopMetrics::default();
     let mut price_map: HashMap<String, i64> = HashMap::new();
     let mut out_buf = Vec::new();
+
+    // Both stop sources are created once, outside the loop (see `ShutdownSignal`).
+    let mut shutdown = ShutdownSignal::install()?;
+    let run_deadline = tokio::time::sleep(Duration::from_secs(args.seconds.max(1)));
+    tokio::pin!(run_deadline);
 
     info!(
         strategy = strategy.id(),
@@ -922,19 +928,14 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
     );
 
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            break;
-        }
-        let sleep_deadline = tokio::time::sleep(remaining);
-        tokio::pin!(sleep_deadline);
-
         tokio::select! {
-            _ = &mut sleep_deadline => {
+            // A stop request wins over more work: at most the in-flight step finishes first.
+            biased;
+            sig = shutdown.recv() => {
+                info!(strategy = strategy.id(), signal = sig, "shadow mode received shutdown signal");
                 break;
             }
-            _ = shutdown_signal() => {
-                info!(strategy = strategy.id(), "shadow mode received shutdown signal");
+            _ = &mut run_deadline => {
                 break;
             }
             maybe_ev = recv_ws_event(&mut racer), if racer.is_some() => {
@@ -1145,15 +1146,25 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     let mut mtm_interval = tokio::time::interval(HL_MTM_REFRESH_INTERVAL);
     mtm_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-    let deadline = args
-        .seconds
-        .map(|s| Instant::now() + Duration::from_secs(s.max(1)));
     let mut metrics = LoopMetrics::default();
     let mut price_map: HashMap<String, i64> = HashMap::new();
     let mut out_buf = Vec::new();
     let mut halt_triggered = false;
     // A failed step still falls through to the emergency cancel below before it is returned.
     let mut step_error: Option<anyhow::Error> = None;
+
+    // Both stop sources are created once, outside the loop (see `ShutdownSignal`). Installed
+    // before the startup reconcile, so Ctrl-C / SIGTERM during it still reaches the exit
+    // sequence (cancel + flatten) instead of killing the process mid-reconcile.
+    let mut shutdown = ShutdownSignal::install()?;
+    let run_for = args.seconds.map(|s| Duration::from_secs(s.max(1)));
+    let run_deadline = async move {
+        match run_for {
+            Some(d) => tokio::time::sleep(d).await,
+            None => std::future::pending::<()>().await,
+        }
+    };
+    tokio::pin!(run_deadline);
 
     // 5. Hyperliquid startup reconcile (H-A, H-B, H-K): read the account, cancel resting orders,
     //    flatten positions nothing in this process owns, and set isolated leverage, all before
@@ -1179,27 +1190,16 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
             halt_triggered = true;
             break;
         }
-        if let Some(dl) = deadline
-            && Instant::now() >= dl
-        {
-            info!(strategy = strategy.id(), "live run reached --seconds deadline");
-            break;
-        }
-
-        let remaining_opt = deadline.map(|dl| dl.saturating_duration_since(Instant::now()));
 
         tokio::select! {
-            _ = async {
-                match remaining_opt {
-                    Some(rem) => tokio::time::sleep(rem).await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {
-                info!(strategy = strategy.id(), "live run reached --seconds deadline");
+            // A stop request wins over more work: at most the in-flight step finishes first.
+            biased;
+            sig = shutdown.recv() => {
+                info!(strategy = strategy.id(), signal = sig, "live runner received Ctrl-C / SIGTERM; cancelling and flattening before exit");
                 break;
             }
-            _ = shutdown_signal() => {
-                info!(strategy = strategy.id(), "live runner received Ctrl-C / SIGTERM; cancelling and flattening before exit");
+            _ = &mut run_deadline => {
+                info!(strategy = strategy.id(), "live run reached --seconds deadline");
                 break;
             }
             maybe_ev = recv_ws_event(&mut racer), if racer.is_some() => {
@@ -2547,28 +2547,6 @@ async fn recv_ws_event(racer: &mut Option<WsRacerHandle>) -> Option<DefiEvent> {
     match racer {
         Some(r) => r.events.recv().await,
         None => std::future::pending().await,
-    }
-}
-
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = async {
-                if let Some(ref mut s) = sigterm {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
     }
 }
 

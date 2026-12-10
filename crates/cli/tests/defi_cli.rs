@@ -1057,6 +1057,7 @@ fn defi_cli_testnet_flag_is_refused_for_strategies_without_a_hyperliquid_testnet
 mod borrower_discovery {
     use std::collections::HashMap;
     use std::process::Output;
+    use std::time::{Duration, Instant};
 
     use alloy_primitives::{Address, B256, Bytes, U256, address, b256, hex};
     use alloy_sol_types::{SolCall, SolEvent};
@@ -1120,6 +1121,8 @@ mod borrower_discovery {
     #[derive(Clone)]
     struct FakeHyperEvmNode {
         borrowers: Vec<Borrower>,
+        /// Holds every `eth_call` (Multicall3) reply this long, so a poll stays in flight.
+        call_delay: Duration,
     }
 
     impl FakeHyperEvmNode {
@@ -1238,6 +1241,7 @@ mod borrower_discovery {
                         .collect();
                     let encoded = IMulticall3::aggregate3Call::abi_encode_returns(&results);
                     reply(serde_json::json!(format!("0x{}", hex::encode(encoded))))
+                        .set_delay(self.call_delay)
                 }
                 _ => ResponseTemplate::new(200).set_body_json(serde_json::json!({
                     "jsonrpc": "2.0", "id": id,
@@ -1248,9 +1252,19 @@ mod borrower_discovery {
     }
 
     async fn start_node(borrowers: Vec<Borrower>) -> MockServer {
+        start_node_with_call_delay(borrowers, Duration::ZERO).await
+    }
+
+    async fn start_node_with_call_delay(
+        borrowers: Vec<Borrower>,
+        call_delay: Duration,
+    ) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .respond_with(FakeHyperEvmNode { borrowers })
+            .respond_with(FakeHyperEvmNode {
+                borrowers,
+                call_delay,
+            })
             .mount(&server)
             .await;
         server
@@ -1485,5 +1499,108 @@ watched_borrowers: []
             "{stderr}"
         );
         assert_eq!(sent_transactions(&rpc_bodies(&quiet).await), 0);
+    }
+
+    /// Ctrl-C / SIGTERM that lands while a poll is in flight stops `mm defi shadow` and
+    /// `mm defi run` through their normal exit path, long before `--seconds 60`. The handlers
+    /// are installed once before the loop: re-registering them every iteration lost a signal
+    /// that arrived mid-poll, or killed the process outright before the exit sequence.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sigterm_during_an_in_flight_poll_stops_shadow_and_live_runs_cleanly() {
+        for live in [false, true] {
+            let mode = if live { "live" } else { "shadow" };
+            let node =
+                start_node_with_call_delay(vec![HOT, HEALTHY], Duration::from_millis(1_500)).await;
+            let dir = temp_dir(&format!("sigterm_{mode}"));
+            let config = write_config(&dir, &node.uri(), signer_address());
+            let mut args = if live {
+                live_args(&config, &dir.join("risk.json"))
+            } else {
+                [
+                    "defi",
+                    "shadow",
+                    "--strategy",
+                    "isolated_liquidator",
+                    "--config",
+                    config.to_str().unwrap(),
+                    "--poll-ms",
+                    "200",
+                    "--seconds",
+                    "1",
+                ]
+                .map(String::from)
+                .to_vec()
+            };
+            let seconds = args.iter().position(|a| a == "--seconds").unwrap() + 1;
+            args[seconds] = "60".to_string();
+
+            let stdout_path = dir.join("stdout.log");
+            let stderr_path = dir.join("stderr.log");
+            let mut child = std::process::Command::new(mm_bin())
+                .args(&args)
+                .env("MM_DEFI_CLI_DISCOVERY_TEST_KEY", TEST_KEY)
+                .stdout(std::fs::File::create(&stdout_path).unwrap())
+                .stderr(std::fs::File::create(&stderr_path).unwrap())
+                .spawn()
+                .expect("spawn mm");
+            let logs = || {
+                format!(
+                    "stdout:\n{}\nstderr:\n{}",
+                    std::fs::read_to_string(&stdout_path).unwrap_or_default(),
+                    std::fs::read_to_string(&stderr_path).unwrap_or_default()
+                )
+            };
+
+            // Discovery reads the hot borrower once; the loop's first poll reads it again and
+            // then waits 1.5 s on the node. Signal inside that wait.
+            let startup = Instant::now();
+            loop {
+                let reads = position_reads(&rpc_bodies(&node).await);
+                if reads.get(&HOT_BORROWER).copied().unwrap_or(0) >= 2 {
+                    break;
+                }
+                if startup.elapsed() > Duration::from_secs(30)
+                    || child.try_wait().unwrap().is_some()
+                {
+                    let _ = child.kill();
+                    panic!("{mode}: the poll loop never started: {reads:?}\n{}", logs());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let signalled = Instant::now();
+            let kill = std::process::Command::new("kill")
+                .args(["-TERM", &child.id().to_string()])
+                .status()
+                .expect("run kill");
+            assert!(kill.success());
+
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break status;
+                }
+                if signalled.elapsed() > Duration::from_secs(20) {
+                    let _ = child.kill();
+                    panic!(
+                        "{mode}: SIGTERM did not stop the run within 20 s\n{}",
+                        logs()
+                    );
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            };
+            let stdout = std::fs::read_to_string(&stdout_path).unwrap();
+            assert!(status.success(), "{mode}: exited with {status}\n{}", logs());
+            if live {
+                assert!(
+                    stdout.contains("Live run stopped:") && stdout.contains("halted=false"),
+                    "{}",
+                    logs()
+                );
+            } else {
+                assert!(stdout.contains("Shadow complete:"), "{}", logs());
+            }
+            assert_eq!(sent_transactions(&rpc_bodies(&node).await), 0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
