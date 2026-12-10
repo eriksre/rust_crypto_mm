@@ -1,0 +1,12 @@
+{
+  "script_start_utc": "2026-12-09T23:04:07.407759+00:00",
+  "live_window_start_utc": "2026-12-09T23:05:44.179449+00:00",
+  "live_window_start_epoch": 1796857544.179459,
+  "end_utc": "2026-12-09T23:28:47.740972+00:00",
+  "end_epoch": 1796858927.740993,
+  "actual_live_duration_s": 1383.56,
+  "polls_captured": 90,
+  "live_6chain_orders_captured": 7,
+  "baseline_6chain_orders_captured": 100,
+  "total_poll_errors": 73
+}

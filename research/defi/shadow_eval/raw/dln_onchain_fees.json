@@ -1,0 +1,74 @@
+{
+  "start": {
+    "utc": "2026-12-09T23:04:07.407918+00:00",
+    "chains": {
+      "Arbitrum": {
+        "chain_id": 42161,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "ETH"
+      },
+      "Base": {
+        "chain_id": 8453,
+        "gate": "0xc1656b63d9eeba6d114f6be19565177893e5bcbf",
+        "native": "ETH"
+      },
+      "Bsc": {
+        "chain_id": 56,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "BNB"
+      },
+      "Polygon": {
+        "chain_id": 137,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "POL",
+        "last_error": "https://polygon-rpc.com: HTTP Error 401: Unauthorized"
+      },
+      "Avalanche": {
+        "chain_id": 43114,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "AVAX"
+      },
+      "HyperEvm": {
+        "chain_id": 100000022,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "HYPE"
+      }
+    }
+  },
+  "end": {
+    "utc": "2026-12-09T23:27:53.167321+00:00",
+    "chains": {
+      "Arbitrum": {
+        "chain_id": 42161,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "ETH"
+      },
+      "Base": {
+        "chain_id": 8453,
+        "gate": "0xc1656b63d9eeba6d114f6be19565177893e5bcbf",
+        "native": "ETH"
+      },
+      "Bsc": {
+        "chain_id": 56,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "BNB"
+      },
+      "Polygon": {
+        "chain_id": 137,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "POL",
+        "last_error": "https://polygon-rpc.com: HTTP Error 401: Unauthorized"
+      },
+      "Avalanche": {
+        "chain_id": 43114,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "AVAX"
+      },
+      "HyperEvm": {
+        "chain_id": 100000022,
+        "gate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+        "native": "HYPE"
+      }
+    }
+  }
+}

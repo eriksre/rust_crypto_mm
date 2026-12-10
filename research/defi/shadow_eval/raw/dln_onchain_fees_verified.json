@@ -1,0 +1,88 @@
+{
+  "utc": "2026-12-09T23:14:31.288150+00:00",
+  "selectors": {
+    "deBridgeGate": "0xca777fbf",
+    "globalFixedNativeFee": "0x35087f0a",
+    "maxOrderCountPerBatchEvmUnlock": "0xa3a9eee6"
+  },
+  "chains": {
+    "Arbitrum": {
+      "chain_id": 42161,
+      "native": "ETH",
+      "rpc_used": "https://arbitrum-one-rpc.publicnode.com",
+      "deBridgeGate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "global_fixed_native_fee_wei": 1000000000000000,
+      "global_fixed_native_fee_native": 0.001,
+      "max_batch_unlock": 50,
+      "gas_price_wei": 20000000,
+      "gas_price_gwei": 0.02,
+      "base_fee_wei": 20106000,
+      "block_number": 531870131
+    },
+    "Base": {
+      "chain_id": 8453,
+      "native": "ETH",
+      "rpc_used": "https://base-rpc.publicnode.com",
+      "deBridgeGate": "0xc1656b63d9eeba6d114f6be19565177893e5bcbf",
+      "global_fixed_native_fee_wei": 1000000000000000,
+      "global_fixed_native_fee_native": 0.001,
+      "max_batch_unlock": 50,
+      "gas_price_wei": 6000000,
+      "gas_price_gwei": 0.006,
+      "base_fee_wei": 5000000,
+      "block_number": 68338492
+    },
+    "Bsc": {
+      "chain_id": 56,
+      "native": "BNB",
+      "rpc_used": "https://bsc-rpc.publicnode.com",
+      "deBridgeGate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "global_fixed_native_fee_wei": 5000000000000000,
+      "global_fixed_native_fee_native": 0.005,
+      "max_batch_unlock": 50,
+      "gas_price_wei": 50000000,
+      "gas_price_gwei": 0.05,
+      "base_fee_wei": 0,
+      "block_number": 138424727
+    },
+    "Polygon": {
+      "chain_id": 137,
+      "native": "POL",
+      "rpc_used": "https://polygon-bor-rpc.publicnode.com",
+      "deBridgeGate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "global_fixed_native_fee_wei": 500000000000000000,
+      "global_fixed_native_fee_native": 0.5,
+      "max_batch_unlock": 50,
+      "gas_price_wei": 280000000000,
+      "gas_price_gwei": 280.0,
+      "base_fee_wei": 250000000000,
+      "block_number": 98768380
+    },
+    "Avalanche": {
+      "chain_id": 43114,
+      "native": "AVAX",
+      "rpc_used": "https://avalanche-c-chain-rpc.publicnode.com",
+      "deBridgeGate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "global_fixed_native_fee_wei": 50000000000000000,
+      "global_fixed_native_fee_native": 0.05,
+      "max_batch_unlock": 50,
+      "gas_price_wei": 7500000150,
+      "gas_price_gwei": 7.5,
+      "base_fee_wei": 7500000000,
+      "block_number": 102706017
+    },
+    "HyperEvm": {
+      "chain_id": 100000022,
+      "native": "HYPE",
+      "rpc_used": "https://rpc.hyperliquid.xyz/evm",
+      "deBridgeGate": "0x43de2d77bf8027e25dbd179b491e8d64f38398aa",
+      "global_fixed_native_fee_wei": 50000000000000000,
+      "global_fixed_native_fee_native": 0.05,
+      "max_batch_unlock": 50,
+      "gas_price_wei": 117660294,
+      "gas_price_gwei": 0.1177,
+      "base_fee_wei": 128256411,
+      "block_number": 53477638
+    }
+  }
+}
