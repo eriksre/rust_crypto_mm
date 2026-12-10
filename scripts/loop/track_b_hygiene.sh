@@ -5,7 +5,8 @@
 #   optional Criterion benches against a saved baseline; a median regression above the threshold fails
 # Each step has a wall-clock cap. Every step runs even after an earlier one fails, and the summary
 # (experiments/loops/track_b-<stamp>-<rand>/summary.json, also printed) lists them all.
-# Exit 0 when every step passed, 1 otherwise.
+# Exit 0 when every step passed, 1 otherwise; 130/143 when interrupted (the running step is stopped
+# and no summary is written).
 set -euo pipefail
 
 # shellcheck disable=SC2034  # read by mm_log in lib/common.sh
@@ -48,6 +49,10 @@ if [[ ! "$STEP_TIMEOUT_S" =~ ^[0-9]+$ ]] || (( STEP_TIMEOUT_S < 1 || STEP_TIMEOU
   mm_die "--step-timeout must be 1..36000 seconds"
 fi
 [[ -z "$BENCH_BASELINE" ]] || mm_is_token "$BENCH_BASELINE" || mm_die "--bench baseline '$BENCH_BASELINE' contains unsupported characters"
+case "$BENCH_BASELINE" in
+  new|base|change|report) mm_die "--bench baseline '$BENCH_BASELINE' is one of Criterion's own directory names" ;;
+  */*) mm_die "--bench baseline '$BENCH_BASELINE' must be a single directory name" ;;
+esac
 mm_require_cmd jq git find "$CARGO"
 cd "$MM_REPO_ROOT"
 
@@ -75,8 +80,31 @@ GIT_DIRTY=false
 : > "$WORK_DIR/steps.jsonl"
 STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# Each step runs in its own process group so a timeout can kill cargo together with its rustc
+# children. That group is also outside the terminal's Ctrl-C, so when track_b is interrupted or exits
+# early, the traps stop the running step's group rather than leave cargo building on its own.
+ACTIVE_PGID=""
+kill_group() { # kill_group <pgid>: TERM the whole group, then KILL whatever is left after 2 s
+  local waited=0
+  kill -TERM -- "-$1" 2>/dev/null || return 0
+  while kill -0 -- "-$1" 2>/dev/null && (( waited < 20 )); do
+    sleep 0.1
+    waited=$(( waited + 1 ))
+  done
+  kill -KILL -- "-$1" 2>/dev/null || true
+}
+stop_active_step() {
+  [[ -n "$ACTIVE_PGID" ]] || return 0
+  mm_warn "stopping the running step (process group $ACTIVE_PGID)"
+  kill_group "$ACTIVE_PGID"
+  ACTIVE_PGID=""
+}
+trap stop_active_step EXIT
+trap 'mm_warn "interrupted (SIGINT); no summary written"; stop_active_step; exit 130' INT
+trap 'mm_warn "terminated (SIGTERM); no summary written"; stop_active_step; exit 143' TERM
+
 # run_step <name> <command...>: runs one step in its own process group with the wall-clock cap
-# (the whole group is killed on timeout, so cargo's rustc children go too) and records it.
+# and records it.
 run_step() {
   local name="$1" log="$WORK_DIR/$1.log" limit_ds=$(( STEP_TIMEOUT_S * 10 )) waited=0 pid rc status
   shift
@@ -86,13 +114,12 @@ run_step() {
   set -m
   "$@" > "$log" 2>&1 < /dev/null &
   pid=$!
+  ACTIVE_PGID="$pid"
   set +m
   rc=""
   while kill -0 "$pid" 2>/dev/null; do
     if (( waited >= limit_ds )); then
-      kill -TERM -- "-$pid" 2>/dev/null || true
-      sleep 2
-      kill -KILL -- "-$pid" 2>/dev/null || true
+      kill_group "$pid"
       { wait "$pid" || true; } 2>/dev/null
       rc=124
       break
@@ -103,6 +130,7 @@ run_step() {
   if [[ -z "$rc" ]]; then
     if wait "$pid"; then rc=0; else rc=$?; fi
   fi
+  ACTIVE_PGID=""
   ended="$(date +%s)"
   status="ok"
   if (( rc == 124 )); then
@@ -125,42 +153,68 @@ run_step test "$CARGO" test "${SCOPE[@]}" --quiet
 
 BENCH_JSON="null"
 if [[ -n "$BENCH_BASELINE" ]]; then
-  TARGET_DIR="$(jq -r '.target_directory' <<< "$METADATA")"
-  CRITERION_DIR="$TARGET_DIR/criterion"
-  mkdir -p "$CRITERION_DIR"
-  # Criterion rewrites <bench>/new/estimates.json on every run; only files newer than this marker
-  # belong to this pass.
-  BENCH_MARKER="$WORK_DIR/bench.started"
-  touch "$BENCH_MARKER"
+  CRITERION_DIR="$(jq -r '.target_directory' <<< "$METADATA")/criterion"
   bench_targets="$(jq -r --arg scope "$CRATES_CSV" '
     ($scope | split(",") | map(select(. != ""))) as $only
     | .packages[] | select(($only | length) == 0 or (.name as $n | $only | index($n) != null))
     | .name as $pkg | .targets[] | select(.kind | index("bench")) | "\($pkg) \(.name)"' <<< "$METADATA")"
   [[ -n "$bench_targets" ]] || mm_die "--bench: no Criterion bench targets in scope"
-  while read -r pkg target; do
-    run_step "bench-$target" "$CARGO" bench -p "$pkg" --bench "$target" -- \
-      --warm-up-time 1 --measurement-time 2 --sample-size 50 --noplot --baseline "$BENCH_BASELINE"
-  done <<< "$bench_targets"
+
+  # Each bench target writes into its own Criterion home (CRITERION_HOME) seeded with only the saved
+  # baselines, so every new/estimates.json there is that target's result from this pass: no mtime
+  # comparison, no stale result from an earlier run, and two crates with the same benchmark ids or
+  # bench target name cannot overwrite each other. target/criterion itself is only read.
+  seed_baselines() { # seed_baselines <home>: copies every saved $BENCH_BASELINE dir into <home>
+    local home="$1" est dir rel
+    mkdir -p "$home"
+    [[ -d "$CRITERION_DIR" ]] || return 0
+    while IFS= read -r est; do
+      dir="$(dirname "$est")"
+      rel="${dir#"$CRITERION_DIR"/}"
+      mkdir -p "$home/$(dirname "$rel")"
+      cp -R "$dir" "$home/$rel"
+    done < <(find "$CRITERION_DIR" -path "*/$BENCH_BASELINE/estimates.json" -type f)
+  }
+  # One bench.jsonl line per benchmark: medians and change_pct, or an error that fails the pass.
+  # shellcheck disable=SC2016  # $base, $new, $t and $id are jq variables
+  compare_jq='
+    def median_ns($doc): [$doc[0] | .median? | .point_estimate?] | .[0];
+    median_ns($base) as $b | median_ns($new) as $n
+    | {target: $t, bench: $id, baseline_median_ns: $b, new_median_ns: $n}
+    | if ($b | type) != "number" or $b <= 0 then . + {error: "baseline median is \($b | tojson), not a positive number"}
+      elif ($n | type) != "number" or $n <= 0 then . + {error: "new median is \($n | tojson), not a positive number"}
+      else . + {change_pct: (($n - $b) / $b * 100 * 100 | round / 100)}
+      end'
+  compare_target() { # compare_target <pkg/target> <home>: compares everything the target wrote
+    local label="$1" home="$2" new_est bench_dir bench_id line wrote=0
+    while IFS= read -r new_est; do
+      wrote=1
+      bench_dir="$(dirname "$(dirname "$new_est")")"
+      bench_id="${bench_dir#"$home"/}"
+      if ! line="$(jq -nc --arg t "$label" --arg id "$bench_id" --slurpfile new "$new_est" \
+          --slurpfile base "$bench_dir/$BENCH_BASELINE/estimates.json" "$compare_jq" 2>&1)"; then
+        line="$(jq -nc --arg t "$label" --arg id "$bench_id" --arg e "$line" \
+          '{target: $t, bench: $id, error: ("unreadable estimates: " + ($e | .[0:200]))}')"
+      fi
+      printf '%s\n' "$line"
+    done < <(find "$home" -path '*/new/estimates.json' -type f | LC_ALL=C sort)
+    if (( wrote == 0 )); then
+      jq -nc --arg t "$label" '{target: $t, bench: null, error: "wrote no Criterion estimates"}'
+    fi
+  }
 
   : > "$WORK_DIR/bench.jsonl"
-  while IFS= read -r new_est; do
-    bench_dir="$(dirname "$(dirname "$new_est")")"
-    base_est="$bench_dir/$BENCH_BASELINE/estimates.json"
-    bench_id="${bench_dir#"$CRITERION_DIR"/}"
-    if [[ ! -f "$base_est" ]]; then
-      jq -nc --arg id "$bench_id" '{bench: $id, error: "no baseline estimates"}' >> "$WORK_DIR/bench.jsonl"
-      continue
-    fi
-    jq -nc --arg id "$bench_id" --slurpfile new "$new_est" --slurpfile base "$base_est" \
-      '{bench: $id, baseline_median_ns: $base[0].median.point_estimate,
-        new_median_ns: $new[0].median.point_estimate}
-       | .change_pct = ((.new_median_ns - .baseline_median_ns) / .baseline_median_ns * 100
-                        | . * 100 | round / 100)' >> "$WORK_DIR/bench.jsonl"
-  done < <(find "$CRITERION_DIR" -path '*/new/estimates.json' -newer "$BENCH_MARKER" | LC_ALL=C sort)
+  while read -r pkg target; do
+    home="$WORK_DIR/criterion/$pkg/$target"
+    seed_baselines "$home"
+    run_step "bench-$pkg-$target" env CRITERION_HOME="$home" "$CARGO" bench -p "$pkg" --bench "$target" -- \
+      --warm-up-time 1 --measurement-time 2 --sample-size 50 --noplot --baseline "$BENCH_BASELINE"
+    compare_target "$pkg/$target" "$home" >> "$WORK_DIR/bench.jsonl"
+  done <<< "$bench_targets"
   BENCH_JSON="$(jq -sc --arg baseline "$BENCH_BASELINE" --argjson threshold "$BENCH_THRESHOLD" '
     {baseline: $baseline, threshold_pct: $threshold, compared: ([.[] | select(.error == null)] | length),
      regressions: [.[] | select(.error == null and .change_pct > $threshold)],
-     missing_baseline: [.[] | select(.error != null) | .bench]}' "$WORK_DIR/bench.jsonl")"
+     errors: [.[] | select(.error != null)], results: [.[] | select(.error == null)]}' "$WORK_DIR/bench.jsonl")"
 fi
 
 SUMMARY="$WORK_DIR/summary.json"
@@ -169,9 +223,8 @@ jq -s --arg loop_id "$LOOP_ID" --arg started "$STARTED" --arg git_sha "$GIT_SHA"
   . as $steps
   | ([$steps[] | select(.status != "ok") | "step \(.name) \(.status) (exit \(.exit_code))"]
      + (if $bench == null then [] else
-          [$bench.regressions[] | "bench \(.bench) median \(.change_pct)% slower than \($bench.baseline)"]
-          + [$bench.missing_baseline[] | "bench \(.) has no \($bench.baseline) baseline"]
-          + (if $bench.compared == 0 then ["no Criterion estimates were written by this pass"] else [] end)
+          [$bench.regressions[] | "bench \(.target) \(.bench) median \(.change_pct)% slower than \($bench.baseline)"]
+          + [$bench.errors[] | "bench \(.target)\(if .bench then " " + .bench else "" end): \(.error)"]
         end)) as $failures
   | {track: "track_b_hygiene", loop_id: $loop_id, started_utc: $started, git_sha: $git_sha,
      git_dirty: $git_dirty,

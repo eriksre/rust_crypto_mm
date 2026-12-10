@@ -1,13 +1,11 @@
 ---
 name: mm-fail-closed-streaming-and-time
 description: Use when writing or reviewing rust_crypto_mm code that parses venue frames, keeps books or quotes, records or replays ticks, or computes anything from event times, such as latency, lead-lag, markouts, forward returns or zoom anomalies. Also use when a review finds phantom quotes, negative or 1 ns leads, or a missing value read as zero.
+metadata:
+  areas: crates/core crates/ingest crates/recorder crates/replay crates/metrics crates/pricing crates/probe
 ---
 
 # Fail-closed streaming data and time
-
-AGENTS.md owns the base rules: fail loudly, fixed-point money, monotonic receive stamps, bounded
-queues, explicit timeouts. These are the judgment calls that keep coming back in review on top of
-them.
 
 ## Books and quotes
 

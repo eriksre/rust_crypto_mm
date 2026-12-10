@@ -25,18 +25,26 @@ Track A rules the scripts enforce:
 
 - The hypothesis must be in `knowledge/hypotheses.md` with status `HYPOTHESIS` and a Falsification
   Criterion; the leaf must be active in `knowledge/idea_tree.yaml`.
-- A dataset index hash already in the ledger for the same hypothesis or venue/symbol is re-tuning:
-  blocked, or with `--exploratory` run but never promotable.
-- `PROMOTION_CANDIDATE` needs a `PASS`, a never-used dataset, no uncommitted code (the ledger,
-  `knowledge/` and prose don't count) and `min_wire_wall_ns` strictly after the run's commit time.
-  It only makes the run eligible for adversarial review and `mm shadow`; live needs Eriks's sign-off.
+- Segments already in the ledger for the same hypothesis or venue/symbol are re-tuning: blocked, or
+  with `--exploratory` run but never promotable. They match by the dataset index hash, or by segment
+  file names and sizes (the `dataset_files_sha256=` tag in track_a's ledger notes, or a run dir's
+  `dataset_index.txt`), so pointing `--input` one directory up or down does not make them new.
+- `PROMOTION_CANDIDATE` needs a `PASS`, never-used segments, no uncommitted or untracked code (the
+  ledger, `knowledge/`, `docs/` and prose don't count), a `--risk-config` (if any) committed in this
+  repo, and `min_wire_wall_ns` at or after the first whole second after the run's commit (git keeps
+  commit times to the second). It only makes the run eligible for adversarial review and
+  `mm shadow`; live needs Eriks's sign-off.
 - The commit checked is the checkout's HEAD. Rebuild `mm` from that commit before a holdout run;
   the ledger cannot tell which commit a binary was built from.
 
 Triage groups evidence by structure (code area of review fixes, failing step, warning text, refuted
 target, normalized tool error) and only reports groups with at least two independent occurrences.
-Its route is a suggestion: read the evidence, then fix mechanically (code, test, lint, script) or
-add one general rule to a project skill in `.claude/skills/<name>/SKILL.md` with a matching
-`.agents/skills/<name>` symlink.
+A review fix is a commit whose subject matches `--commit-pattern`. Each code-area group lists the
+project skills whose frontmatter `metadata.areas` declares that area. Its route is a suggestion:
+read the evidence, then fix mechanically (code, test, lint, script) or add one general rule to a
+project skill in `.claude/skills/<name>/SKILL.md` with a matching `.agents/skills/<name>` symlink.
+
+Track B runs each Criterion bench target with its own `CRITERION_HOME` under the pass's work dir,
+seeded with the saved baselines, so `target/criterion` is only read. Ctrl-C stops the running step.
 
 Tests: `scripts/tests/test_loop_harness.sh`.

@@ -12,11 +12,14 @@ ignores the ledger denominator:
 
 Optional gates (exit 3 when blocked, before any compute is spent):
 
-  --check-pre-reg H-XXX SHA256   H-XXX must be pre-registered in knowledge/hypotheses.md with status
-                                 HYPOTHESIS and a Falsification Criterion, and the dataset index
-                                 SHA-256 must not already be in the ledger for the same hypothesis
-                                 or the same --venue/--symbol (that would be re-tuning on seen
-                                 data). --exploratory lets a reused dataset run, never promotable.
+  --check-pre-reg H-XXX INDEX    H-XXX must be pre-registered in knowledge/hypotheses.md with status
+                                 HYPOTHESIS and a Falsification Criterion, and the dataset in INDEX
+                                 (a run_research_cycle.sh dataset_index.txt) must not already be in
+                                 the ledger for the same hypothesis or the same --venue/--symbol
+                                 (that would be re-tuning on seen data). A dataset matches a ledger
+                                 run by its index SHA-256, or by its segment names and sizes wherever
+                                 --input pointed. --exploratory lets a reused dataset run, never
+                                 promotable.
   --leaf ID                      ID must be an active leaf of knowledge/idea_tree.yaml.
 
 Exit codes: 0 ok, 1 unreadable input (fail loudly), 2 usage, 3 gate blocked.
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -37,7 +41,12 @@ from typing import Any, Dict, List, Optional
 
 HYP_ID_RE = re.compile(r"\bH-\d{3,}\b")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-LABEL_SHA_RE = re.compile(r"index sha256:([0-9a-f]{12,64})")
+# Ledger dataset hashes: the full index SHA-256, or the 12-character prefix of the dataset label.
+SHA_PREFIX_RE = re.compile(r"^[0-9a-f]{12,64}$")
+LABEL_SHA_RE = re.compile(r"index sha256:([^\s)]*)")
+# track_a_cycle.sh tags its ledger notes with the dataset's segment key (see dataset_keys).
+FILES_TAG_RE = re.compile(r"\bdataset_files_sha256=(\S*)")
+INDEX_LINE_RE = re.compile(r"^(.+) (\d+)$")
 HEADING_RE = re.compile(r"^###\s+([HR]-\d{3,}):\s*(.*?)\s*$")
 STATUS_RE = re.compile(r"^\s*-\s+\*\*Status:\*\*\s*`?([A-Za-z_]+)`?")
 KILL_RE = re.compile(r"^\s*-\s+\*\*Falsification Criterion:\*\*\s*\S")
@@ -62,7 +71,7 @@ def parse_entries(path: Path, prefix: str) -> Dict[str, Dict[str, Any]]:
         raise InputError(f"{path} not found")
     entries: Dict[str, Dict[str, Any]] = {}
     current: Optional[Dict[str, Any]] = None
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         heading = HEADING_RE.match(line)
         if heading:
             current = None
@@ -79,7 +88,9 @@ def parse_entries(path: Path, prefix: str) -> Dict[str, Dict[str, Any]]:
         if current is None:
             continue
         status = STATUS_RE.match(line)
-        if status and current["status"] is None:
+        if status:
+            if current["status"] is not None:
+                raise InputError(f"{path}:{lineno}: {current['id']} has a second Status line; keep exactly one")
             current["status"] = status.group(1).upper()
         if KILL_RE.match(line):
             current["kill_threshold"] = True
@@ -127,6 +138,9 @@ def parse_idea_tree(path: Path) -> Dict[str, Dict[str, Any]]:
             open_items = [o for o in open_items if o["key_indent"] < key_indent] + [record]
             items[item_id] = record
             continue
+        if re.match(r"^\s*-(\s|$)", line):
+            raise InputError(f"{path}:{lineno}: list item under categories is not '- id: ...': "
+                             f"{short(line.strip(), 60)}")
         status = re.match(r"^(\s*)status:\s*(.+)$", line)
         if status:
             indent = len(status.group(1))
@@ -179,11 +193,20 @@ def read_ledger(path: Path) -> List[Dict[str, Any]]:
                 raise InputError(f"{path}:{lineno}: ledger entry without run_id")
             metrics = raw.get("metrics_json") if isinstance(raw.get("metrics_json"), dict) else {}
             dataset_sha = metrics.get("dataset_index_sha256")
-            if not dataset_sha:
+            source = "metrics_json.dataset_index_sha256"
+            if dataset_sha in (None, ""):
                 label = LABEL_SHA_RE.search(str(raw.get("dataset") or ""))
                 dataset_sha = label.group(1) if label else None
+                source = "dataset label index sha256"
+            if dataset_sha is not None and not (isinstance(dataset_sha, str) and SHA_PREFIX_RE.match(dataset_sha)):
+                raise InputError(f"{path}:{lineno}: {source} {short(repr(dataset_sha), 80)} is not 12-64 "
+                                 "lowercase hex; a short or malformed hash would match unrelated datasets")
             replay = (metrics.get("metrics") or {}).get("replay_stress") or {}
             notes = str(raw.get("notes") or "")
+            files_tag = FILES_TAG_RE.search(notes)
+            if files_tag and not SHA256_RE.match(files_tag.group(1)):
+                raise InputError(f"{path}:{lineno}: notes tag dataset_files_sha256={short(files_tag.group(1), 70)} "
+                                 "is not 64 lowercase hex")
             entries.append({
                 "run_id": raw["run_id"],
                 "ts_utc": raw.get("ts_utc"),
@@ -193,6 +216,8 @@ def read_ledger(path: Path) -> List[Dict[str, Any]]:
                 "symbol": raw.get("symbol") or None,
                 "strategy": replay.get("strategy"),
                 "dataset_sha": dataset_sha,
+                "files_sha": files_tag.group(1) if files_tag else None,
+                "run_dir": str(metrics.get("run_dir") or "") or None,
                 "hypotheses": sorted(set(HYP_ID_RE.findall(notes))),
                 "git_sha": raw.get("git_sha"),
             })
@@ -210,12 +235,50 @@ def ledger_counts(entries: List[Dict[str, Any]]) -> Dict[str, Dict[str, int]]:
     return {"by_hypothesis": dict(sorted(by_hyp.items())), "by_venue_symbol": by_target}
 
 
+# --- dataset identity ---------------------------------------------------------------------------
+
+
+def dataset_keys(index: Path) -> Dict[str, str]:
+    """Both identities of a run_research_cycle.sh dataset index ("<relative path> <bytes>" per segment).
+
+    index_sha256 is the cycle's own fingerprint (the file's SHA-256), which depends on where --input
+    pointed. files_sha256 hashes the sorted "<file name> <bytes>" lines instead, so pointing --input
+    one directory up or down over the same segments keeps it.
+    """
+    try:
+        data = index.read_bytes()
+        text = data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise InputError(f"cannot read dataset index {index}: {exc}") from exc
+    segments = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        match = INDEX_LINE_RE.match(line)
+        if not match:
+            raise InputError(f"{index}:{lineno}: not '<relative path> <bytes>': {short(line, 80)}")
+        segments.append(f"{match.group(1).rsplit('/', 1)[-1]} {match.group(2)}")
+    if not segments:
+        raise InputError(f"{index}: dataset index lists no segments")
+    canonical = "".join(f"{s}\n" for s in sorted(segments)).encode("utf-8")
+    return {"index_sha256": hashlib.sha256(data).hexdigest(), "files_sha256": hashlib.sha256(canonical).hexdigest()}
+
+
+def ledger_files_sha(entry: Dict[str, Any], repo: Path) -> Optional[str]:
+    """The segment key of a ledger run: its notes tag, else its run dir's index when that is on disk."""
+    if entry["files_sha"]:
+        return entry["files_sha"]
+    if not entry["run_dir"]:
+        return None
+    index = Path(entry["run_dir"])
+    index = (index if index.is_absolute() else repo / index) / "dataset_index.txt"
+    return dataset_keys(index)["files_sha256"] if index.is_file() else None
+
+
 # --- gates --------------------------------------------------------------------------------------
 
 
-def check_pre_reg(hyp_id: str, dataset_sha: str, venue: Optional[str], symbol: Optional[str],
+def check_pre_reg(hyp_id: str, dataset: Dict[str, str], venue: Optional[str], symbol: Optional[str],
                   exploratory: bool, hypotheses: Dict[str, Dict[str, Any]],
-                  ledger: List[Dict[str, Any]]) -> Dict[str, Any]:
+                  ledger: List[Dict[str, Any]], repo: Path) -> Dict[str, Any]:
     reasons: List[str] = []
     entry = hypotheses.get(hyp_id)
     if entry is None:
@@ -228,27 +291,40 @@ def check_pre_reg(hyp_id: str, dataset_sha: str, venue: Optional[str], symbol: O
         if not entry["kill_threshold"]:
             reasons.append(f"{hyp_id} has no Falsification Criterion (kill threshold) in knowledge/hypotheses.md")
 
+    index_sha, files_sha = dataset["index_sha256"], dataset["files_sha256"]
     prior = []
+    files_unknown = 0  # related runs whose segment key is neither tagged nor on disk
     for e in ledger:
-        if not e["dataset_sha"] or not dataset_sha.startswith(e["dataset_sha"]):
-            continue
         same_hyp = hyp_id in e["hypotheses"]
         same_target = venue is not None and symbol is not None and e["venue"] == venue and e["symbol"] == symbol
-        if same_hyp or same_target:
-            prior.append({"run_id": e["run_id"], "ts_utc": e["ts_utc"], "verdict": e["verdict"],
-                          "venue": e["venue"], "symbol": e["symbol"], "hypotheses": e["hypotheses"],
-                          "match": "hypothesis" if same_hyp else "venue_symbol"})
+        if not (same_hyp or same_target):
+            continue
+        if e["dataset_sha"] and index_sha.startswith(e["dataset_sha"]):
+            dataset_match = "index"
+        else:
+            prior_files = ledger_files_sha(e, repo)
+            if prior_files is None:
+                files_unknown += 1
+                continue
+            if prior_files != files_sha:
+                continue
+            dataset_match = "files"
+        prior.append({"run_id": e["run_id"], "ts_utc": e["ts_utc"], "verdict": e["verdict"],
+                      "venue": e["venue"], "symbol": e["symbol"], "hypotheses": e["hypotheses"],
+                      "match": "hypothesis" if same_hyp else "venue_symbol", "dataset_match": dataset_match})
     if prior and not exploratory:
-        reasons.append(f"dataset {dataset_sha[:12]} was already used by {len(prior)} ledger run(s) for "
-                       f"{hyp_id} or {venue}/{symbol} (first {prior[0]['run_id']}): re-testing on seen data is "
-                       "re-tuning. Use fresh post-commit segments, or --exploratory (never promotable)")
+        reasons.append(f"dataset {index_sha[:12]} (segments {files_sha[:12]}) was already used by {len(prior)} "
+                       f"ledger run(s) for {hyp_id} or {venue}/{symbol} (first {prior[0]['run_id']}): re-testing "
+                       "on seen data is re-tuning. Use fresh post-commit segments, or --exploratory (never promotable)")
     return {
         "hypothesis": hyp_id,
         "registered": entry is not None,
         "status": entry["status"] if entry else None,
         "kill_threshold": bool(entry and entry["kill_threshold"]),
-        "dataset_index_sha256": dataset_sha,
+        "dataset_index_sha256": index_sha,
+        "dataset_files_sha256": files_sha,
         "prior_dataset_uses": prior,
+        "related_runs_without_segment_key": files_unknown,
         "exploratory": exploratory,
         "ledger_n_hypothesis": sum(1 for e in ledger if hyp_id in e["hypotheses"]),
         "reasons": reasons,
@@ -339,8 +415,9 @@ def build(args: argparse.Namespace) -> Dict[str, Any]:
 
     gate: Dict[str, Any] = {"checked": False, "blocked": False, "reasons": [], "promotable": None}
     if args.check_pre_reg:
-        hyp_id, dataset_sha = args.check_pre_reg
-        pre_reg = check_pre_reg(hyp_id, dataset_sha, args.venue, args.symbol, args.exploratory, hypotheses, ledger)
+        hyp_id, index = args.check_pre_reg
+        pre_reg = check_pre_reg(hyp_id, dataset_keys(Path(index)), args.venue, args.symbol, args.exploratory,
+                                hypotheses, ledger, repo)
         gate["pre_registration"] = pre_reg
         gate["reasons"] += pre_reg["reasons"]
     if args.leaf:
@@ -379,8 +456,10 @@ def _render(d: Dict[str, Any], compact: bool) -> str:
         parts = []
         if "pre_registration" in gate:
             p = gate["pre_registration"]
+            unknown = p["related_runs_without_segment_key"]
             parts.append(f"{p['hypothesis']} N={p['ledger_n_hypothesis']} dataset {p['dataset_index_sha256'][:12]}"
-                         f" prior_uses={len(p['prior_dataset_uses'])}" + (" exploratory" if p["exploratory"] else ""))
+                         f" prior_uses={len(p['prior_dataset_uses'])}" + (" exploratory" if p["exploratory"] else "")
+                         + (f" ({unknown} related run(s) checked by index only)" if unknown else ""))
         if "leaf" in gate:
             parts.append(f"leaf {gate['leaf']['leaf']} ({gate['leaf']['status'] or 'missing'})")
         promotable = "" if gate["promotable"] is None else f" promotable={str(gate['promotable']).lower()}"
@@ -439,7 +518,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--json", action="store_true", help="print JSON instead of markdown")
     parser.add_argument("--json-out", type=Path, help="also write the JSON digest to this file")
     parser.add_argument("--max-bytes", type=int, default=2048, help="markdown size cap (default 2048)")
-    parser.add_argument("--check-pre-reg", nargs=2, metavar=("H-XXX", "DATASET_SHA256"))
+    parser.add_argument("--check-pre-reg", nargs=2, metavar=("H-XXX", "DATASET_INDEX"),
+                        help="DATASET_INDEX: the '<relative path> <bytes>' index the cycle will hash")
     parser.add_argument("--venue")
     parser.add_argument("--symbol")
     parser.add_argument("--exploratory", action="store_true", help="allow a reused dataset; never promotable")
@@ -450,11 +530,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.check_pre_reg:
-        hyp_id, dataset_sha = args.check_pre_reg
+        hyp_id = args.check_pre_reg[0]
         if not re.fullmatch(r"H-\d{3,}", hyp_id):
             parser.error(f"hypothesis id {hyp_id!r} must look like H-042")
-        if not SHA256_RE.match(dataset_sha):
-            parser.error("dataset index SHA-256 must be 64 lowercase hex characters")
     if (args.venue is None) != (args.symbol is None):
         parser.error("--venue and --symbol go together")
     if args.max_bytes < 256:

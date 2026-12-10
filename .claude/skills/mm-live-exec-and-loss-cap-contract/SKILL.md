@@ -1,6 +1,8 @@
 ---
 name: mm-live-exec-and-loss-cap-contract
 description: Use when adding or changing anything in rust_crypto_mm that can place, cancel or account for an order, such as an ExecutionGateway, a DeFi executor, RiskGuardedGateway, HardRiskGuard, the experiment loss latch, or the mm trade, shadow and defi run commands. Also use before proposing a live canary.
+metadata:
+  areas: crates/execution crates/risk crates/defi-core crates/defi-evm crates/defi-rpc crates/defi-strategies
 ---
 
 # Live execution and the loss-cap contract

@@ -7,13 +7,13 @@
 #
 # Verdicts (exit code):
 #   BLOCKED              the gate refused before any compute: hypothesis not pre-registered or not
-#                        active, leaf not active, or the dataset was already used (3)
+#                        active, leaf not active, or the same segments were already used (3)
 #   ERROR                the cycle was ERROR, or a check could not be established (1)
-#   HOLDOUT_FAIL         --require-post-commit and the data does not start strictly after the
-#                        run's commit, or code has uncommitted changes (checked before the run) (4)
+#   HOLDOUT_FAIL         --require-post-commit and the data does not start after the run's commit,
+#                        or code or the --risk-config is not committed (checked before the run) (4)
 #   REJECT | UNGATED     the cycle's verdict (0)
 #   PASS_NOT_PROMOTABLE  PASS, but exploratory, a reused dataset, or no post-commit holdout (0)
-#   PROMOTION_CANDIDATE  PASS on a never-used dataset recorded after a clean commit: eligible for
+#   PROMOTION_CANDIDATE  PASS on never-used segments recorded after a clean commit: eligible for
 #                        adversarial review and shadow, never for live without sign-off (0)
 # A cycle whose --post failed keeps its verdict and exits 1.
 set -euo pipefail
@@ -37,9 +37,9 @@ Options:
   --strategy NAME         Replay strategy (default: run_research_cycle.sh's)
   --steps CSV             run_research_cycle.sh --steps (inspect is needed for the holdout check)
   --jobs N                run_research_cycle.sh --jobs
-  --risk-config PATH      run_research_cycle.sh --risk-config
+  --risk-config PATH      run_research_cycle.sh --risk-config (a holdout needs it committed in this repo)
   --notes TEXT            Extra ledger notes
-  --require-post-commit   Fail (HOLDOUT_FAIL) unless the data starts after the run's commit time
+  --require-post-commit   Fail (HOLDOUT_FAIL) unless the data starts after the run's commit
   --exploratory           Allow a dataset already used for this hypothesis or venue/symbol;
                           the result is never promotable
   --sync                  Run scripts/sync_from_r2.sh before freezing the dataset
@@ -84,6 +84,7 @@ done
 if (( REQUIRE_POST_COMMIT == 1 )) && [[ -n "$STEPS_CSV" && ",$STEPS_CSV," != *",inspect,"* ]]; then
   mm_die "--require-post-commit needs the inspect step (it reports min_wire_wall_ns)"
 fi
+[[ -z "$RISK_CONFIG" || -f "$RISK_CONFIG" ]] || mm_die "--risk-config $RISK_CONFIG is not a file"
 mm_require_cmd python3 jq git find
 
 EXPERIMENTS_DIR="${MM_EXPERIMENTS_DIR:-$MM_REPO_ROOT/experiments}"
@@ -128,8 +129,10 @@ fi
 INPUT="$(cd "$INPUT" && pwd)"
 
 # The same "<relative path> <bytes>" index run_research_cycle.sh hashes into dataset_index_sha256.
-# The gate needs the hash before the run; after the run the cycle's own hash must equal this one,
-# so a drift between the two copies (or segments arriving mid-run) fails loudly.
+# The gate hashes it before the run (context_digest.py also keys the segments by name and size, so
+# moving --input up or down a directory does not make used data look new); after the run the
+# cycle's own hash must equal the gate's, so a drift between the two copies (or segments arriving
+# mid-run) fails loudly.
 find "$INPUT" -name '.quarantine' -prune -o \( -type f -o -type l \) -name '*.mmtick.zst' -print \
   | LC_ALL=C sort > "$WORK_DIR/dataset_files.txt"
 [[ -s "$WORK_DIR/dataset_files.txt" ]] || emit ERROR 1 "no *.mmtick.zst segments under $INPUT"
@@ -138,10 +141,9 @@ while IFS= read -r file; do
   [[ -f "$file" ]] || emit ERROR 1 "dataset segment $file is a dangling symlink or not a regular file"
   printf '%s %s\n' "${file#"$INPUT"/}" "$(mm_file_size "$file")" >> "$INDEX_FILE"
 done < "$WORK_DIR/dataset_files.txt"
-DATASET_SHA="$(mm_sha256_file "$INDEX_FILE")"
 
 # --- Explore -> Context gate -------------------------------------------------------------------
-gate_args=(--leaf "$LEAF" --check-pre-reg "$HYPOTHESIS" "$DATASET_SHA" --venue "$VENUE" --symbol "$SYMBOL"
+gate_args=(--leaf "$LEAF" --check-pre-reg "$HYPOTHESIS" "$INDEX_FILE" --venue "$VENUE" --symbol "$SYMBOL"
   --json-out "$DIGEST_JSON")
 (( EXPLORATORY == 1 )) && gate_args+=(--exploratory)
 set +e
@@ -158,13 +160,20 @@ case "$gate_rc" in
   *) emit ERROR 1 "context_digest.py failed (exit $gate_rc); the context gate must pass before a cycle" ;;
 esac
 PRIOR_USES="$(jq '.gate.pre_registration.prior_dataset_uses | length' "$DIGEST_JSON")"
-DATASET_JSON="$(jq -nc --arg sha "$DATASET_SHA" --argjson prior "$PRIOR_USES" \
-  '{index_sha256: $sha, prior_uses: $prior, fresh: ($prior == 0), cycle_index_sha256: null}')"
+DATASET_SHA="$(jq -r '.gate.pre_registration.dataset_index_sha256' "$DIGEST_JSON")"
+DATASET_FILES_SHA="$(jq -r '.gate.pre_registration.dataset_files_sha256' "$DIGEST_JSON")"
+for sha in "$DATASET_SHA" "$DATASET_FILES_SHA"; do
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || emit ERROR 1 "context_digest.py returned dataset hash '$sha', not 64 hex characters"
+done
+DATASET_JSON="$(jq -nc --arg sha "$DATASET_SHA" --arg files "$DATASET_FILES_SHA" --argjson prior "$PRIOR_USES" \
+  '{index_sha256: $sha, files_sha256: $files, prior_uses: $prior, fresh: ($prior == 0),
+    cycle_index_sha256: null}')"
 
 # --- Code state the cycle runs on --------------------------------------------------------------
 # Uncommitted code means the tuning time is unknown, so no holdout can be claimed. The ledger, the
-# knowledge base and prose change on every research run and do not count; any other tracked file does.
-CODE_DIRTY_FILES="$(git -C "$MM_REPO_ROOT" status --porcelain --untracked-files=no -- . \
+# knowledge base and prose change on every research run and do not count; any other modified or
+# untracked (not ignored) file does, since a new source file changes the build as much as an edit.
+CODE_DIRTY_FILES="$(git -C "$MM_REPO_ROOT" status --porcelain -- . \
   ':(exclude)experiments' ':(exclude)knowledge' ':(exclude)docs' ':(exclude)research' \
   ':(exclude).claude' ':(exclude).agents' ':(exclude,glob)**/*.md')" \
   || emit ERROR 1 "git status failed in $MM_REPO_ROOT"
@@ -175,8 +184,41 @@ if (( REQUIRE_POST_COMMIT == 1 )) && [[ "$CODE_DIRTY" == true ]]; then
   emit HOLDOUT_FAIL 4 "post-commit holdout required, but code has uncommitted changes; commit them before the run: $(head -n 3 <<< "$CODE_DIRTY_FILES" | tr '\n' ' ')"
 fi
 
+# The risk limits are tuned alongside the strategy, so the commit must pin the --risk-config too. The
+# check above cannot see a file outside the repo, an ignored one or one under the excluded directories.
+# risk_config_problem <path>: prints why <path> is not a clean tracked file of this repo, else nothing.
+risk_config_problem() {
+  local path="$1" repo real rel status
+  if [[ -L "$path" ]]; then
+    echo "--risk-config $path is a symlink; a commit pins the link, not the config"
+    return
+  fi
+  repo="$(cd "$MM_REPO_ROOT" && pwd -P)"
+  real="$(cd "$(dirname "$path")" && pwd -P)/$(basename "$path")"
+  rel="${real#"$repo"/}"
+  if [[ "$rel" == "$real" ]]; then
+    echo "--risk-config $path is outside $MM_REPO_ROOT, so no commit pins it"
+  elif ! git -C "$MM_REPO_ROOT" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
+    echo "--risk-config $rel is not tracked by git"
+  elif ! status="$(git -C "$MM_REPO_ROOT" status --porcelain -- "$rel")"; then
+    echo "git status failed for --risk-config $rel"
+  elif [[ -n "$status" ]]; then
+    echo "--risk-config $rel has uncommitted changes"
+  fi
+}
+RISK_CONFIG_PROBLEM=""
+[[ -z "$RISK_CONFIG" ]] || RISK_CONFIG_PROBLEM="$(risk_config_problem "$RISK_CONFIG")"
+RISK_CONFIG_JSON="$(jq -nc --arg path "$RISK_CONFIG" --arg problem "$RISK_CONFIG_PROBLEM" \
+  'if $path == "" then null else {path: $path, committed: ($problem == "")} end')"
+if (( REQUIRE_POST_COMMIT == 1 )) && [[ -n "$RISK_CONFIG_PROBLEM" ]]; then
+  HOLDOUT_JSON="$(jq -nc --argjson dirty "$CODE_DIRTY" --argjson risk "$RISK_CONFIG_JSON" \
+    '{post_commit: null, code_dirty: $dirty, risk_config: $risk}')"
+  emit HOLDOUT_FAIL 4 "post-commit holdout required, but $RISK_CONFIG_PROBLEM; commit it in this repo before the run"
+fi
+
 # --- The research cycle ------------------------------------------------------------------------
-cycle_notes="$HYPOTHESIS leaf=$LEAF track_a"
+# The segment key rides in the ledger notes so later gates can match these segments under any --input.
+cycle_notes="$HYPOTHESIS leaf=$LEAF track_a dataset_files_sha256=$DATASET_FILES_SHA"
 (( EXPLORATORY == 1 )) && cycle_notes="$cycle_notes exploratory"
 [[ -n "$NOTES" ]] && cycle_notes="$cycle_notes | $NOTES"
 cycle_args=(--input "$INPUT" --venue "$VENUE" --symbol "$SYMBOL" --notes "$cycle_notes")
@@ -220,10 +262,12 @@ if [[ "$CYCLE_SHA" != "$DATASET_SHA" ]]; then
 fi
 
 # --- Post-commit forward-clock holdout ---------------------------------------------------------
-# The data must start strictly after the commit the cycle ran on, and that commit must hold all the
-# code (no uncommitted code changes), otherwise the strategy may have been tuned on this very data.
+# The data must start after the commit the cycle ran on, and that commit must hold all the code and
+# the --risk-config, otherwise the strategy may have been tuned on this very data. git keeps commit
+# times to the second, so the commit happened somewhere in [commit_s, commit_s + 1): only data from
+# the next whole second on is certainly later.
 holdout_reason=""
-min_wire_ns="null" commit_ts_ns="null" post_commit="null"
+min_wire_ns="null" commit_ts_ns="null" holdout_from_ns="null" post_commit="null"
 if [[ "$(jq -r '[.steps[] | select(.name == "inspect" and .status == "ok")] | length' "$SUMMARY")" != 1 ]]; then
   holdout_reason="the inspect step did not run, so min_wire_wall_ns is unknown"
 else
@@ -236,20 +280,25 @@ else
     holdout_reason="cannot read the commit time of $GIT_SHA"
   else
     commit_ts_ns=$(( commit_s * 1000000000 ))
+    holdout_from_ns=$(( (commit_s + 1) * 1000000000 ))
     if [[ "$CODE_DIRTY" == true ]]; then
       holdout_reason="the cycle ran with uncommitted code changes, so the tuning time is unknown"
-    elif (( min_wire_ns > commit_ts_ns )); then
+    elif [[ -n "$RISK_CONFIG_PROBLEM" ]]; then
+      holdout_reason="$RISK_CONFIG_PROBLEM, so the tuning time is unknown"
+    elif (( min_wire_ns >= holdout_from_ns )); then
       post_commit="true"
     else
       post_commit="false"
-      holdout_reason="data starts at $min_wire_ns ns, not after commit $GIT_SHA at $commit_ts_ns ns"
+      holdout_reason="data starts at $min_wire_ns ns, before $holdout_from_ns ns, the first whole second after commit $GIT_SHA (git keeps commit times to the second)"
     fi
   fi
 fi
 HOLDOUT_JSON="$(jq -nc --argjson post_commit "$post_commit" --argjson min_wire "$min_wire_ns" \
-  --argjson commit_ts "$commit_ts_ns" --argjson dirty "$CODE_DIRTY" --arg reason "$holdout_reason" \
+  --argjson commit_ts "$commit_ts_ns" --argjson from "$holdout_from_ns" --argjson dirty "$CODE_DIRTY" \
+  --argjson risk "$RISK_CONFIG_JSON" --arg reason "$holdout_reason" \
   '{post_commit: $post_commit, min_wire_wall_ns: $min_wire, commit_ts_ns: $commit_ts,
-    code_dirty: $dirty, reason: (if $reason == "" then null else $reason end)}')"
+    holdout_from_ns: $from, code_dirty: $dirty, risk_config: $risk,
+    reason: (if $reason == "" then null else $reason end)}')"
 
 # --- Verdict -----------------------------------------------------------------------------------
 post_note=""
