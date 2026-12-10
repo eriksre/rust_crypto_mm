@@ -6,10 +6,11 @@ pub mod features;
 pub mod ols;
 pub mod signal_miner;
 pub mod signal_model;
+pub mod signal_trackers;
 
 pub use fair_value::{
     FairValueConfig, FairValueDiagnostics, FairValueError, FairValueEstimate, FairValueEstimator,
-    MAX_LEAD_LAG_VENUES, VenueBookState, VenueFairValueDiagnostics,
+    MAX_LEAD_LAG_VENUES, VenueBookState,
 };
 pub use features::{
     BasisZScore, DEFAULT_MARK_FUNDING_MAX_AGE_MS, FeatureConfig, FeatureError, FeatureExtractor,
@@ -28,7 +29,11 @@ pub use signal_miner::{
 };
 pub use signal_model::{
     ExportProvenanceContext, FeatureId, FeatureSnapshot, LeaderFeatureSnapshot, MAX_MODEL_FEATURES,
-    ModelFeatureSpec, ModelProvenance, OnlineSignalFeatureTracker, RegimeGateConfig,
-    RegimeGateReason, SIGNAL_MODEL_SCHEMA_VERSION, SignalModelArtifact, SignalModelError,
-    SignalPrediction, StackedSignalEvaluator,
+    ModelFeatureSpec, ModelProvenance, OnlineSignalFeatureTracker, OnlineTrackerDiagnostics,
+    RegimeGateConfig, RegimeGateReason, RequiredStreams, SIGNAL_MODEL_SCHEMA_VERSION,
+    SignalModelArtifact, SignalModelError, SignalPrediction, StackedSignalEvaluator,
+};
+pub use signal_trackers::{
+    DEFAULT_BASIS_HALFLIFE_MS, DEFAULT_MAX_QUOTE_STALENESS_MS, DEFAULT_VOL_HALFLIFE_MS,
+    SignalFeatureConfig, build_feature_fv_config,
 };

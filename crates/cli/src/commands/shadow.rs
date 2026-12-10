@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use clap::Args;
 use mm_core::{
@@ -10,12 +10,13 @@ use mm_core::{
     OrderIntent, OrderStatus, Qty, RiskGuard, Side, SymbolId, VenueId,
 };
 use mm_execution::{PaperGateway, RiskGuardedGateway};
-use mm_ingest::{MultiConnRacer, RacerConfig};
+use mm_ingest::{ExtraStreams, MultiConnRacer, RacerConfig};
 use mm_metrics::{MarkoutConfig, MarkoutEngine, MarkoutReport};
+use mm_pricing::SignalModelArtifact;
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use mm_replay::{
     InstrumentSpec, MAX_SHADOW_FILLS, SHADOW_CAPTURE_FORMAT_VERSION, ShadowCapture,
-    ShadowSessionManifest, StrategyBuildConfig, build_strategy_with_config, is_cancel_intent,
+    ShadowSessionManifest, StrategyBuildConfig, StrategyFactory, is_cancel_intent,
     write_shadow_capture,
 };
 use mm_risk::{HardRiskGuard, RiskLimits};
@@ -24,8 +25,8 @@ use parking_lot::Mutex;
 
 use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
 use crate::common::{
-    PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
-    validate_conns,
+    PinWsArgs, adapters_for_venues_with, build_symbol_registry, fmt_e8, resolve_venues,
+    shutdown_signal, validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
@@ -179,6 +180,45 @@ impl ExecutionGateway for SharedPaperGateway {
     }
 }
 
+/// Venues whose live market-data adapter publishes `MarketEvent::MarkFunding` when subscribed
+/// with `ExtraStreams { funding: true, .. }`.
+fn venue_supports_funding_stream(venue: VenueId) -> bool {
+    matches!(
+        venue,
+        VenueId::BinanceFutures
+            | VenueId::BybitLinear
+            | VenueId::OkxSwap
+            | VenueId::GateFutures
+            | VenueId::MexcFutures
+            | VenueId::Hyperliquid
+            | VenueId::Lighter
+            | VenueId::Deribit
+    )
+}
+
+/// Resolves opt-in [`ExtraStreams`] required by a loaded [`SignalModelArtifact`] for `mm shadow`,
+/// automatically subscribing to funding when needed or failing closed if `target_venue` lacks a
+/// live `MarkFunding` stream.
+fn resolve_shadow_extra_streams(
+    target_venue: VenueId,
+    signal_model: Option<&SignalModelArtifact>,
+) -> Result<ExtraStreams> {
+    if signal_model.is_some_and(SignalModelArtifact::requires_funding) {
+        if !venue_supports_funding_stream(target_venue) {
+            bail!(
+                "signal model requires the funding/mark stream (`funding_rate_bps` / `mark_vs_mid_bps`), \
+                 but target venue '{}' does not publish a live MarkFunding stream",
+                target_venue.as_str()
+            );
+        }
+        return Ok(ExtraStreams {
+            funding: true,
+            liquidations: false,
+        });
+    }
+    Ok(ExtraStreams::NONE)
+}
+
 pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let target_venue: VenueId = args.target_venue.parse().with_context(|| {
@@ -188,16 +228,6 @@ pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
         )
     })?;
 
-    let mut venues = resolve_venues(&args.venues)?;
-    if !venues.contains(&target_venue) {
-        println!(
-            "Note: adding target venue '{}' to live feed subscriptions",
-            target_venue.as_str()
-        );
-        venues.push(target_venue);
-    }
-    let adapters = adapters_for_venues(&venues)?;
-
     let (registry, canonical_symbols) = build_symbol_registry(std::slice::from_ref(&args.symbol))?;
     let symbol_id = registry
         .all_ids()
@@ -206,6 +236,30 @@ pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
         .context("symbol registry unexpectedly empty")?;
     let canonical_symbol = canonical_symbols[0].clone();
     let instrument = args.instrument.to_spec()?;
+
+    let signal_model = load_validated_signal_model(
+        args.strategy,
+        args.model.as_deref(),
+        target_venue,
+        &canonical_symbol,
+    )?;
+    let extra_streams = resolve_shadow_extra_streams(target_venue, signal_model.as_ref())?;
+    if extra_streams.funding {
+        println!(
+            "Note: auto-enabling live funding/mark stream for funding-dependent signal model on '{}'",
+            target_venue.as_str()
+        );
+    }
+
+    let mut venues = resolve_venues(&args.venues)?;
+    if !venues.contains(&target_venue) {
+        println!(
+            "Note: adding target venue '{}' to live feed subscriptions",
+            target_venue.as_str()
+        );
+        venues.push(target_venue);
+    }
+    let adapters = adapters_for_venues_with(&venues, extra_streams)?;
 
     let risk_limits = match &args.risk_config {
         Some(path) => RiskLimits::from_yaml_file(path)
@@ -227,15 +281,8 @@ pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
     );
     guarded.register_instrument(target_venue, symbol_id);
 
-    let signal_model = load_validated_signal_model(
-        args.strategy,
-        args.model.as_deref(),
-        target_venue,
-        &canonical_symbol,
-    )?;
-
-    let mut strategy = build_strategy_with_config(
-        args.strategy.as_str(),
+    let mut strategy = StrategyFactory::build_strategy_from_kind(
+        args.strategy.to_kind(),
         target_venue,
         symbol_id,
         StrategyBuildConfig {
@@ -717,5 +764,79 @@ async fn drain_fills_and_reports(
         for r in &reports {
             strategy.on_execution_report(r);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mm_pricing::{
+        EnsembleKind, ModelFeatureSpec, ModelProvenance, RequiredStreams,
+        SIGNAL_MODEL_SCHEMA_VERSION, SignalFeatureConfig,
+    };
+
+    fn model_with_funding(target: VenueId, funding: bool) -> SignalModelArtifact {
+        let feat = if funding { "funding_rate_bps" } else { "obi_l1" };
+        SignalModelArtifact {
+            schema_version: SIGNAL_MODEL_SCHEMA_VERSION,
+            target_venue: target,
+            symbol: "BTC-USDT".to_string(),
+            primary_horizon_ms: 500,
+            sample_ms: 250,
+            ensemble_kind: EnsembleKind::Ridge,
+            chosen_lambda: 1.0,
+            intercept: 0.0,
+            include_intercept_in_signal: false,
+            features: vec![ModelFeatureSpec {
+                name: feat.to_string(),
+                mean: 0.0,
+                std: 1.0,
+                weight: 0.5,
+            }],
+            feature_config: SignalFeatureConfig::for_target(target),
+            required_streams: RequiredStreams { funding },
+            regime_gates: None,
+            provenance: ModelProvenance {
+                git_sha: None,
+                dataset_index_sha256: None,
+                oos_ic: None,
+                deflated_sharpe: None,
+                psr_prob: None,
+                ledger_trials: 1,
+                train_samples: 100,
+                val_samples: 50,
+                test_samples: 50,
+            },
+        }
+    }
+
+    #[test]
+    fn shadow_extra_streams_auto_enables_funding_and_fails_closed_when_unsupported() {
+        // Non-funding model leaves ExtraStreams::NONE.
+        let plain = model_with_funding(VenueId::GateFutures, false);
+        assert_eq!(
+            resolve_shadow_extra_streams(VenueId::GateFutures, Some(&plain)).unwrap(),
+            ExtraStreams::NONE
+        );
+        assert_eq!(
+            resolve_shadow_extra_streams(VenueId::Paradex, None).unwrap(),
+            ExtraStreams::NONE
+        );
+
+        // Funding-dependent model on supported venue auto-enables `funding: true`.
+        let gate_funding = model_with_funding(VenueId::GateFutures, true);
+        let extra =
+            resolve_shadow_extra_streams(VenueId::GateFutures, Some(&gate_funding)).unwrap();
+        assert!(extra.funding);
+        assert!(!extra.liquidations);
+
+        // Funding-dependent model on unsupported venue MUST fail closed!
+        let paradex_funding = model_with_funding(VenueId::Paradex, true);
+        let err = resolve_shadow_extra_streams(VenueId::Paradex, Some(&paradex_funding))
+            .expect_err("unsupported funding venue must fail closed");
+        assert!(
+            err.to_string().contains("MarkFunding"),
+            "unexpected error: {err}"
+        );
     }
 }

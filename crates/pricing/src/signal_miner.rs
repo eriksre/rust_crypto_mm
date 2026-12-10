@@ -1,23 +1,23 @@
-use std::collections::VecDeque;
 use std::fmt;
 
-use mm_core::{
-    BookLevel, L2Book, MarketEvent, NormalizedEvent, SCALE_F64, Side, SymbolId, VenueId,
-};
+use mm_core::{MarketEvent, NormalizedEvent, Side, SymbolId, VenueId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::fair_value::{FairValueConfig, FairValueEstimator};
+use crate::fair_value::FairValueEstimator;
 use crate::features::{
-    DEFAULT_MARK_FUNDING_MAX_AGE_MS, FeatureError, MarkFundingState, TradeFlowImbalance,
-    VolatilityEstimator, microprice_offset_bps, orderbook_imbalance_l1, orderbook_imbalance_l5,
+    DEFAULT_MARK_FUNDING_MAX_AGE_MS, FeatureError, microprice_offset_bps, orderbook_imbalance_l1,
+    orderbook_imbalance_l5,
+};
+pub use crate::signal_trackers::DEFAULT_MAX_QUOTE_STALENESS_MS;
+use crate::signal_trackers::{
+    DEFAULT_BASIS_HALFLIFE_MS, DEFAULT_VOL_HALFLIFE_MS, LEADER_RET_100MS_NS, LEADER_RET_2S_NS,
+    LEADER_RET_500MS_NS, LEADER_TFI_WINDOW_MS, SignalFeatureConfig, SignalVenueState,
+    SingleWindowTfi, TRADE_LEAD_WINDOW_NS, VenueApplyOutcome,
 };
 
 const NS_PER_MS: i64 = 1_000_000;
 const BPS_SCALE: f64 = 10_000.0;
-
-/// Default maximum quote age in milliseconds before a quote is treated as stale (`5_000ms`).
-pub const DEFAULT_MAX_QUOTE_STALENESS_MS: u64 = 5_000;
 
 /// Minimum non-overlapping sample multiplier per horizon (`n >= 10 * ceil(h / sample_ms)`).
 const MIN_NON_OVERLAPPING_FACTOR: usize = 10;
@@ -38,23 +38,6 @@ pub const DEFAULT_HORIZONS_MS: &[u64] = &[100, 500, 1_000, 5_000, 30_000];
 pub const DEFAULT_RIDGE_LAMBDAS: &[f64] = &[
     1e-4, 1e-3, 1e-2, 0.05, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0, 100.0,
 ];
-
-/// Lookback horizons (in ns) for per-leader return velocity features (`100ms`, `500ms`, `2s`).
-const LEADER_RET_100MS_NS: i64 = 100 * NS_PER_MS;
-const LEADER_RET_500MS_NS: i64 = 500 * NS_PER_MS;
-const LEADER_RET_2S_NS: i64 = 2_000 * NS_PER_MS;
-
-/// Recency window for the `trade_lead_200ms` indicator (`200ms`).
-const TRADE_LEAD_WINDOW_NS: i64 = 200 * NS_PER_MS;
-
-/// Exponential decay window for `quote_imb_1s` (`1000ms`).
-const QUOTE_IMB_WINDOW_MS: f64 = 1_000.0;
-
-/// Exponential decay window for `leader_tfi_1s` (`1000ms`).
-const LEADER_TFI_WINDOW_MS: f64 = 1_000.0;
-
-/// Maximum per-venue mid-price history retained for `2s` return velocity lookbacks.
-const MAX_MID_HISTORY: usize = 16_384;
 
 /// Number of base features captured per sample (10 target-venue + 3 aggregate cross-venue).
 const BASE_FEATURE_COUNT: usize = 13;
@@ -214,8 +197,8 @@ impl SignalMinerConfig {
             ledger_trials: 1,
             maker_fee_bps: None,
             taker_fee_bps: None,
-            basis_halflife_ms: 20_000.0,
-            vol_halflife_ms: 10_000.0,
+            basis_halflife_ms: DEFAULT_BASIS_HALFLIFE_MS,
+            vol_halflife_ms: DEFAULT_VOL_HALFLIFE_MS,
             ridge_lambdas: DEFAULT_RIDGE_LAMBDAS.to_vec(),
             max_greedy_features: 12,
             min_greedy_ic_lift: 0.005,
@@ -527,10 +510,16 @@ pub struct FeatureWeight {
 }
 
 /// Bailey & López de Prado (2014) Probabilistic & Deflated Sharpe Ratio statistics computed
-/// from OOS directional return moments (`skew`, `kurtosis`, `n_obs`, `ledger_trials`).
+/// from OOS directional return moments (`skew`, `kurtosis`, Newey-West `n_eff`, `ledger_trials`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct DeflatedSharpeStats {
     pub n_obs: usize,
+    /// Newey-West autocorrelation-adjusted effective sample size (`<= n_obs`).
+    #[serde(default)]
+    pub n_eff: f64,
+    /// Bartlett kernel lag window used for the Newey-West variance inflation factor.
+    #[serde(default)]
+    pub nw_lags: usize,
     pub ledger_trials: u64,
     /// Non-annualized per-observation sample Sharpe ratio (`mean / std`).
     pub observed_sharpe: f64,
@@ -567,8 +556,9 @@ pub struct EdgeEstimate {
     /// Autocorrelation-adjusted Newey-West t-stat of the per-sample spread- and fee-adjusted
     /// taker net PnL series (`sign(w · z) * y - test_mean_spread_bps - 2 * taker_fee_bps`).
     pub taker_net_nw_tstat: f64,
-    /// Bailey & López de Prado PSR/DSR computed from OOS gross directional returns (`None` on
-    /// degenerate variance or `< 3` active observations — never `NaN`).
+    /// Bailey & López de Prado autocorrelation-adjusted PSR/DSR computed from OOS spread- and
+    /// fee-adjusted taker-net directional returns using Newey-West effective sample count `n_eff`
+    /// (`None` on degenerate variance or `n_eff < 3` — never `NaN`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dsr: Option<DeflatedSharpeStats>,
 }
@@ -756,6 +746,11 @@ pub struct SignalMineReport {
     pub embargo_ms: u64,
     #[serde(default = "default_ledger_trials")]
     pub ledger_trials: u64,
+    /// Exact feature-extraction configuration used during mining (staleness bounds, EWMA
+    /// half-lives, and dedicated feature `FairValueConfig`) exported verbatim into
+    /// [`crate::SignalModelArtifact`] for zero train/serve skew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature_config: Option<SignalFeatureConfig>,
     pub observed_leaders: Vec<VenueId>,
     pub diagnostics: StreamDiagnostics,
     /// Union-across-horizons chronological split boundaries and counts.
@@ -783,440 +778,6 @@ impl SignalMineReport {
     /// Returns the horizon report for `horizon_ms`, if present.
     pub fn horizon(&self, horizon_ms: u64) -> Option<&HorizonReport> {
         self.horizons.iter().find(|h| h.horizon_ms == horizon_ms)
-    }
-}
-
-// ============================================================================
-// Internal Online Causal State Trackers
-// ============================================================================
-
-/// Causal exponential-decay Order Flow / Quote-Update Imbalance tracker (`quote_imb_1s`).
-#[derive(Debug, Clone, Copy)]
-struct QuoteImbalanceTracker {
-    window_ms: f64,
-    prev_bbo: Option<(BookLevel, BookLevel)>,
-    net_flow: f64,
-    abs_flow: f64,
-    last_ts_ns: i64,
-    initialized: bool,
-}
-
-impl QuoteImbalanceTracker {
-    fn new(window_ms: f64) -> Self {
-        Self {
-            window_ms,
-            prev_bbo: None,
-            net_flow: 0.0,
-            abs_flow: 0.0,
-            last_ts_ns: 0,
-            initialized: false,
-        }
-    }
-
-    fn on_bbo(&mut self, bid: BookLevel, ask: BookLevel, ts_ns: i64) {
-        if let Some((prev_bid, prev_ask)) = self.prev_bbo {
-            if self.initialized {
-                let dt_ms = (ts_ns.saturating_sub(self.last_ts_ns) as f64 / 1_000_000.0).max(0.0);
-                if dt_ms > 0.0 {
-                    let decay = (-dt_ms / self.window_ms).exp();
-                    self.net_flow *= decay;
-                    self.abs_flow *= decay;
-                }
-                // Advance last_ts_ns right after decaying (outside mag > 0) so deep book deltas
-                // or repeated identical BBOs never re-decay history over the same elapsed interval.
-                self.last_ts_ns = self.last_ts_ns.max(ts_ns);
-            }
-            let e_b = if bid.price > prev_bid.price {
-                bid.qty as f64
-            } else if bid.price < prev_bid.price {
-                -(prev_bid.qty as f64)
-            } else {
-                (bid.qty - prev_bid.qty) as f64
-            } / SCALE_F64;
-
-            let e_a = if ask.price < prev_ask.price {
-                ask.qty as f64
-            } else if ask.price > prev_ask.price {
-                -(prev_ask.qty as f64)
-            } else {
-                (ask.qty - prev_ask.qty) as f64
-            } / SCALE_F64;
-
-            let ofi = e_b - e_a;
-            let mag = e_b.abs() + e_a.abs();
-            if ofi.is_finite() && mag.is_finite() && mag > 0.0 {
-                self.net_flow += ofi;
-                self.abs_flow += mag;
-                self.last_ts_ns = self.last_ts_ns.max(ts_ns);
-                self.initialized = true;
-            }
-        }
-        self.prev_bbo = Some((bid, ask));
-    }
-
-    fn value_at(&self, now_ns: i64) -> f64 {
-        if !self.initialized {
-            return 0.0;
-        }
-        let dt_ms = (now_ns.saturating_sub(self.last_ts_ns) as f64 / 1_000_000.0).max(0.0);
-        let decay = if dt_ms > 0.0 {
-            (-dt_ms / self.window_ms).exp()
-        } else {
-            1.0
-        };
-        let net = self.net_flow * decay;
-        let abs = self.abs_flow * decay;
-        if abs > 1e-12 && net.is_finite() && abs.is_finite() {
-            (net / abs).clamp(-1.0, 1.0)
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Strictly causal single-window trade flow imbalance tracker (`leader_tfi_1s`).
-#[derive(Debug, Clone, Copy)]
-struct SingleWindowTfi {
-    window_ms: f64,
-    buy_vol: f64,
-    sell_vol: f64,
-    last_ts_ns: i64,
-    initialized: bool,
-}
-
-impl SingleWindowTfi {
-    fn new(window_ms: f64) -> Self {
-        Self {
-            window_ms,
-            buy_vol: 0.0,
-            sell_vol: 0.0,
-            last_ts_ns: 0,
-            initialized: false,
-        }
-    }
-
-    fn on_trade(&mut self, side: Side, qty_e8: i64, ts_ns: i64) {
-        if qty_e8 <= 0 {
-            return;
-        }
-        let qty = (qty_e8 as f64) / SCALE_F64;
-        if !qty.is_finite() || qty <= 0.0 {
-            return;
-        }
-        if self.initialized {
-            let dt_ms = (ts_ns.saturating_sub(self.last_ts_ns) as f64 / 1_000_000.0).max(0.0);
-            if dt_ms > 0.0 {
-                let decay = (-dt_ms / self.window_ms).exp();
-                self.buy_vol *= decay;
-                self.sell_vol *= decay;
-            }
-        } else {
-            self.initialized = true;
-        }
-        match side {
-            Side::Bid => self.buy_vol += qty,
-            Side::Ask => self.sell_vol += qty,
-        }
-        self.last_ts_ns = ts_ns;
-    }
-
-    fn value_at(&self, now_ns: i64) -> f64 {
-        if !self.initialized {
-            return 0.0;
-        }
-        let dt_ms = (now_ns.saturating_sub(self.last_ts_ns) as f64 / 1_000_000.0).max(0.0);
-        let decay = if dt_ms > 0.0 {
-            (-dt_ms / self.window_ms).exp()
-        } else {
-            1.0
-        };
-        let b = self.buy_vol * decay;
-        let s = self.sell_vol * decay;
-        let tot = b + s;
-        if tot > 1e-12 && tot.is_finite() {
-            ((b - s) / tot).clamp(-1.0, 1.0)
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Online EWMA rolling basis de-meaner per leader venue (M-007).
-#[derive(Debug, Clone, Copy)]
-struct DemeanedBasisTracker {
-    halflife_ms: f64,
-    mean_bps: f64,
-    last_ts_ns: i64,
-    initialized: bool,
-}
-
-impl DemeanedBasisTracker {
-    fn new(halflife_ms: f64) -> Self {
-        Self {
-            halflife_ms,
-            mean_bps: 0.0,
-            last_ts_ns: 0,
-            initialized: false,
-        }
-    }
-
-    fn update(&mut self, leader_mid_e8: i64, target_mid_e8: i64, ts_ns: i64) {
-        if leader_mid_e8 <= 0 || target_mid_e8 <= 0 {
-            return;
-        }
-        let raw_bps =
-            ((leader_mid_e8 as f64 - target_mid_e8 as f64) / (target_mid_e8 as f64)) * BPS_SCALE;
-        if !raw_bps.is_finite() {
-            return;
-        }
-        if !self.initialized {
-            self.mean_bps = raw_bps;
-            self.last_ts_ns = ts_ns;
-            self.initialized = true;
-            return;
-        }
-        let dt_ms = (ts_ns.saturating_sub(self.last_ts_ns) as f64 / 1_000_000.0).max(0.0);
-        if dt_ms > 0.0 {
-            let alpha = (1.0 - 0.5_f64.powf(dt_ms / self.halflife_ms)).clamp(0.0, 1.0);
-            self.mean_bps += alpha * (raw_bps - self.mean_bps);
-        }
-        self.last_ts_ns = ts_ns;
-    }
-
-    fn demeaned_bps(&self, leader_mid_e8: i64, target_mid_e8: i64) -> Option<f64> {
-        if !self.initialized || leader_mid_e8 <= 0 || target_mid_e8 <= 0 {
-            return None;
-        }
-        let raw_bps =
-            ((leader_mid_e8 as f64 - target_mid_e8 as f64) / (target_mid_e8 as f64)) * BPS_SCALE;
-        let dm = raw_bps - self.mean_bps;
-        dm.is_finite().then_some(dm)
-    }
-}
-
-/// Bounded chronological mid-price history for exact causal lookback returns (`100ms`, `500ms`, `2s`).
-#[derive(Debug, Clone)]
-struct MidHistory {
-    buf: VecDeque<(i64, i64)>,
-}
-
-impl MidHistory {
-    fn new() -> Self {
-        Self {
-            buf: VecDeque::with_capacity(256),
-        }
-    }
-
-    fn push(&mut self, ts_ns: i64, mid_e8: i64) {
-        if mid_e8 <= 0 {
-            return;
-        }
-        if let Some(back) = self.buf.back_mut()
-            && back.0 == ts_ns
-        {
-            back.1 = mid_e8;
-        } else {
-            self.buf.push_back((ts_ns, mid_e8));
-        }
-
-        // Keep at least one anchor point strictly at or before `ts_ns - LEADER_RET_2S_NS`.
-        let cutoff = ts_ns.saturating_sub(LEADER_RET_2S_NS);
-        while self.buf.len() >= 2 && self.buf[1].0 <= cutoff {
-            self.buf.pop_front();
-        }
-        while self.buf.len() > MAX_MID_HISTORY {
-            self.buf.pop_front();
-        }
-    }
-
-    fn return_bps_over(
-        &self,
-        now_ns: i64,
-        cur_mid_e8: i64,
-        lookback_ns: i64,
-        max_staleness_ns: i64,
-    ) -> Option<f64> {
-        if cur_mid_e8 <= 0 || self.buf.is_empty() {
-            return None;
-        }
-        let target_ts = now_ns.saturating_sub(lookback_ns);
-        let idx = self.buf.partition_point(|&(t, _)| t <= target_ts);
-        if idx == 0 {
-            return None;
-        }
-        let (hist_ts, hist_mid) = self.buf[idx - 1];
-        if hist_mid <= 0 || target_ts.saturating_sub(hist_ts) > max_staleness_ns {
-            return None;
-        }
-        let ret = ((cur_mid_e8 as f64 - hist_mid as f64) / (hist_mid as f64)) * BPS_SCALE;
-        ret.is_finite().then_some(ret)
-    }
-}
-
-/// Per-venue online microstructure state tracked inside [`SignalMiner`].
-#[derive(Debug, Clone)]
-struct VenueTrackState {
-    observed: bool,
-    book: L2Book<10>,
-    bbo: Option<(BookLevel, BookLevel)>,
-    mid_e8: i64,
-    spread_bps: f64,
-    last_quote_ts_ns: i64,
-    last_mid_change_ts_ns: i64,
-    last_trade_ts_ns: i64,
-    last_trade_side: Side,
-    has_trade: bool,
-    tfi: TradeFlowImbalance,
-    vol: VolatilityEstimator,
-    quote_imb: QuoteImbalanceTracker,
-    basis: DemeanedBasisTracker,
-    mid_history: MidHistory,
-    mark_funding: MarkFundingState,
-}
-
-impl VenueTrackState {
-    fn new(basis_halflife_ms: f64, vol_halflife_ms: f64) -> Result<Self, SignalMinerError> {
-        Ok(Self {
-            observed: false,
-            book: L2Book::new(),
-            bbo: None,
-            mid_e8: 0,
-            spread_bps: 0.0,
-            last_quote_ts_ns: 0,
-            last_mid_change_ts_ns: 0,
-            last_trade_ts_ns: 0,
-            last_trade_side: Side::Bid,
-            has_trade: false,
-            tfi: TradeFlowImbalance::new([250.0, 2_000.0, 10_000.0])?,
-            vol: VolatilityEstimator::new(vol_halflife_ms, 1_000, 20.0)?,
-            quote_imb: QuoteImbalanceTracker::new(QUOTE_IMB_WINDOW_MS),
-            basis: DemeanedBasisTracker::new(basis_halflife_ms),
-            mid_history: MidHistory::new(),
-            mark_funding: MarkFundingState::new(),
-        })
-    }
-
-    fn is_quote_fresh(&self, now_ns: i64, max_staleness_ns: i64) -> bool {
-        self.bbo.is_some()
-            && self.mid_e8 > 0
-            && now_ns.saturating_sub(self.last_quote_ts_ns) <= max_staleness_ns
-    }
-
-    /// Resets live book, quote, trade, flow, volatility, basis, and mid-history state after a
-    /// confirmed multi-day recording outage while preserving `observed` venue identity.
-    fn reset_live_state(&mut self, basis_halflife_ms: f64, vol_halflife_ms: f64) {
-        let observed = self.observed;
-        let mut fresh = Self::new(basis_halflife_ms, vol_halflife_ms)
-            .expect("halflife config already validated in SignalMiner::new");
-        fresh.observed = observed;
-        *self = fresh;
-    }
-
-    /// Applies an event; returns `(accepted, is_valid_quote_update)`.
-    fn apply_event(&mut self, event: &NormalizedEvent, ts_ns: i64) -> (bool, bool) {
-        let ts_u64 = ts_ns.max(0) as u64;
-        match &event.payload {
-            MarketEvent::Bbo {
-                bid_px,
-                bid_qty,
-                ask_px,
-                ask_qty,
-            } => {
-                if *bid_px <= 0 || *ask_px <= 0 || bid_px > ask_px || *bid_qty < 0 || *ask_qty < 0 {
-                    return (false, false);
-                }
-                let bid = BookLevel::new(*bid_px, *bid_qty);
-                let ask = BookLevel::new(*ask_px, *ask_qty);
-                self.update_quote(bid, ask, ts_ns, ts_u64);
-                (true, true)
-            }
-            MarketEvent::BookSnapshot { bids, asks } => {
-                self.book.apply_snapshot(bids, asks, event.seq);
-                if let Some((bid, ask)) = self.book.bbo()
-                    && bid.price > 0
-                    && ask.price > 0
-                    && bid.price <= ask.price
-                {
-                    self.update_quote(bid, ask, ts_ns, ts_u64);
-                    return (true, true);
-                }
-                (false, false)
-            }
-            MarketEvent::BookDelta {
-                side, price, qty, ..
-            } => {
-                if *price <= 0 || *qty < 0 {
-                    return (false, false);
-                }
-                self.book.apply_delta(*side, *price, *qty, event.seq);
-                if let Some((bid, ask)) = self.book.bbo()
-                    && bid.price > 0
-                    && ask.price > 0
-                    && bid.price <= ask.price
-                {
-                    self.update_quote(bid, ask, ts_ns, ts_u64);
-                    return (true, true);
-                }
-                (false, false)
-            }
-            MarketEvent::Trade {
-                price,
-                qty,
-                aggressor_side,
-                ..
-            } => {
-                if *price <= 0 || *qty <= 0 {
-                    return (false, false);
-                }
-                self.observed = true;
-                self.tfi.on_trade(*aggressor_side, *qty, ts_u64);
-                self.last_trade_ts_ns = ts_ns;
-                self.last_trade_side = *aggressor_side;
-                self.has_trade = true;
-                (true, false)
-            }
-            MarketEvent::MarkFunding {
-                mark_px,
-                index_px,
-                funding_rate_e8,
-                next_funding_ts_ns,
-            } => {
-                let ok = self.mark_funding.update(
-                    *mark_px,
-                    *index_px,
-                    *funding_rate_e8,
-                    *next_funding_ts_ns,
-                    ts_u64,
-                );
-                (ok, false)
-            }
-            MarketEvent::FeedStatus { .. }
-            | MarketEvent::Liquidation { .. }
-            | MarketEvent::OpenInterest { .. }
-            | MarketEvent::VolatilityIndex { .. } => (true, false),
-        }
-    }
-
-    fn update_quote(&mut self, bid: BookLevel, ask: BookLevel, ts_ns: i64, ts_u64: u64) {
-        let mid = ((bid.price as i128 + ask.price as i128) / 2) as i64;
-        if mid <= 0 {
-            return;
-        }
-        let spread = (((ask.price - bid.price) as f64) / (mid as f64)) * BPS_SCALE;
-        if !spread.is_finite() {
-            return;
-        }
-        self.observed = true;
-        if mid != self.mid_e8 {
-            self.last_mid_change_ts_ns = ts_ns;
-        }
-        self.bbo = Some((bid, ask));
-        self.mid_e8 = mid;
-        self.spread_bps = spread;
-        self.last_quote_ts_ns = ts_ns;
-        self.vol.on_price(mid, ts_u64);
-        self.quote_imb.on_bbo(bid, ask, ts_ns);
-        self.mid_history.push(ts_ns, mid);
     }
 }
 
@@ -1296,13 +857,20 @@ const OPTIONAL_FEATURE_CATEGORIES: [SignalCategory; OPTIONAL_FEATURE_COUNT] = [
     SignalCategory::CrossVenueAggregate,
 ];
 
+fn feature_config_from_miner(config: &SignalMinerConfig) -> SignalFeatureConfig {
+    SignalFeatureConfig::from_params(
+        config.target_venue,
+        config.max_quote_staleness_ms,
+        config.mark_funding_max_age_ms,
+        config.basis_halflife_ms,
+        config.vol_halflife_ms,
+    )
+}
+
 fn build_miner_fv(config: &SignalMinerConfig) -> FairValueEstimator {
-    let mut fv_cfg = FairValueConfig::for_target(config.target_venue);
-    fv_cfg.max_age_ms = config.max_quote_staleness_ms;
-    fv_cfg.bias_halflife_ms = config.basis_halflife_ms;
-    fv_cfg.min_fresh_venues = 2;
-    fv_cfg.lead_lag_horizon_ms = None;
-    FairValueEstimator::new(fv_cfg).expect("validated SignalMinerConfig yields valid FairValueConfig")
+    feature_config_from_miner(config)
+        .build_feature_fv()
+        .expect("validated SignalMinerConfig yields valid FairValueConfig")
 }
 
 /// Streaming, zero-lookahead multi-venue weak-signal mining and orthogonal stacking harness.
@@ -1312,7 +880,7 @@ pub struct SignalMiner {
     sample_ns: i64,
     max_staleness_ns: i64,
     mark_funding_max_age_ns: u64,
-    venues: Vec<VenueTrackState>,
+    venues: Vec<SignalVenueState>,
     fv: FairValueEstimator,
     fv_epoch_ts_ns: Option<i64>,
     leader_tfi: SingleWindowTfi,
@@ -1367,7 +935,7 @@ impl SignalMiner {
 
         let mut venues = Vec::with_capacity(VenueId::COUNT);
         for _ in 0..VenueId::COUNT {
-            venues.push(VenueTrackState::new(
+            venues.push(SignalVenueState::new(
                 config.basis_halflife_ms,
                 config.vol_halflife_ms,
             )?);
@@ -1507,28 +1075,34 @@ impl SignalMiner {
             && self.venues[v_idx].mid_e8 > 0
         {
             Some((
-                self.venues[v_idx].last_quote_ts_ns,
+                self.venues[v_idx].last_quote_ns as i64,
                 self.venues[v_idx].mid_e8,
             ))
         } else {
             None
         };
 
-        let (accepted, is_quote_update) = self.venues[v_idx].apply_event(event, ts_ns);
-        if !accepted {
-            self.diagnostics.rejected_events += 1;
-            return;
-        }
-        if matches!(event.payload, MarketEvent::MarkFunding { .. }) {
-            self.diagnostics.mark_funding_events += 1;
-        }
+        let ts_u64 = ts_ns.max(0) as u64;
+        let max_staleness_u64 = self.max_staleness_ns as u64;
+        let outcome = self.venues[v_idx].apply_event(event, ts_u64, max_staleness_u64);
+        let is_quote_update = match outcome {
+            VenueApplyOutcome::QuoteUpdated { .. } => true,
+            VenueApplyOutcome::TradeUpdated | VenueApplyOutcome::Ignored => false,
+            VenueApplyOutcome::MarkFundingUpdated => {
+                self.diagnostics.mark_funding_events += 1;
+                false
+            }
+            VenueApplyOutcome::MarkFundingRejected | VenueApplyOutcome::Rejected => {
+                self.diagnostics.rejected_events += 1;
+                return;
+            }
+        };
 
         // Feed internal FairValueEstimator strictly causally using the clamped stream timestamp
-        // converted to a strictly positive monotonic u64 anchored to the current recording epoch.
+        // converted to a strictly positive monotonic u64 anchored to the current recording epoch
+        // (zero event cloning via `on_event_at`).
         let fv_mono_ns = self.fv_mono_ns_for(ts_ns);
-        let mut fv_ev = event.clone();
-        fv_ev.timings.wire_recv_mono_ns = fv_mono_ns;
-        let _ = self.fv.on_event(&fv_ev);
+        let _ = self.fv.on_event_at(event, fv_mono_ns);
 
         // Track observed leader venues and aggregate leader trade flow.
         if !is_target {
@@ -1543,7 +1117,7 @@ impl SignalMiner {
                 ..
             } = &event.payload
             {
-                self.leader_tfi.on_trade(*aggressor_side, *qty, ts_ns);
+                self.leader_tfi.on_trade(*aggressor_side, *qty, ts_u64);
             }
         }
 
@@ -1567,16 +1141,16 @@ impl SignalMiner {
                 // Update rolling basis means for all currently fresh leader venues.
                 for &leader_venue in &self.leader_order {
                     let l_idx = leader_venue.as_u8() as usize;
-                    if self.venues[l_idx].is_quote_fresh(ts_ns, self.max_staleness_ns) {
+                    if self.venues[l_idx].is_quote_fresh(ts_u64, max_staleness_u64) {
                         let l_mid = self.venues[l_idx].mid_e8;
-                        self.venues[l_idx].basis.update(l_mid, target_mid, ts_ns);
+                        self.venues[l_idx].basis.update(l_mid, target_mid, ts_u64);
                     }
                 }
             } else if target_mid > 0
-                && self.venues[target_idx].is_quote_fresh(ts_ns, self.max_staleness_ns)
+                && self.venues[target_idx].is_quote_fresh(ts_u64, max_staleness_u64)
             {
                 let l_mid = self.venues[v_idx].mid_e8;
-                self.venues[v_idx].basis.update(l_mid, target_mid, ts_ns);
+                self.venues[v_idx].basis.update(l_mid, target_mid, ts_u64);
             }
         }
     }
@@ -1662,8 +1236,7 @@ impl SignalMiner {
         let target_idx = self.config.target_venue.as_u8() as usize;
         let fresh_until =
             if self.venues[target_idx].bbo.is_some() && self.venues[target_idx].mid_e8 > 0 {
-                self.venues[target_idx]
-                    .last_quote_ts_ns
+                (self.venues[target_idx].last_quote_ns as i64)
                     .saturating_add(self.max_staleness_ns)
             } else {
                 i64::MIN
@@ -1694,7 +1267,9 @@ impl SignalMiner {
 
     fn capture_sample(&mut self, t_ns: i64) {
         let target_idx = self.config.target_venue.as_u8() as usize;
-        if !self.venues[target_idx].is_quote_fresh(t_ns, self.max_staleness_ns) {
+        let t_u64 = t_ns.max(0) as u64;
+        let max_staleness_u64 = self.max_staleness_ns as u64;
+        if !self.venues[target_idx].is_quote_fresh(t_u64, max_staleness_u64) {
             return;
         }
         if self.samples.len() >= self.config.max_samples {
@@ -1716,13 +1291,13 @@ impl SignalMiner {
             obi_l1
         };
         let microprice_skew_bps = microprice_offset_bps(bid.price, bid.qty, ask.price, ask.qty);
-        let tfi_vals = target.tfi.values_at(t_ns.max(0) as u64);
-        let quote_imb_1s = target.quote_imb.value_at(t_ns);
+        let tfi_vals = target.tfi.values_at(t_u64);
+        let quote_imb_1s = target.quote_imb.value_at(t_u64);
         let trade_lead_200ms = if target.has_trade
-            && target.last_trade_ts_ns > target.last_mid_change_ts_ns
-            && t_ns.saturating_sub(target.last_trade_ts_ns) <= TRADE_LEAD_WINDOW_NS
+            && target.last_trade_ns > target.last_mid_change_ns
+            && t_u64.saturating_sub(target.last_trade_ns) <= TRADE_LEAD_WINDOW_NS
         {
-            let age_ns = t_ns.saturating_sub(target.last_trade_ts_ns).max(0) as f64;
+            let age_ns = t_u64.saturating_sub(target.last_trade_ns) as f64;
             let recency = (1.0 - age_ns / (TRADE_LEAD_WINDOW_NS as f64)).clamp(0.0, 1.0);
             let sign = match target.last_trade_side {
                 Side::Bid => 1.0,
@@ -1756,7 +1331,7 @@ impl SignalMiner {
         for &leader_venue in &self.leader_order {
             let l_idx = leader_venue.as_u8() as usize;
             let lv = &self.venues[l_idx];
-            if lv.is_quote_fresh(t_ns, self.max_staleness_ns) {
+            if lv.is_quote_fresh(t_u64, max_staleness_u64) {
                 let basis_dm = match lv.basis.demeaned_bps(lv.mid_e8, target_mid) {
                     Some(v) => v,
                     None => {
@@ -1765,10 +1340,10 @@ impl SignalMiner {
                     }
                 };
                 let ret_100 = match lv.mid_history.return_bps_over(
-                    t_ns,
+                    t_u64,
                     lv.mid_e8,
                     LEADER_RET_100MS_NS,
-                    self.max_staleness_ns,
+                    max_staleness_u64,
                 ) {
                     Some(v) => v,
                     None => {
@@ -1777,10 +1352,10 @@ impl SignalMiner {
                     }
                 };
                 let ret_500 = match lv.mid_history.return_bps_over(
-                    t_ns,
+                    t_u64,
                     lv.mid_e8,
                     LEADER_RET_500MS_NS,
-                    self.max_staleness_ns,
+                    max_staleness_u64,
                 ) {
                     Some(v) => v,
                     None => {
@@ -1789,10 +1364,10 @@ impl SignalMiner {
                     }
                 };
                 let ret_2s = match lv.mid_history.return_bps_over(
-                    t_ns,
+                    t_u64,
                     lv.mid_e8,
                     LEADER_RET_2S_NS,
-                    self.max_staleness_ns,
+                    max_staleness_u64,
                 ) {
                     Some(v) => v,
                     None => {
@@ -1807,9 +1382,8 @@ impl SignalMiner {
                     sanitize_counted(ret_2s),
                 ]);
 
-                if lv.basis.initialized {
-                    let age_ms =
-                        (t_ns.saturating_sub(lv.last_quote_ts_ns) as f64 / 1_000_000.0).max(0.0);
+                if lv.basis.is_initialized() {
+                    let age_ms = t_u64.saturating_sub(lv.last_quote_ns) as f64 / 1_000_000.0;
                     let freshness_w = 0.5_f64.powf(age_ms / 1_000.0);
                     consensus_num += freshness_w * basis_dm;
                     consensus_den += freshness_w;
@@ -1839,9 +1413,8 @@ impl SignalMiner {
         } else {
             1.0
         };
-        let leader_tfi_1s = self.leader_tfi.value_at(t_ns);
+        let leader_tfi_1s = self.leader_tfi.value_at(t_u64);
 
-        let t_u64 = t_ns.max(0) as u64;
         let funding_rate_bps = target
             .mark_funding
             .funding_rate_bps(t_u64, self.mark_funding_max_age_ns);
@@ -2769,12 +2342,12 @@ impl SignalMiner {
         let dsr_stats = primary_ens.test_edge.dsr;
         let psr_prob = dsr_stats.map(|d| d.psr_prob);
         let deflated_sharpe = dsr_stats.map(|d| d.deflated_sharpe);
-        let dsr_label = match (psr_prob, deflated_sharpe) {
-            (Some(psr), Some(dsr)) => format!(
-                "PSR={:.3} DSR={:.3} (N={})",
-                psr, dsr, self.config.ledger_trials
+        let dsr_label = match dsr_stats {
+            Some(d) => format!(
+                "net_PSR={:.3} net_DSR={:.3} (N={}, n_eff={:.1})",
+                d.psr_prob, d.deflated_sharpe, self.config.ledger_trials, d.n_eff
             ),
-            _ => format!("PSR=n/a DSR=n/a (N={})", self.config.ledger_trials),
+            None => format!("net_PSR=n/a net_DSR=n/a (N={})", self.config.ledger_trials),
         };
 
         let summary = format!(
@@ -2835,6 +2408,7 @@ impl SignalMiner {
             excluded_horizons,
             embargo_ms,
             ledger_trials: self.config.ledger_trials,
+            feature_config: Some(feature_config_from_miner(&self.config)),
             observed_leaders,
             diagnostics,
             splits,
@@ -3419,15 +2993,22 @@ pub fn normal_inv_cdf(p: f64) -> Option<f64> {
     z.is_finite().then_some(z)
 }
 
-/// Computes Bailey & López de Prado (2014) Probabilistic Sharpe Ratio (`PSR(0)`) and
-/// Deflated Sharpe Ratio (`DSR`) from an OOS return series and trial count `ledger_trials >= 1`.
+/// Computes autocorrelation-adjusted Bailey & López de Prado (2014) Probabilistic Sharpe Ratio
+/// (`PSR(0)`) and Deflated Sharpe Ratio (`DSR`) from an OOS return series, trial count
+/// `ledger_trials >= 1`, and Bartlett/Newey-West overlap lag window `nw_lags`.
+///
+/// When `nw_lags > 0`, sample size `T` is deflated to the Newey-West effective sample count
+/// `n_eff = T / max(1.0, LRV / gamma_0)` so overlapping forward-return labels never overstate
+/// confidence. When `nw_lags == 0`, `n_eff == returns.len()` (exact i.i.d. formula).
 ///
 /// Fails closed (returns `None`, never `NaN`) when `ledger_trials == 0`, `returns.len() < 3`,
-/// any return is non-finite, sample variance is degenerate (`<= 1e-24`), or the skewness/kurtosis
-/// variance adjustment `1 - skew * SR + ((kurtosis - 1)/4) * SR^2` is non-positive.
+/// `n_eff < 3.0`, any return is non-finite, sample variance is degenerate (`<= 1e-24`), or the
+/// skewness/kurtosis variance adjustment `1 - skew * SR + ((kurtosis - 1)/4) * SR^2` is
+/// non-positive.
 pub fn compute_deflated_sharpe(
     returns: &[f64],
     ledger_trials: u64,
+    nw_lags: usize,
 ) -> Option<DeflatedSharpeStats> {
     let n = returns.len();
     if ledger_trials == 0 || n < 3 {
@@ -3480,14 +3061,41 @@ pub fn compute_deflated_sharpe(
         return None;
     }
 
-    // Bailey & López de Prado (2014) Eq. 2 denominator:
-    //   sigma^2(SR_hat) = (1 - gamma_3 * SR_hat + ((gamma_4 - 1) / 4) * SR_hat^2) / (T - 1)
+    // Newey-West (Bartlett kernel) variance inflation factor to account for overlapping labels.
+    // Clamped to >= 1.0 so negative finite-sample autocorrelation never inflates n_eff above n.
+    let eff_lags = nw_lags.min(n - 1);
+    let vif = if eff_lags == 0 {
+        1.0
+    } else {
+        let mut lrv_sum = m2_sum;
+        let denom = (eff_lags + 1) as f64;
+        for l in 1..=eff_lags {
+            let weight = 1.0 - (l as f64) / denom;
+            let mut gamma_l = 0.0_f64;
+            for t in l..n {
+                gamma_l += (returns[t] - mean) * (returns[t - l] - mean);
+            }
+            lrv_sum += 2.0 * weight * gamma_l;
+        }
+        if !lrv_sum.is_finite() {
+            return None;
+        }
+        (lrv_sum / m2_sum).max(1.0)
+    };
+    let n_eff = n_f / vif;
+    if !n_eff.is_finite() || n_eff < 3.0 {
+        return None;
+    }
+    let eff_dof = n_eff - 1.0;
+
+    // Bailey & López de Prado (2014) Eq. 2 denominator using Newey-West effective sample count:
+    //   sigma^2(SR_hat) = (1 - gamma_3 * SR_hat + ((gamma_4 - 1) / 4) * SR_hat^2) / (T_eff - 1)
     let sr_var_num = 1.0 - skew * observed_sharpe
         + 0.25 * (kurtosis - 1.0) * observed_sharpe * observed_sharpe;
     if !sr_var_num.is_finite() || sr_var_num <= 1e-18 {
         return None;
     }
-    let sr_std = (sr_var_num / ((n - 1) as f64)).sqrt();
+    let sr_std = (sr_var_num / eff_dof).sqrt();
     if !sr_std.is_finite() || sr_std <= 1e-18 {
         return None;
     }
@@ -3500,7 +3108,7 @@ pub fn compute_deflated_sharpe(
 
     // Bailey & López de Prado (2014) Eq. 8 expected max Sharpe across N independent zero-skill trials:
     //   SR_0 = sqrt(V[SR_n]) * ((1 - gamma) * Phi^-1(1 - 1/N) + gamma * Phi^-1(1 - 1/(N*e)))
-    // Under H0: SR = 0 over T observations, asymptotic cross-trial std is 1 / sqrt(T - 1).
+    // Under H0: SR = 0 over T_eff effective observations, cross-trial std is 1 / sqrt(T_eff - 1).
     let benchmark_sharpe = if ledger_trials <= 1 {
         0.0
     } else {
@@ -3512,7 +3120,7 @@ pub fn compute_deflated_sharpe(
         if !e_max_z.is_finite() {
             return None;
         }
-        e_max_z / ((n - 1) as f64).sqrt()
+        e_max_z / eff_dof.sqrt()
     };
 
     let dsr_zscore = (observed_sharpe - benchmark_sharpe) / sr_std;
@@ -3523,6 +3131,8 @@ pub fn compute_deflated_sharpe(
 
     Some(DeflatedSharpeStats {
         n_obs: n,
+        n_eff,
+        nw_lags: eff_lags,
         ledger_trials,
         observed_sharpe,
         benchmark_sharpe,
@@ -3546,7 +3156,6 @@ fn compute_edge(
     let n = zero_intercept_sig.len().min(y.len());
     let taker_cost_bps = test_mean_spread_bps + 2.0 * taker_fee_bps;
     let mut gross_pnl = Vec::with_capacity(n);
-    let mut active_gross_pnl = Vec::with_capacity(n);
     let mut taker_net_pnl = Vec::with_capacity(n);
     let mut sum = 0.0_f64;
     let mut active = 0usize;
@@ -3559,7 +3168,6 @@ fn compute_edge(
                 sum += g;
                 active += 1;
                 gross_pnl.push(g);
-                active_gross_pnl.push(g);
                 taker_net_pnl.push(g - taker_cost_bps);
             } else {
                 gross_pnl.push(0.0);
@@ -3587,7 +3195,12 @@ fn compute_edge(
     } else {
         0.0
     };
-    let dsr = compute_deflated_sharpe(&active_gross_pnl, ledger_trials);
+    // Autocorrelation-adjusted DSR on chronological spread- and fee-adjusted taker-net returns.
+    let dsr = if active > 0 {
+        compute_deflated_sharpe(&taker_net_pnl, ledger_trials, nw_lags)
+    } else {
+        None
+    };
 
     EdgeEstimate {
         gross_edge_bps: gross,
@@ -4343,5 +3956,386 @@ fn truncate_label(s: &str, max_len: usize) -> String {
         format!("{}~", &s[..max_len - 1])
     } else {
         s[..max_len].to_string()
+    }
+}
+
+#[cfg(test)]
+mod parity_tests {
+    use super::*;
+    use crate::signal_model::{FeatureId, OnlineSignalFeatureTracker};
+    use mm_core::{BookLevel, EventTimings, Price, SCALE};
+
+    fn px(v: f64) -> i64 {
+        Price::from_f64_checked(v).unwrap().raw()
+    }
+
+    /// Finding 5 behavioral parity test:
+    /// Feeds ONE >200 Hz multi-venue synthetic tape containing:
+    /// - BinanceFutures streaming at 250 Hz (4 ms cadence) with BookSnapshot + frequent deep L2
+    ///   BookDeltas and real mid moves (exceeds 256 updates in <1.1s, exercising MidHistory dedup
+    ///   and 500ms/2s lookback anchors),
+    /// - BybitLinear active initially, then going stale (> max_quote_staleness_ms = 3_000 ms),
+    ///   then recovering,
+    /// - GateFutures target BBO + Trade + MarkFunding (including valid updates, stale decay past
+    ///   mark_funding_max_age_ms = 4_000 ms, and an invalid zero mark_px frame),
+    /// - A directional leader sweep trade triggering `fv_trade_through_active`,
+    /// - Non-default staleness & half-life hyperparameters (`max_quote_staleness_ms = 3_000`,
+    ///   `mark_funding_max_age_ms = 4_000`, `basis_halflife_ms = 12_000`, `vol_halflife_ms = 8_000`).
+    ///
+    /// Feeds the tape through BOTH `SignalMiner` and `OnlineSignalFeatureTracker::from_config(...)`,
+    /// asserting EVERY base, optional (`funding_*`, `fv_*`), and per-leader feature matches within
+    /// `1e-12` at EVERY grid sample timestamp.
+    #[test]
+    fn offline_miner_and_online_tracker_match_on_high_rate_tape_with_funding_and_stale_leader() {
+        let sym = SymbolId(0);
+        let target = VenueId::GateFutures;
+        let fast_leader = VenueId::BinanceFutures;
+        let stale_leader = VenueId::BybitLinear;
+
+        let mut cfg = SignalMinerConfig::new(target, sym);
+        cfg.sample_ms = 250;
+        cfg.horizons_ms = vec![250, 500];
+        cfg.embargo_ms = Some(1_000);
+        cfg.max_quote_staleness_ms = 3_000;
+        cfg.mark_funding_max_age_ms = 4_000;
+        cfg.basis_halflife_ms = 12_000.0;
+        cfg.vol_halflife_ms = 8_000.0;
+
+        let feature_cfg = feature_config_from_miner(&cfg);
+        let mut miner = SignalMiner::new(cfg).expect("valid SignalMinerConfig");
+        let mut online = OnlineSignalFeatureTracker::from_config(target, sym, feature_cfg)
+            .expect("valid OnlineSignalFeatureTracker");
+
+        let base_ns: u64 = 10_000_000_000; // 10s monotonic epoch (wall == mono for exact grid)
+        let mut events: Vec<NormalizedEvent> = Vec::new();
+        let mut seq = 1u64;
+
+        let make_timings = |ts_ns: u64, exch_lag_ns: i64| EventTimings {
+            exchange_ts_ns: (ts_ns as i64) - exch_lag_ns,
+            wire_recv_mono_ns: ts_ns,
+            wire_recv_wall_ns: ts_ns as i64,
+            parsed_mono_ns: ts_ns + 500,
+            deduped_mono_ns: ts_ns + 700,
+            winner_conn_id: 0,
+        };
+
+        // Seed BinanceFutures with an L2 BookSnapshot at t=0 so subsequent BookDeltas are seeded.
+        events.push(NormalizedEvent {
+            venue: fast_leader,
+            symbol: sym,
+            seq,
+            timings: make_timings(base_ns, 1_000_000),
+            payload: MarketEvent::BookSnapshot {
+                bids: vec![
+                    BookLevel::new(px(100.00), 10 * SCALE),
+                    BookLevel::new(px(99.95), 20 * SCALE),
+                ],
+                asks: vec![
+                    BookLevel::new(px(100.02), 10 * SCALE),
+                    BookLevel::new(px(100.07), 20 * SCALE),
+                ],
+            },
+        });
+        seq += 1;
+
+        // Build 12 seconds (12_000 ms) of multi-venue events:
+        // - BinanceFutures: 250 Hz (every 4 ms -> 3,000 events, >500 events per 2s window!),
+        //   alternating unchanged-mid deep L2 deltas and genuine mid moves every 80 ms.
+        // - GateFutures: every 100 ms BBO + every 200 ms Trade + MarkFunding for t in [0..5s]
+        //   and [10s..12s] (leaving a 5s gap so MarkFunding expires past 4_000 ms!).
+        // - BybitLinear: every 200 ms BBO for t in [0..3s] and [8s..12s] (stale during [6s..8s]!).
+        let mut fast_mid = 100.01_f64;
+        let mut target_mid = 100.00_f64;
+
+        for ms in (0u64..12_000).step_by(4) {
+            let ts = base_ns + ms * 1_000_000;
+
+            if ms > 0 {
+                if ms % 80 == 0 {
+                    // Genuine leader mid move every 80 ms (25 moves per 2s)
+                    let dir = if (ms / 400) % 2 == 0 { 1.0 } else { -0.7 };
+                    fast_mid *= 1.0 + dir * 2.5 * 1e-4;
+                    events.push(NormalizedEvent {
+                        venue: fast_leader,
+                        symbol: sym,
+                        seq,
+                        timings: make_timings(ts, 1_000_000),
+                        payload: MarketEvent::BookSnapshot {
+                            bids: vec![
+                                BookLevel::new(px(fast_mid - 0.01), 12 * SCALE),
+                                BookLevel::new(px(fast_mid - 0.06), 25 * SCALE),
+                            ],
+                            asks: vec![
+                                BookLevel::new(px(fast_mid + 0.01), 11 * SCALE),
+                                BookLevel::new(px(fast_mid + 0.06), 25 * SCALE),
+                            ],
+                        },
+                    });
+                    seq += 1;
+                } else {
+                    // Deep L2 BookDelta that does NOT move the top-of-book mid (250 Hz stress!).
+                    let deep_qty = (20 + (ms % 7) as i64) * SCALE;
+                    events.push(NormalizedEvent {
+                        venue: fast_leader,
+                        symbol: sym,
+                        seq,
+                        timings: make_timings(ts, 1_000_000),
+                        payload: MarketEvent::BookDelta {
+                            side: Side::Bid,
+                            price: px(fast_mid - 0.06),
+                            qty: deep_qty,
+                            is_last_in_batch: true,
+                        },
+                    });
+                    seq += 1;
+                }
+            }
+
+            if ms % 100 == 0 {
+                target_mid += 0.25 * (fast_mid - target_mid);
+                let obi_shift = if (ms / 500) % 2 == 0 { 3.0 } else { -2.5 };
+                let exch_lag = if (4_000..6_000).contains(&ms) {
+                    15_000_000 // 15 ms excess wire lag spike
+                } else {
+                    1_000_000
+                };
+                events.push(NormalizedEvent {
+                    venue: target,
+                    symbol: sym,
+                    seq,
+                    timings: make_timings(ts + 100_000, exch_lag),
+                    payload: MarketEvent::Bbo {
+                        bid_px: px(target_mid - 0.02),
+                        bid_qty: ((10.0 + obi_shift) * SCALE as f64) as i64,
+                        ask_px: px(target_mid + 0.02),
+                        ask_qty: ((10.0 - obi_shift) * SCALE as f64) as i64,
+                    },
+                });
+                seq += 1;
+            }
+
+            if ms % 200 == 0 {
+                // Target trade
+                events.push(NormalizedEvent {
+                    venue: target,
+                    symbol: sym,
+                    seq,
+                    timings: make_timings(ts + 200_000, 1_000_000),
+                    payload: MarketEvent::Trade {
+                        price: px(target_mid),
+                        qty: 3 * SCALE,
+                        aggressor_side: if (ms / 400) % 2 == 0 {
+                            Side::Bid
+                        } else {
+                            Side::Ask
+                        },
+                        trade_id: seq,
+                    },
+                });
+                seq += 1;
+
+                // BybitLinear leader: active [0..3000ms] and [8000..12000ms], silent in between
+                // so it goes stale past max_quote_staleness_ms = 3_000 ms during [6000..8000ms].
+                if ms <= 3_000 || ms >= 8_000 {
+                    let bybit_mid = fast_mid * (1.0 + 1.5 * 1e-4);
+                    events.push(NormalizedEvent {
+                        venue: stale_leader,
+                        symbol: sym,
+                        seq,
+                        timings: make_timings(ts + 300_000, 1_000_000),
+                        payload: MarketEvent::Bbo {
+                            bid_px: px(bybit_mid - 0.01),
+                            bid_qty: 8 * SCALE,
+                            ask_px: px(bybit_mid + 0.01),
+                            ask_qty: 9 * SCALE,
+                        },
+                    });
+                    seq += 1;
+                }
+            }
+
+            // Directional sweep trade on stale_leader (BybitLinear, whose BBO refreshes every
+            // 200ms at 2400ms/2600ms) at t = 2_480 ms (strictly above its ask) to trigger
+            // `fv_trade_through_active = true` at the t = 2_500 ms grid point.
+            if ms == 2_480 {
+                let bybit_ask_est = fast_mid * (1.0 + 1.5 * 1e-4) + 0.01;
+                events.push(NormalizedEvent {
+                    venue: stale_leader,
+                    symbol: sym,
+                    seq,
+                    timings: make_timings(ts + 400_000, 500_000),
+                    payload: MarketEvent::Trade {
+                        price: px(bybit_ask_est + 0.08),
+                        qty: 5 * SCALE,
+                        aggressor_side: Side::Bid,
+                        trade_id: seq,
+                    },
+                });
+                seq += 1;
+            }
+
+            // Valid MarkFunding on target during [0..4s] and [10s..12s], plus an invalid zero
+            // mark_px frame at t = 5_000 ms that both paths must reject and count.
+            if ms % 1_000 == 0 && (ms <= 4_000 || ms >= 10_000) {
+                let fund_bps = 1.5 + ((ms / 1_000) % 3) as f64 * 0.5;
+                events.push(NormalizedEvent {
+                    venue: target,
+                    symbol: sym,
+                    seq,
+                    timings: make_timings(ts + 500_000, 1_000_000),
+                    payload: MarketEvent::MarkFunding {
+                        mark_px: px(target_mid * 1.0004),
+                        index_px: px(target_mid),
+                        funding_rate_e8: ((fund_bps * 1e-4) * SCALE as f64).round() as i64,
+                        next_funding_ts_ns: (ts as i64) + 3_600_000_000_000,
+                    },
+                });
+                seq += 1;
+            } else if ms == 5_000 {
+                events.push(NormalizedEvent {
+                    venue: target,
+                    symbol: sym,
+                    seq,
+                    timings: make_timings(ts + 500_000, 1_000_000),
+                    payload: MarketEvent::MarkFunding {
+                        mark_px: 0,
+                        index_px: px(target_mid),
+                        funding_rate_e8: 10_000,
+                        next_funding_ts_ns: 0,
+                    },
+                });
+                seq += 1;
+            }
+        }
+
+        // 1. Feed all events to SignalMiner so we know the exact grid sample timestamps.
+        for ev in &events {
+            miner.on_event(ev);
+        }
+        assert!(
+            miner.samples.len() >= 40,
+            "expected >= 40 grid samples, got {}",
+            miner.samples.len()
+        );
+        assert!(miner.diagnostics.rejected_events >= 1);
+
+        // 2. Replay the exact same event stream through OnlineSignalFeatureTracker, taking a
+        //    causal snapshot at each exact grid timestamp `sample.ts_ns` after applying all
+        //    events with `ts <= sample.ts_ns` and strictly BEFORE any event with `ts > sample.ts_ns`
+        //    (matching SignalMiner::flush_grid_before's `while t < ev_ts_ns`).
+        let mut ev_idx = 0usize;
+        let mut non_zero_ret_500 = 0usize;
+        let mut non_zero_ret_2s = 0usize;
+        let mut saw_funding_present = false;
+        let mut saw_funding_stale = false;
+        let mut saw_stale_bybit = false;
+        let mut saw_trade_through = false;
+
+        for (s_idx, sample) in miner.samples.iter().enumerate() {
+            let t_ns = sample.ts_ns as u64;
+            while ev_idx < events.len() && events[ev_idx].timings.wire_recv_mono_ns <= t_ns {
+                let ev = &events[ev_idx];
+                online.on_event(ev, ev.timings.wire_recv_mono_ns);
+                ev_idx += 1;
+            }
+            let snap = online
+                .snapshot(t_ns)
+                .unwrap_or_else(|| panic!("online tracker returned None at sample {s_idx}"));
+
+            // Assert all 13 base features match within 1e-12.
+            for (bi, &name) in BASE_FEATURE_NAMES.iter().enumerate() {
+                let fid = FeatureId::from_canonical_name(name).unwrap();
+                let online_val = snap.get_feature(fid).expect("base feature must be Some");
+                let miner_val = sample.base_features[bi];
+                assert!(
+                    (miner_val - online_val).abs() <= 1e-12,
+                    "sample {s_idx} (t={t_ns}): base feature '{name}' mismatch: miner={miner_val}, online={online_val}"
+                );
+            }
+
+            // Assert all 6 optional features (funding_* and fv_*) match in BOTH Option presence
+            // and numerical value within 1e-12.
+            for (oi, &name) in OPTIONAL_FEATURE_NAMES.iter().enumerate() {
+                let fid = FeatureId::from_canonical_name(name).unwrap();
+                let online_opt = snap.get_feature(fid);
+                let miner_opt = sample.optional_features[oi];
+                match (miner_opt, online_opt) {
+                    (None, None) => {}
+                    (Some(m), Some(o)) => assert!(
+                        (m - o).abs() <= 1e-12,
+                        "sample {s_idx} (t={t_ns}): optional feature '{name}' mismatch: miner={m}, online={o}"
+                    ),
+                    (m, o) => panic!(
+                        "sample {s_idx} (t={t_ns}): optional feature '{name}' presence mismatch: miner={m:?}, online={o:?}"
+                    ),
+                }
+            }
+
+            if snap.funding_rate_bps.is_some() {
+                saw_funding_present = true;
+            } else {
+                saw_funding_stale = true;
+            }
+            if snap.fv_trade_through_active == Some(true) {
+                saw_trade_through = true;
+            }
+
+            // Assert all 4 per-leader features match for every discovered leader venue.
+            for (l_slot, &leader_venue) in miner.leader_order.iter().enumerate() {
+                let miner_lf = sample
+                    .leader_features
+                    .get(l_slot)
+                    .copied()
+                    .unwrap_or([0.0; LEADER_FEATURE_COUNT]);
+                let online_lf = [
+                    snap.get_feature(FeatureId::LeaderBasisDemeaned(leader_venue))
+                        .unwrap(),
+                    snap.get_feature(FeatureId::LeaderRet100ms(leader_venue))
+                        .unwrap(),
+                    snap.get_feature(FeatureId::LeaderRet500ms(leader_venue))
+                        .unwrap(),
+                    snap.get_feature(FeatureId::LeaderRet2s(leader_venue))
+                        .unwrap(),
+                ];
+                for k in 0..LEADER_FEATURE_COUNT {
+                    assert!(
+                        (miner_lf[k] - online_lf[k]).abs() <= 1e-12,
+                        "sample {s_idx} (t={t_ns}): leader {:?} col {k} mismatch: miner={}, online={}",
+                        leader_venue,
+                        miner_lf[k],
+                        online_lf[k]
+                    );
+                }
+                if leader_venue == fast_leader {
+                    if online_lf[2].abs() > 1e-6 {
+                        non_zero_ret_500 += 1;
+                    }
+                    if online_lf[3].abs() > 1e-6 {
+                        non_zero_ret_2s += 1;
+                    }
+                }
+                if leader_venue == stale_leader && !snap.leaders[stale_leader.as_u8() as usize].fresh
+                {
+                    saw_stale_bybit = true;
+                }
+            }
+        }
+
+        // Verify the test actually exercised every high-severity scenario!
+        assert!(
+            non_zero_ret_500 >= 20 && non_zero_ret_2s >= 20,
+            "250 Hz leader must retain real 500ms and 2s lookback returns (got 500ms={non_zero_ret_500}, 2s={non_zero_ret_2s})"
+        );
+        assert!(saw_funding_present, "tape must exercise fresh MarkFunding");
+        assert!(saw_funding_stale, "tape must exercise stale MarkFunding expiry");
+        assert!(saw_stale_bybit, "tape must exercise stale leader fallback");
+        assert!(
+            saw_trade_through,
+            "tape must exercise fv_trade_through_active from dedicated feature FV"
+        );
+        let online_diag = online.diagnostics();
+        assert_eq!(online_diag.rejected_mark_funding_events, 1);
+        assert!(online_diag.stale_leader_feature_fills > 0);
+        assert_eq!(online_diag.mid_history_evictions, 0);
     }
 }

@@ -7,8 +7,8 @@ use mm_core::{
 };
 use mm_pricing::{
     FairValueConfig, FairValueEstimator, FeatureConfig, FeatureExtractor,
-    OnlineSignalFeatureTracker, SignalModelArtifact, SignalModelError, SignalPrediction,
-    StackedSignalEvaluator,
+    OnlineSignalFeatureTracker, OnlineTrackerDiagnostics, SignalModelArtifact, SignalModelError,
+    SignalPrediction, StackedSignalEvaluator,
 };
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -2089,6 +2089,9 @@ pub struct StackedSignalMakerConfig {
     pub max_signal_skew_bps: f64,
     /// Adverse predicted return magnitude (bps) triggering immediate pre-emptive quote cancel.
     pub adverse_signal_cancel_bps: f64,
+    /// Maximum missing optional model terms tolerated before failing closed (default `0`).
+    #[serde(default)]
+    pub max_missing_features: u16,
 }
 
 impl StackedSignalMakerConfig {
@@ -2098,14 +2101,16 @@ impl StackedSignalMakerConfig {
             signal_scale: 1.0,
             max_signal_skew_bps: DEFAULT_STACKED_MAKER_MAX_SIGNAL_SKEW_BPS,
             adverse_signal_cancel_bps: DEFAULT_STACKED_MAKER_ADVERSE_SIGNAL_CANCEL_BPS,
+            max_missing_features: 0,
         }
     }
 }
 
 /// Passive `PostOnly` market maker driven by a compiled, zero-allocation [`StackedSignalEvaluator`]
 /// loaded from a [`SignalModelArtifact`]. Shifts reservation prices and triggers pre-emptive
-/// adverse-selection cancels from the stacked weak-signal forecast while obeying all fee floors,
-/// tick/lot filters, and fail-closed regime gates.
+/// adverse-selection cancels from the stacked weak-signal forecast anchored to the target venue's
+/// live mid (never double-counting leader consensus) while obeying all fee floors, tick/lot
+/// filters, missing-feature gates, and fail-closed regime gates.
 pub struct StackedSignalMaker {
     cfg: StackedSignalMakerConfig,
     maker_fee_bps: f64,
@@ -2124,6 +2129,8 @@ pub struct StackedSignalMaker {
     last_target_event_mono_ns: u64,
     cancel_retries: u64,
     regime_gate_blocks: u64,
+    missing_feature_blocks: u64,
+    missing_feature_terms_total: u64,
     last_mono_ns: u64,
 }
 
@@ -2140,6 +2147,8 @@ impl StackedSignalMaker {
         }
         let evaluator = StackedSignalEvaluator::try_from_artifact(artifact)?;
         let maker_fee_bps = cfg.maker.target_venue.default_retail_fees().maker_bps.max(0.0);
+        // Dedicated health/safety quoting FV (kept strictly isolated from the tracker's
+        // persisted feature FairValueEstimator).
         let fv = if evaluator.uses_leader_features() {
             build_fair_value(cfg.maker.target_venue)
         } else {
@@ -2148,7 +2157,7 @@ impl StackedSignalMaker {
             fv_cfg.lead_lag_horizon_ms = None;
             FairValueEstimator::new(fv_cfg).expect("single-venue FairValueConfig is valid")
         };
-        let tracker = OnlineSignalFeatureTracker::new(cfg.maker.target_venue, cfg.maker.symbol);
+        let tracker = OnlineSignalFeatureTracker::from_artifact(artifact, cfg.maker.symbol)?;
         Ok(Self {
             cfg,
             maker_fee_bps,
@@ -2167,6 +2176,8 @@ impl StackedSignalMaker {
             last_target_event_mono_ns: 0,
             cancel_retries: 0,
             regime_gate_blocks: 0,
+            missing_feature_blocks: 0,
+            missing_feature_terms_total: 0,
             last_mono_ns: 0,
         })
     }
@@ -2177,6 +2188,18 @@ impl StackedSignalMaker {
 
     pub fn regime_gate_blocks(&self) -> u64 {
         self.regime_gate_blocks
+    }
+
+    pub fn missing_feature_blocks(&self) -> u64 {
+        self.missing_feature_blocks
+    }
+
+    pub fn missing_feature_terms_total(&self) -> u64 {
+        self.missing_feature_terms_total
+    }
+
+    pub fn tracker_diagnostics(&self) -> OnlineTrackerDiagnostics {
+        self.tracker.diagnostics()
     }
 
     fn cancel_active_quotes(&mut self, mono_ns: u64, out_intents: &mut Vec<OrderIntent>) {
@@ -2264,15 +2287,15 @@ impl Strategy for StackedSignalMaker {
         let Some((target_bid, target_ask)) = self.target_bbo else {
             return;
         };
-        let fair_mid_e8 = est.fair_mid_e8;
-        if fair_mid_e8 <= 0 {
+        let target_mid_e8 = ((target_bid as i128 + target_ask as i128) / 2) as i64;
+        if est.fair_mid_e8 <= 0 || target_mid_e8 <= 0 {
             self.cancel_active_quotes(mono_ns, out_intents);
             return;
         }
 
-        let fair_mid_f64 = fair_mid_e8 as f64;
+        let target_mid_f64 = target_mid_e8 as f64;
         let target_half_spread_bps =
-            (((target_ask - target_bid) as f64) / (2.0 * fair_mid_f64) * 10_000.0).max(0.0);
+            (((target_ask - target_bid) as f64) / (2.0 * target_mid_f64) * 10_000.0).max(0.0);
 
         let target_wire_lag_ns = self
             .fv
@@ -2299,15 +2322,27 @@ impl Strategy for StackedSignalMaker {
             return;
         }
 
-        let Some(snap) = self.tracker.snapshot(mono_ns, Some(&self.fv)) else {
+        let Some(snap) = self.tracker.snapshot(mono_ns) else {
             self.cancel_active_quotes(mono_ns, out_intents);
             return;
         };
         let pred_ret_bps = match self.evaluator.predict(&snap) {
             SignalPrediction::Ready {
                 predicted_return_bps,
-                ..
-            } => (predicted_return_bps * self.cfg.signal_scale).clamp(-50.0, 50.0),
+                missing_features,
+            } => {
+                if missing_features > 0 {
+                    self.missing_feature_terms_total = self
+                        .missing_feature_terms_total
+                        .saturating_add(missing_features as u64);
+                }
+                if missing_features > self.cfg.max_missing_features {
+                    self.missing_feature_blocks = self.missing_feature_blocks.saturating_add(1);
+                    self.cancel_active_quotes(mono_ns, out_intents);
+                    return;
+                }
+                (predicted_return_bps * self.cfg.signal_scale).clamp(-50.0, 50.0)
+            }
             SignalPrediction::Gated(_) | SignalPrediction::Invalid => {
                 self.regime_gate_blocks = self.regime_gate_blocks.saturating_add(1);
                 self.cancel_active_quotes(mono_ns, out_intents);
@@ -2315,16 +2350,19 @@ impl Strategy for StackedSignalMaker {
             }
         };
 
+        // Anchor the model's predicted target-mid move to live `target_mid_e8` (matching
+        // `StackedSignalTaker` and `SignalMiner`'s target definition) rather than stacking it on
+        // top of leader-consensus `est.fair_mid_e8`.
         let max_skew = self.cfg.max_signal_skew_bps.max(0.0);
         let alpha_skew_bps = pred_ret_bps.clamp(-max_skew, max_skew);
-        let predicted_fair_e8 = price_shift_bps(fair_mid_e8, pred_ret_bps);
+        let predicted_fair_e8 = price_shift_bps(target_mid_e8, pred_ret_bps);
 
         let pos_notional_e8 =
-            (self.bookkeeper.position_qty_e8 * (fair_mid_e8 as i128)) / SCALE_I128;
+            (self.bookkeeper.position_qty_e8 * (target_mid_e8 as i128)) / SCALE_I128;
         let max_pos = self.cfg.maker.max_position_notional_e8.max(1) as f64;
         let inv_ratio = ((pos_notional_e8 as f64) / max_pos).clamp(-1.0, 1.0);
         let inv_skew_bps = inv_ratio * self.cfg.maker.inventory_skew_bps;
-        let reservation_e8 = price_shift_bps(fair_mid_e8, alpha_skew_bps - inv_skew_bps);
+        let reservation_e8 = price_shift_bps(target_mid_e8, alpha_skew_bps - inv_skew_bps);
 
         let fee_floor_bps = self
             .cfg
@@ -2341,8 +2379,8 @@ impl Strategy for StackedSignalMaker {
         let raw_bid = price_shift_bps(reservation_e8, -half_spread_bps);
         let raw_ask = price_shift_bps(reservation_e8, half_spread_bps);
 
-        let bid_fair_anchor = fair_mid_e8.min(predicted_fair_e8);
-        let ask_fair_anchor = fair_mid_e8.max(predicted_fair_e8);
+        let bid_fair_anchor = target_mid_e8.min(predicted_fair_e8);
+        let ask_fair_anchor = target_mid_e8.max(predicted_fair_e8);
         let min_passive_edge_bps = self.maker_fee_bps + MAKER_MIN_FEE_EDGE_BPS;
         let adverse_bid = pred_ret_bps <= -self.cfg.adverse_signal_cancel_bps;
         let adverse_ask = pred_ret_bps >= self.cfg.adverse_signal_cancel_bps;
@@ -2392,9 +2430,9 @@ impl Strategy for StackedSignalMaker {
                 None => {
                     let stale_above_fair = bid.price_e8 >= bid_stale_ceiling;
                     let adverse_bps =
-                        ((bid.price_e8 - desired_bid) as f64 / fair_mid_f64) * 10_000.0;
+                        ((bid.price_e8 - desired_bid) as f64 / target_mid_f64) * 10_000.0;
                     let bid_cushion_bps =
-                        ((predicted_fair_e8 - bid.price_e8) as f64 / fair_mid_f64) * 10_000.0;
+                        ((predicted_fair_e8 - bid.price_e8) as f64 / target_mid_f64) * 10_000.0;
                     let adverse_signal_breakout =
                         adverse_bid && bid_cushion_bps < 0.5 * half_spread_bps;
                     if stale_above_fair
@@ -2431,9 +2469,9 @@ impl Strategy for StackedSignalMaker {
                 None => {
                     let stale_below_fair = ask.price_e8 <= ask_stale_floor;
                     let adverse_bps =
-                        ((desired_ask - ask.price_e8) as f64 / fair_mid_f64) * 10_000.0;
+                        ((desired_ask - ask.price_e8) as f64 / target_mid_f64) * 10_000.0;
                     let ask_cushion_bps =
-                        ((ask.price_e8 - predicted_fair_e8) as f64 / fair_mid_f64) * 10_000.0;
+                        ((ask.price_e8 - predicted_fair_e8) as f64 / target_mid_f64) * 10_000.0;
                     let adverse_signal_breakout =
                         adverse_ask && ask_cushion_bps < 0.5 * half_spread_bps;
                     if stale_below_fair
@@ -2507,7 +2545,7 @@ impl Strategy for StackedSignalMaker {
                 }
                 Some(bid) if bid.cancel_sent_ns.is_none() => {
                     let drift_bps =
-                        ((desired_bid - bid.price_e8).abs() as f64 / fair_mid_f64) * 10_000.0;
+                        ((desired_bid - bid.price_e8).abs() as f64 / target_mid_f64) * 10_000.0;
                     if drift_bps >= self.cfg.maker.requote_threshold_bps
                         && mono_ns.saturating_sub(self.last_bid_quote_ns)
                             >= self.cfg.maker.min_requote_interval_ns
@@ -2566,7 +2604,7 @@ impl Strategy for StackedSignalMaker {
                 }
                 Some(ask) if ask.cancel_sent_ns.is_none() => {
                     let drift_bps =
-                        ((desired_ask - ask.price_e8).abs() as f64 / fair_mid_f64) * 10_000.0;
+                        ((desired_ask - ask.price_e8).abs() as f64 / target_mid_f64) * 10_000.0;
                     if drift_bps >= self.cfg.maker.requote_threshold_bps
                         && mono_ns.saturating_sub(self.last_ask_quote_ns)
                             >= self.cfg.maker.min_requote_interval_ns
@@ -2620,6 +2658,13 @@ pub struct StackedSignalTakerConfig {
     pub taker: LeadLagTakerConfig,
     /// Linear multiplier applied to the model's predicted forward return (bps).
     pub signal_scale: f64,
+    /// Maximum missing optional model terms tolerated before failing closed (default `0`).
+    #[serde(default)]
+    pub max_missing_features: u16,
+    /// Optional explicit hold-horizon override (ns). When `None` (default), [`StackedSignalTaker::try_new`]
+    /// sets `taker.max_hold_ns` from `evaluator.primary_horizon_ms()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_hold_ns_override: Option<u64>,
 }
 
 impl StackedSignalTakerConfig {
@@ -2627,6 +2672,8 @@ impl StackedSignalTakerConfig {
         Self {
             taker: LeadLagTakerConfig::for_target(target_venue, symbol),
             signal_scale: 1.0,
+            max_missing_features: 0,
+            max_hold_ns_override: None,
         }
     }
 }
@@ -2652,12 +2699,14 @@ pub struct StackedSignalTaker {
     cancel_retries: u64,
     ioc_timeouts: u64,
     regime_gate_blocks: u64,
+    missing_feature_blocks: u64,
+    missing_feature_terms_total: u64,
     last_mono_ns: u64,
 }
 
 impl StackedSignalTaker {
     pub fn try_new(
-        cfg: StackedSignalTakerConfig,
+        mut cfg: StackedSignalTakerConfig,
         artifact: &SignalModelArtifact,
     ) -> Result<Self, SignalModelError> {
         if artifact.target_venue != cfg.taker.target_venue {
@@ -2667,6 +2716,10 @@ impl StackedSignalTaker {
             });
         }
         let evaluator = StackedSignalEvaluator::try_from_artifact(artifact)?;
+        // Derive default hold horizon directly from the trained model's primary horizon.
+        let model_horizon_ns = evaluator.primary_horizon_ms().saturating_mul(1_000_000);
+        cfg.taker.max_hold_ns = cfg.max_hold_ns_override.unwrap_or(model_horizon_ns);
+
         let fees = cfg.taker.target_venue.default_retail_fees();
         let fv = if evaluator.uses_leader_features() {
             build_fair_value(cfg.taker.target_venue)
@@ -2676,7 +2729,7 @@ impl StackedSignalTaker {
             fv_cfg.lead_lag_horizon_ms = None;
             FairValueEstimator::new(fv_cfg).expect("single-venue FairValueConfig is valid")
         };
-        let tracker = OnlineSignalFeatureTracker::new(cfg.taker.target_venue, cfg.taker.symbol);
+        let tracker = OnlineSignalFeatureTracker::from_artifact(artifact, cfg.taker.symbol)?;
         Ok(Self {
             cfg,
             maker_fee_bps: fees.maker_bps.max(0.0),
@@ -2696,6 +2749,8 @@ impl StackedSignalTaker {
             cancel_retries: 0,
             ioc_timeouts: 0,
             regime_gate_blocks: 0,
+            missing_feature_blocks: 0,
+            missing_feature_terms_total: 0,
             last_mono_ns: 0,
         })
     }
@@ -2704,8 +2759,24 @@ impl StackedSignalTaker {
         &self.evaluator
     }
 
+    pub fn effective_max_hold_ns(&self) -> u64 {
+        self.cfg.taker.max_hold_ns
+    }
+
     pub fn regime_gate_blocks(&self) -> u64 {
         self.regime_gate_blocks
+    }
+
+    pub fn missing_feature_blocks(&self) -> u64 {
+        self.missing_feature_blocks
+    }
+
+    pub fn missing_feature_terms_total(&self) -> u64 {
+        self.missing_feature_terms_total
+    }
+
+    pub fn tracker_diagnostics(&self) -> OnlineTrackerDiagnostics {
+        self.tracker.diagnostics()
     }
 }
 
@@ -2843,14 +2914,25 @@ impl Strategy for StackedSignalTaker {
             return;
         }
 
-        let Some(snap) = self.tracker.snapshot(mono_ns, Some(&self.fv)) else {
+        let Some(snap) = self.tracker.snapshot(mono_ns) else {
             return;
         };
         let pred_ret_bps = match self.evaluator.predict(&snap) {
             SignalPrediction::Ready {
                 predicted_return_bps,
-                ..
-            } => (predicted_return_bps * self.cfg.signal_scale).clamp(-100.0, 100.0),
+                missing_features,
+            } => {
+                if missing_features > 0 {
+                    self.missing_feature_terms_total = self
+                        .missing_feature_terms_total
+                        .saturating_add(missing_features as u64);
+                }
+                if missing_features > self.cfg.max_missing_features {
+                    self.missing_feature_blocks = self.missing_feature_blocks.saturating_add(1);
+                    return;
+                }
+                (predicted_return_bps * self.cfg.signal_scale).clamp(-100.0, 100.0)
+            }
             SignalPrediction::Gated(_) | SignalPrediction::Invalid => {
                 self.regime_gate_blocks = self.regime_gate_blocks.saturating_add(1);
                 return;
@@ -2983,21 +3065,6 @@ impl StrategyFactory {
         "lead-lag-maker",
         "lead-lag-taker",
         "mean-reversion-fade",
-    ];
-
-    /// Model-backed strategy names requiring a [`SignalModelArtifact`] via `--model <PATH>`.
-    pub const MODEL_STRATEGIES: &'static [&'static str] = &[
-        "stacked-signal-maker",
-        "stacked-signal-taker",
-    ];
-
-    /// All supported strategy names across standalone and model-backed strategies.
-    pub const ALL_STRATEGIES: &'static [&'static str] = &[
-        "lead-lag-maker",
-        "lead-lag-taker",
-        "mean-reversion-fade",
-        "stacked-signal-maker",
-        "stacked-signal-taker",
     ];
 
     /// Constructs a boxed [`Strategy`] for `target_venue` and `symbol_id` whose orders are

@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mm_core::{SCALE, VenueId};
 use mm_pricing::{
-    EnsembleKind, ModelFeatureSpec, ModelProvenance, SIGNAL_MODEL_SCHEMA_VERSION,
-    SignalModelArtifact,
+    EnsembleKind, ModelFeatureSpec, ModelProvenance, RequiredStreams, SIGNAL_MODEL_SCHEMA_VERSION,
+    SignalFeatureConfig, SignalModelArtifact,
 };
 use mm_risk::{ExperimentLatchConfig, ExperimentRiskLatch, RISK_HALT_EXIT_CODE};
 
@@ -303,6 +303,8 @@ fn write_model(dir: &TempDir, name: &str, venue: VenueId, symbol: &str) -> PathB
             std: 0.5,
             weight: 1.0,
         }],
+        feature_config: SignalFeatureConfig::for_target(venue),
+        required_streams: RequiredStreams { funding: false },
         regime_gates: None,
         provenance: ModelProvenance {
             git_sha: None,

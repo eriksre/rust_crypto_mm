@@ -2842,4 +2842,367 @@ fn end_to_end_signal_mine_to_artifact_to_sim_exchange_replay_is_deterministic_an
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
+#[test]
+fn stacked_strategies_gate_fail_closed_on_missing_funding_features() {
+    use mm_pricing::{
+        EnsembleKind, ModelFeatureSpec, ModelProvenance, RequiredStreams,
+        SIGNAL_MODEL_SCHEMA_VERSION, SignalFeatureConfig, SignalModelArtifact,
+    };
+    use mm_replay::{
+        StackedSignalMaker, StackedSignalMakerConfig, StackedSignalTaker, StackedSignalTakerConfig,
+    };
+
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+    let artifact = SignalModelArtifact {
+        schema_version: SIGNAL_MODEL_SCHEMA_VERSION,
+        target_venue: target,
+        symbol: "BTC-USDT".to_string(),
+        primary_horizon_ms: 500,
+        sample_ms: 250,
+        ensemble_kind: EnsembleKind::Ridge,
+        chosen_lambda: 0.5,
+        intercept: 0.0,
+        include_intercept_in_signal: false,
+        features: vec![ModelFeatureSpec {
+            name: "funding_rate_bps".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 10.0,
+        }],
+        feature_config: SignalFeatureConfig::for_target(target),
+        required_streams: RequiredStreams { funding: true },
+        regime_gates: None,
+        provenance: ModelProvenance {
+            git_sha: None,
+            dataset_index_sha256: None,
+            oos_ic: None,
+            deflated_sharpe: None,
+            psr_prob: None,
+            ledger_trials: 1,
+            train_samples: 100,
+            val_samples: 50,
+            test_samples: 50,
+        },
+    };
+
+    let mut maker =
+        StackedSignalMaker::try_new(StackedSignalMakerConfig::for_target(target, sym), &artifact)
+            .expect("build stacked maker");
+    let mut taker =
+        StackedSignalTaker::try_new(StackedSignalTakerConfig::for_target(target, sym), &artifact)
+            .expect("build stacked taker");
+
+    let t0 = 10_000 * MS;
+    let bbo = NormalizedEvent {
+        venue: target,
+        symbol: sym,
+        seq: 1,
+        timings: EventTimings::from_wire(t0, t0 as i64, 0),
+        payload: MarketEvent::Bbo {
+            bid_px: px(99.98),
+            bid_qty: qty(10.0),
+            ask_px: px(100.02),
+            ask_qty: qty(10.0),
+        },
+    };
+
+    // Without MarkFunding: both strategies MUST refuse to emit any orders and increment
+    // `missing_feature_blocks` + `missing_feature_terms_total`.
+    let mut maker_intents = Vec::new();
+    let mut taker_intents = Vec::new();
+    maker.on_event(&bbo, &mut maker_intents);
+    taker.on_event(&bbo, &mut taker_intents);
+    assert!(maker_intents.is_empty(), "maker must not quote with missing funding feature");
+    assert!(taker_intents.is_empty(), "taker must not enter with missing funding feature");
+    assert_eq!(maker.missing_feature_blocks(), 1);
+    assert_eq!(maker.missing_feature_terms_total(), 1);
+    assert_eq!(taker.missing_feature_blocks(), 1);
+    assert_eq!(taker.missing_feature_terms_total(), 1);
+
+    // Once valid MarkFunding arrives (+2.5 bps -> +25 bps predicted return), both unblock cleanly!
+    let mf = NormalizedEvent {
+        venue: target,
+        symbol: sym,
+        seq: 2,
+        timings: EventTimings::from_wire(t0 + 50 * MS, (t0 + 50 * MS) as i64, 0),
+        payload: MarketEvent::MarkFunding {
+            mark_px: px(100.02),
+            index_px: px(100.00),
+            funding_rate_e8: 25_000, // +2.5 bps
+            next_funding_ts_ns: (t0 as i64) + 3_600_000_000_000,
+        },
+    };
+    maker.on_event(&mf, &mut maker_intents);
+    taker.on_event(&mf, &mut taker_intents);
+    assert!(
+        !maker_intents.is_empty(),
+        "maker should resume quoting once required MarkFunding arrives"
+    );
+    assert!(
+        !taker_intents.is_empty(),
+        "taker should fire IOC entry once required MarkFunding arrives"
+    );
+    assert_eq!(maker.missing_feature_blocks(), 1);
+    assert_eq!(taker.missing_feature_blocks(), 1);
+}
+
+#[test]
+fn stacked_signal_maker_anchors_to_target_mid_without_double_counting_leader_fv() {
+    use mm_pricing::{
+        EnsembleKind, ModelFeatureSpec, ModelProvenance, RequiredStreams,
+        SIGNAL_MODEL_SCHEMA_VERSION, SignalFeatureConfig, SignalModelArtifact,
+    };
+    use mm_replay::{StackedSignalMaker, StackedSignalMakerConfig};
+
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+    let leader = VenueId::BinanceFutures;
+
+    // Model uses a leader feature (`basis_demeaned_binance_futures`) with zero weight (predicts
+    // 0.0 bps target move!) so any shift away from `target_mid` proves double-counting of `fv`.
+    let artifact = SignalModelArtifact {
+        schema_version: SIGNAL_MODEL_SCHEMA_VERSION,
+        target_venue: target,
+        symbol: "BTC-USDT".to_string(),
+        primary_horizon_ms: 500,
+        sample_ms: 250,
+        ensemble_kind: EnsembleKind::Ridge,
+        chosen_lambda: 1.0,
+        intercept: 0.0,
+        include_intercept_in_signal: false,
+        features: vec![ModelFeatureSpec {
+            name: "basis_demeaned_binance_futures".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 0.0,
+        }],
+        feature_config: SignalFeatureConfig::for_target(target),
+        required_streams: RequiredStreams { funding: false },
+        regime_gates: None,
+        provenance: ModelProvenance {
+            git_sha: None,
+            dataset_index_sha256: None,
+            oos_ic: None,
+            deflated_sharpe: None,
+            psr_prob: None,
+            ledger_trials: 1,
+            train_samples: 100,
+            val_samples: 50,
+            test_samples: 50,
+        },
+    };
+
+    let mut cfg = StackedSignalMakerConfig::for_target(target, sym);
+    cfg.maker.min_half_spread_bps = 4.0;
+    let mut maker = StackedSignalMaker::try_new(cfg, &artifact).expect("build stacked maker");
+
+    let t0 = 10_000 * MS;
+    let mut intents = Vec::new();
+    // Seed both venues at 100.00 so basis initializes to 0.
+    maker.on_event(
+        &NormalizedEvent {
+            venue: target,
+            symbol: sym,
+            seq: 1,
+            timings: EventTimings::from_wire(t0, t0 as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(99.98),
+                bid_qty: qty(10.0),
+                ask_px: px(100.02),
+                ask_qty: qty(10.0),
+            },
+        },
+        &mut intents,
+    );
+    maker.on_event(
+        &NormalizedEvent {
+            venue: leader,
+            symbol: sym,
+            seq: 1,
+            timings: EventTimings::from_wire(t0 + MS, (t0 + MS) as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(99.99),
+                bid_qty: qty(10.0),
+                ask_px: px(100.01),
+                ask_qty: qty(10.0),
+            },
+        },
+        &mut intents,
+    );
+
+    // Now move leader up +15 bps to 100.15 while target stays at 100.00 (quoting FV jumps ~+13 bps,
+    // while model predicts 0 bps move). Reset fresh maker on that state to inspect quoted mid.
+    let mut maker2 = StackedSignalMaker::try_new(cfg, &artifact).expect("build stacked maker 2");
+    intents.clear();
+    maker2.on_event(
+        &NormalizedEvent {
+            venue: target,
+            symbol: sym,
+            seq: 1,
+            timings: EventTimings::from_wire(t0, t0 as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(99.98),
+                bid_qty: qty(10.0),
+                ask_px: px(100.02),
+                ask_qty: qty(10.0),
+            },
+        },
+        &mut intents,
+    );
+    // Leader jumps +15 bps -> quoting FV jumps well above 100.10, while target_mid = 100.00.
+    maker2.on_event(
+        &NormalizedEvent {
+            venue: leader,
+            symbol: sym,
+            seq: 2,
+            timings: EventTimings::from_wire(t0 + 2 * MS, (t0 + 2 * MS) as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(100.14),
+                bid_qty: qty(10.0),
+                ask_px: px(100.16),
+                ask_qty: qty(10.0),
+            },
+        },
+        &mut intents,
+    );
+
+    let bid_intent = intents
+        .iter()
+        .find(|i| i.side == Side::Bid && i.qty.raw() > 0)
+        .expect("maker emitted bid");
+    let ask_intent = intents
+        .iter()
+        .find(|i| i.side == Side::Ask && i.qty.raw() > 0)
+        .expect("maker emitted ask");
+    let quote_mid_e8 = (bid_intent.price.raw() + ask_intent.price.raw()) / 2;
+    let quote_mid = quote_mid_e8 as f64 / SCALE as f64;
+    // Anchored to target_mid (100.00), NOT quoting fair_mid (~100.13)!
+    assert!(
+        (quote_mid - 100.00).abs() < 0.02,
+        "with 0-bps model prediction, maker quote mid must stay anchored near target_mid 100.00, got {quote_mid}"
+    );
+}
+
+#[test]
+fn stacked_signal_taker_derives_default_hold_horizon_from_model_primary_horizon_ms() {
+    use mm_core::{OrderStatus, TimeInForce};
+    use mm_pricing::{
+        EnsembleKind, ModelFeatureSpec, ModelProvenance, RequiredStreams,
+        SIGNAL_MODEL_SCHEMA_VERSION, SignalFeatureConfig, SignalModelArtifact,
+    };
+    use mm_replay::{StackedSignalTaker, StackedSignalTakerConfig};
+
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+
+    let make_artifact = |horizon_ms: u64| SignalModelArtifact {
+        schema_version: SIGNAL_MODEL_SCHEMA_VERSION,
+        target_venue: target,
+        symbol: "BTC-USDT".to_string(),
+        primary_horizon_ms: horizon_ms,
+        sample_ms: 100,
+        ensemble_kind: EnsembleKind::Ridge,
+        chosen_lambda: 0.5,
+        intercept: 0.0,
+        include_intercept_in_signal: false,
+        features: vec![ModelFeatureSpec {
+            name: "obi_l1".to_string(),
+            mean: 0.0,
+            std: 0.5,
+            weight: 20.0,
+        }],
+        feature_config: SignalFeatureConfig::for_target(target),
+        required_streams: RequiredStreams { funding: false },
+        regime_gates: None,
+        provenance: ModelProvenance {
+            git_sha: None,
+            dataset_index_sha256: None,
+            oos_ic: None,
+            deflated_sharpe: None,
+            psr_prob: None,
+            ledger_trials: 1,
+            train_samples: 100,
+            val_samples: 50,
+            test_samples: 50,
+        },
+    };
+
+    let art_200ms = make_artifact(200);
+    let art_15s = make_artifact(15_000);
+
+    let mut taker_200ms =
+        StackedSignalTaker::try_new(StackedSignalTakerConfig::for_target(target, sym), &art_200ms)
+            .expect("build 200ms taker");
+    let taker_15s =
+        StackedSignalTaker::try_new(StackedSignalTakerConfig::for_target(target, sym), &art_15s)
+            .expect("build 15s taker");
+
+    assert_eq!(taker_200ms.effective_max_hold_ns(), 200 * MS);
+    assert_eq!(taker_15s.effective_max_hold_ns(), 15_000 * MS);
+
+    // Behavioral check: open a position at t0, then advance 250ms (well below old hardcoded 5s!)
+    // and verify the 200ms-horizon taker emits a reduce-only IOC flatten at 250ms!
+    let t0 = 10_000 * MS;
+    let mut intents = Vec::new();
+    taker_200ms.on_event(
+        &NormalizedEvent {
+            venue: target,
+            symbol: sym,
+            seq: 1,
+            timings: EventTimings::from_wire(t0, t0 as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(99.99),
+                bid_qty: qty(18.0),
+                ask_px: px(100.01),
+                ask_qty: qty(2.0),
+            },
+        },
+        &mut intents,
+    );
+    let entry = intents
+        .iter()
+        .find(|i| i.tif == TimeInForce::Ioc && !i.reduce_only)
+        .expect("200ms taker should enter long IOC");
+    // Simulate immediate full fill at t0.
+    taker_200ms.on_execution_report(&mm_core::ExecutionReport {
+        client_order_id: entry.client_order_id,
+        exchange_order_id: None,
+        venue: target,
+        symbol: sym,
+        status: OrderStatus::Filled,
+        filled_qty: entry.qty,
+        avg_fill_price: Some(Price(px(100.01))),
+        fee_e8: 0,
+        reject_reason: None,
+        ts_wall_ns: t0 as i64,
+    });
+
+    // At t0 + 250ms (> 200ms model horizon, << 5_000ms legacy default), feed neutral BBO and
+    // verify the strategy triggers forced reduce-only IOC flatten!
+    intents.clear();
+    taker_200ms.on_event(
+        &NormalizedEvent {
+            venue: target,
+            symbol: sym,
+            seq: 2,
+            timings: EventTimings::from_wire(t0 + 250 * MS, (t0 + 250 * MS) as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(99.99),
+                bid_qty: qty(10.0),
+                ask_px: px(100.01),
+                ask_qty: qty(10.0),
+            },
+        },
+        &mut intents,
+    );
+    assert!(
+        intents
+            .iter()
+            .any(|i| i.tif == TimeInForce::Ioc && i.reduce_only && i.side == Side::Ask),
+        "200ms-horizon taker must flatten via reduce-only IOC at 250ms, got intents={intents:?}"
+    );
+}
+
+
 

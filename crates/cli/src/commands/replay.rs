@@ -7,7 +7,7 @@ use mm_pricing::SignalModelArtifact;
 use mm_replay::{
     CalibrationReport, CalibrationSide, FillModel, InstrumentConfig, InstrumentOverride,
     InstrumentSpec, LatencyModel, ReplayConfig, ReplayEngine, ReplayReport, StrategyBuildConfig,
-    StrategyKind, build_strategy_with_config, calibrate_path, read_shadow_capture,
+    StrategyFactory, StrategyKind, calibrate_path, read_shadow_capture,
 };
 use mm_risk::RiskLimits;
 use serde::Serialize;
@@ -217,7 +217,8 @@ pub fn run(args: ReplayArgs) -> Result<()> {
     };
 
     let instrument = args.instrument.to_spec()?;
-    let strat_name = args.strategy.as_str();
+    let strat_kind = args.strategy.to_kind();
+    let strat_name = strat_kind.as_str();
     let signal_model = load_validated_signal_model(
         args.strategy,
         args.model.as_deref(),
@@ -269,15 +270,24 @@ pub fn run(args: ReplayArgs) -> Result<()> {
     };
 
     // Validate strategy creation up front before streaming the archive.
-    let mut strategy =
-        build_strategy_with_config(strat_name, target_venue, symbol_id, strat_cfg.clone())
-            .context("failed to initialize replay strategy")?;
+    let mut strategy = StrategyFactory::build_strategy_from_kind(
+        strat_kind,
+        target_venue,
+        symbol_id,
+        strat_cfg.clone(),
+    )
+    .context("failed to initialize replay strategy")?;
 
     if args.stress {
         let suite = engine
             .run_stress_suite_path(&args.input, || {
-                build_strategy_with_config(strat_name, target_venue, symbol_id, strat_cfg.clone())
-                    .expect("strategy validated before stress suite")
+                StrategyFactory::build_strategy_from_kind(
+                    strat_kind,
+                    target_venue,
+                    symbol_id,
+                    strat_cfg.clone(),
+                )
+                .expect("strategy validated before stress suite")
             })
             .with_context(|| format!("stress replay failed on {}", args.input.display()))?;
 

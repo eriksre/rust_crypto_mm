@@ -155,7 +155,7 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
         cfg.max_samples = cap;
     }
 
-    let dataset_index_sha256 = compute_dataset_index_sha256(&ordered_segments);
+    let dataset_index_sha256 = compute_dataset_index_sha256(&ordered_segments)?;
 
     let mut miner = SignalMiner::new(cfg).context("invalid signal-mine configuration")?;
 
@@ -328,9 +328,9 @@ fn parse_horizons_csv(raw: &str) -> Result<Vec<u64>> {
 
 fn compute_dataset_index_sha256(
     ordered_segments: &[(PathBuf, ArchiveHeader, Option<SymbolId>)],
-) -> Option<String> {
+) -> Result<Option<String>> {
     if ordered_segments.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut hasher = Sha256::new();
     for (seg_path, header, _) in ordered_segments {
@@ -338,7 +338,9 @@ fn compute_dataset_index_sha256(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let file_len = std::fs::metadata(seg_path).map(|m| m.len()).unwrap_or(0);
+        let file_len = std::fs::metadata(seg_path)
+            .with_context(|| format!("failed to stat recording segment {}", seg_path.display()))?
+            .len();
         hasher.update(name.as_bytes());
         hasher.update(b"\0");
         hasher.update(file_len.to_le_bytes());
@@ -349,7 +351,7 @@ fn compute_dataset_index_sha256(
             hasher.update(b"\0");
         }
     }
-    Some(hex::encode(hasher.finalize()))
+    Ok(Some(hex::encode(hasher.finalize())))
 }
 
 fn detect_git_sha() -> Option<String> {
@@ -361,7 +363,19 @@ fn detect_git_sha() -> Option<String> {
         return None;
     }
     let sha = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (!sha.is_empty()).then_some(sha)
+    if sha.is_empty() {
+        return None;
+    }
+    let dirty = Command::new("git")
+        .args(["status", "--porcelain"])
+        .output()
+        .ok()
+        .is_some_and(|st| st.status.success() && !st.stdout.is_empty());
+    if dirty {
+        Some(format!("{sha}-dirty"))
+    } else {
+        Some(sha)
+    }
 }
 
 fn resolve_segments(input: &Path) -> Result<Vec<PathBuf>> {
