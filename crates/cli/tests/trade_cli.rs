@@ -4,7 +4,8 @@
 //!   `MM_LIVE_TRADING_APPROVED=1` are present, and refusing writes no experiment state;
 //! - a loss cap outside `$30..=$40`, or a risk config looser than the cap, is rejected;
 //! - an experiment whose loss-cap latch already HALTED exits `42` (systemd's no-restart status)
-//!   before any credential is loaded, live or `--dry-run`.
+//!   before any credential is loaded, live or `--dry-run`;
+//! - a live Lighter symbol must quote USDC or USDT, refused before any credential is read.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -76,6 +77,10 @@ impl Drop for TempDir {
 
 /// Runs `mm trade` on Lighter for experiment `exp-cli` with the canary risk config in `dir`.
 fn mm_trade(dir: &TempDir, extra: &[&str], approval: Option<&str>) -> Output {
+    mm_trade_symbol(dir, "NET-USDC", extra, approval)
+}
+
+fn mm_trade_symbol(dir: &TempDir, symbol: &str, extra: &[&str], approval: Option<&str>) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mm"));
     for var in SCRUBBED_ENV {
         cmd.env_remove(var);
@@ -84,7 +89,7 @@ fn mm_trade(dir: &TempDir, extra: &[&str], approval: Option<&str>) -> Output {
         cmd.env("MM_LIVE_TRADING_APPROVED", value);
     }
     cmd.args([
-        "trade", "--venue", "lighter", "--symbol", "NET-USDC", "--feeds", "lighter",
+        "trade", "--venue", "lighter", "--symbol", symbol, "--feeds", "lighter",
     ])
     .args(["--experiment-id", "exp-cli", "--state-dir"])
     .arg(&dir.0)
@@ -225,5 +230,19 @@ fn a_live_start_without_venue_credentials_fails_loudly_and_writes_no_state() {
     let err = stderr(&out);
     assert_eq!(out.status.code(), Some(1), "{err}");
     assert!(err.contains("--lighter-account-index"), "{err}");
+    assert!(dir.state_files().is_empty(), "{:?}", dir.state_files());
+}
+
+#[test]
+fn a_live_lighter_symbol_without_a_usd_stablecoin_quote_is_refused_before_credentials() {
+    let dir = TempDir::new("quote");
+    let out = mm_trade_symbol(&dir, "NET-EUR", &["--i-accept-live-trading"], Some("1"));
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("USDC or USDT"), "{err}");
+    assert!(
+        !err.contains("--lighter-account-index"),
+        "the quote check must come before credentials: {err}"
+    );
     assert!(dir.state_files().is_empty(), "{:?}", dir.state_files());
 }

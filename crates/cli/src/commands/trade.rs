@@ -13,12 +13,15 @@
 //!    file is locked (another engine already running the experiment exits 42) and attached to
 //!    [`RiskGuardedGateway`] (a halted experiment exits 42).
 //! 5. **Reconciliation.** Orders left resting on the market are cancelled and must read back as
-//!    zero; the venue position seeds the guard's ledger.
+//!    zero. The startup equity is checked against the latch (a loss booked while the engine was
+//!    down exits 42), and an open venue position refuses the start: the strategy cannot inherit
+//!    inventory, so the operator flattens it first. All of this happens before market data starts.
 //! 6. **Loop.** Market data drives the guard and the strategy, and every order goes through
-//!    [`RiskGuardedGateway`]. Every second: dead-man's switch and execution reports. Every 5s:
-//!    the exchange-authoritative equity check against the persistent latch. Any halt cancels all
-//!    orders, logs a halt summary and exits 42 so `RestartPreventExitStatus=42` keeps the engine
-//!    down.
+//!    [`RiskGuardedGateway`] under a client order id unique to this run ([`CidMap`]). Every
+//!    second: dead-man's switch and execution reports. Every 5s: the exchange-authoritative
+//!    equity check against the persistent latch, and a venue resync, both off the loop. Any halt
+//!    cancels all orders, flushes the ledger to the latch, logs a halt summary and exits 42 so
+//!    `RestartPreventExitStatus=42` keeps the engine down.
 
 use std::fs;
 use std::future::Future;
@@ -31,14 +34,15 @@ use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use clap::{Args, ValueEnum};
 use mm_core::{
-    CancelRequest, ExecutionGateway, ExecutionReport, Fill, GatewayError, MarketEvent,
-    MonotonicClock, NormalizedEvent, OrderAck, OrderIntent, OrderStatus, Price, Qty, RiskGuard,
-    Strategy, SymbolId, SymbolRegistry, VenueId, parse_fixed_e8,
+    CancelRequest, ClientOrderId, ExecutionGateway, ExecutionReport, Fill, GatewayError, L2Book,
+    MarketEvent, MonotonicClock, NormalizedEvent, OrderAck, OrderIntent, OrderStatus, Price, Qty,
+    RiskGuard, Strategy, SymbolId, SymbolRegistry, VenueId, parse_fixed_e8,
 };
 use mm_execution::{
-    GateConfig, GateCredentials, GateExecutionGateway, LighterApiKey, LighterConfig,
-    LighterExecutionGateway, LighterMarketMeta, LighterNativeSigner, LighterSigner, PaperGateway,
-    RiskGuardedGateway, resolve_signer_library_path, symbol_to_gate_contract,
+    GateConfig, GateCredentials, GateExecutionGateway, GateRestPosition, LighterAccountPosition,
+    LighterApiKey, LighterConfig, LighterExecutionGateway, LighterMarketMeta, LighterNativeSigner,
+    LighterSigner, PaperGateway, RiskGuardedGateway, resolve_signer_library_path,
+    symbol_to_gate_contract,
 };
 use mm_ingest::{MultiConnRacer, RacerConfig};
 use mm_replay::{build_strategy, is_cancel_intent};
@@ -49,6 +53,7 @@ use mm_risk::{
 };
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
 use crate::RiskHaltExit;
@@ -283,19 +288,27 @@ fn parse_loss_cap(raw: &str) -> Result<i64> {
     Ok(cap)
 }
 
-/// Fast pre-flight before credentials or connections: an experiment whose state file is already
-/// HALTED exits 42 right away. [`ExperimentRiskLatch::open`] (locked) stays the authoritative gate.
-fn ensure_not_already_halted(path: &Path) -> Result<()> {
+/// Reads an experiment state file without locking it (`None` when it does not exist yet).
+fn read_latch_state(path: &Path) -> Result<Option<ExperimentRiskState>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
         Err(err) => {
             return Err(err)
                 .with_context(|| format!("failed to read experiment state {}", path.display()));
         }
     };
-    let state: ExperimentRiskState = serde_json::from_slice(&bytes)
-        .with_context(|| format!("experiment state {} is corrupt", path.display()))?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .with_context(|| format!("experiment state {} is corrupt", path.display()))
+}
+
+/// Fast pre-flight before credentials or connections: an experiment whose state file is already
+/// HALTED exits 42 right away. [`ExperimentRiskLatch::open`] (locked) stays the authoritative gate.
+fn ensure_not_already_halted(path: &Path) -> Result<()> {
+    let Some(state) = read_latch_state(path)? else {
+        return Ok(());
+    };
     if state.halted {
         let reason = format!(
             "experiment '{}' is already HALTED ({}); start a new signed-off experiment id",
@@ -306,6 +319,58 @@ fn ensure_not_already_halted(path: &Path) -> Result<()> {
         return Err(RiskHaltExit { reason }.into());
     }
     Ok(())
+}
+
+// ============================================================================
+// Client order ids
+// ============================================================================
+
+/// Bits of a wire client order id that carry the strategy's own id.
+const CID_LOCAL_BITS: u32 = 20;
+/// Strategy-local ids must lie in `1..CID_LOCAL_SPAN`.
+const CID_LOCAL_SPAN: u64 = 1 << CID_LOCAL_BITS;
+
+/// Maps the strategy's client order ids onto ids unique to this run.
+///
+/// Every strategy numbers its orders from 1 again in each process, so a restart would reuse the
+/// ids of the previous run's orders: the venue could refuse them as duplicates or credit their
+/// late reports to the new orders. On the wire, an order carries
+/// `(startup_unix_ms << 20) + local_id`, so runs started in different milliseconds never share
+/// an id. Wire ids stay within `1..=i64::MAX` (Lighter's `client_order_index`), which also keeps
+/// Gate's `t-<id>` text within its 28 bytes (at most 21), until the year 2248.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CidMap {
+    base: u64,
+}
+
+impl CidMap {
+    fn for_startup(startup_unix_ms: u64) -> Result<Self> {
+        let base = startup_unix_ms
+            .checked_mul(CID_LOCAL_SPAN)
+            .filter(|base| *base > 0 && base + (CID_LOCAL_SPAN - 1) <= i64::MAX as u64)
+            .with_context(|| {
+                format!(
+                    "startup time {startup_unix_ms} ms gives no client order id range within 1..=i64::MAX"
+                )
+            })?;
+        Ok(Self { base })
+    }
+
+    /// The wire id for a strategy-local id, `None` outside `1..CID_LOCAL_SPAN`.
+    fn to_wire(self, local: ClientOrderId) -> Option<ClientOrderId> {
+        (1..CID_LOCAL_SPAN)
+            .contains(&local.0)
+            .then(|| ClientOrderId(self.base + local.0))
+    }
+
+    /// The strategy-local id of a wire id this run sent, `None` for any other id (e.g. an
+    /// earlier run's order).
+    fn to_local(self, wire: ClientOrderId) -> Option<ClientOrderId> {
+        let local = wire.0.checked_sub(self.base)?;
+        (1..CID_LOCAL_SPAN)
+            .contains(&local)
+            .then_some(ClientOrderId(local))
+    }
 }
 
 // ============================================================================
@@ -367,6 +432,94 @@ fn parse_venue_decimal(field: &str, raw: &str) -> Result<i64, GatewayError> {
         .ok_or_else(|| GatewayError::Internal(format!("venue {field} {raw:?} is not a decimal")))
 }
 
+const FLAT: VenuePosition = VenuePosition {
+    qty: Qty::ZERO,
+    avg_entry_price: Price::ZERO,
+};
+
+/// The position on Lighter market `market_index` from `/api/v1/account` positions. Lighter
+/// reports an unsigned `position` plus a `sign`; a non-zero size without a `±1` sign, or two
+/// non-zero entries for the traded market, fail loudly instead of guessing a direction.
+fn lighter_traded_position(
+    market_index: u16,
+    positions: &[LighterAccountPosition],
+) -> Result<VenuePosition, GatewayError> {
+    let mut traded: Option<VenuePosition> = None;
+    for pos in positions {
+        let size = parse_venue_decimal("position", &pos.position)?;
+        if size < 0 {
+            return Err(GatewayError::Internal(format!(
+                "Lighter position on market {} has negative size {:?}",
+                pos.market_id, pos.position
+            )));
+        }
+        if size == 0 {
+            continue;
+        }
+        if !matches!(pos.sign, -1 | 1) {
+            return Err(GatewayError::Internal(format!(
+                "Lighter position on market {} has size {:?} but sign {} (expected -1 or 1)",
+                pos.market_id, pos.position, pos.sign
+            )));
+        }
+        if pos.market_id != market_index {
+            warn!(
+                market_id = pos.market_id,
+                symbol = %pos.symbol,
+                position = %pos.position,
+                "open Lighter position on another market; its PnL moves the account equity the loss cap watches"
+            );
+            continue;
+        }
+        if traded.is_some() {
+            return Err(GatewayError::Internal(format!(
+                "Lighter lists more than one open position for market {market_index}; refusing to pick one"
+            )));
+        }
+        traded = Some(VenuePosition {
+            qty: Qty::from_raw(size * i64::from(pos.sign)),
+            avg_entry_price: Price::from_raw(parse_venue_decimal(
+                "avg_entry_price",
+                &pos.avg_entry_price,
+            )?),
+        });
+    }
+    Ok(traded.unwrap_or(FLAT))
+}
+
+/// The position on Gate futures `contract` (signed size in contracts times the quanto
+/// multiplier). Two non-zero entries for the contract mean a dual-mode (hedged) account, whose
+/// long and short legs the canary cannot net safely: fail loudly.
+fn gate_traded_position(
+    contract: &str,
+    quanto_multiplier_e8: i64,
+    positions: &[GateRestPosition],
+) -> Result<VenuePosition, GatewayError> {
+    let mut traded: Option<VenuePosition> = None;
+    for pos in positions {
+        if pos.contract != contract || pos.size == 0 {
+            continue;
+        }
+        if traded.is_some() {
+            return Err(GatewayError::Internal(format!(
+                "Gate lists more than one open position for {contract} (dual-mode account?); switch the account to single position mode"
+            )));
+        }
+        let qty_e8 = i128::from(pos.size) * i128::from(quanto_multiplier_e8);
+        let qty_e8 = i64::try_from(qty_e8).map_err(|_| {
+            GatewayError::Internal(format!(
+                "Gate position {} contracts on {} overflows the 1e-8 quantity range",
+                pos.size, pos.contract
+            ))
+        })?;
+        traded = Some(VenuePosition {
+            qty: Qty::from_raw(qty_e8),
+            avg_entry_price: Price::from_raw(parse_venue_decimal("entry_price", &pos.entry_price)?),
+        });
+    }
+    Ok(traded.unwrap_or(FLAT))
+}
+
 struct LighterVenue {
     gw: LighterExecutionGateway,
     market: LighterMarketMeta,
@@ -391,38 +544,8 @@ impl CanaryVenue for LighterVenue {
     }
 
     async fn position(&self) -> Result<VenuePosition, GatewayError> {
-        let mut traded = VenuePosition {
-            qty: Qty::ZERO,
-            avg_entry_price: Price::ZERO,
-        };
-        for pos in self.gw.reconcile_positions().await? {
-            let size = parse_venue_decimal("position", &pos.position)?;
-            if size < 0 || !matches!(pos.sign, -1..=1) {
-                return Err(GatewayError::Internal(format!(
-                    "Lighter position on market {} has invalid size {:?} / sign {}",
-                    pos.market_id, pos.position, pos.sign
-                )));
-            }
-            if pos.market_id != self.market.market_index {
-                if size != 0 {
-                    warn!(
-                        market_id = pos.market_id,
-                        symbol = %pos.symbol,
-                        position = %pos.position,
-                        "open Lighter position on another market; its PnL moves the account equity the loss cap watches"
-                    );
-                }
-                continue;
-            }
-            traded = VenuePosition {
-                qty: Qty::from_raw(size * i64::from(pos.sign)),
-                avg_entry_price: Price::from_raw(parse_venue_decimal(
-                    "avg_entry_price",
-                    &pos.avg_entry_price,
-                )?),
-            };
-        }
-        Ok(traded)
+        let positions = self.gw.reconcile_positions().await?;
+        lighter_traded_position(self.market.market_index, &positions)
     }
 
     fn drain_fills(&self) -> Vec<Fill> {
@@ -462,30 +585,8 @@ impl CanaryVenue for GateVenue {
     }
 
     async fn position(&self) -> Result<VenuePosition, GatewayError> {
-        let mut traded = VenuePosition {
-            qty: Qty::ZERO,
-            avg_entry_price: Price::ZERO,
-        };
-        for pos in self.gw.reconcile_positions(Some(&self.contract)).await? {
-            if pos.contract != self.contract || pos.size == 0 {
-                continue;
-            }
-            let qty_e8 = i128::from(pos.size) * i128::from(self.quanto_multiplier_e8);
-            let qty_e8 = i64::try_from(qty_e8).map_err(|_| {
-                GatewayError::Internal(format!(
-                    "Gate position {} contracts on {} overflows the 1e-8 quantity range",
-                    pos.size, pos.contract
-                ))
-            })?;
-            traded = VenuePosition {
-                qty: Qty::from_raw(qty_e8),
-                avg_entry_price: Price::from_raw(parse_venue_decimal(
-                    "entry_price",
-                    &pos.entry_price,
-                )?),
-            };
-        }
-        Ok(traded)
+        let positions = self.gw.reconcile_positions(Some(&self.contract)).await?;
+        gate_traded_position(&self.contract, self.quanto_multiplier_e8, &positions)
     }
 
     fn drain_fills(&self) -> Vec<Fill> {
@@ -501,13 +602,68 @@ impl CanaryVenue for GateVenue {
 
 /// `--dry-run` venue: [`PaperGateway`] fills against live market data, and an account equity
 /// computed from its own ledger of those fills (independent of the risk guard's), marked at the
-/// latest BBO mid.
+/// traded market's latest mid, from BBO updates or its own L2 book (venues such as Lighter only
+/// publish book snapshots and deltas).
 struct PaperVenue {
     paper: PaperGateway,
     venue: VenueId,
     symbol: SymbolId,
     start_equity_e8: i128,
-    ledger: Mutex<PositionLedger>,
+    account: Mutex<PaperAccount>,
+}
+
+#[derive(Default)]
+struct PaperAccount {
+    ledger: PositionLedger,
+    book: L2Book<10>,
+}
+
+impl PaperVenue {
+    fn new(paper: PaperGateway, venue: VenueId, symbol: SymbolId, start_equity_e8: i128) -> Self {
+        Self {
+            paper,
+            venue,
+            symbol,
+            start_equity_e8,
+            account: Mutex::new(PaperAccount::default()),
+        }
+    }
+}
+
+impl PaperAccount {
+    /// Applies a traded-market event and returns the new mid, if it yields one: a sane BBO, a
+    /// snapshot, or the last delta of a batch, on an uncrossed book.
+    fn mid_after(&mut self, seq: u64, payload: &MarketEvent) -> Option<i64> {
+        let book_mid = |book: &L2Book<10>| {
+            (!book.is_crossed())
+                .then(|| book.mid_e8())
+                .flatten()
+                .filter(|mid| *mid > 0)
+        };
+        match payload {
+            MarketEvent::Bbo { bid_px, ask_px, .. } if *bid_px > 0 && ask_px >= bid_px => {
+                Some(((i128::from(*bid_px) + i128::from(*ask_px)) / 2) as i64)
+            }
+            MarketEvent::BookSnapshot { bids, asks } => {
+                self.book.apply_snapshot(bids, asks, seq);
+                book_mid(&self.book)
+            }
+            MarketEvent::BookDelta {
+                side,
+                price,
+                qty,
+                is_last_in_batch,
+            } => {
+                self.book.apply_delta(*side, *price, *qty, seq);
+                if *is_last_in_batch {
+                    book_mid(&self.book)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
 #[async_trait]
@@ -519,7 +675,7 @@ impl CanaryVenue for PaperVenue {
     async fn fetch_equity_e8(&self) -> Result<i128, GatewayError> {
         Ok(self
             .start_equity_e8
-            .saturating_add(self.ledger.lock().total_net_pnl_e8()))
+            .saturating_add(self.account.lock().ledger.total_net_pnl_e8()))
     }
 
     async fn open_order_count(&self) -> Result<usize, GatewayError> {
@@ -527,8 +683,8 @@ impl CanaryVenue for PaperVenue {
     }
 
     async fn position(&self) -> Result<VenuePosition, GatewayError> {
-        let ledger = self.ledger.lock();
-        let pos = ledger.position(self.venue, self.symbol);
+        let account = self.account.lock();
+        let pos = account.ledger.position(self.venue, self.symbol);
         Ok(VenuePosition {
             qty: pos.map_or(Qty::ZERO, |p| p.qty()),
             avg_entry_price: pos.map_or(Price::ZERO, |p| p.avg_entry_price()),
@@ -537,24 +693,22 @@ impl CanaryVenue for PaperVenue {
 
     fn drain_fills(&self) -> Vec<Fill> {
         let fills = self.paper.poll_fills();
-        let mut ledger = self.ledger.lock();
+        let mut account = self.account.lock();
         for fill in &fills {
-            ledger.apply_fill(fill);
+            account.ledger.apply_fill(fill);
         }
         fills
     }
 
     fn on_market_event(&self, event: &NormalizedEvent) {
         self.paper.on_market_event(event);
-        if event.venue == self.venue
-            && event.symbol == self.symbol
-            && let MarketEvent::Bbo { bid_px, ask_px, .. } = event.payload
-            && bid_px > 0
-            && ask_px >= bid_px
-        {
-            let mid = ((i128::from(bid_px) + i128::from(ask_px)) / 2) as i64;
-            self.ledger
-                .lock()
+        if event.venue != self.venue || event.symbol != self.symbol {
+            return;
+        }
+        let mut account = self.account.lock();
+        if let Some(mid) = account.mid_after(event.seq, &event.payload) {
+            account
+                .ledger
                 .update_mark_price(self.venue, self.symbol, Price::from_raw(mid));
         }
     }
@@ -571,6 +725,21 @@ fn required_env(name: &str) -> Result<String> {
     }
 }
 
+/// Base asset of a Lighter perp symbol. Lighter perps are USD-margined and listed by base asset
+/// alone, so only a USDC or USDT quote names one of them; any other quote is refused rather
+/// than silently trading the base's USD perp.
+fn lighter_perp_base(registry: &SymbolRegistry, symbol: SymbolId) -> Result<String> {
+    let (base, quote) = registry
+        .split_base_quote(symbol)
+        .context("traded symbol missing from the registry")?;
+    if !(quote.eq_ignore_ascii_case("USDC") || quote.eq_ignore_ascii_case("USDT")) {
+        bail!(
+            "--symbol {base}-{quote}: Lighter perps are USD-margined; use a USDC or USDT quote (e.g. {base}-USDC)"
+        );
+    }
+    Ok(base.to_ascii_uppercase())
+}
+
 /// Loads the Lighter signer key(s) on one FFI thread, resolves the market by base asset, syncs
 /// every key's nonce and connects the private WS.
 async fn connect_lighter(
@@ -579,6 +748,7 @@ async fn connect_lighter(
     symbol: SymbolId,
     clock: MonotonicClock,
 ) -> Result<LighterVenue> {
+    let base = lighter_perp_base(registry, symbol)?;
     let account_index = args
         .lighter_account_index
         .context("live --venue lighter needs --lighter-account-index (or LIGHTER_ACCOUNT_INDEX)")?;
@@ -630,10 +800,6 @@ async fn connect_lighter(
         .context("Lighter signer loader returned no signer")?;
     let gw = LighterExecutionGateway::new(config, maker, signers.next(), clock)?;
 
-    let base = registry
-        .split_base_quote(symbol)
-        .map(|(base, _)| base.to_ascii_uppercase())
-        .context("traded symbol missing from the registry")?;
     let matching: Vec<LighterMarketMeta> = gw
         .fetch_market_details()
         .await?
@@ -723,6 +889,8 @@ struct Canary<V: CanaryVenue> {
     guard: Arc<Mutex<HardRiskGuard>>,
     venue_id: VenueId,
     symbol: SymbolId,
+    /// The guard and the venue only ever see wire ids; the strategy only its own.
+    cids: CidMap,
     experiment_id: String,
     max_loss_e8: i64,
     state_path: PathBuf,
@@ -762,6 +930,9 @@ async fn start_canary<V: CanaryVenue>(
     clock: MonotonicClock,
     timings: &CanaryTimings,
 ) -> Result<Canary<V>> {
+    let startup_unix_ms = u64::try_from(clock.now_pair().1 / 1_000_000)
+        .context("wall clock reads before the Unix epoch")?;
+    let cids = CidMap::for_startup(startup_unix_ms)?;
     let start_equity_e8 = venue
         .fetch_equity_e8()
         .await
@@ -789,6 +960,7 @@ async fn start_canary<V: CanaryVenue>(
         guard,
         venue_id: plan.venue,
         symbol,
+        cids,
         experiment_id: plan.experiment_id.clone(),
         max_loss_e8: plan.max_loss_e8,
         state_path: plan.state_path.clone(),
@@ -822,23 +994,35 @@ async fn start_canary<V: CanaryVenue>(
         }
     }
 
+    // A loss booked while the engine was down (positions marked against the experiment's
+    // original baseline) must halt before market data or the strategy start, not on the first
+    // equity tick.
+    let startup_halt = match canary.guarded.check_exchange_equity(start_equity_e8).await {
+        Ok(ExperimentLatchStatus::Trading { .. }) => None,
+        Ok(ExperimentLatchStatus::Halted { reason }) => Some(reason),
+        Err(err) => Some(format!("startup experiment latch check failed: {err}")),
+    };
+    if let Some(reason) = startup_halt {
+        error!(
+            start_equity = %fmt_e8(start_equity_e8),
+            reason = %reason,
+            "experiment loss cap breached at startup"
+        );
+        return Err(canary
+            .halt_and_exit(reason, timings, &mut CanaryStats::default())
+            .await);
+    }
+
     let position = canary
         .venue
         .position()
         .await
         .context("startup position reconciliation failed")?;
     if !position.qty.is_zero() {
-        warn!(
-            qty = %position.qty,
-            avg_entry_price = %position.avg_entry_price,
-            "seeding the risk guard with the venue's open position"
-        );
-        canary.guard.lock().ledger_mut().reconcile_position(
-            plan.venue,
-            symbol,
+        bail!(
+            "the venue shows an open position of {} @ {} on the traded market; the strategy cannot inherit it (its order bookkeeping always starts flat, so it would quote as if flat and could add to the exposure). Flatten the position on the venue, then restart the canary",
             position.qty,
-            position.avg_entry_price,
-            Price::ZERO,
+            position.avg_entry_price
         );
     }
     info!(
@@ -848,7 +1032,7 @@ async fn start_canary<V: CanaryVenue>(
         start_equity = %fmt_e8(start_equity_e8),
         max_loss = %fmt_e8(plan.max_loss_e8.into()),
         state_path = %plan.state_path.display(),
-        "canary started: latch attached, market reconciled"
+        "canary started: latch attached and checked, market reconciled and flat"
     );
     Ok(canary)
 }
@@ -862,15 +1046,43 @@ struct CanaryStats {
     events: u64,
     submits: u64,
     cancels: u64,
-    risk_rejects: u64,
+    /// Orders the guard or the venue definitively refused; the strategy is told `Rejected`.
+    rejects: u64,
+    /// Submits whose outcome is unknown (timeout, dropped connection, internal error): the
+    /// strategy keeps tracking the order and the market is cancelled to settle it.
+    unknown_submits: u64,
     gateway_errors: u64,
     fills: u64,
+    /// Execution reports for ids this run never sent (e.g. an earlier run's orders); they are
+    /// not handed to the strategy.
+    foreign_reports: u64,
 }
 
-/// How the loop ended without a halt.
+/// How the loop ended.
 enum LoopEnd {
     Stopped(String),
     FeedEnded,
+    Halted(String),
+}
+
+/// What routing one strategy intent left to do.
+enum Routed {
+    Done,
+    /// A submit with an unknown outcome: the market needs a confirmed `cancel_all`.
+    OutcomeUnknown,
+}
+
+/// `true` when a submit error proves the venue never took the order (the same split the guard
+/// uses to release a reservation). A timeout, a dropped connection or an internal error may
+/// have reached the venue, so the order may be live.
+fn is_definitive_rejection(err: &GatewayError) -> bool {
+    match err {
+        GatewayError::Rejected(_)
+        | GatewayError::InvalidRequest(_)
+        | GatewayError::RateLimited(_)
+        | GatewayError::Auth(_) => true,
+        GatewayError::Timeout(_) | GatewayError::Connection(_) | GatewayError::Internal(_) => false,
+    }
 }
 
 impl<V: CanaryVenue> Canary<V> {
@@ -888,7 +1100,7 @@ impl<V: CanaryVenue> Canary<V> {
     ) -> Result<CanaryStats> {
         let mut stats = CanaryStats::default();
         self.guarded.arm_dead_mans_switch(self.clock.now_mono_ns());
-        // The first equity tick fires immediately: it is the startup equity check.
+        // `start_canary` already checked the startup equity; the first tick fires immediately.
         let mut equity_tick = tokio::time::interval(timings.equity_poll);
         equity_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut risk_tick = tokio::time::interval(timings.risk_tick);
@@ -899,26 +1111,27 @@ impl<V: CanaryVenue> Canary<V> {
         // market data, the strategy or the dead-man's switch. At most one is in flight.
         let (equity_tx, mut equity_rx) = mpsc::channel::<Result<i128, GatewayError>>(1);
         let mut equity_read_in_flight = false;
+        // So does the venue resync (REST reads under a nonce lock on Lighter). At most one.
+        let mut resync_task: Option<JoinHandle<()>> = None;
+        // Set by a submit with an unknown outcome until a market-wide cancel_all is confirmed.
+        let mut unknown_submit_cancel_pending = false;
         let mut intents: Vec<OrderIntent> = Vec::with_capacity(16);
         tokio::pin!(stop);
 
         let end = loop {
             if let Some(reason) = self.halt_reason() {
-                return Err(self.halt_and_exit(reason, timings, &stats).await);
+                break LoopEnd::Halted(reason);
             }
             tokio::select! {
                 reason = &mut stop => break LoopEnd::Stopped(reason),
                 _ = equity_tick.tick() => {
+                    if resync_task.as_ref().is_none_or(JoinHandle::is_finished) {
+                        resync_task = Some(self.spawn_resync());
+                    }
                     if equity_read_in_flight {
                         let detail = "the previous venue equity read is still in flight";
                         self.halt_if_equity_stale(last_equity_ok, timings, detail);
                     } else {
-                        if let Err(err) = self.venue.resync().await {
-                            error!(
-                                error = %err,
-                                "venue resync failed; affected submits stay rejected until it succeeds"
-                            );
-                        }
                         equity_read_in_flight = true;
                         let venue = Arc::clone(&self.venue);
                         let tx = equity_tx.clone();
@@ -938,6 +1151,10 @@ impl<V: CanaryVenue> Canary<V> {
                         stats.gateway_errors += 1;
                         error!(error = %err, "kill-switch cancel_all failed; retried every risk tick");
                     }
+                    if unknown_submit_cancel_pending {
+                        unknown_submit_cancel_pending =
+                            !self.cancel_market_after_unknown_submit(&mut stats).await;
+                    }
                     self.drain(strategy, &mut stats).await;
                 }
                 maybe_event = events.recv() => {
@@ -954,25 +1171,59 @@ impl<V: CanaryVenue> Canary<V> {
                     intents.clear();
                     strategy.on_event(&event, &mut intents);
                     for intent in intents.drain(..) {
-                        self.route(strategy, intent, &mut stats).await;
+                        if let Routed::OutcomeUnknown = self.route(strategy, intent, &mut stats).await {
+                            unknown_submit_cancel_pending = true;
+                        }
+                    }
+                    if unknown_submit_cancel_pending {
+                        unknown_submit_cancel_pending =
+                            !self.cancel_market_after_unknown_submit(&mut stats).await;
                     }
                     self.drain(strategy, &mut stats).await;
                 }
             }
         };
+        // An aborted resync leaves a stale nonce stale; the shutdown or halt cancel_all re-syncs
+        // it itself instead of queueing behind a slow REST read.
+        if let Some(task) = resync_task {
+            task.abort();
+        }
 
         let (reason, feed_ended) = match end {
+            LoopEnd::Halted(reason) => {
+                return Err(self.halt_and_exit(reason, timings, &mut stats).await);
+            }
             LoopEnd::Stopped(reason) => (reason, false),
             LoopEnd::FeedEnded => ("market data stream ended".to_string(), true),
         };
-        self.stop(strategy, &mut stats, &reason, timings).await?;
+        let stopped = self.stop(strategy, &mut stats, &reason, timings).await;
+        // A halt raised while stopping (e.g. the final equity reading breaches the cap) wins over
+        // a failed stop: it must still retry its cancels and exit 42, never 1.
         if let Some(halt) = self.halt_reason() {
-            return Err(self.halt_and_exit(halt, timings, &stats).await);
+            if let Err(err) = &stopped {
+                error!(error = %format!("{err:#}"), "graceful stop failed; the halt takes over");
+            }
+            return Err(self.halt_and_exit(halt, timings, &mut stats).await);
         }
+        stopped?;
         if feed_ended {
             bail!("market data stream ended; all orders cancelled");
         }
         Ok(stats)
+    }
+
+    /// Starts a venue resync beside the loop: it may wait on REST reads (and on Lighter hold a
+    /// key's nonce lock across them) that must never stall market data or the strategy.
+    fn spawn_resync(&self) -> JoinHandle<()> {
+        let venue = Arc::clone(&self.venue);
+        tokio::spawn(async move {
+            if let Err(err) = venue.resync().await {
+                error!(
+                    error = %err,
+                    "venue resync failed; affected submits stay rejected until it succeeds"
+                );
+            }
+        })
     }
 
     /// Checks a venue equity reading against the persistent latch: a breach halts the guard (and
@@ -1004,7 +1255,7 @@ impl<V: CanaryVenue> Canary<V> {
                     .map_or(Qty::ZERO, |p| p.qty());
                 // Operator status line (stdout) on every equity check.
                 println!(
-                    "[canary {:>7.1}s] equity={} loss={}/{} pos={} events={} submits={} fills={} risk_rejects={} gateway_errors={}",
+                    "[canary {:>7.1}s] equity={} loss={}/{} pos={} events={} submits={} fills={} rejects={} unknown_submits={} gateway_errors={}",
                     self.started.elapsed().as_secs_f64(),
                     fmt_e8(equity),
                     fmt_e8(effective_loss_e8),
@@ -1013,7 +1264,8 @@ impl<V: CanaryVenue> Canary<V> {
                     stats.events,
                     stats.submits,
                     stats.fills,
-                    stats.risk_rejects,
+                    stats.rejects,
+                    stats.unknown_submits,
                     stats.gateway_errors,
                 );
             }
@@ -1038,8 +1290,36 @@ impl<V: CanaryVenue> Canary<V> {
         }
     }
 
-    /// Applies venue fills and reports to the guard and hands reports to the strategy.
+    /// Applies venue fills and reports to the guard and hands reports for this run's orders to
+    /// the strategy under its own ids.
     async fn drain(&self, strategy: &mut dyn Strategy, stats: &mut CanaryStats) {
+        self.apply_venue_fills(stats);
+        match self.guarded.poll_reports().await {
+            Ok(reports) => {
+                for mut report in reports {
+                    let Some(local) = self.cids.to_local(report.client_order_id) else {
+                        stats.foreign_reports += 1;
+                        warn!(
+                            client_order_id = %report.client_order_id,
+                            status = ?report.status,
+                            foreign_reports = stats.foreign_reports,
+                            "execution report for an order this run did not send; not passed to the strategy"
+                        );
+                        continue;
+                    };
+                    report.client_order_id = local;
+                    strategy.on_execution_report(&report);
+                }
+            }
+            Err(err) => {
+                stats.gateway_errors += 1;
+                error!(error = %err, "execution report poll failed");
+            }
+        }
+    }
+
+    /// Applies the fills the venue delivers outside its execution reports to the guard.
+    fn apply_venue_fills(&self, stats: &mut CanaryStats) {
         for fill in self.venue.drain_fills() {
             stats.fills += 1;
             info!(
@@ -1053,67 +1333,108 @@ impl<V: CanaryVenue> Canary<V> {
             );
             self.guarded.on_fill(&fill);
         }
-        match self.guarded.poll_reports().await {
-            Ok(reports) => {
-                for report in &reports {
-                    strategy.on_execution_report(report);
-                }
-            }
-            Err(err) => {
-                stats.gateway_errors += 1;
-                error!(error = %err, "execution report poll failed");
-            }
-        }
     }
 
-    /// Sends one strategy intent through the risk-guarded gateway.
+    /// Sends one strategy intent through the risk-guarded gateway under its wire id.
     async fn route(
         &self,
         strategy: &mut dyn Strategy,
         intent: OrderIntent,
         stats: &mut CanaryStats,
-    ) {
+    ) -> Routed {
+        let local = intent.client_order_id;
+        let out_of_range = || {
+            GatewayError::InvalidRequest(format!(
+                "strategy client_order_id {local} is outside this run's id range 1..{CID_LOCAL_SPAN}; restart the canary for a fresh range"
+            ))
+        };
         if is_cancel_intent(&intent) {
             stats.cancels += 1;
-            let res = if intent.client_order_id.0 != 0 {
-                self.guarded
-                    .cancel(&[CancelRequest {
-                        client_order_id: intent.client_order_id,
-                        venue: intent.venue,
-                        symbol: intent.symbol,
-                    }])
-                    .await
-            } else {
+            let res = if local.0 == 0 {
                 self.guarded.cancel_all(intent.venue, intent.symbol).await
+            } else {
+                match self.cids.to_wire(local) {
+                    Some(wire) => {
+                        self.guarded
+                            .cancel(&[CancelRequest {
+                                client_order_id: wire,
+                                venue: intent.venue,
+                                symbol: intent.symbol,
+                            }])
+                            .await
+                    }
+                    None => Err(out_of_range()),
+                }
             };
             if let Err(err) = res {
                 stats.gateway_errors += 1;
-                warn!(client_order_id = %intent.client_order_id, error = %err, "cancel failed");
+                warn!(client_order_id = %local, error = %err, "cancel failed");
             }
-            return;
+            return Routed::Done;
         }
         stats.submits += 1;
-        if let Err(err) = self.guarded.submit(std::slice::from_ref(&intent)).await {
-            if matches!(err, GatewayError::Rejected(_)) {
-                stats.risk_rejects += 1;
-            } else {
-                stats.gateway_errors += 1;
+        let result = match self.cids.to_wire(local) {
+            Some(wire) => self
+                .guarded
+                .submit(&[OrderIntent {
+                    client_order_id: wire,
+                    ..intent
+                }])
+                .await
+                .map(|_| ()),
+            None => Err(out_of_range()),
+        };
+        let Err(err) = result else {
+            return Routed::Done;
+        };
+        if !is_definitive_rejection(&err) {
+            stats.unknown_submits += 1;
+            error!(
+                client_order_id = %local,
+                error = %err,
+                "submit outcome unknown: the strategy keeps tracking the order and the market is cancelled so it cannot rest unmanaged"
+            );
+            return Routed::OutcomeUnknown;
+        }
+        stats.rejects += 1;
+        warn!(client_order_id = %local, error = %err, "order rejected");
+        // The venue never took the order (and the guard released its reservation): free the
+        // strategy's slot.
+        strategy.on_execution_report(&ExecutionReport {
+            client_order_id: local,
+            exchange_order_id: None,
+            venue: intent.venue,
+            symbol: intent.symbol,
+            status: OrderStatus::Rejected,
+            filled_qty: Qty::ZERO,
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: Some(err.to_string()),
+            ts_wall_ns: self.clock.now_pair().1,
+        });
+        Routed::Done
+    }
+
+    /// Cancels every order on the traded market after a submit with an unknown outcome: if the
+    /// order did reach the venue it cannot rest unmanaged (its terminal report reaches the
+    /// strategy), and the guard releases the reservation it kept once the venue shows the market
+    /// clear. Returns `true` once confirmed; the loop retries it every risk tick until then.
+    async fn cancel_market_after_unknown_submit(&self, stats: &mut CanaryStats) -> bool {
+        match self.guarded.cancel_all(self.venue_id, self.symbol).await {
+            Ok(()) => {
+                info!(
+                    "market cancelled after a submit with an unknown outcome; the venue shows no resting orders"
+                );
+                true
             }
-            warn!(client_order_id = %intent.client_order_id, error = %err, "order not accepted");
-            // Frees the strategy's slot; the guard keeps the exposure of an unknown outcome
-            // reserved until a report or cancel resolves it.
-            strategy.on_execution_report(&ExecutionReport {
-                client_order_id: intent.client_order_id,
-                exchange_order_id: None,
-                venue: intent.venue,
-                symbol: intent.symbol,
-                status: OrderStatus::Rejected,
-                filled_qty: Qty::ZERO,
-                avg_fill_price: None,
-                fee_e8: 0,
-                reject_reason: Some(err.to_string()),
-                ts_wall_ns: self.clock.now_pair().1,
-            });
+            Err(err) => {
+                stats.gateway_errors += 1;
+                error!(
+                    error = %err,
+                    "cancel_all after a submit with an unknown outcome failed; retrying every risk tick"
+                );
+                false
+            }
         }
     }
 
@@ -1163,13 +1484,14 @@ impl<V: CanaryVenue> Canary<V> {
         })
     }
 
-    /// Halt path: cancel every order (retrying until confirmed or the deadline), log the halt
-    /// summary, and return the error that makes `mm` exit [`RISK_HALT_EXIT_CODE`].
+    /// Halt path: cancel every order (retrying until confirmed or the deadline), flush the last
+    /// fills to the latch, log the halt summary, and return the error that makes `mm` exit
+    /// [`RISK_HALT_EXIT_CODE`].
     async fn halt_and_exit(
         &self,
         reason: String,
         timings: &CanaryTimings,
-        stats: &CanaryStats,
+        stats: &mut CanaryStats,
     ) -> anyhow::Error {
         if let Err(err) = self.guarded.halt_and_cancel_all(reason.clone()).await {
             error!(error = %err, "halt cancel_all failed; retrying until the deadline");
@@ -1190,11 +1512,47 @@ impl<V: CanaryVenue> Canary<V> {
             }
             tokio::time::sleep(timings.cancel_retry_delay).await;
         };
-        self.log_halt_summary(&reason, confirmed, stats);
+        self.flush_ledger_to_latch(stats).await;
+        let path = self.state_path.clone();
+        let latch_on_disk = tokio::task::spawn_blocking(move || read_latch_state(&path))
+            .await
+            .context("experiment state read task failed")
+            .and_then(|read| read)
+            .and_then(|state| state.context("experiment state file is missing"));
+        self.log_halt_summary(&reason, confirmed, stats, latch_on_disk);
         RiskHaltExit { reason }.into()
     }
 
-    fn log_halt_summary(&self, reason: &str, cancel_confirmed: bool, stats: &CanaryStats) {
+    /// Applies the venue's last fills and reports (e.g. fills that raced the halt's cancels) to
+    /// the guard; `poll_reports` then persists the dirty ledger to the latch. The reports are not
+    /// handed to the strategy: trading is over.
+    async fn flush_ledger_to_latch(&self, stats: &mut CanaryStats) {
+        self.apply_venue_fills(stats);
+        if let Err(err) = self.guarded.poll_reports().await {
+            stats.gateway_errors += 1;
+            error!(error = %err, "final execution report poll failed; the latch keeps the ledger it last persisted");
+        }
+    }
+
+    fn log_halt_summary(
+        &self,
+        reason: &str,
+        cancel_confirmed: bool,
+        stats: &CanaryStats,
+        latch_on_disk: Result<ExperimentRiskState>,
+    ) {
+        let latch_on_disk = match latch_on_disk {
+            Ok(state) if state.halted => format!(
+                "HALTED ({}): this experiment id never trades again",
+                state.halt_reason.as_deref().unwrap_or("no reason recorded")
+            ),
+            Ok(state) => format!(
+                "NOT halted (effective loss {} of cap {}): this halt is in-memory only; exit 42 keeps systemd from restarting the engine, but a manual restart may trade this experiment id again",
+                fmt_e8(state.effective_loss_e8()),
+                fmt_e8(state.max_experiment_loss_e8.into())
+            ),
+            Err(err) => format!("UNREADABLE ({err:#}); inspect the state file by hand"),
+        };
         let pending = self.guarded.pending_cancel_all();
         let g = self.guard.lock();
         let ledger = g.ledger();
@@ -1207,7 +1565,7 @@ impl<V: CanaryVenue> Canary<V> {
             symbol = %self.symbol,
             reason,
             state_path = %self.state_path.display(),
-            experiment_halted = self.guarded.is_experiment_halted(),
+            latch_on_disk = %latch_on_disk,
             realized_pnl = %fmt_e8(ledger.total_realized_pnl_e8()),
             fees = %fmt_e8(ledger.total_fees_e8()),
             unrealized_pnl = %fmt_e8(ledger.total_unrealized_pnl_e8()),
@@ -1218,8 +1576,9 @@ impl<V: CanaryVenue> Canary<V> {
             events = stats.events,
             submits = stats.submits,
             fills = stats.fills,
+            unknown_submits = stats.unknown_submits,
             exit_code = RISK_HALT_EXIT_CODE,
-            "CANARY HALTED: trading stopped and will not restart under this experiment id"
+            "CANARY HALTED: trading stopped (see latch_on_disk for whether this experiment id can trade again)"
         );
         if !cancel_confirmed {
             error!(
@@ -1296,13 +1655,12 @@ pub async fn run(args: TradeArgs) -> Result<()> {
                         args.paper_equity_usd
                     )
                 })?;
-            let venue = PaperVenue {
-                paper: PaperGateway::new(clock),
-                venue: plan.venue,
+            let venue = PaperVenue::new(
+                PaperGateway::new(clock),
+                plan.venue,
                 symbol,
-                start_equity_e8: start_equity_e8.into(),
-                ledger: Mutex::new(PositionLedger::new()),
-            };
+                start_equity_e8.into(),
+            );
             trade(
                 Arc::new(venue),
                 &plan,
@@ -1400,13 +1758,15 @@ async fn trade<V: CanaryVenue>(
         canary.guarded.untracked_fill_reports(),
         match &result {
             Ok(stats) => format!(
-                "stopped (events={} submits={} cancels={} fills={} risk_rejects={} gateway_errors={})",
+                "stopped (events={} submits={} cancels={} fills={} rejects={} unknown_submits={} gateway_errors={} foreign_reports={})",
                 stats.events,
                 stats.submits,
                 stats.cancels,
                 stats.fills,
-                stats.risk_rejects,
-                stats.gateway_errors
+                stats.rejects,
+                stats.unknown_submits,
+                stats.gateway_errors,
+                stats.foreign_reports
             ),
             Err(err) => format!("{err:#}"),
         }
@@ -1419,7 +1779,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use mm_core::{ClientOrderId, EventTimings, SCALE, Side, TimeInForce};
+    use mm_core::{BookLevel, EventTimings, SCALE, Side, TimeInForce};
 
     use super::*;
 
@@ -1477,12 +1837,24 @@ mod tests {
         equity: Mutex<VecDeque<Option<i128>>>,
         /// Equity once the first order was submitted (simulates a losing trade).
         equity_after_submit: Option<i128>,
+        /// Equity once `cancel_all` was called (simulates a loss surfacing during shutdown).
+        equity_after_cancel_all: Option<i128>,
         /// Every read after the first (startup) one never returns.
         hang_after_first_read: bool,
         reads: AtomicUsize,
         resting_orders: Mutex<usize>,
         cancel_all_clears_orders: bool,
+        /// `cancel_all` never confirms.
+        cancel_all_fails: bool,
         position: VenuePosition,
+        /// Every submit fails with this error (nothing is recorded as sent).
+        submit_error: Option<fn() -> GatewayError>,
+        /// Every resync never returns.
+        resync_hangs: bool,
+        /// Venue fills delivered once `cancel_all` was called (fills racing a halt's cancels).
+        fills_after_cancel_all: Mutex<Vec<Fill>>,
+        /// Reports `poll_reports` returns next; every accepted order queues a `New` report.
+        reports: Mutex<Vec<ExecutionReport>>,
         submits: Mutex<Vec<OrderIntent>>,
         cancel_alls: AtomicUsize,
     }
@@ -1492,30 +1864,55 @@ mod tests {
             Self {
                 equity: Mutex::new(equity.into()),
                 equity_after_submit: None,
+                equity_after_cancel_all: None,
                 hang_after_first_read: false,
                 reads: AtomicUsize::new(0),
                 resting_orders: Mutex::new(0),
                 cancel_all_clears_orders: true,
-                position: VenuePosition {
-                    qty: Qty::ZERO,
-                    avg_entry_price: Price::ZERO,
-                },
+                cancel_all_fails: false,
+                position: FLAT,
+                submit_error: None,
+                resync_hangs: false,
+                fills_after_cancel_all: Mutex::new(Vec::new()),
+                reports: Mutex::new(Vec::new()),
                 submits: Mutex::new(Vec::new()),
                 cancel_alls: AtomicUsize::new(0),
             }
         }
     }
 
+    fn report(cid: ClientOrderId, status: OrderStatus) -> ExecutionReport {
+        ExecutionReport {
+            client_order_id: cid,
+            exchange_order_id: None,
+            venue: VENUE,
+            symbol: SYMBOL,
+            status,
+            filled_qty: Qty::ZERO,
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: None,
+            ts_wall_ns: 1,
+        }
+    }
+
     #[async_trait]
     impl ExecutionGateway for ScriptedVenue {
         async fn submit(&self, intents: &[OrderIntent]) -> Result<Vec<OrderAck>, GatewayError> {
+            if let Some(error) = self.submit_error {
+                return Err(error());
+            }
             self.submits.lock().extend_from_slice(intents);
+            let mut reports = self.reports.lock();
             Ok(intents
                 .iter()
-                .map(|i| OrderAck {
-                    client_order_id: i.client_order_id,
-                    exchange_order_id: None,
-                    ack_mono_ns: 1,
+                .map(|i| {
+                    reports.push(report(i.client_order_id, OrderStatus::New));
+                    OrderAck {
+                        client_order_id: i.client_order_id,
+                        exchange_order_id: None,
+                        ack_mono_ns: 1,
+                    }
                 })
                 .collect())
         }
@@ -1526,6 +1923,9 @@ mod tests {
 
         async fn cancel_all(&self, _venue: VenueId, _symbol: SymbolId) -> Result<(), GatewayError> {
             self.cancel_alls.fetch_add(1, Ordering::SeqCst);
+            if self.cancel_all_fails {
+                return Err(GatewayError::Timeout("scripted cancel_all failure".into()));
+            }
             if self.cancel_all_clears_orders {
                 *self.resting_orders.lock() = 0;
             }
@@ -1533,7 +1933,7 @@ mod tests {
         }
 
         async fn poll_reports(&self) -> Result<Vec<ExecutionReport>, GatewayError> {
-            Ok(Vec::new())
+            Ok(std::mem::take(&mut *self.reports.lock()))
         }
     }
 
@@ -1549,6 +1949,11 @@ mod tests {
             }
             if let Some(after) = self.equity_after_submit
                 && !self.submits.lock().is_empty()
+            {
+                return Ok(after);
+            }
+            if let Some(after) = self.equity_after_cancel_all
+                && self.cancel_alls.load(Ordering::SeqCst) > 0
             {
                 return Ok(after);
             }
@@ -1570,20 +1975,28 @@ mod tests {
         }
 
         fn drain_fills(&self) -> Vec<Fill> {
-            Vec::new()
+            if self.cancel_alls.load(Ordering::SeqCst) == 0 {
+                return Vec::new();
+            }
+            std::mem::take(&mut *self.fills_after_cancel_all.lock())
         }
 
         fn on_market_event(&self, _event: &NormalizedEvent) {}
 
         async fn resync(&self) -> Result<(), GatewayError> {
+            if self.resync_hangs {
+                std::future::pending::<()>().await;
+            }
             Ok(())
         }
     }
 
-    /// Bids once, 0.1 below the first BBO's bid, for 1 unit; then only watches.
+    /// Bids once (strategy-local id 1), 0.1 below the first BBO's bid, for 1 unit; then only
+    /// watches, recording every execution report it receives.
     #[derive(Default)]
     struct BidOnce {
         sent: bool,
+        reports: Vec<ExecutionReport>,
     }
 
     impl Strategy for BidOnce {
@@ -1610,7 +2023,9 @@ mod tests {
             }
         }
 
-        fn on_execution_report(&mut self, _report: &ExecutionReport) {}
+        fn on_execution_report(&mut self, report: &ExecutionReport) {
+            self.reports.push(report.clone());
+        }
     }
 
     fn bbo(clock: &MonotonicClock) -> NormalizedEvent {
@@ -1762,10 +2177,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn startup_cancels_resting_orders_and_seeds_the_venue_position_before_any_order() {
-        let dir = TempDir::new("startup_reconcile");
+    async fn startup_cancels_resting_orders_then_refuses_an_inherited_position() {
+        let dir = TempDir::new("startup_inherited");
         let plan = plan(&dir);
-        let clock = MonotonicClock::new();
         let venue = Arc::new(ScriptedVenue {
             resting_orders: Mutex::new(2),
             position: VenuePosition {
@@ -1775,19 +2189,67 @@ mod tests {
             ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
         });
 
-        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
-            .await
-            .unwrap();
+        let err = start_canary(
+            Arc::clone(&venue),
+            &plan,
+            SYMBOL,
+            MonotonicClock::new(),
+            &FAST,
+        )
+        .await
+        .err()
+        .expect("an open venue position must block startup");
 
-        assert_eq!(venue.cancel_alls.load(Ordering::SeqCst), 1);
+        assert!(
+            format!("{err:#}").contains("Flatten the position"),
+            "{err:#}"
+        );
+        assert!(
+            halt_reason(&err).is_none(),
+            "flattening fixes it: not a halt"
+        );
+        assert_eq!(
+            venue.cancel_alls.load(Ordering::SeqCst),
+            1,
+            "orphans are still cancelled"
+        );
         assert!(venue.submits.lock().is_empty());
-        let seeded = canary
-            .guard
-            .lock()
-            .ledger()
-            .position(VENUE, SYMBOL)
-            .map(|p| p.qty());
-        assert_eq!(seeded, Some(Qty::from_raw(-SCALE / 2)));
+    }
+
+    #[tokio::test]
+    async fn a_loss_booked_while_the_engine_was_down_exits_42_at_startup_without_an_order() {
+        let dir = TempDir::new("startup_loss");
+        let plan = plan(&dir);
+        // An earlier run fixed the experiment's baseline at $1000 ...
+        drop(
+            ExperimentRiskLatch::open(ExperimentLatchConfig {
+                state_path: plan.state_path.clone(),
+                experiment_id: plan.experiment_id.clone(),
+                max_experiment_loss_e8: plan.max_loss_e8,
+                start_equity_e8: 1000 * USD,
+            })
+            .unwrap(),
+        );
+        // ... and the account lost $40 while the engine was down.
+        let venue = Arc::new(ScriptedVenue::with_equity(vec![Some(960 * USD)]));
+
+        let err = start_canary(
+            Arc::clone(&venue),
+            &plan,
+            SYMBOL,
+            MonotonicClock::new(),
+            &FAST,
+        )
+        .await
+        .err()
+        .expect("a $40 loss must not start trading");
+
+        assert_eq!(crate::exit_status_for(&err), 42, "{err:#}");
+        assert!(halt_reason(&err).is_some_and(|r| r.contains("experiment loss")));
+        assert!(venue.submits.lock().is_empty());
+        let state = read_state(&plan.state_path);
+        assert!(state.halted, "the breach must be persisted: {state:?}");
+        assert_eq!(state.latest_equity_e8, Some(960 * USD));
     }
 
     #[tokio::test]
@@ -1889,6 +2351,401 @@ mod tests {
         let state = read_state(&plan.state_path);
         assert!(!state.halted);
         assert_eq!(state.latest_equity_e8, Some(990 * USD));
+    }
+
+    /// Starts a canary on `venue`, feeds it one BBO and stops it after 50ms.
+    async fn bid_once_then_stop(
+        venue: &Arc<ScriptedVenue>,
+        plan: &CanaryPlan,
+    ) -> (Result<CanaryStats>, BidOnce) {
+        let clock = MonotonicClock::new();
+        let canary = start_canary(Arc::clone(venue), plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (tx, mut events) = mpsc::channel(8);
+        tx.send(bbo(&clock)).await.unwrap();
+        let mut strategy = BidOnce::default();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            "SIGTERM".to_string()
+        };
+        let result = within_5s(canary.run(&mut strategy, &mut events, stop, &FAST)).await;
+        (result, strategy)
+    }
+
+    #[test]
+    fn runs_started_a_millisecond_apart_use_disjoint_wire_ids_that_fit_both_venues() {
+        let first = CidMap::for_startup(1_765_000_000_000).unwrap();
+        let next = CidMap::for_startup(1_765_000_000_001).unwrap();
+        let last_local = ClientOrderId(CID_LOCAL_SPAN - 1);
+        let first_max = first.to_wire(last_local).unwrap();
+        let next_min = next.to_wire(ClientOrderId(1)).unwrap();
+        assert!(first_max < next_min, "{first_max} vs {next_min}");
+        assert_eq!(
+            first.to_local(next_min),
+            None,
+            "never credited to the other run"
+        );
+        assert_eq!(next.to_local(first_max), None);
+        for local in [ClientOrderId(1), ClientOrderId(77), last_local] {
+            assert_eq!(first.to_local(first.to_wire(local).unwrap()), Some(local));
+        }
+        assert_eq!(first.to_wire(ClientOrderId(0)), None);
+        assert_eq!(first.to_wire(ClientOrderId(CID_LOCAL_SPAN)), None);
+
+        // The latest start that still has a full range tops out at exactly i64::MAX (Lighter),
+        // which Gate's `t-<id>` text also fits in 28 bytes.
+        let last_ms = (i64::MAX as u64) / CID_LOCAL_SPAN;
+        let wire = CidMap::for_startup(last_ms)
+            .unwrap()
+            .to_wire(last_local)
+            .unwrap();
+        assert_eq!(wire.0, i64::MAX as u64);
+        assert!(format!("t-{}", wire.0).len() <= 28);
+        assert!(CidMap::for_startup(last_ms + 1).is_err());
+        assert!(CidMap::for_startup(0).is_err());
+    }
+
+    #[tokio::test]
+    async fn every_run_sends_its_own_wire_ids_and_the_strategy_gets_reports_under_its_ids() {
+        let dir = TempDir::new("cid_runs");
+        let plan = plan(&dir);
+        let mut wire_ids = Vec::new();
+        for run in 0..2 {
+            let venue = Arc::new(ScriptedVenue::with_equity(vec![Some(1000 * USD)]));
+            // A late report for an order this run never sent (e.g. the previous run's).
+            venue
+                .reports
+                .lock()
+                .push(report(ClientOrderId(1), OrderStatus::Canceled));
+
+            let (result, strategy) = bid_once_then_stop(&venue, &plan).await;
+
+            let stats = result.unwrap();
+            let sent = venue.submits.lock()[0].client_order_id;
+            assert_ne!(
+                sent,
+                ClientOrderId(1),
+                "run {run}: the strategy's id went out raw"
+            );
+            assert!(sent.0 <= i64::MAX as u64);
+            assert_eq!(
+                strategy
+                    .reports
+                    .iter()
+                    .map(|r| (r.client_order_id, r.status))
+                    .collect::<Vec<_>>(),
+                vec![(ClientOrderId(1), OrderStatus::New)],
+                "run {run}: only this run's report, under the strategy's own id"
+            );
+            assert_eq!(stats.foreign_reports, 1);
+            wire_ids.push(sent);
+            // A restart takes far longer than a millisecond.
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        assert_ne!(wire_ids[0], wire_ids[1], "a restart reused a wire id");
+    }
+
+    #[tokio::test]
+    async fn a_submit_with_an_unknown_outcome_stays_with_the_strategy_and_cancels_the_market() {
+        let dir = TempDir::new("unknown_submit");
+        let venue = Arc::new(ScriptedVenue {
+            submit_error: Some(|| GatewayError::Timeout("sendtxbatch reply lost".into())),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+
+        let (result, strategy) = bid_once_then_stop(&venue, &plan(&dir)).await;
+
+        let stats = result.unwrap();
+        assert_eq!((stats.unknown_submits, stats.rejects), (1, 0));
+        assert!(
+            strategy.reports.is_empty(),
+            "the order may be live: it must not be reported rejected: {:?}",
+            strategy.reports
+        );
+        assert_eq!(
+            venue.cancel_alls.load(Ordering::SeqCst),
+            2,
+            "one cancel_all settles the unknown order, one is the shutdown's"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_definitive_submit_rejection_frees_the_strategy_slot_without_cancelling() {
+        let dir = TempDir::new("rejected_submit");
+        let venue = Arc::new(ScriptedVenue {
+            submit_error: Some(|| GatewayError::Rejected("post-only would cross".into())),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+
+        let (result, strategy) = bid_once_then_stop(&venue, &plan(&dir)).await;
+
+        let stats = result.unwrap();
+        assert_eq!((stats.rejects, stats.unknown_submits), (1, 0));
+        assert_eq!(
+            strategy
+                .reports
+                .iter()
+                .map(|r| (r.client_order_id, r.status))
+                .collect::<Vec<_>>(),
+            vec![(ClientOrderId(1), OrderStatus::Rejected)]
+        );
+        assert_eq!(
+            venue.cancel_alls.load(Ordering::SeqCst),
+            1,
+            "only the shutdown cancels"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_venue_resync_that_never_returns_does_not_stall_trading_or_shutdown() {
+        let dir = TempDir::new("resync_hung");
+        let venue = Arc::new(ScriptedVenue {
+            resync_hangs: true,
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+
+        let (result, _) = bid_once_then_stop(&venue, &plan(&dir)).await;
+
+        assert_eq!(result.unwrap().submits, 1);
+        assert_eq!(venue.submits.lock().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_cap_breach_found_while_stopping_exits_42_even_though_the_stop_failed() {
+        let dir = TempDir::new("stop_breach");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue {
+            cancel_all_fails: true,
+            // The shutdown's final equity read shows a $40 loss.
+            equity_after_cancel_all: Some(960 * USD),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (_tx, mut events) = mpsc::channel::<NormalizedEvent>(8);
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            "SIGTERM".to_string()
+        };
+
+        let err = within_5s(canary.run(&mut BidOnce::default(), &mut events, stop, &FAST))
+            .await
+            .expect_err("an unconfirmed shutdown with a breached cap must fail");
+
+        assert_eq!(crate::exit_status_for(&err), 42, "{err:#}");
+        assert!(halt_reason(&err).is_some_and(|r| r.contains("experiment loss")));
+        assert!(read_state(&plan.state_path).halted);
+        assert!(
+            venue.cancel_alls.load(Ordering::SeqCst) > FAST.cancel_attempts as usize,
+            "the halt kept retrying the cancel after the stop gave up"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_halt_persists_fills_that_raced_its_cancels_before_exiting() {
+        let dir = TempDir::new("halt_flush");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue {
+            fills_after_cancel_all: Mutex::new(vec![Fill {
+                client_order_id: ClientOrderId(1),
+                exchange_order_id: None,
+                venue: VENUE,
+                symbol: SYMBOL,
+                side: Side::Bid,
+                price: Price::from_raw(100 * SCALE),
+                qty: Qty::from_raw(SCALE),
+                fee_e8: SCALE / 4,
+                is_maker: true,
+                fill_wall_ns: 1,
+            }]),
+            // Equity becomes unverifiable: an in-memory halt, below the persistent cap.
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD), None])
+        });
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (_tx, mut events) = mpsc::channel::<NormalizedEvent>(8);
+
+        let err = within_5s(canary.run(
+            &mut BidOnce::default(),
+            &mut events,
+            std::future::pending(),
+            &FAST,
+        ))
+        .await
+        .expect_err("an unverifiable cap must halt");
+
+        assert!(halt_reason(&err).is_some_and(|r| r.contains("equity unverifiable")));
+        let state = read_state(&plan.state_path);
+        assert_eq!(
+            state.cumulative_fees_e8,
+            i128::from(SCALE / 4),
+            "the fill that arrived during the halt must reach the latch"
+        );
+        assert!(
+            !state.halted,
+            "a staleness halt does not latch the experiment"
+        );
+    }
+
+    fn lighter_positions(json: &str) -> Vec<LighterAccountPosition> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn lighter_positions_are_signed_by_their_sign_and_ambiguous_ones_fail_loudly() {
+        let short = lighter_positions(
+            r#"[{"market_id":2,"symbol":"ETH","position":"3.0","sign":1,"avg_entry_price":"2000"},
+                {"market_id":14793,"symbol":"NET","position":"0.50","sign":-1,"avg_entry_price":"100.5"}]"#,
+        );
+        assert_eq!(
+            lighter_traded_position(14_793, &short).unwrap(),
+            VenuePosition {
+                qty: Qty::from_raw(-SCALE / 2),
+                avg_entry_price: Price::from_raw(10_050_000_000),
+            }
+        );
+
+        // Flat: no sign and no entry price to read.
+        let flat = lighter_positions(
+            r#"[{"market_id":1,"position":"0.00","sign":0,"avg_entry_price":""}]"#,
+        );
+        assert_eq!(lighter_traded_position(1, &flat).unwrap(), FLAT);
+
+        let unsigned = lighter_positions(
+            r#"[{"market_id":1,"position":"0.5","sign":0,"avg_entry_price":"100"}]"#,
+        );
+        let twice = lighter_positions(
+            r#"[{"market_id":1,"position":"0.5","sign":1,"avg_entry_price":"100"},
+                {"market_id":1,"position":"0.2","sign":-1,"avg_entry_price":"101"}]"#,
+        );
+        for (name, positions) in [("size without sign", unsigned), ("two entries", twice)] {
+            let res = lighter_traded_position(1, &positions);
+            assert!(
+                matches!(res, Err(GatewayError::Internal(_))),
+                "{name}: {res:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn gate_positions_scale_by_the_contract_size_and_a_hedged_account_fails_loudly() {
+        let gate = |json: &str| serde_json::from_str::<Vec<GateRestPosition>>(json).unwrap();
+        let tenth = SCALE / 10;
+
+        let short = gate(r#"[{"contract":"NET_USDT","size":-3,"entry_price":"100"}]"#);
+        assert_eq!(
+            gate_traded_position("NET_USDT", tenth, &short).unwrap(),
+            VenuePosition {
+                qty: Qty::from_raw(-3 * tenth),
+                avg_entry_price: Price::from_raw(100 * SCALE),
+            }
+        );
+
+        let one_leg_open = gate(
+            r#"[{"contract":"NET_USDT","size":2,"entry_price":"100","mode":"dual_long"},
+                {"contract":"NET_USDT","size":0,"entry_price":"0","mode":"dual_short"}]"#,
+        );
+        assert_eq!(
+            gate_traded_position("NET_USDT", tenth, &one_leg_open)
+                .unwrap()
+                .qty,
+            Qty::from_raw(2 * tenth)
+        );
+
+        let hedged = gate(
+            r#"[{"contract":"NET_USDT","size":2,"entry_price":"100","mode":"dual_long"},
+                {"contract":"NET_USDT","size":-1,"entry_price":"101","mode":"dual_short"}]"#,
+        );
+        let res = gate_traded_position("NET_USDT", tenth, &hedged);
+        assert!(matches!(res, Err(GatewayError::Internal(_))), "{res:?}");
+    }
+
+    #[tokio::test]
+    async fn dry_run_equity_marks_to_book_snapshots_and_completed_delta_batches() {
+        let clock = MonotonicClock::new();
+        let venue = PaperVenue::new(PaperGateway::new(clock), VENUE, SYMBOL, 1000 * USD);
+        venue.account.lock().ledger.apply_fill(&Fill {
+            client_order_id: ClientOrderId(1),
+            exchange_order_id: None,
+            venue: VENUE,
+            symbol: SYMBOL,
+            side: Side::Bid,
+            price: Price::from_raw(100 * SCALE),
+            qty: Qty::from_raw(SCALE),
+            fee_e8: 0,
+            is_maker: true,
+            fill_wall_ns: 1,
+        });
+        let px = |cents: i64| cents * SCALE / 100;
+        let event = |seq, payload| NormalizedEvent {
+            venue: VENUE,
+            symbol: SYMBOL,
+            seq,
+            timings: EventTimings::from_wire(1, 1, 0),
+            payload,
+        };
+        let delta = |side, price, qty, is_last_in_batch| MarketEvent::BookDelta {
+            side,
+            price,
+            qty,
+            is_last_in_batch,
+        };
+
+        venue.on_market_event(&event(
+            1,
+            MarketEvent::BookSnapshot {
+                bids: vec![BookLevel {
+                    price: px(10_090),
+                    qty: SCALE,
+                }],
+                asks: vec![BookLevel {
+                    price: px(10_110),
+                    qty: SCALE,
+                }],
+            },
+        ));
+        assert_eq!(
+            venue.fetch_equity_e8().await.unwrap(),
+            1001 * USD,
+            "mid 101.00"
+        );
+
+        // A half-applied batch is not a book: the mark waits for its last delta.
+        venue.on_market_event(&event(2, delta(Side::Bid, px(10_150), SCALE, false)));
+        venue.on_market_event(&event(3, delta(Side::Ask, px(10_210), SCALE, false)));
+        assert_eq!(venue.fetch_equity_e8().await.unwrap(), 1001 * USD);
+        venue.on_market_event(&event(4, delta(Side::Ask, px(10_110), 0, true)));
+        assert_eq!(
+            venue.fetch_equity_e8().await.unwrap(),
+            1001 * USD + 80 * USD / 100,
+            "mid (101.50 + 102.10) / 2 = 101.80"
+        );
+    }
+
+    #[test]
+    fn lighter_symbols_must_quote_a_usd_stablecoin() {
+        let (registry, _) = build_symbol_registry(&[
+            "NET-USDC".to_string(),
+            "NET-USDT".to_string(),
+            "NET-EUR".to_string(),
+        ])
+        .unwrap();
+        let id = |name: &str| {
+            registry
+                .all_ids()
+                .into_iter()
+                .find(|id| registry.name(*id) == Some(name))
+                .unwrap()
+        };
+        assert_eq!(lighter_perp_base(&registry, id("NET-USDC")).unwrap(), "NET");
+        assert_eq!(lighter_perp_base(&registry, id("NET-USDT")).unwrap(), "NET");
+        let err = lighter_perp_base(&registry, id("NET-EUR")).unwrap_err();
+        assert!(format!("{err:#}").contains("USDC or USDT"), "{err:#}");
     }
 
     #[test]

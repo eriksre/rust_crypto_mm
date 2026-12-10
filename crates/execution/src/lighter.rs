@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString, c_char, c_int, c_longlong, c_void};
 use std::fmt;
+use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -815,10 +816,53 @@ impl NonceManager {
         }
     }
 
-    /// Synchronizes local nonce from Lighter REST `/api/v1/nextNonce`.
+    /// Stores a `/api/v1/nextNonce` reading without taking the serial lock. Only for seeding a
+    /// manager nothing else uses yet; a running gateway re-syncs through
+    /// [`Self::reconcile_locked`] / [`Self::resync_locked`].
     pub fn sync_from_remote(&self, remote_nonce: i64) {
         self.next_nonce.store(remote_nonce, Ordering::SeqCst);
         self.needs_refresh.store(false, Ordering::SeqCst);
+    }
+
+    /// Re-syncs from the venue only while the nonce is stale. Holds the serial lock across the
+    /// staleness check, the remote read and the store, so a concurrent re-sync or a batch in
+    /// flight can never interleave: an older reading can never overwrite a nonce a later batch
+    /// already committed. Returns the stored nonce, or `None` when it was already fresh.
+    pub async fn reconcile_locked<F, Fut>(
+        &self,
+        fetch_remote: F,
+    ) -> Result<Option<i64>, GatewayError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<i64, GatewayError>>,
+    {
+        let _serial = self.serial_lock.lock().await;
+        if !self.needs_refresh() {
+            return Ok(None);
+        }
+        self.store_remote(fetch_remote().await?).map(Some)
+    }
+
+    /// Re-syncs from the venue unconditionally, under the same serial lock as
+    /// [`Self::reconcile_locked`].
+    pub async fn resync_locked<F, Fut>(&self, fetch_remote: F) -> Result<i64, GatewayError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<i64, GatewayError>>,
+    {
+        let _serial = self.serial_lock.lock().await;
+        self.store_remote(fetch_remote().await?)
+    }
+
+    /// Caller holds `serial_lock`.
+    fn store_remote(&self, remote_nonce: i64) -> Result<i64, GatewayError> {
+        if remote_nonce < 0 {
+            return Err(GatewayError::Internal(format!(
+                "Lighter /api/v1/nextNonce returned negative nonce {remote_nonce}"
+            )));
+        }
+        self.sync_from_remote(remote_nonce);
+        Ok(remote_nonce)
     }
 
     /// Marks the nonce dirty so the next submission must resync from `/api/v1/nextNonce`.
@@ -840,11 +884,19 @@ impl NonceManager {
     /// Acquires exclusive serialized access to reserve `count` consecutive nonces `[base..base+count)`.
     /// Does NOT advance `next_nonce` until [`NonceBatchLease::commit`] is called.
     pub async fn acquire_batch(&self, count: usize) -> Result<NonceBatchLease<'_>, GatewayError> {
-        let guard = self.serial_lock.lock().await;
-        if self.needs_refresh.load(Ordering::SeqCst) {
-            return Err(GatewayError::Rejected(
+        let stale = || {
+            GatewayError::Rejected(
                 "Lighter nonce requires refresh via /api/v1/nextNonce".to_string(),
-            ));
+            )
+        };
+        // Checked before waiting too: a re-sync in progress holds the lock across a REST read,
+        // and a stale nonce must reject at once instead of stalling the caller behind it.
+        if self.needs_refresh() {
+            return Err(stale());
+        }
+        let guard = self.serial_lock.lock().await;
+        if self.needs_refresh() {
+            return Err(stale());
         }
         let base = self.next_nonce.load(Ordering::SeqCst);
         if base < 0 {
@@ -2000,9 +2052,11 @@ impl LighterExecutionGateway {
         let (reply_tx, reply_rx) = oneshot::channel();
         let outbound = {
             let mut st = self.state.lock();
+            // Nothing was sent: a definitive rejection (`Connection` would read as an unknown
+            // outcome and keep the order's exposure reserved).
             let Some(tx) = st.outbound_tx.clone() else {
-                return Err(GatewayError::Connection(
-                    "Lighter WS is not connected".to_string(),
+                return Err(GatewayError::Rejected(
+                    "Lighter WS is not connected; batch not sent".to_string(),
                 ));
             };
             st.pending_batches.insert(
@@ -2028,8 +2082,8 @@ impl LighterExecutionGateway {
                     st.pending_tx_hashes.remove(hash);
                 }
             }
-            return Err(GatewayError::Connection(format!(
-                "failed to enqueue Lighter sendtxbatch {batch_id}: {err}"
+            return Err(GatewayError::Rejected(format!(
+                "failed to enqueue Lighter sendtxbatch {batch_id} (not sent): {err}"
             )));
         }
 
@@ -2098,22 +2152,28 @@ impl LighterExecutionGateway {
         Ok(resp.nonce)
     }
 
-    /// Fetches the maker key's `/api/v1/nextNonce` and synchronizes its [`NonceManager`].
+    /// Fetches the maker key's `/api/v1/nextNonce` and synchronizes its [`NonceManager`]
+    /// (serialized with its batches and other re-syncs).
     pub async fn reconcile_nonce(&self) -> Result<i64, GatewayError> {
-        let nonce = self.fetch_next_nonce().await?;
-        self.lanes.maker.nonce.sync_from_remote(nonce);
-        Ok(nonce)
+        self.lanes
+            .maker
+            .nonce
+            .resync_locked(|| self.fetch_next_nonce())
+            .await
     }
 
     /// Re-syncs every key whose nonce is uninitialized or stale (startup, after a WS reconnect,
     /// a timed-out batch or a failed tx) from `/api/v1/nextNonce`. Returns how many keys it
-    /// re-synced; until then their submits are rejected.
+    /// re-synced; until then their submits are rejected. Safe to run beside the kill-switch
+    /// `cancel_all`: each key's check, read and store hold that key's serial lock.
     pub async fn reconcile_stale_nonces(&self) -> Result<usize, GatewayError> {
         let mut resynced = 0;
         for lane in self.lanes.iter() {
-            if lane.nonce.needs_refresh() {
-                let nonce = self.fetch_next_nonce_for(lane.api_key_index).await?;
-                lane.nonce.sync_from_remote(nonce);
+            let reconciled = lane
+                .nonce
+                .reconcile_locked(|| self.fetch_next_nonce_for(lane.api_key_index))
+                .await?;
+            if let Some(nonce) = reconciled {
                 info!(
                     venue = "lighter",
                     api_key_index = lane.api_key_index,
@@ -2583,14 +2643,19 @@ impl ExecutionGateway for LighterExecutionGateway {
             return Ok(());
         }
         // A dropped connection or timed-out batch leaves the nonce unknown; the kill-switch path
-        // re-syncs it from REST instead of failing until someone else reconciles.
-        if self.lanes.maker.nonce.needs_refresh() {
+        // re-syncs it from REST instead of failing until someone else reconciles. Serialized with
+        // any concurrent re-sync, so neither can store a reading older than these cancels.
+        let maker_nonce = &self.lanes.maker.nonce;
+        if let Some(nonce) = maker_nonce
+            .reconcile_locked(|| self.fetch_next_nonce())
+            .await?
+        {
             warn!(
                 venue = "lighter",
                 market_id,
-                "nonce needs refresh before kill-switch cancel_all; reconciling via /api/v1/nextNonce"
+                nonce,
+                "nonce was stale before kill-switch cancel_all; re-synced via /api/v1/nextNonce"
             );
-            self.reconcile_nonce().await?;
         }
         // Emergency kill-switch cancel_all intentionally bypasses SendTxRateLimiter and chunks
         // into exchange-safe batches so risk halts always clear resting orders. Success is only
