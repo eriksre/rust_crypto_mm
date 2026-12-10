@@ -557,7 +557,7 @@ run (`ExtraStreams` in `crates/ingest/src/adapter.rs`). Wire schemas and live ra
 | OKX Swap | `mark-price` + `index-tickers` + `funding-rate` merged per connection; `open-interest` (`oi`, contracts) | `liquidation-orders` (`instType: SWAP`), filtered to the registry; `bkPx` (bankruptcy), `sz` contracts |
 | Gate Futures | `futures.tickers`: mark, index, funding, `funding_next_apply` (s); `total_size` (contracts) | not wired (`futures.public_liquidates` schema not captured yet) |
 | Hyperliquid | `activeAssetCtx`: `markPx`, `oraclePx` as index, hourly `funding`; `openInterest`. No timestamp or next funding time (both 0 = unknown); emitted on change only | none public |
-| Lighter | `market_stats/{id}`: rates are **percent** (divided by 100); next = `funding_timestamp` + 1 h; OI not emitted (`open_interest` = half of `open_interest_usd`, unit unverified) | live `liquidation_trades` also emit `Liquidation` (fill, `trade_id`); the fill stays a `Trade`; the subscribe snapshot's history does not |
+| Lighter | `market_stats/{id}`: rates read as **percent** (divided by 100; inferred from magnitude, `A-010`); next = `funding_timestamp` + 1 h; OI not emitted (`open_interest` = half of `open_interest_usd`, unit unverified) | live `liquidation_trades` also emit `Liquidation` (fill, `trade_id`); the fill stays a `Trade`; the subscribe snapshot's history does not |
 | Deribit | `ticker.<perp>.100ms`: mark, index, `funding_8h` (continuous funding: next = 0); `open_interest` (USD on inverse perps). Plus `deribit_volatility_index.{btc,eth}_usd` -> `VolatilityIndex` | on-book liquidation prints already arrive as trades |
 | Extended | not wired | `tT = LIQUIDATION` prints also emit `Liquidation` (fill, snowflake id) |
 
@@ -581,7 +581,7 @@ their own symbols (`BTC-KRW`, `XAU-USD`).
 - **URL:** `https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/{BASE}/{QUOTE}` (no WebSocket).
   Polled by the racer's HTTP transport (`VenueAdapter::http_poll_interval`): 1 s per connection, staggered.
 - **Body:** array of platforms, each `ts` (ms) + `spreadProfilePrices` (profiles differ by platform; same mid). The adapter
-  takes the newest platform and its tightest profile -> `Bbo` with sizes `0` (unknown). Unknown instrument -> `[]` (error).
+  takes the newest platform and its tightest profile -> `Bbo` with sizes `0` (unknown). Unknown instrument -> HTTP 200 with `[]` (counted as a parse error, `M-024`).
 - **Captured raw body:** `crates/ingest/tests/fixtures/swissquote/xau_usd.json`. Live 20 s run: 140 quotes, 0 errors.
 
 ---

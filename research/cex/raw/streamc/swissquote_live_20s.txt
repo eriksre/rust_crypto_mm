@@ -1,0 +1,9 @@
+Starting multi-venue ingest: venues=1 [swissquote-ecn] symbols=[XAU-USD,XAG-USD,EUR-USD,USD-JPY] conns/venue=2 duration=20s
+[ingest   5.0s] events=42 (8/s) active_venues=1/1
+[ingest  10.0s] events=77 (8/s) active_venues=1/1
+[ingest  15.0s] events=114 (8/s) active_venues=1/1
+
+Ingest Summary: elapsed=20.25s total_events=148 (7.3/s)
+VENUE            ACCEPTED   BBO/BK   TRADES FUND/LIQ     DUPS  DEDUP%  P_ERR        CONN_WINS CHURNS     SAVED p50/p95/p99 (us)  PARSE p50
+----------------------------------------------------------------------------------------------------------------------------------------------
+swissquote-ecn        140      140        0        0       22   13.6%      0      c0:73/c1:67      0 501219.3/1500512.3/1500512.3     11.7us

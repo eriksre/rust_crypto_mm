@@ -247,11 +247,13 @@ impl VenueId {
                 maker_bps: 3.5,
                 taker_bps: 6.5,
             },
-            // Flat 0% maker / 0.025% taker (third-party fee comparisons, Sep 2026; Extended's own
-            // docs only expose fees via the private `GET fees` endpoint). Verify on first live fill.
+            // Official fee page (docs.extended.exchange .../trading-fees-and-rebates, re-read
+            // 2026-12-10): 0% maker on every market; Tier-0 crypto-perp taker 0.035% (falls to
+            // 0.021% with 30-day volume; RWA perps 0.015%, spot 0.055%). The older third-party
+            // 0.025% figure is stale. Verify against `GET fees` on the first live fill.
             Self::Extended => FeeSchedule {
                 maker_bps: 0.0,
-                taker_bps: 2.5,
+                taker_bps: 3.5,
             },
             // SIGNAL_ONLY venues are never traded; these are their published retail schedules,
             // kept only so replay/fee code has a defined value. [ASSUMPTION] not re-verified.

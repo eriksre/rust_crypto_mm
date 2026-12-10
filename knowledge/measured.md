@@ -426,3 +426,16 @@
   - Lighter can sign takers with a separate API key so a 140 ms taker never queues ahead of 0 ms cancels; `market_id` widened to `u16` because the live catalog has 21 perps above 255 (`NET 14793`, `SOXS 14073`).
   - Loop harness: context gate, Track A post-commit holdout, Track B hygiene and the mistake triage pass all 89 behavioral checks.
 - **Implication:** The canary path exists but has not run live; it still needs Eriks's sign-off and the per-venue fee check (`A-003`).
+
+### M-024: Reference-Stream Wire Facts: Swissquote Answers `[]` for Unknown Instruments, Aevo Parses Clean From Sydney, Lighter `market_stats` Units
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-10 (01:20Z–02:00Z; Swissquote unknown-instrument recheck 02:40Z)
+- **Git SHA:** `bc3a6e2` (adapters and live runs); recheck on `t3/wave-integration-polish`
+- **Command / Probe:** `mm ingest --venues aevo --symbols BTC-USDT,DOGE-USDT,XRP-USDT,SUI-USDT,SOL-USDT,ETH-USDT --conns 2 --seconds 90`; `research/cex/scripts/streamc/aevo_capture.py` (raw `book-ticker` + `trades`, DOGE/XRP/SUI/XMR/SOL perps, 120 s; needs `research/cex/scripts/squad4/ws_http_lib.py`); `mm ingest --venues swissquote-ecn --symbols XAU-USD,XAG-USD,EUR-USD,USD-JPY --conns 2 --seconds 20`; `curl https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/ZZZ/QQQ`. Lighter: the Squad 4 `market_stats` capture (`research/cex/raw/squad4/track2_liq_oi_funding.json`, fixture in `crates/ingest/tests/reference_streams.rs`). Raw: `research/cex/raw/streamc/`.
+- **Dataset / Vantage:** Sydney AU Mac (not Tokyo).
+- **Sample Size (N):** Aevo 1,582 accepted BBO over 90 s (2 conns) plus 1,186 raw `book-ticker` frames over 119.7 s (no trade printed); Swissquote 140 quotes over 20 s plus 1 unknown-instrument request; Lighter one `market_stats` frame per market.
+- **Finding:**
+  - Aevo: `0` parse errors in both captures; the 102 Aevo parse errors reported earlier did not reproduce. An empty `book-ticker` side now parses as a one-sided quote (no two-sided BBO) instead of an error (`bc3a6e2`).
+  - Swissquote answers an unknown instrument with HTTP `200` and body `[]` (2 bytes), not a 4xx; the adapter counts `[]` as a parse error. A quote body lists several platforms (`SwissquoteLtd`, `AT`, …), each with its own spread profiles around one mid. The 20 s run: 140 quotes, `0` parse errors.
+  - Lighter `market_stats` rates are small decimals (`current_funding_rate "0.0012"`, `base_interest_rate "0.0100"`, `funding_clamp_small "0.0500"`). Read as percent per hour, `0.0012` is about Binance's default `0.01%` per 8 h (`0.00125%`/h); read as a fraction it would be about 100× that. The adapter divides by 100; the unit is inferred, not documented (`A-010`). `open_interest` is exactly half of `open_interest_usd` on every market (ETH `52,875,099.866268` vs `105,750,199.732536`), so its unit is unknown and OI is not emitted.
+- **Implication:** A Swissquote HTTP 200 does not prove the symbol exists: check for `[]`. Aevo needs no parser work unless the racer's raw-frame warning shows a new failure. Use Lighter funding only after `A-010` is checked.

@@ -1,0 +1,25 @@
+Starting multi-venue ingest: venues=1 [aevo] symbols=[BTC-USDT,DOGE-USDT,XRP-USDT,SUI-USDT,SOL-USDT,ETH-USDT] conns/venue=2 duration=90s
+2026-12-10T01:20:32.254098Z  INFO WS connected and subscribed venue=aevo conn_id=1 url=wss://ws.aevo.xyz pinned=false peer=18.179.190.231:443
+2026-12-10T01:20:32.258179Z  INFO WS connected and subscribed venue=aevo conn_id=0 url=wss://ws.aevo.xyz pinned=false peer=16.76.16.81:443
+[ingest   5.0s] events=99 (20/s) active_venues=1/1
+[ingest  10.0s] events=155 (15/s) active_venues=1/1
+[ingest  15.0s] events=247 (16/s) active_venues=1/1
+[ingest  20.0s] events=315 (16/s) active_venues=1/1
+[ingest  25.0s] events=454 (18/s) active_venues=1/1
+[ingest  30.0s] events=592 (20/s) active_venues=1/1
+[ingest  35.0s] events=665 (19/s) active_venues=1/1
+[ingest  40.0s] events=770 (19/s) active_venues=1/1
+[ingest  45.0s] events=878 (20/s) active_venues=1/1
+[ingest  50.0s] events=992 (20/s) active_venues=1/1
+[ingest  55.0s] events=1054 (19/s) active_venues=1/1
+[ingest  60.0s] events=1140 (19/s) active_venues=1/1
+[ingest  65.0s] events=1163 (18/s) active_venues=1/1
+[ingest  70.0s] events=1284 (18/s) active_venues=1/1
+[ingest  75.0s] events=1331 (18/s) active_venues=1/1
+[ingest  80.0s] events=1391 (17/s) active_venues=1/1
+[ingest  85.0s] events=1471 (17/s) active_venues=1/1
+
+Ingest Summary: elapsed=90.00s total_events=1584 (17.6/s)
+VENUE            ACCEPTED   BBO/BK   TRADES     DUPS  DEDUP%  P_ERR        CONN_WINS CHURNS     SAVED p50/p95/p99 (us)  PARSE p50
+-------------------------------------------------------------------------------------------------------------------------------------
+aevo                 1582     1582        0     1569   49.8%      0   c0:458/c1:1124      0      2082.8/7934.0/61800.4      5.7us

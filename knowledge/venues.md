@@ -2,7 +2,7 @@
 
 > **Epistemic rule:** Live WebSocket framing, DNS/AWS region hits, and repo-observed behaviors are tagged `[MEASURED]`. Publicly documented fee tiers and rate limits are tagged `[ASSUMPTION]` until verified against an authenticated live account fill/response on that venue.
 > **Fee convention:** 1 bp = `0.01%` = `0.0001`. Negative maker fee = rebate. Convert a fee page's percentage to bps explicitly before modelling: GRVT's `-0.0001%` is `-0.01 bps`, not `-1 bps` (`R-016`).
-> **Coverage:** the 20 venues wired as `VenueId` adapters (`mm venues`), plus Hyperliquid's HIP-3 DEXs traded through `mm defi` (`hip3_cross_dex`). Candidates not wired yet live in [`long_tail_venues.md`](long_tail_venues.md). Execution is AU-legal venues only (AGENTS.md); Korean, Japanese and US-only venues are `SIGNAL_ONLY`.
+> **Coverage:** the 23 venues wired as `VenueId` adapters (`mm venues`): 20 market venues plus 3 `SIGNAL_ONLY` reference feeds (`upbit-spot`, `bithumb-spot`, `swissquote-ecn`; never in a `--venues` preset, never executed), plus Hyperliquid's HIP-3 DEXs traded through `mm defi` (`hip3_cross_dex`). Candidates not wired yet live in [`long_tail_venues.md`](long_tail_venues.md). Execution is AU-legal venues only (AGENTS.md); Korean, Japanese and US-only venues are `SIGNAL_ONLY`.
 
 ---
 
@@ -30,7 +30,7 @@
 | **Paradex** | **`0.0`** *(Retail)* / `0.5` *(Pro)* | **`0.0`** *(Retail)* / `2.0` *(Pro API)* | `0.0` / RPI | `2.0` | REST rate limit headers observed live: `x-ratelimit-limit: 20` per `1s` window | `[ASSUMPTION]` fees; `[MEASURED]` WS RL header |
 | **Backpack** | `2.0` | `5.0` | `0.0` / rebates | `1.8` | Direct Tokyo EC2 WS; BP staking / VIP tiers lower fees | `[ASSUMPTION]` (public docs) |
 | **Aevo** | `3.5` | `6.5` | staking / cashback | staking / cashback | REST `api.aevo.xyz` spikes `35–523 ms` and `429`s; WS `ws.aevo.xyz` pings `3.7–3.8 ms` from Tokyo | `[ASSUMPTION]` (official perps fee page) |
-| **Extended (ex-x10)** | **`0.0`** (every market, Tier 0) | `3.5` crypto / `1.5` RWA perp / `5.5` spot | — | — | ALB rejects WS upgrades without `User-Agent` (`M-014`); `VenueId::default_retail_fees` still carries an older third-party `2.5` taker | `[ASSUMPTION]` (official fee page, Wave 2A) |
+| **Extended (ex-x10)** | **`0.0`** (every market, every tier) | `3.5` crypto / `1.5` RWA perp / `5.5` spot | `0.0` (+ maker-share rebates) | `2.1` crypto / `0.85` RWA / `2.5` spot (30-day volume tiers) | ALB rejects WS upgrades without `User-Agent` (`M-014`); `VenueId::default_retail_fees` uses the `3.5` Tier-0 crypto taker | `[ASSUMPTION]` (official fee page, Wave 2A; re-read 2026-12-10) |
 
 ---
 
@@ -47,6 +47,7 @@
 - `[MEASURED]` 21 live perps have `market_id > 255` (`NET 14793`, `SOXS 14073`), so ids are `u16` (`M-023`). Active tails (`NET`, `SOXS`) trade; others (`AZTEC`) can sit for 15 min without a print.
 - `[MEASURED]` **Strict `sendtx` order-spam quota:** Repo git commit `dabeda5` and `config/lighter_mvp.yaml` (`suppress_lighter_sendtx_quota_logs`) document that Lighter rejects high-frequency quote spamming; strategies must throttle re-quotes (200 ms – multi-second cadence) or use directional / fade triggers rather than 10ms cancel/replace loops.
 - `[MEASURED]` Native Go FFI signer shared libraries (`libs/lighter/signer-amd64.so`, `libs/lighter/signer-arm64.so`, `libs/lighter/signer-arm64.dylib`) are already in-repo, enabling Graviton3 (`c7g`) deployment.
+- `[MEASURED]` `market_stats` (`--funding`) rates are small decimals (`"0.0012"`); the adapter reads them as percent per hour, an inference from magnitude (`A-010`). `open_interest` is exactly half of `open_interest_usd`, unit unknown, so OI is not emitted (`M-024`).
 - `[MEASURED]` Numeric `market_id` required (`ETH=0, BTC=1, SOL=2` via `GET /api/v1/orderBooks`); subscribe uses slash (`order_book/1`), server frames use colon (`order_book:1`); initial snapshots are ~105–148 KB; `last_updated_at` is in **microseconds**.
 - `[ASSUMPTION]` Standard adds `300 ms` to cancels and takers; Premium cancels in `0 ms` unless a slower transaction is ahead on the same API key — measure on a live sub-account (`A-002`).
 
@@ -101,6 +102,7 @@
 ### Aevo (`ws.aevo.xyz`)
 - `[MEASURED]` Same AZ as our Tokyo host (`0.28 ms` TCP, `M-012`). `book-ticker` timestamps are identical across sockets (hash dedup is exact) and 19-digit **ns** strings; a subscribe batch with one unknown channel is rejected whole (`M-014`).
 - `[MEASURED]` Quote only over WS: REST `api.aevo.xyz` spikes `35–523 ms` and returns `429` (`M-021`).
+- `[MEASURED]` Clean from Sydney on 2026-12-10: `0` parse errors in a 90 s racer run (1,582 BBO) and a 120 s raw capture (1,186 frames); an empty `book-ticker` side is a one-sided quote, not an error (`M-024`).
 
 ### Extended / x10 (`api.starknet.extended.exchange`)
 - `[MEASURED]` Same-AZ Tokyo (`0.39–0.54 ms` TCP). The ALB `403`s WS upgrades without a `User-Agent`; top-level `seq` is per connection (never dedup on it); every (re)connect replays the last 50 trades (`M-014`).
@@ -109,3 +111,7 @@
 ### dYdX v4 (`indexer.dydx.trade/v4/ws`) & Kraken Futures (`futures.kraken.com/ws/v1`)
 - `[MEASURED]` dYdX v4 `message_id` is per-connection (starts at `0`) and `v4_orderbook` deltas have **no timestamp and no global sequence**; snapshot levels are `{price, size}` objects while deltas are `["price","size"]` arrays!
 - `[MEASURED]` Kraken Futures uses **`PF_XBTUSD`** (linear multi-collateral perp), ~88 KB initial `book_snapshot`, then tiny single-level deltas with global `seq`.
+
+### `SIGNAL_ONLY` reference feeds: Upbit, Bithumb (`upbit-spot`, `bithumb-spot`) & Swissquote (`swissquote-ecn`)
+- `[MEASURED]` Upbit and Bithumb v1 stream KRW books and trades at ~40 Hz unauthenticated; Bithumb stamps `trade` in ms and `orderbook` in µs on one socket (`M-022`). Never executable: KRW rails need Korean resident accounts (AGENTS.md).
+- `[MEASURED]` Swissquote's bank ECN quote feed is REST only, polled by the racer; an unknown instrument is HTTP `200` with body `[]`, never a 4xx (`M-024`). Wire details: `docs/venue_ws_specs.md` §3.6.

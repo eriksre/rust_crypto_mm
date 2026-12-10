@@ -12,7 +12,7 @@ Designed around a strict **2-plane architecture**:
 
 | Crate | Responsibility |
 |---|---|
-| [`crates/core`](crates/core) | Zero-alloc hot-path domain types: `VenueId` (20 venues), `SymbolId`/`SymbolRegistry`, exact `1e-8` fixed-point `Price`/`Qty`, flat `L2Book`, `MonotonicClock`, `EventTimings`, `NormalizedEvent`, `OrderIntent`, `ExecutionReport`, shared traits. |
+| [`crates/core`](crates/core) | Zero-alloc hot-path domain types: `VenueId` (23 venues, 3 of them `SIGNAL_ONLY` reference feeds), `SymbolId`/`SymbolRegistry`, exact `1e-8` fixed-point `Price`/`Qty`, flat `L2Book`, `MonotonicClock`, `EventTimings`, `NormalizedEvent`, `OrderIntent`, `ExecutionReport`, shared traits. |
 | [`crates/ingest`](crates/ingest) | Low-latency WebSocket connector (`socket2` `TCP_NODELAY` / `SO_BUSY_POLL`), `MultiConnRacer` (1–4 raced connections per venue, adaptive slow-shard churn, alternate-host racing, receive-side `permessage-deflate`), O(1) `PacketDeduplicator` + race savings histograms, and 20 typed `VenueAdapter` implementations. |
 | [`crates/recorder`](crates/recorder) | `MMTICK01` v1 zstd-framed binary tick archive (`TickWriter`/`TickReader`), non-blocking `AsyncTickRecorder` with size/duration rotation + atomic fsync rename, streaming `SegmentDirReader`, CSV/NDJSON exporters, and pure-Rust SigV4 `R2Shipper` (never deletes data). |
 | [`crates/metrics`](crates/metrics) | `StageProfiler` (wire→parse, parse→dedup, signed clock skew, race winner splits, stalls), `LeadLagAnalyzer` (binned + Hayashi-Yoshida cross-venue price discovery), `MarkoutEngine` (symmetric long/short markout decomposition), and `WalkForwardEvaluator` + `StressGate`. |
@@ -42,7 +42,7 @@ Supporting directories:
 
 ---
 
-## Implemented Venues (20 Live WebSocket Adapters)
+## Implemented Venues (23 Adapters: 20 Market Venues + 3 `SIGNAL_ONLY` Feeds)
 
 Run `mm venues` at any time to inspect the full table, categories, and default retail fees:
 
@@ -50,10 +50,14 @@ Run `mm venues` at any time to inspect the full table, categories, and default r
   `binance-futures`, `binance-spot`, `bybit-linear`, `okx-swap`, `coinbase-spot`, `hyperliquid`, `deribit`
 - **Long-Tail / Regional / DEX Venues (`--venues long-tail`, 13 venues):**
   `gate-futures`, `mexc-futures`, `bitget-futures`, `kucoin-futures`, `htx-linear`, `kraken-futures`, `bingx-swap`, `lighter`, `dydx-v4`, `paradex`, `backpack`, `aevo`, `extended`
+- **`SIGNAL_ONLY` reference feeds (never in a preset, never executed; name them explicitly, 3 venues):**
+  `upbit-spot`, `bithumb-spot` (KRW spot, e.g. `BTC-KRW`), `swissquote-ecn` (bank FX/metals quotes over REST, e.g. `XAU-USD`)
+
+`mm ingest` and `mm record` add mark/index/funding, open interest and liquidation streams on the venues that publish them with `--funding` and `--liquidations` (off by default; [`docs/venue_ws_specs.md`](docs/venue_ws_specs.md) §3.5).
 
 Hyperliquid's HIP-3 DEXs (`xyz`, `io`, `para`) are traded through `mm defi` (`hip3_cross_dex`), not as a `VenueId`. Venue facts and quirks: [`knowledge/venues.md`](knowledge/venues.md).
 
-All `--venues` flags accept `all`, `leaders`, `long-tail`, or any comma-separated combination (e.g. `leaders,gate-futures,lighter`).
+All `--venues` flags accept `all`, `leaders`, `long-tail`, or any comma-separated combination (e.g. `leaders,gate-futures,lighter`); `all` means the 20 market venues.
 
 ---
 
@@ -76,7 +80,7 @@ cargo build --release --bin mm
 
 ### 2. Live Multi-WS Ingest & Connection Racing
 ```bash
-# Race 2 independent WS connections per venue across all 20 venues for 15s
+# Race 2 independent WS connections per venue across all 20 market venues for 15s
 ./target/release/mm ingest \
   --venues all \
   --symbols BTC-USDT,ETH-USDT,SOL-USDT \
@@ -139,10 +143,12 @@ Prices and quantities are emitted in exact integer `1e-8` units (never floats).
 ```bash
 ./target/release/mm lead-lag --input ./recordings --symbol BTC-USDT --step-ms 100
 ./target/release/mm lead-lag --input ./recordings --symbol BTC-USDT --step-ms 100 --json
+# Each venue keeps its first 500k samples by default; --json reports truncated / dropped_samples
+./target/release/mm lead-lag --input ./recordings --symbol BTC-USDT --step-ms 100 --max-samples 2000000
 ```
 
 ### 9. Deterministic Historical Replay & 4-Scenario Stress Suite
-Strategies: `lead-lag-maker` | `lead-lag-taker` | `mean-reversion-fade`.
+Strategies: `lead-lag-maker` | `lead-lag-taker` | `mean-reversion-fade` | `stacked-signal-maker` | `stacked-signal-taker` (the stacked two need `--model <PATH>`, a `SignalModelArtifact` from `mm signal-mine --model-out`, in `mm replay`, `mm shadow` and `mm trade` alike).
 Fill models: `pessimistic` (default conservative trade-through) | `touch` (optimistic upper bound).
 
 ```bash

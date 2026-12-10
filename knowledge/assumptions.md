@@ -75,3 +75,10 @@
 - **Basis:** Hyperliquid's `feeRates()` source in its fee docs plus live `/info` `userFees` (`4.5 / 1.5 bps`) and per-asset `metaAndAssetCtxs` flags (191/223 assets in growth mode) (`M-018`, `research/cex/wave2_adversarial_verify.md` §2A). No fill has been observed at this rate.
 - **Risk If Wrong:** If growth mode does not apply as documented, these assets pay the non-growth HIP-3 rate (`9.0 / 3.0 bps`, `36 bps` taker-taker round trip): active basis loses on every cycle (it is already dead at the shadow eval's `18 bps` stress rate, `M-018`) and funding-carry break-even roughly doubles. Assets without growth mode (`xyz:GOLD`, `xyz:MSTR`, `para:DRV`, …) pay that rate today.
 - **Falsification Test:** With Eriks's sign-off, place one `$10` IOC and one `$10` ALO fill on a growth-mode pair (for example `xyz:NVDA`), read `fee` and the fee rate from `userFills`, and record it in `measured.md`. Refute if taker `> 1.5 bps` or maker `> 0.5 bps` (the `hip3_cross_dex` kill rule).
+
+### A-010: Lighter `market_stats` Funding Rates Are Percent per Hour
+- **Status:** `ASSUMPTION` (Priority: **Medium**)
+- **Claim:** `current_funding_rate` and `funding_rate` on Lighter's `market_stats` channel are percent per hourly period (`"0.0012"` = `0.0012%` = `0.12 bps`), and the next funding time is `funding_timestamp` + 1 h. The Lighter adapter divides by 100 on this basis (`crates/ingest/src/venues/lighter.rs`).
+- **Basis:** Magnitude only (`M-024`): as percent, the captured rates match Binance's default `0.01%` per 8 h; as fractions they would be about 100× it. Not confirmed against Lighter's docs, its funding-history endpoint, or a settled payment.
+- **Risk If Wrong:** Lighter `MarkFunding.funding_rate_e8` is off by 100× (and the next funding time by the settlement period), so any feature built on Lighter funding (for example `funding_rate_bps` in a `mm signal-mine` model) mis-scales that venue.
+- **Falsification Test:** For one hour, compare `market_stats` `funding_rate` with the rate Lighter's funding-history REST endpoint (or its UI) reports for the same market and hour. Refute if the reported rate equals the raw value read as a fraction.

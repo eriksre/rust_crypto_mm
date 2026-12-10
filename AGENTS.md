@@ -1,18 +1,19 @@
 # rust_crypto_mm — Workspace Architecture & Engineering Rules
 
-High-performance Rust crypto market-making and multi-venue market data engine (edition 2024), built to run on Linux AWS hosts with low-latency socket tuning, N-way WebSocket connection racing + O(1) packet deduplication across 20 venue adapters, binary tick recording/replay, a pure-Rust DeFi engine (HyperEVM, Ethereum, Hyperliquid HIP-3), and diagnostic tooling.
+High-performance Rust crypto market-making and multi-venue market data engine (edition 2024), built to run on Linux AWS hosts with low-latency socket tuning, N-way WebSocket connection racing + O(1) packet deduplication across 23 venue adapters (3 of them `SIGNAL_ONLY` reference feeds), binary tick recording/replay, a pure-Rust DeFi engine (HyperEVM, Ethereum, Hyperliquid HIP-3), and diagnostic tooling.
 
 ## Workspace Layout
 
 ```
 crates/
-  core/       Zero-alloc hot-path domain types: VenueId (20 venues), SymbolId/SymbolRegistry,
+  core/       Zero-alloc hot-path domain types: VenueId (23 venues, 3 SIGNAL_ONLY), SymbolId/SymbolRegistry,
               fixed-point Price/Qty (1e-8), flat L2Book<DEPTH>, MonotonicClock,
               EventTimings, NormalizedEvent, OrderIntent, ExecutionReport, shared traits
   ingest/     Low-latency WS connector (socket2 TCP_NODELAY / SO_BUSY_POLL),
               MultiConnRacer (N independent WS connections per venue),
               PacketDeduplicator (seq ring + hash fallback + race latency savings),
-              VenueAdapter trait & 20 per-venue typed parsers (src/venues/)
+              VenueAdapter trait & 23 per-venue typed parsers (src/venues/), opt-in
+              `--funding` / `--liquidations` reference streams
   recorder/   Binary tick recording format v1 (zstd-framed) & TickWriter / TickReader
   replay/     Deterministic event-loop replay simulator & fill model
   risk/       Pre-trade & runtime HardRiskGuard (max notional, daily loss, rate, fat-finger)
@@ -66,7 +67,7 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Direct-Tokyo long-tail DEXs:** Aevo (0.28 ms), Ethereal (0.30 ms), Extended/x10 (0.41 ms), Pacifica (3.99 ms WS) live in Tokyo (`M-012`).
 - **2-way WS race savings:** Live Tokyo racing saves 0.6 ms (Binance) to 95–972 ms p95 (Lighter/Gate/MEXC) (`M-012`).
 - **Alts vs majors & Kraken bloat:** Long-tail alts give 5–15× major OOS edge (`ZETA` +4.6–9.4 bps); Kraken is 34% of tick volume (`M-013`).
-- **Recorder/lead-lag caveats:** `lead_lag.rs` caps at 500k raw ticks/venue; mid-run slices miss initial `BookSnapshot` for delta venues (`M-013`).
+- **Recorder/lead-lag caveats:** `mm lead-lag` caps ticks/venue (`--max-samples`, default 500k); mid-run slices miss initial `BookSnapshot` (`M-013`).
 - **Extended needs User-Agent:** ALB 403s UA-less WS upgrades; its `seq` is per-connection, never dedup on it (`M-014`).
 - **Ethereal is dead:** all hosts 503; successor Meridian `ws.meridian.xyz` is Tokyo, not yet wired (`R-008`).
 - **dYdX `426` from Tokyo:** Cloudflare NRT demands `permessage-deflate`; adapters opt in via `requires_permessage_deflate` (`M-015`).
@@ -77,6 +78,8 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Bybit auth is Singapore:** keyed order calls take 77–86 ms from Tokyo (`R-018`).
 - **HIP-3:** taker basis needs the unverified growth-mode fee; AU HTTP 200, no KYC (`M-018`, `A-009`).
 - **Fee pages in percent:** GRVT `-0.0001%` is `-0.01 bps`; convert before modelling (`R-016`).
+- **SIGNAL_ONLY feeds:** `upbit-spot`, `bithumb-spot`, `swissquote-ecn` never join presets; Swissquote unknown symbol = HTTP 200 `[]` (`M-024`).
+- **Lighter `market_stats`:** funding read as percent/hour by magnitude only; OI unit unknown (`A-010`, `M-024`).
 
 ## Operator & Trading Constraints (Hard Rules)
 
