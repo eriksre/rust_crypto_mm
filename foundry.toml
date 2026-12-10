@@ -1,0 +1,22 @@
+# Foundry project for `contracts/FlashLiquidator.sol` and its live HyperEVM fork tests.
+#
+#   forge test -vv                                         # forks live HyperEVM at the latest block
+#   forge test -vv --fork-url https://rpc.purroofgroup.com # ~2.5x faster public RPC
+#   forge test -vv --fork-block-number <N>                 # pin a block (RPC must serve its state)
+#
+# Build output lives under the already-gitignored `target/` so no vendor libs or artifacts are committed.
+# The test harness is self-contained (`contracts/test/HyperEvmForkBase.sol` declares the `Vm`
+# cheatcodes it uses), so there are no git submodules or `lib/` dependencies.
+
+[profile.default]
+src = "contracts"
+test = "contracts/test"
+out = "target/foundry/out"
+cache_path = "target/foundry/cache"
+libs = []
+# HyperEVM executes Cancun opcodes (TSTORE/TLOAD, MCOPY, PUSH0 verified by `eth_call` on 2026-12-10).
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 1000
+# Every test in contracts/test/ is a live-fork test against real Morpho Blue / HyperLend / pools.
+eth_rpc_url = "https://rpc.hyperliquid.xyz/evm"
