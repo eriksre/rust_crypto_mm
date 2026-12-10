@@ -565,7 +565,7 @@ fn eip712_phantom_agent_signs_strategy_emitted_intents_deterministically() {
     }
 
     // Also include startup isolated-leverage actions (<= 2x)
-    let startup_lev = strat.startup_leverage_actions(&[
+    let startup_lev = strat.config().startup_leverage_actions(&[
         ("xyz".into(), "xyz:NVDA".into()),
         ("io".into(), "io:NVDA".into()),
     ]);
@@ -1253,6 +1253,59 @@ fn taker_taker_leg_mismatch_flattens_exposed_leg_and_retries_until_confirmed_fla
     assert_eq!(strat.open_pair_count(), 0);
     assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
     assert_eq!(strat.pending_intent_count(), 0);
+}
+
+fn nvda_tick(mono_ns: u64, dex: &str, bid_e8: i64, ask_e8: i64, oracle_e8: i64, funding: i64) -> DefiEvent {
+    mk_snapshot(TestSnap {
+        mono_ns,
+        dex,
+        coin: if dex == "xyz" { "xyz:NVDA" } else { "io:NVDA" },
+        bid_e8,
+        ask_e8,
+        sz_e8: 300_00000000,
+        oracle_e8,
+        funding_hourly_e8: funding,
+        growth_mode: true,
+        only_isolated: false,
+    })
+}
+
+#[test]
+fn a_flatten_that_keeps_failing_stops_after_max_retries_and_requests_a_runner_halt() {
+    let cfg = Hip3CrossDexConfig {
+        max_flatten_retries: 2,
+        ..growth_mode_test_config()
+    };
+    let mut strat = Hip3CrossDexStrategy::new(cfg).unwrap();
+    let mut out = Vec::new();
+    strat.on_event(&nvda_tick(1_000_000_000, "xyz", 128_67000000, 128_68000000, 128_65000000, 1_950), &mut out);
+    strat.on_event(&nvda_tick(1_050_000_000, "io", 128_77000000, 128_79000000, 128_67000000, 6_531), &mut out);
+    assert_eq!(out.len(), 2);
+    let (long_leg, short_leg) = (out[0].clone(), out[1].clone());
+    out.clear();
+
+    // One-sided fill: the long is exposed and must be flattened.
+    strat.on_tx_outcome(&mk_outcome(&long_leg, TxStatus::Confirmed));
+    strat.on_tx_outcome(&mk_outcome(&short_leg, TxStatus::Rejected { reason: "IOC unfilled".into() }));
+    assert!(strat.requested_halt().is_none());
+
+    let mut mono_ns = 1_100_000_000;
+    for _ in 0..2 {
+        strat.on_event(&nvda_tick(mono_ns, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
+        assert_eq!(out.len(), 1, "a flatten is retried while under max_flatten_retries");
+        let flatten = out.pop().unwrap();
+        strat.on_tx_outcome(&mk_outcome(&flatten, TxStatus::Rejected { reason: "IOC unfilled".into() }));
+        mono_ns += 100_000_000;
+    }
+
+    let reason = strat.requested_halt().expect("exhausted flatten must request a HALT");
+    assert!(reason.contains("NVDA:io|xyz"), "{reason}");
+    assert_eq!(strat.stats().flatten_retries_exhausted, 1);
+
+    // No further flatten orders are emitted: the runner's venue flatten takes over.
+    strat.on_event(&nvda_tick(mono_ns, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
+    assert!(out.is_empty(), "no unbounded retries after exhaustion, got {out:?}");
+    assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
 }
 
 #[test]

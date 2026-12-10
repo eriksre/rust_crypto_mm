@@ -26,7 +26,7 @@ use mm_defi_core::{
 use mm_defi_evm::protocols::hyperliquid::{round_perp_price_e8, round_perp_size_e8};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tracing::warn;
+use tracing::{error, warn};
 
 /// Scale for parts-per-million fee & basis math (`10_000 ppm = 100 bps = 1.00%`, `90 ppm = 0.90 bps`).
 pub const PPM_SCALE: i128 = 1_000_000;
@@ -188,6 +188,10 @@ pub struct Hip3CrossDexConfig {
     /// Normal exit funding carry threshold in ppm (exit when funding turns negative below this).
     #[serde(default = "default_exit_funding_carry_ppm")]
     pub exit_funding_carry_ppm: i64,
+    /// Failed flatten attempts tolerated per pair (`LegMismatch` or `Flattening`) before the
+    /// strategy stops retrying and requests a runner HALT (venue-level cancel + flatten) (M11).
+    #[serde(default = "default_max_flatten_retries")]
+    pub max_flatten_retries: u32,
 }
 
 fn default_dexes() -> Vec<String> {
@@ -332,6 +336,10 @@ const fn default_entry_cooldown_ns() -> u64 {
     30_000_000_000 // 30s
 }
 
+const fn default_max_flatten_retries() -> u32 {
+    5
+}
+
 const fn default_exit_funding_carry_ppm() -> i64 {
     -100 // -1.0 bps / 24h
 }
@@ -376,6 +384,7 @@ impl Default for Hip3CrossDexConfig {
             intent_ttl_ns: default_intent_ttl_ns(),
             entry_cooldown_ns: default_entry_cooldown_ns(),
             exit_funding_carry_ppm: default_exit_funding_carry_ppm(),
+            max_flatten_retries: default_max_flatten_retries(),
         }
     }
 }
@@ -477,6 +486,12 @@ impl Hip3CrossDexConfig {
                 )));
             }
         }
+        if self.max_flatten_retries == 0 || self.max_flatten_retries > 20 {
+            return Err(Hip3ConfigError::Invalid(format!(
+                "max_flatten_retries={} must be in 1..=20 (bounded retries, then HALT)",
+                self.max_flatten_retries
+            )));
+        }
         if self.emergency_retry_slippage_step_bps > MAX_EMERGENCY_CLOSE_SLIPPAGE_BPS {
             return Err(Hip3ConfigError::Invalid(format!(
                 "emergency_retry_slippage_step_bps={} must be <= {MAX_EMERGENCY_CLOSE_SLIPPAGE_BPS}",
@@ -490,6 +505,22 @@ impl Hip3CrossDexConfig {
     pub const fn startup_isolated_leverage_u32(&self) -> u32 {
         let lev = self.effective_leverage_bps / 10_000;
         if lev == 0 { 1 } else { lev }
+    }
+
+    /// `UpdateLeverage` (`is_cross: false`, `leverage <= 2`) setup actions for `coins`, which the
+    /// live runner sends before the strategy can trade them, so positions open at the isolated
+    /// leverage the liquidation shield assumes (H-K).
+    pub fn startup_leverage_actions(&self, coins: &[(String, String)]) -> Vec<HyperliquidActionKind> {
+        let lev = self.startup_isolated_leverage_u32();
+        coins
+            .iter()
+            .map(|(dex, coin)| HyperliquidActionKind::UpdateLeverage {
+                dex: dex.clone(),
+                coin: coin.clone(),
+                leverage: lev,
+                is_cross: false,
+            })
+            .collect()
     }
 }
 
@@ -557,6 +588,8 @@ pub struct Hip3StrategyStats {
     pub delist_halt_flattens: u64,
     pub reserve_exhausted_flattens: u64,
     pub normal_exits: u64,
+    /// Pairs whose flatten failed `max_flatten_retries` times and were handed to a runner HALT.
+    pub flatten_retries_exhausted: u64,
 }
 
 struct SnapshotInput<'a> {
@@ -762,6 +795,8 @@ pub struct Hip3CrossDexStrategy {
     deployable_margin_cap_e8: i128,
     stats: Hip3StrategyStats,
     chains: [ChainId; 1],
+    /// First reason the runner must HALT (see [`DefiStrategy::requested_halt`]).
+    halt_request: Option<String>,
 }
 
 impl Hip3CrossDexStrategy {
@@ -803,6 +838,7 @@ impl Hip3CrossDexStrategy {
             deployable_margin_cap_e8: deployable_cap,
             stats: Hip3StrategyStats::default(),
             chains: [ChainId::HyperEvm],
+            halt_request: None,
         })
     }
 
@@ -870,21 +906,6 @@ impl Hip3CrossDexStrategy {
 
     pub fn allocated_margin_usd_e8(&self) -> UsdE8 {
         UsdE8(self.allocated_margin_usd_e8)
-    }
-
-    /// Generates startup `UpdateLeverage` (`is_cross: false`, `leverage <= 2`) setup actions
-    /// for all traded HIP-3 coins before live execution starts.
-    pub fn startup_leverage_actions(&self, coins: &[(String, String)]) -> Vec<HyperliquidActionKind> {
-        let lev = self.cfg.startup_isolated_leverage_u32();
-        coins
-            .iter()
-            .map(|(dex, coin)| HyperliquidActionKind::UpdateLeverage {
-                dex: dex.clone(),
-                coin: coin.clone(),
-                leverage: lev,
-                is_cross: false,
-            })
-            .collect()
     }
 
     fn canonical_symbol(&self, coin: &str) -> String {
@@ -1113,7 +1134,7 @@ impl Hip3CrossDexStrategy {
                     exposed_is_long,
                     flatten_intent_id: None,
                     retry_count,
-                } => {
+                } if retry_count < self.cfg.max_flatten_retries => {
                     self.emit_leg_mismatch_flatten(
                         &pair_key,
                         exposed_is_long,
@@ -1125,9 +1146,11 @@ impl Hip3CrossDexStrategy {
                 PairState::Flattening {
                     long_close,
                     short_close,
+                    retry_count,
                     ..
-                } if long_close == LegOrderStatus::NeedsSubmit
-                    || short_close == LegOrderStatus::NeedsSubmit =>
+                } if retry_count < self.cfg.max_flatten_retries
+                    && (long_close == LegOrderStatus::NeedsSubmit
+                        || short_close == LegOrderStatus::NeedsSubmit) =>
                 {
                     self.emit_missing_flattening_legs(&pair_key, now_mono_ns, out);
                 }
@@ -2455,6 +2478,29 @@ impl Hip3CrossDexStrategy {
         })
     }
 
+    /// Once a pair's flatten has failed `max_flatten_retries` times the strategy stops retrying
+    /// (bounded rate use, M11) and asks the runner to HALT, which cancels and flattens the
+    /// account at the venue with its own bounded slippage schedule.
+    fn escalate_if_flatten_exhausted(&mut self, pair_key: &str, failed_attempts: u32) {
+        if failed_attempts < self.cfg.max_flatten_retries {
+            return;
+        }
+        self.stats.flatten_retries_exhausted += 1;
+        error!(
+            strategy = self.id(),
+            pair_key,
+            failed_attempts,
+            max_flatten_retries = self.cfg.max_flatten_retries,
+            "flatten retries exhausted; requesting runner HALT and venue-level flatten"
+        );
+        if self.halt_request.is_none() {
+            self.halt_request = Some(format!(
+                "hip3_cross_dex: flatten of pair {pair_key} failed {failed_attempts} times (max_flatten_retries={})",
+                self.cfg.max_flatten_retries
+            ));
+        }
+    }
+
     fn release_pair_position(&mut self, pair_key: &str, release_long: bool, release_short: bool) {
         if let Some(pos) = self.open_positions.remove(pair_key) {
             let mut released = 0i128;
@@ -2568,6 +2614,10 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 self.flush_pending_lifecycle_actions(now_mono_ns, out);
             }
         }
+    }
+
+    fn requested_halt(&self) -> Option<&str> {
+        self.halt_request.as_deref()
     }
 
     fn on_tx_outcome(&mut self, outcome: &TxOutcome) {
@@ -2751,6 +2801,7 @@ impl DefiStrategy for Hip3CrossDexStrategy {
 
             PendingIntentRef::MismatchFlatten { pair_key } => {
                 let mut remove_exposed_long: Option<bool> = None;
+                let mut exhausted_after: Option<u32> = None;
                 if let Some(pos) = self.open_positions.get_mut(&pair_key)
                     && let PairState::LegMismatch {
                         exposed_is_long,
@@ -2777,10 +2828,14 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                             status = ?outcome.status,
                             "LegMismatch flatten order failed -> scheduling retry on next tick"
                         );
+                        exhausted_after = Some(next_retry);
                     }
                 }
                 if let Some(exposed_is_long) = remove_exposed_long {
                     self.release_pair_position(&pair_key, exposed_is_long, !exposed_is_long);
+                }
+                if let Some(retries) = exhausted_after {
+                    self.escalate_if_flatten_exhausted(&pair_key, retries);
                 }
             }
 
@@ -2789,6 +2844,7 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 is_long_leg,
             } => {
                 let mut fully_closed = false;
+                let mut failed_after: Option<u32> = None;
                 if let Some(pos) = self.open_positions.get_mut(&pair_key)
                     && let PairState::Flattening {
                         reason,
@@ -2818,6 +2874,7 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                                 status = ?outcome.status,
                                 "Flattening close leg failed -> keeping position open and scheduling retry"
                             );
+                            failed_after = Some(retry_count);
                         }
                     }
                     if long_close == LegOrderStatus::Confirmed
@@ -2835,6 +2892,8 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 }
                 if fully_closed {
                     self.release_pair_position(&pair_key, true, true);
+                } else if let Some(retries) = failed_after {
+                    self.escalate_if_flatten_exhausted(&pair_key, retries);
                 }
             }
 

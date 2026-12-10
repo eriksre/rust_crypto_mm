@@ -50,6 +50,13 @@ pub trait DefiStrategy: Send {
 
     /// Receives confirmation, revert receipt, or dropped-tx notification.
     fn on_tx_outcome(&mut self, outcome: &TxOutcome);
+
+    /// A reason the runner must latch the risk guard's HALT, when the strategy has reached a
+    /// state it cannot safely trade out of on its own (e.g. a flatten that exhausted its bounded
+    /// retries). The runner then cancels and flattens at the venue and exits.
+    fn requested_halt(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Async execution seam implemented by `PaperShadowExecutor`, live EVM/HL executors, and wrapped

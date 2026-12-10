@@ -68,6 +68,7 @@ max_leg_skew_ns: 30000000000           # 30s max quote skew between paired legs
 max_quote_age_ns: 15000000000          # 15s max quote age vs current event wire_recv_mono_ns (both legs)
 default_sz_decimals: 2                 # Fallback szDecimals when absent from live meta (live overrides via hip3_dex_meta)
 emergency_retry_slippage_step_bps: 10  # +10 bps per failed close/mismatch retry (capped at 20 bps)
+max_flatten_retries: 5                 # After 5 failed flatten attempts on a pair: stop retrying, HALT, venue-level flatten
 basis_blowout_sync_window_ns: 250000000 # 250ms sync window before triggering basis-blowout flatten
 intent_ttl_ns: 60000000000             # 60s monotonic intent deadline (survives +5s..+30s delay)
 entry_cooldown_ns: 30000000000         # 30s re-entry cooldown per pair

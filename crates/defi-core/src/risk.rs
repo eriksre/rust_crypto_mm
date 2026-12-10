@@ -12,7 +12,7 @@ use tracing::{error, warn};
 
 use crate::amount::{Bps, ChainId, MathError, RawAmount, UsdE8, Wei};
 use crate::events::{
-    DefiIntent, DefiTxIntent, ExecutionVenue, HyperliquidActionKind, HyperliquidOrderAction,
+    DefiIntent, DefiTxIntent, ExecutionVenue, HyperliquidOrderAction,
     SimOutcome, TxOutcome, TxStatus, TxSubmissionAck,
 };
 use crate::traits::{DefiExecError, DefiExecutor};
@@ -21,7 +21,11 @@ use crate::traits::{DefiExecError, DefiExecutor};
 const ERC20_APPROVE_SELECTOR: [u8; 4] = [0x09, 0x5e, 0xa7, 0xb3];
 
 /// Seconds per UTC day for deterministic daily counter rollover.
-const SECS_PER_UTC_DAY: u64 = 86_400;
+pub const SECS_PER_UTC_DAY: u64 = 86_400;
+
+/// Risk-reducing intents may fill the Gate 9a sliding window up to this multiple of
+/// `max_txs_per_window` (entries stop at `1x`), reserving exit capacity after an entry burst.
+pub const RISK_REDUCING_RATE_HEADROOM_FACTOR: u32 = 2;
 
 /// Well-known Hardhat / Anvil default dev-chain account addresses (#0..#9 from the public
 /// `"test test test test test test test test test test test junk"` mnemonic).
@@ -457,6 +461,21 @@ pub struct ChainHealthSnapshot {
     pub head_skew_blocks: u64,
 }
 
+/// Counters of [`DefiRiskGuard`] that must survive a restart, persisted by
+/// [`crate::risk_state::DefiRiskStateStore`] (M2). All money fields are `1e-8` USD integers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefiRiskDurableState {
+    /// UTC day (`unix_seconds / 86_400`) the daily counters belong to; `None` before the first
+    /// day was observed.
+    pub utc_day_index: Option<u64>,
+    pub daily_realized_pnl_e8: i128,
+    pub daily_gas_burn_usd_e8: i128,
+    pub consecutive_reverts: u32,
+    pub halted: bool,
+    pub halt_reason: Option<String>,
+}
+
 /// Reservation token created when pre-trade gates pass; must be committed or rolled back.
 #[derive(Debug, Clone, Copy)]
 struct PendingReservation {
@@ -631,6 +650,62 @@ impl DefiRiskGuard {
         }
     }
 
+    /// Snapshot of every counter that must survive a process restart (M2). Unrealized PnL is
+    /// excluded: it is re-read from the venue on startup.
+    pub fn durable_state(&self) -> DefiRiskDurableState {
+        DefiRiskDurableState {
+            utc_day_index: self.current_utc_day,
+            daily_realized_pnl_e8: self.daily_realized_pnl_e8,
+            daily_gas_burn_usd_e8: self.daily_gas_burn_usd_e8,
+            consecutive_reverts: self.consecutive_reverts,
+            halted: self.halted,
+            halt_reason: self.halt_reason.clone(),
+        }
+    }
+
+    /// Restores counters persisted by an earlier run into this (fresh) guard at startup.
+    ///
+    /// - A persisted HALT is always restored, whatever the day: a restart never clears it.
+    /// - The consecutive-revert streak is restored (it is not a daily counter).
+    /// - Daily realized PnL and gas burn are restored only for the same UTC day (or a later one,
+    ///   if the host clock moved backwards); an earlier day means the counters rolled over.
+    ///
+    /// Gate 8 is re-evaluated immediately, so a restored loss at the cap latches HALT.
+    pub fn restore_durable_state(&mut self, saved: &DefiRiskDurableState, now_utc_s: u64) {
+        let today = now_utc_s / SECS_PER_UTC_DAY;
+        if saved.halted {
+            // Kept verbatim: the reason is persisted again, so it must not grow on each restart.
+            let reason = saved
+                .halt_reason
+                .clone()
+                .unwrap_or_else(|| "halted by an earlier run (no reason recorded)".to_string());
+            error!(reason = %reason, "DefiRiskGuard HALT restored from persisted risk state");
+            self.halted = true;
+            self.halt_reason = Some(reason);
+        }
+        self.consecutive_reverts = self.consecutive_reverts.max(saved.consecutive_reverts);
+        match saved.utc_day_index {
+            Some(day) if day >= today => {
+                if day > today {
+                    warn!(
+                        saved_day = day,
+                        today,
+                        "risk state is from a later UTC day than the host clock; keeping its daily counters"
+                    );
+                }
+                self.current_utc_day = Some(day);
+                self.daily_realized_pnl_e8 = saved.daily_realized_pnl_e8;
+                self.daily_gas_burn_usd_e8 = saved.daily_gas_burn_usd_e8;
+            }
+            _ => {
+                if now_utc_s > 0 {
+                    self.current_utc_day = Some(today);
+                }
+            }
+        }
+        let _ = self.check_gate8_circuit_breakers();
+    }
+
     pub fn chain_health(&self, chain: ChainId) -> Option<ChainHealthSnapshot> {
         let st = self.chains.get(&chain)?;
         let (healthy, skew) = compute_quorum_and_skew(st);
@@ -729,12 +804,22 @@ impl DefiRiskGuard {
             self.check_gate8_circuit_breakers()?;
         }
 
-        // Gate 9a: Sliding-window rate limit
+        // Gate 9a: Sliding-window rate limit. Entries stop at `max_txs_per_window`; risk-reducing
+        // exits share the same window but may use up to `RISK_REDUCING_RATE_HEADROOM_FACTOR`
+        // times that cap, so a burst of entries can never starve the flatten that follows (M11)
+        // while a looping exit is still bounded.
         self.prune_rate_window(now_mono_ns);
-        if self.recent_tx_mono_ns.len() >= self.limits.max_txs_per_window as usize {
+        let window_cap = if is_risk_reducing {
+            self.limits
+                .max_txs_per_window
+                .saturating_mul(RISK_REDUCING_RATE_HEADROOM_FACTOR)
+        } else {
+            self.limits.max_txs_per_window
+        };
+        if self.recent_tx_mono_ns.len() >= window_cap as usize {
             return Err(DefiRiskViolation::RateLimitExceeded {
                 count: self.recent_tx_mono_ns.len(),
-                max: self.limits.max_txs_per_window,
+                max: window_cap,
                 window_ns: self.limits.rate_window_ns,
             });
         }
@@ -752,8 +837,10 @@ impl DefiRiskGuard {
         now_mono_ns: u64,
         reserve: bool,
     ) -> Result<Option<PendingReservation>, DefiRiskViolation> {
-        // Gate 1b + Gate 2: CEX venue-specific heartbeat check
+        // Gate 1b + Gate 2: CEX venue-specific heartbeat check. A reduce-only exit cannot add
+        // exposure, so a silent or stale feed never blocks it (H-A).
         match self.venue_heartbeats.get(&ExecutionVenue::Cex).copied() {
+            _ if ord.reduce_only => {}
             Some(last_hb) => {
                 let silent = now_mono_ns.saturating_sub(last_hb);
                 if silent > self.limits.heartbeat_timeout_ns {
@@ -774,12 +861,11 @@ impl DefiRiskGuard {
                     });
                 }
             }
-            None if !ord.reduce_only => {
+            None => {
                 return Err(DefiRiskViolation::NoVenueHeartbeat {
                     venue: ExecutionVenue::Cex,
                 });
             }
-            None => {}
         }
 
         let notional_e8 = (ord.price.raw() as i128)
@@ -1053,22 +1139,17 @@ impl DefiRiskGuard {
         // Risk-reducing actions (explicit flag, Cancel, reduce_only PlaceOrder, positive
         // UpdateIsolatedMargin) bypass profit floor and notional/inventory caps so protective
         // actions always succeed.
-        let is_risk_reducing = act.is_risk_reducing
-            || match &act.action {
-                HyperliquidActionKind::CancelOrder { .. } => true,
-                HyperliquidActionKind::PlaceOrder { reduce_only, .. } => *reduce_only,
-                HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => {
-                    delta_usd_e8.0 > 0
-                }
-                HyperliquidActionKind::UpdateLeverage { .. } => false,
-            };
+        let is_risk_reducing = act.is_risk_reducing();
 
-        // Gate 1b + Gate 2: Separate Hyperliquid L1 heartbeat check (never shares EVM/CEX feeds!)
+        // Gate 1b + Gate 2: Separate Hyperliquid L1 heartbeat check (never shares EVM/CEX feeds!).
+        // Risk-reducing actions skip it: the halt this very check latches on feed silence must
+        // not also strand the flatten that follows it (H-A).
         match self
             .venue_heartbeats
             .get(&ExecutionVenue::HyperliquidL1)
             .copied()
         {
+            _ if is_risk_reducing => {}
             Some(last_hb) => {
                 let silent = now_mono_ns.saturating_sub(last_hb);
                 if silent > self.limits.heartbeat_timeout_ns {
@@ -1089,12 +1170,11 @@ impl DefiRiskGuard {
                     });
                 }
             }
-            None if !is_risk_reducing => {
+            None => {
                 return Err(DefiRiskViolation::NoVenueHeartbeat {
                     venue: ExecutionVenue::HyperliquidL1,
                 });
             }
-            None => {}
         }
 
         // Gate 2: Monotonic deadline check
@@ -1115,31 +1195,10 @@ impl DefiRiskGuard {
             });
         }
 
-        // Derive effective order notional from explicit field or price*size for PlaceOrder.
-        let derived_notional_e8 = match &act.action {
-            HyperliquidActionKind::PlaceOrder {
-                price_e8, size_e8, ..
-            } if *price_e8 > 0 && *size_e8 > 0 => (*price_e8 as i128)
-                .checked_mul(*size_e8 as i128)
-                .map(|p| p / crate::amount::USD_E8_SCALE)
-                .ok_or(MathError::Overflow)?,
-            _ => 0,
-        };
-        let effective_notional = UsdE8(act.notional_usd_e8.0.max(derived_notional_e8));
-        let expands_inventory = !is_risk_reducing
-            && (act.is_inventory_expanding
-                || matches!(
-                    act.action,
-                    HyperliquidActionKind::PlaceOrder {
-                        reduce_only: false,
-                        ..
-                    }
-                ));
-        let inv_delta = if expands_inventory {
-            effective_notional.0.max(0)
-        } else {
-            0
-        };
+        // Effective notional = max(explicit field, price * size); the reservation formula is
+        // shared with executors that release unfilled remainders.
+        let effective_notional = act.effective_notional_usd_e8()?;
+        let inv_delta = act.inventory_reservation_usd_e8()?;
 
         if !is_risk_reducing {
             // Gate 4: Net profit floor
@@ -1442,34 +1501,122 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
         }
         self.inner.emergency_cancel_pending(chain).await
     }
-}
 
-#[async_trait]
-impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
-    async fn simulate(&self, intent: &DefiIntent) -> Result<SimOutcome, DefiExecError> {
-        self.inner.simulate(intent).await
+    /// Runs the synchronous gates for `intent` and reserves its nonce, inventory, and rate slot.
+    fn reserve(&self, g: &mut DefiRiskGuard, intent: &DefiIntent, now_mono_ns: u64) -> Result<Reserved, DefiRiskViolation> {
+        let reservation = g.check_and_maybe_reserve(intent, now_mono_ns, true)?;
+        let needs_sim = match intent {
+            DefiIntent::EvmTx(tx) => {
+                g.limits.require_eth_call_sim && !(g.limits.allow_sim_waiver && tx.waive_eth_call_sim)
+            }
+            _ => false,
+        };
+        Ok(Reserved {
+            reservation,
+            needs_sim,
+            min_sim_profit_e8: g.limits.min_net_profit_usd_e8,
+        })
     }
 
-    async fn submit(&self, intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
+    fn now_and_advance_day(&self, g: &mut DefiRiskGuard) -> u64 {
         let now_mono_ns = self.clock.now_mono_ns();
         let wall_s = (self.clock.mono_to_wall_ns(now_mono_ns).max(0) as u64) / 1_000_000_000;
-        let is_risk_reducing = intent.is_risk_reducing();
+        g.advance_utc_timestamp_s(wall_s);
+        now_mono_ns
+    }
 
-        // Scope mutex strictly before any `.await`.
-        let (reservation, needs_sim, min_sim_profit_e8) = {
+    /// Submits intents that must open together (e.g. the two legs of a cross-venue pair) with
+    /// an all-or-nothing risk check (M11): every intent is gated and reserved under ONE guard
+    /// lock, so the guard can never accept leg 1 and then reject leg 2.
+    ///
+    /// - If any intent fails a gate, every reservation is rolled back and nothing is sent; the
+    ///   failing intent gets its own violation, the others a `group rejected` error.
+    /// - Intents are then sent in order. If one is refused by the venue, the remaining ones are
+    ///   not sent (their reservations are rolled back) so no new one-sided exposure is opened.
+    ///
+    /// Returns one result per intent, in order.
+    pub async fn submit_group(
+        &self,
+        intents: &[DefiIntent],
+    ) -> Vec<Result<TxSubmissionAck, DefiExecError>> {
+        let reserved: Result<Vec<Reserved>, (usize, DefiRiskViolation)> = {
             let mut g = self.guard.lock();
-            g.advance_utc_timestamp_s(wall_s);
-            let res = g.check_and_maybe_reserve(intent, now_mono_ns, true)?;
-            let needs_sim = match intent {
-                DefiIntent::EvmTx(tx) => {
-                    g.limits.require_eth_call_sim
-                        && !(g.limits.allow_sim_waiver && tx.waive_eth_call_sim)
+            let now_mono_ns = self.now_and_advance_day(&mut g);
+            let mut done = Vec::with_capacity(intents.len());
+            let mut failure = None;
+            for (idx, intent) in intents.iter().enumerate() {
+                match self.reserve(&mut g, intent, now_mono_ns) {
+                    Ok(r) => done.push(r),
+                    Err(v) => {
+                        failure = Some((idx, v));
+                        break;
+                    }
                 }
-                _ => false,
-            };
-            let min_profit = g.limits.min_net_profit_usd_e8;
-            (res, needs_sim, min_profit)
+            }
+            match failure {
+                None => Ok(done),
+                Some(f) => {
+                    for r in done {
+                        if let Some(res) = r.reservation {
+                            g.rollback_reservation(res);
+                        }
+                    }
+                    Err(f)
+                }
+            }
         };
+        let reserved = match reserved {
+            Ok(r) => r,
+            Err((failed_idx, violation)) => {
+                return (0..intents.len())
+                    .map(|idx| {
+                        if idx == failed_idx {
+                            Err(DefiExecError::RiskRejected(violation.clone()))
+                        } else {
+                            Err(DefiExecError::Other(format!(
+                                "group rejected: intent_id={} failed risk gate: {violation}",
+                                intents[failed_idx].intent_id()
+                            )))
+                        }
+                    })
+                    .collect();
+            }
+        };
+
+        let mut results = Vec::with_capacity(intents.len());
+        let mut aborted_by: Option<u64> = None;
+        for (intent, r) in intents.iter().zip(reserved) {
+            if let Some(failed_id) = aborted_by {
+                if let Some(res) = r.reservation {
+                    self.guard.lock().rollback_reservation(res);
+                }
+                results.push(Err(DefiExecError::Other(format!(
+                    "group aborted: intent_id={failed_id} was refused, so this leg was not sent"
+                ))));
+                continue;
+            }
+            let result = self.execute_reserved(intent, r).await;
+            if result.is_err() {
+                aborted_by = Some(intent.intent_id());
+            }
+            results.push(result);
+        }
+        results
+    }
+
+    /// Gate 7 simulation (when required) and the inner submit; rolls the reservation back on
+    /// any failure.
+    async fn execute_reserved(
+        &self,
+        intent: &DefiIntent,
+        reserved: Reserved,
+    ) -> Result<TxSubmissionAck, DefiExecError> {
+        let Reserved {
+            reservation,
+            needs_sim,
+            min_sim_profit_e8,
+        } = reserved;
+        let is_risk_reducing = intent.is_risk_reducing();
 
         // Gate 7: Pre-broadcast `eth_call` simulation gate
         if needs_sim {
@@ -1521,6 +1668,30 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
             }
         }
     }
+}
+
+/// Gates passed and capacity reserved for one intent, awaiting simulation and submission.
+struct Reserved {
+    reservation: Option<PendingReservation>,
+    needs_sim: bool,
+    min_sim_profit_e8: i128,
+}
+
+#[async_trait]
+impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
+    async fn simulate(&self, intent: &DefiIntent) -> Result<SimOutcome, DefiExecError> {
+        self.inner.simulate(intent).await
+    }
+
+    async fn submit(&self, intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
+        // Scope the mutex strictly before any `.await`.
+        let reserved = {
+            let mut g = self.guard.lock();
+            let now_mono_ns = self.now_and_advance_day(&mut g);
+            self.reserve(&mut g, intent, now_mono_ns)?
+        };
+        self.execute_reserved(intent, reserved).await
+    }
 
     async fn poll_outcomes(&self) -> Result<Vec<TxOutcome>, DefiExecError> {
         let outcomes = self.inner.poll_outcomes().await?;
@@ -1556,7 +1727,7 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
 mod tests {
     use super::*;
     use crate::amount::TokenMeta;
-    use crate::events::BroadcastMode;
+    use crate::events::{BroadcastMode, HyperliquidActionKind};
     use alloy_primitives::{B256, Bytes};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2325,5 +2496,167 @@ mod tests {
             sim_err,
             DefiExecError::RiskRejected(DefiRiskViolation::SimulationFailed { .. })
         ));
+    }
+
+    fn hl_order(intent_id: u64, notional_dollars: i64, reduce_only: bool) -> DefiIntent {
+        DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id,
+            strategy_id: "hip3_cross_dex".into(),
+            action: HyperliquidActionKind::PlaceOrder {
+                dex: "xyz".into(),
+                coin: "NVDA".into(),
+                is_buy: !reduce_only,
+                price_e8: 100 * 100_000_000,
+                size_e8: notional_dollars * 1_000_000,
+                post_only: false,
+                reduce_only,
+            },
+            expected_gross_profit_usd_e8: if reduce_only {
+                UsdE8::ZERO
+            } else {
+                UsdE8::from_dollars(notional_dollars / 10)
+            },
+            estimated_fee_usd_e8: UsdE8::from_cents(5),
+            notional_usd_e8: UsdE8::from_dollars(notional_dollars),
+            slippage_bps: None,
+            max_valid_mono_ns: 0,
+            is_inventory_expanding: !reduce_only,
+            is_risk_reducing: reduce_only,
+        })
+    }
+
+    #[test]
+    fn an_entry_burst_that_fills_the_rate_window_cannot_starve_the_flatten_that_follows() {
+        let limits = DefiRiskLimits {
+            max_txs_per_window: 3,
+            ..DefiRiskLimits::default()
+        };
+        let mut g = DefiRiskGuard::new(limits);
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, 1_000);
+        for id in 0..3 {
+            g.check_and_reserve(&hl_order(id, 100, false), 1_000).unwrap();
+        }
+        assert!(matches!(
+            g.check_intent(&hl_order(10, 100, false), 1_000),
+            Err(DefiRiskViolation::RateLimitExceeded { .. })
+        ));
+
+        // Exits keep working past the entry cap...
+        for id in 20..23 {
+            g.check_and_reserve(&hl_order(id, 100, true), 1_000)
+                .expect("reduce-only exit must not be starved by the entry burst");
+        }
+        // ...but a looping exit is still bounded.
+        assert!(matches!(
+            g.check_intent(&hl_order(30, 100, true), 1_000),
+            Err(DefiRiskViolation::RateLimitExceeded { max: 6, .. })
+        ));
+    }
+
+    #[test]
+    fn a_feed_silence_halt_does_not_block_the_flatten_that_follows() {
+        let mut g = DefiRiskGuard::new(DefiRiskLimits::default());
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, 1_000);
+        let after_silence = 1_000 + DefiRiskLimits::default().heartbeat_timeout_ns + 1;
+
+        assert!(matches!(
+            g.check_intent(&hl_order(1, 100, false), after_silence),
+            Err(DefiRiskViolation::VenueHeartbeatTimeout { .. })
+        ));
+        assert!(g.is_halted(), "feed silence latches HALT");
+        g.check_and_reserve(&hl_order(2, 100, true), after_silence)
+            .expect("the reduce-only flatten must still go out after the silence halt");
+    }
+
+    /// Records every intent the inner executor actually sent; refuses the listed intent ids.
+    struct RecordingExecutor {
+        sent: Mutex<Vec<u64>>,
+        refuse: Vec<u64>,
+    }
+
+    #[async_trait]
+    impl DefiExecutor for RecordingExecutor {
+        async fn simulate(&self, _intent: &DefiIntent) -> Result<SimOutcome, DefiExecError> {
+            unreachable!("HL actions are never simulated")
+        }
+
+        async fn submit(&self, intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
+            if self.refuse.contains(&intent.intent_id()) {
+                return Err(DefiExecError::Rpc("venue refused".into()));
+            }
+            self.sent.lock().push(intent.intent_id());
+            Ok(TxSubmissionAck {
+                intent_id: intent.intent_id(),
+                venue: intent.venue(),
+                tx_hash: B256::ZERO,
+                nonce: None,
+                submitted_mono_ns: 0,
+                provider_name: "recording".into(),
+            })
+        }
+
+        async fn poll_outcomes(&self) -> Result<Vec<TxOutcome>, DefiExecError> {
+            Ok(Vec::new())
+        }
+
+        async fn emergency_cancel_pending(&self, _chain: ChainId) -> Result<(), DefiExecError> {
+            Ok(())
+        }
+    }
+
+    fn guarded_recorder(
+        max_inventory_dollars: i64,
+        refuse: Vec<u64>,
+    ) -> (GuardedDefiExecutor<RecordingExecutor>, Arc<Mutex<DefiRiskGuard>>) {
+        let clock = MonotonicClock::new();
+        let limits = DefiRiskLimits {
+            max_strategy_inventory_usd_e8: UsdE8::from_dollars(max_inventory_dollars).0,
+            ..DefiRiskLimits::default()
+        };
+        let mut g = DefiRiskGuard::new(limits);
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, clock.now_mono_ns());
+        let guard = Arc::new(Mutex::new(g));
+        let exec = RecordingExecutor {
+            sent: Mutex::new(Vec::new()),
+            refuse,
+        };
+        (GuardedDefiExecutor::new(exec, Arc::clone(&guard), clock), guard)
+    }
+
+    #[tokio::test]
+    async fn a_pair_whose_second_leg_breaches_a_cap_sends_neither_leg() {
+        // $150 inventory cap: one $100 leg fits, the pair ($200) does not.
+        let (guarded, guard) = guarded_recorder(150, Vec::new());
+        let results = guarded
+            .submit_group(&[hl_order(1, 100, false), hl_order(2, 100, false)])
+            .await;
+
+        assert!(matches!(
+            &results[1],
+            Err(DefiExecError::RiskRejected(DefiRiskViolation::InventoryExceeded { .. }))
+        ));
+        assert!(results[0].is_err(), "leg 1 must not go out alone");
+        assert!(guarded.inner.sent.lock().is_empty());
+        assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8::ZERO);
+    }
+
+    #[tokio::test]
+    async fn a_venue_refusal_of_leg_one_keeps_leg_two_from_being_sent() {
+        let (guarded, guard) = guarded_recorder(1_000, vec![1]);
+        let results = guarded
+            .submit_group(&[hl_order(1, 100, false), hl_order(2, 100, false)])
+            .await;
+        assert!(results[0].is_err() && results[1].is_err());
+        assert!(guarded.inner.sent.lock().is_empty());
+        assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8::ZERO);
+
+        // A pair that fits goes out in order, both legs reserved.
+        let (guarded, guard) = guarded_recorder(1_000, Vec::new());
+        let results = guarded
+            .submit_group(&[hl_order(3, 100, false), hl_order(4, 100, false)])
+            .await;
+        assert!(results.iter().all(Result::is_ok));
+        assert_eq!(*guarded.inner.sent.lock(), vec![3, 4]);
+        assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8::from_dollars(200));
     }
 }

@@ -1,7 +1,8 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::Duration;
 
 use alloy_primitives::Address;
@@ -11,8 +12,9 @@ use clap::{Args, Subcommand};
 use futures_util::future::join_all;
 use mm_core::{MarketEvent, MonotonicClock};
 use mm_defi_core::{
-    ChainId, DefiEvent, DefiExecError, DefiExecutor, DefiIntent, DefiPayload, DefiRiskGuard,
-    DefiRiskLimits, DefiStrategy, ExecutionVenue, GuardedDefiExecutor, RpcStatusKind, SimOutcome,
+    ChainId, DefiEvent, DefiExecError, DefiExecutor, DefiIntent, DefiPayload, DefiRiskDurableState,
+    DefiRiskGuard, DefiRiskLimits, DefiRiskStateStore, DefiStrategy, ExecutionVenue,
+    GuardedDefiExecutor, HyperliquidActionKind, HyperliquidOrderAction, RpcStatusKind, SimOutcome,
     TxOutcome, TxSubmissionAck, UsdE8, is_known_dev_chain_address,
 };
 use mm_defi_evm::LocalEvmSigner;
@@ -22,10 +24,10 @@ use mm_defi_replay::{
 };
 use mm_defi_rpc::{
     BlockTag, BroadcastConfig, ChainExecutionEndpoints, DefiWsRacer,
-    HYPERLIQUID_MAINNET_EXCHANGE_URL, HYPERLIQUID_MAINNET_INFO_URL, HedgedRpcClient,
-    HedgedRpcConfig, HttpProviderConfig, LiveEvmExecutor, LiveHyperliquidConfig,
-    LiveHyperliquidExecutor, NonceManager, RpcProbeConfig, TxBroadcaster, WsProviderConfig,
-    WsRacerConfig, WsRacerHandle, format_reqwest_error, probe_rpc, redact_url, scrub_url_secrets,
+    HYPERLIQUID_TESTNET_INFO_URL, HedgedRpcClient, HedgedRpcConfig, HlClearinghouseState,
+    HlVenuePosition, HttpProviderConfig, LiveEvmExecutor, LiveHyperliquidConfig, LiveHyperliquidExecutor,
+    NonceManager, RpcProbeConfig, TxBroadcaster, WsProviderConfig, WsRacerConfig, WsRacerHandle,
+    format_reqwest_error, probe_rpc, redact_url, scrub_url_secrets,
 };
 use mm_defi_strategies::dln_evm_filler::{LiveDlnCollectorConfig, fetch_live_dln_events};
 use mm_defi_strategies::erc4626_yield_arb::{
@@ -140,6 +142,10 @@ pub struct DefiShadowArgs {
     /// Explicit offline wiring dry-run (validates strategy/risk config with zero network calls).
     #[arg(long, default_value_t = false)]
     pub dry_run: bool,
+    /// Read Hyperliquid testnet (`api.hyperliquid-testnet.xyz`) instead of mainnet
+    /// (`hip3_cross_dex` only).
+    #[arg(long, default_value_t = false)]
+    pub testnet: bool,
 }
 
 #[derive(Args, Debug)]
@@ -181,6 +187,15 @@ pub struct DefiRunArgs {
     /// Explicit operator opt-in acknowledging real capital at risk. Required for live mode.
     #[arg(long, default_value_t = false)]
     pub i_accept_live_risk: bool,
+    /// Trade on Hyperliquid testnet (`api.hyperliquid-testnet.xyz`, phantom agent source `b`)
+    /// instead of mainnet (`hip3_cross_dex` only).
+    #[arg(long, default_value_t = false)]
+    pub testnet: bool,
+    /// Durable risk state file (daily loss, gas burn, revert streak, HALT latch), locked by this
+    /// process and restored on restart so a `$35` halt survives it. Defaults to
+    /// `$XDG_STATE_HOME/mm/defi/<strategy>[.testnet].risk.json` (else `~/.local/state/...`).
+    #[arg(long)]
+    pub risk_state_file: Option<PathBuf>,
 }
 
 pub async fn run(args: DefiArgs) -> Result<()> {
@@ -588,6 +603,7 @@ impl StrategyPoller {
         chain_override: Option<ChainId>,
         clock: MonotonicClock,
         offline_mode: bool,
+        testnet: bool,
     ) -> Result<Self> {
         match strategy_id {
             StrategyId::IsolatedLiquidator => {
@@ -634,6 +650,9 @@ impl StrategyPoller {
                     symbol_aliases: cfg.symbol_aliases.clone(),
                     ..Hip3CollectorConfig::default()
                 };
+                if testnet {
+                    collector_cfg.info_url = HYPERLIQUID_TESTNET_INFO_URL.to_string();
+                }
                 if let Some(first_http) = http_overrides.first() {
                     collector_cfg.info_url = first_http.clone();
                 }
@@ -785,6 +804,7 @@ struct LoopMetrics {
 async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
     let strategy_id = StrategyId::from_str(&args.strategy)
         .with_context(|| format!("unknown strategy '{}'", args.strategy))?;
+    ensure_testnet_supported(strategy_id, args.testnet)?;
     let mut strategy = build_strategy_for_offline(strategy_id, args.config.as_deref())?;
     let (risk_limits, risk_label) = match &args.risk_config {
         Some(path) => (
@@ -841,6 +861,7 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
         chain_override,
         clock,
         true,
+        args.testnet,
     )?;
 
     let mut racer = spawn_optional_ws_racer(primary_chain, &args.ws, Arc::clone(&guard), clock)?;
@@ -996,6 +1017,7 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
 
     let strategy_id = StrategyId::from_str(&args.strategy)
         .with_context(|| format!("unknown strategy '{}'", args.strategy))?;
+    ensure_testnet_supported(strategy_id, args.testnet)?;
 
     let clock = MonotonicClock::new();
 
@@ -1013,10 +1035,41 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     let mut strategy = build_strategy(strategy_id.as_str(), Some(&args.config))
         .with_context(|| format!("failed to build live strategy '{}'", args.strategy))?;
 
+    // 4. Durable risk state (M2): lock it before any order and restore the daily counters and
+    //    HALT latch of earlier runs, so a restart never resets the $35 cap or a halt.
+    let state_path = match &args.risk_state_file {
+        Some(path) => path.clone(),
+        None => default_risk_state_path(strategy_id, args.testnet)?,
+    };
+    let network = if args.testnet { "testnet" } else { "mainnet" };
+    let (mut persister, saved) = RiskStatePersister::open(&state_path, strategy_id, network).await?;
+    let guard = Arc::new(Mutex::new(DefiRiskGuard::new(risk_limits)));
+    {
+        let mut g = guard.lock();
+        g.restore_durable_state(&saved, utc_now_s(clock));
+        if let Some(reason) = g.halt_reason() {
+            error!(
+                strategy = strategy_id.as_str(),
+                risk_state = %state_path.display(),
+                reason,
+                "risk state is HALTED from an earlier run: cancelling and flattening at the venue, then exiting (move the state file aside only after operator review)"
+            );
+        }
+    }
+    persister.persist(&guard).await?;
+    info!(
+        strategy = strategy_id.as_str(),
+        risk_state = %state_path.display(),
+        network,
+        restored_daily_realized_pnl = %UsdE8(saved.daily_realized_pnl_e8),
+        restored_daily_gas_burn = %UsdE8(saved.daily_gas_burn_usd_e8),
+        restored_halt = saved.halted,
+        "durable risk state locked and restored"
+    );
+
+    let mut hip3 = live_wiring.hip3;
     let composite = LiveCompositeExecutor::new(live_wiring.evm_executor, live_wiring.hl_executor)
         .map_err(|e| anyhow::anyhow!("failed to construct LiveCompositeExecutor: {e}"))?;
-
-    let guard = Arc::new(Mutex::new(DefiRiskGuard::new(risk_limits)));
     let guarded = GuardedDefiExecutor::new(composite, Arc::clone(&guard), clock);
 
     let poller = StrategyPoller::build(
@@ -1026,6 +1079,7 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         None,
         clock,
         false,
+        args.testnet,
     )?;
 
     let primary_chain = strategy
@@ -1043,6 +1097,8 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     let poll_ms = args.poll_ms.max(100);
     let mut poll_interval = tokio::time::interval(Duration::from_millis(poll_ms));
     poll_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut mtm_interval = tokio::time::interval(HL_MTM_REFRESH_INTERVAL);
+    mtm_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     let deadline = args
         .seconds
@@ -1054,6 +1110,16 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     // A failed step still falls through to the emergency cancel below before it is returned.
     let mut step_error: Option<anyhow::Error> = None;
 
+    // 5. Hyperliquid startup reconcile (H-A, H-B, H-K): read the account, cancel resting orders,
+    //    flatten positions nothing in this process owns, and set isolated leverage, all before
+    //    the strategy can trade. A halted restart skips straight to the exit cancel + flatten.
+    if let Some(h) = hip3.as_mut()
+        && !guard.lock().is_halted()
+        && let Err(err) = h.startup(&guarded, &guard, &poller).await
+    {
+        step_error = Some(err.context("hip3_cross_dex startup reconcile failed"));
+    }
+
     info!(
         strategy = strategy.id(),
         wallets = live_wiring.loaded_wallets.len(),
@@ -1063,7 +1129,13 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         "starting LIVE DeFi execution loop (GuardedDefiExecutor active)"
     );
 
-    loop {
+    while step_error.is_none() {
+        if let Some(reason) = strategy.requested_halt() {
+            let mut g = guard.lock();
+            if !g.is_halted() {
+                g.halt(format!("strategy requested halt: {reason}"));
+            }
+        }
         if guard.lock().is_halted() {
             halt_triggered = true;
             break;
@@ -1088,7 +1160,7 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                 break;
             }
             _ = shutdown_signal() => {
-                info!(strategy = strategy.id(), "live runner received Ctrl-C / SIGTERM; initiating graceful halt");
+                info!(strategy = strategy.id(), "live runner received Ctrl-C / SIGTERM; cancelling and flattening before exit");
                 break;
             }
             maybe_ev = recv_ws_event(&mut racer), if racer.is_some() => {
@@ -1104,7 +1176,6 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                             &mut metrics,
                         ).await {
                             step_error = Some(err);
-                            break;
                         }
                     }
                     None => {
@@ -1113,9 +1184,17 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                     }
                 }
             }
+            _ = mtm_interval.tick(), if hip3.is_some() => {
+                if let Some(h) = hip3.as_mut() {
+                    h.refresh_mtm_or_halt(&guarded, &guard).await;
+                }
+            }
             _ = poll_interval.tick(), if poller.has_poller() => {
-                let events = poller.poll().await;
+                let mut events = poller.poll().await;
                 metrics.polls_completed += 1;
+                if let Some(h) = hip3.as_mut() {
+                    h.withhold_coins_without_leverage(&mut events).await;
+                }
                 for ev in events {
                     if let Err(err) = process_event_step(
                         &ev,
@@ -1129,19 +1208,20 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
                         step_error = Some(err);
                         break;
                     }
-                    if guard.lock().is_halted() {
-                        halt_triggered = true;
+                    if guard.lock().is_halted() || strategy.requested_halt().is_some() {
                         break;
                     }
                 }
-                if step_error.is_some() {
-                    break;
-                }
             }
+        }
+
+        if let Err(err) = persister.persist(&guard).await {
+            guard.lock().halt(format!("risk state persist failed: {err:#}"));
+            step_error.get_or_insert(err);
         }
     }
 
-    // Always cancel pending transactions on halt, failure, or graceful shutdown before exiting!
+    // 6. Always cancel resting orders on halt, failure, or graceful shutdown before exiting...
     for &chain in strategy.required_chains() {
         if let Err(err) = guarded.emergency_cancel_pending(chain).await {
             error!(
@@ -1152,13 +1232,32 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
             );
         }
     }
+    // ...and flatten every Hyperliquid position the account still holds (H-A). Exposure that
+    // cannot be flattened latches HALT, so nothing restarts into it unattended.
+    if let Some(h) = hip3.as_ref()
+        && let Err(err) = h.flatten_venue_positions(&guarded).await
+    {
+        let reason = format!("exit flatten incomplete: {err:#}");
+        error!(strategy = strategy.id(), error = %reason, "Hyperliquid positions may still be open");
+        guard.lock().halt(reason);
+    }
     if let Some(r) = racer {
         r.shutdown().await;
+    }
+    if let Err(err) = persister.persist(&guard).await {
+        guard.lock().halt(format!("risk state persist failed: {err:#}"));
+        error!(
+            strategy = strategy.id(),
+            risk_state = %state_path.display(),
+            error = %format!("{err:#}"),
+            "FINAL risk state persist failed; the next run may not see this run's losses"
+        );
+        step_error.get_or_insert(err);
     }
 
     let halt_reason = guard.lock().halt_reason().map(ToString::to_string);
     println!(
-        "Live run stopped: strategy={} halted={} halt_reason={} polls={} events={} intents_emitted={} accepted={} rejected={}",
+        "Live run stopped: strategy={} halted={} halt_reason={} polls={} events={} intents_emitted={} accepted={} rejected={} risk_state={}",
         strategy.id(),
         halt_triggered || halt_reason.is_some(),
         halt_reason.as_deref().unwrap_or("none"),
@@ -1167,8 +1266,98 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         metrics.intents_emitted,
         metrics.accepted,
         metrics.rejected,
+        state_path.display(),
     );
     live_run_result(halt_reason, step_error)
+}
+
+/// Only `hip3_cross_dex` has a testnet (Hyperliquid's); every other strategy refuses `--testnet`
+/// rather than silently running against mainnet.
+fn ensure_testnet_supported(strategy_id: StrategyId, testnet: bool) -> Result<()> {
+    if testnet && strategy_id != StrategyId::Hip3CrossDex {
+        bail!(
+            "--testnet is only supported for hip3_cross_dex (Hyperliquid testnet), not '{}'",
+            strategy_id.as_str()
+        );
+    }
+    Ok(())
+}
+
+/// Default durable risk state path:
+/// `$XDG_STATE_HOME/mm/defi/<strategy>[.testnet].risk.json`, else `$HOME/.local/state/...`.
+fn default_risk_state_path(strategy_id: StrategyId, testnet: bool) -> Result<PathBuf> {
+    let base = match std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => {
+            let home = std::env::var_os("HOME").filter(|v| !v.is_empty()).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "cannot derive the default --risk-state-file: neither XDG_STATE_HOME nor HOME is set; pass --risk-state-file"
+                )
+            })?;
+            PathBuf::from(home).join(".local").join("state")
+        }
+    };
+    let network = if testnet { ".testnet" } else { "" };
+    Ok(base
+        .join("mm")
+        .join("defi")
+        .join(format!("{}{network}.risk.json", strategy_id.as_str())))
+}
+
+fn utc_now_s(clock: MonotonicClock) -> u64 {
+    (clock.mono_to_wall_ns(clock.now_mono_ns()).max(0) as u64) / 1_000_000_000
+}
+
+/// Owns the locked [`DefiRiskStateStore`] and writes the guard's durable state off the Tokio
+/// I/O workers (the store `fsync`s), only when it changed.
+struct RiskStatePersister {
+    /// `None` only if a persist task panicked; every later persist then fails loudly.
+    store: Option<DefiRiskStateStore>,
+    last: DefiRiskDurableState,
+}
+
+impl RiskStatePersister {
+    async fn open(
+        path: &Path,
+        strategy_id: StrategyId,
+        network: &'static str,
+    ) -> Result<(Self, DefiRiskDurableState)> {
+        let path_buf = path.to_path_buf();
+        let (store, saved) = tokio::task::spawn_blocking(move || {
+            DefiRiskStateStore::open(&path_buf, strategy_id.as_str(), network)
+        })
+        .await
+        .context("risk state open task panicked")?
+        .with_context(|| format!("REFUSING live execution: cannot open risk state '{}'", path.display()))?;
+        Ok((
+            Self {
+                store: Some(store),
+                last: saved.clone(),
+            },
+            saved,
+        ))
+    }
+
+    async fn persist(&mut self, guard: &Mutex<DefiRiskGuard>) -> Result<()> {
+        let snapshot = guard.lock().durable_state();
+        if snapshot == self.last {
+            return Ok(());
+        }
+        let mut store = self.store.take().ok_or_else(|| {
+            anyhow::anyhow!("risk state store was lost after an earlier persist task panicked")
+        })?;
+        let to_write = snapshot.clone();
+        let (store, res) = tokio::task::spawn_blocking(move || {
+            let res = store.persist(&to_write);
+            (store, res)
+        })
+        .await
+        .context("risk state persist task panicked")?;
+        self.store = Some(store);
+        res.context("risk state persist failed")?;
+        self.last = snapshot;
+        Ok(())
+    }
 }
 
 /// Outcome of a finished live run: a risk halt wins over any other failure, because only the
@@ -1191,6 +1380,8 @@ struct LiveWiring {
     hl_executor: Option<Arc<LiveHyperliquidExecutor>>,
     loaded_wallets: Vec<Address>,
     default_ws_urls: Vec<String>,
+    /// Venue-level reconcile, mark-to-market and flatten for `hip3_cross_dex`.
+    hip3: Option<Hip3Live>,
 }
 
 async fn prepare_live_wiring(
@@ -1326,6 +1517,7 @@ async fn prepare_live_wiring(
                 hl_executor: None,
                 loaded_wallets: vec![wallet],
                 default_ws_urls: default_ws,
+                hip3: None,
             })
         }
         StrategyId::Erc4626YieldArb => {
@@ -1410,6 +1602,7 @@ async fn prepare_live_wiring(
                 hl_executor: None,
                 loaded_wallets,
                 default_ws_urls: env_csv_urls("DEFI_ETH_WS_URLS").unwrap_or_default(),
+                hip3: None,
             })
         }
         StrategyId::DlnEvmFiller => {
@@ -1443,18 +1636,21 @@ async fn prepare_live_wiring(
             );
             let wallet = hl_signer.address();
 
+            let network_cfg = LiveHyperliquidConfig::for_network(args.testnet);
             let info_url = args
                 .http
                 .first()
-                .map(String::as_str)
-                .unwrap_or(HYPERLIQUID_MAINNET_INFO_URL);
+                .cloned()
+                .unwrap_or_else(|| network_cfg.info_url.clone());
             let hl_exec =
-                build_hip3_live_executor(&cfg, hl_signer, account, info_url, clock).await?;
+                build_hip3_live_executor(&cfg, hl_signer, account, &info_url, args.testnet, clock)
+                    .await?;
             Ok(LiveWiring {
                 evm_executor: None,
-                hl_executor: Some(hl_exec),
+                hl_executor: Some(Arc::clone(&hl_exec)),
                 loaded_wallets: vec![wallet],
                 default_ws_urls: Vec::new(),
+                hip3: Some(Hip3Live::new(hl_exec, account, cfg, clock)),
             })
         }
         StrategyId::NoopSmoke => {
@@ -1489,6 +1685,7 @@ async fn prepare_live_wiring(
                 hl_executor: None,
                 loaded_wallets: vec![wallet],
                 default_ws_urls: Vec::new(),
+                hip3: None,
             })
         }
     }
@@ -1514,12 +1711,14 @@ fn hl_account_address_from_env(env_var: &str) -> Result<Address> {
 }
 
 /// Discovers asset ids / `szDecimals` from `info_url` and builds the live Hyperliquid executor
-/// for `account`, querying the same `info_url` for its emergency-cancel `openOrders`.
+/// for `account` on mainnet or testnet (exchange host and phantom-agent source follow the
+/// network), querying the same `info_url` for open orders, positions and order statuses.
 async fn build_hip3_live_executor(
     cfg: &Hip3CrossDexConfig,
     signer: Arc<LocalEvmSigner>,
     account: Address,
     info_url: &str,
+    testnet: bool,
     clock: MonotonicClock,
 ) -> Result<Arc<LiveHyperliquidExecutor>> {
     let HlAssetMeta {
@@ -1527,18 +1726,352 @@ async fn build_hip3_live_executor(
         sz_decimals,
     } = discover_hyperliquid_assets(info_url, &cfg.dexes, false).await?;
     let hl_cfg = LiveHyperliquidConfig {
-        exchange_url: HYPERLIQUID_MAINNET_EXCHANGE_URL.to_string(),
         info_url: info_url.to_string(),
-        is_mainnet: true,
         account_address: Some(account),
         asset_ids,
         sz_decimals,
-        ..LiveHyperliquidConfig::default()
+        ..LiveHyperliquidConfig::for_network(testnet)
     };
     Ok(Arc::new(
         LiveHyperliquidExecutor::new(hl_cfg, signer, clock)
             .map_err(|e| anyhow::anyhow!("LiveHyperliquidExecutor init failed: {e}"))?,
     ))
+}
+
+/// Account mark-to-market cadence for live `hip3_cross_dex` (H-B).
+const HL_MTM_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Limit-price distance from mark for each venue-flatten round: bounded attempts with widening
+/// slippage, then the run reports the positions it could not close (H-A, M11).
+const VENUE_FLATTEN_SLIPPAGE_BPS: [i128; 3] = [20, 50, 100];
+
+/// Pause between venue-flatten rounds so the book and `clearinghouseState` catch up.
+const VENUE_FLATTEN_ROUND_PAUSE: Duration = Duration::from_millis(500);
+
+/// Strategy id on venue-flatten orders, so no strategy mistakes their outcomes for its own.
+const VENUE_FLATTEN_STRATEGY_ID: &str = "hip3_venue_flatten";
+
+/// Risk-guard key under which the account's live unrealized PnL is recorded.
+const HIP3_STRATEGY_ID: &str = "hip3_cross_dex";
+
+/// Venue-authoritative safety around the in-memory `hip3_cross_dex` strategy: it reads the
+/// trading account's `clearinghouseState` to mark positions to market, reconcile at startup,
+/// and flatten on exit, independent of what the strategy believes it holds.
+struct Hip3Live {
+    hl: Arc<LiveHyperliquidExecutor>,
+    account: Address,
+    cfg: Hip3CrossDexConfig,
+    clock: MonotonicClock,
+    /// `(dex, coin)` whose isolated leverage this process has set.
+    leveraged: BTreeSet<(String, String)>,
+    last_mtm_ok_mono_ns: u64,
+    next_flatten_intent_id: AtomicU64,
+}
+
+impl Hip3Live {
+    fn new(
+        hl: Arc<LiveHyperliquidExecutor>,
+        account: Address,
+        cfg: Hip3CrossDexConfig,
+        clock: MonotonicClock,
+    ) -> Self {
+        Self {
+            hl,
+            account,
+            cfg,
+            last_mtm_ok_mono_ns: clock.now_mono_ns(),
+            clock,
+            leveraged: BTreeSet::new(),
+            next_flatten_intent_id: AtomicU64::new(1 << 62),
+        }
+    }
+
+    /// `clearinghouseState` of the trading account on every configured dex.
+    async fn fetch_states(&self) -> Result<Vec<HlClearinghouseState>> {
+        let replies = join_all(
+            self.cfg
+                .dexes
+                .iter()
+                .map(|dex| self.hl.fetch_clearinghouse_state(self.account, dex)),
+        )
+        .await;
+        replies
+            .into_iter()
+            .zip(&self.cfg.dexes)
+            .map(|(reply, dex)| {
+                reply.map_err(|e| anyhow::anyhow!("clearinghouseState for dex '{dex}' failed: {e}"))
+            })
+            .collect()
+    }
+
+    /// Records the account's total unrealized PnL in the guard, which re-checks the combined
+    /// `realized + unrealized` daily loss cap immediately.
+    fn record_mtm<E: DefiExecutor>(
+        &self,
+        guarded: &GuardedDefiExecutor<E>,
+        states: &[HlClearinghouseState],
+    ) {
+        let total: i128 = states
+            .iter()
+            .map(HlClearinghouseState::total_unrealized_pnl_usd_e8)
+            .sum();
+        guarded.record_unrealized_pnl_e8(HIP3_STRATEGY_ID, UsdE8(total));
+    }
+
+    /// Live mark-to-market (H-B). If the account cannot be read for longer than the guard's
+    /// heartbeat timeout the loss is invisible, so the guard HALTs.
+    async fn refresh_mtm_or_halt<E: DefiExecutor>(
+        &mut self,
+        guarded: &GuardedDefiExecutor<E>,
+        guard: &Mutex<DefiRiskGuard>,
+    ) {
+        match self.fetch_states().await {
+            Ok(states) => {
+                self.record_mtm(guarded, &states);
+                self.last_mtm_ok_mono_ns = self.clock.now_mono_ns();
+            }
+            Err(err) => {
+                let silent_ns = self
+                    .clock
+                    .now_mono_ns()
+                    .saturating_sub(self.last_mtm_ok_mono_ns);
+                let limit_ns = guard.lock().limits().heartbeat_timeout_ns;
+                warn!(
+                    strategy = HIP3_STRATEGY_ID,
+                    silent_ns,
+                    limit_ns,
+                    error = %format!("{err:#}"),
+                    "live mark-to-market refresh failed"
+                );
+                if silent_ns > limit_ns {
+                    guard.lock().halt(format!(
+                        "live mark-to-market (clearinghouseState) unavailable for {silent_ns}ns > {limit_ns}ns: {err:#}"
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Startup reconcile before the strategy can trade: mark the account to market, cancel
+    /// every resting order, flatten positions no strategy state owns (the strategy starts flat),
+    /// and set isolated leverage on every coin the feed offers (H-A, H-B, H-K).
+    async fn startup<E: DefiExecutor>(
+        &mut self,
+        guarded: &GuardedDefiExecutor<E>,
+        guard: &Mutex<DefiRiskGuard>,
+        poller: &StrategyPoller,
+    ) -> Result<()> {
+        let states = self
+            .fetch_states()
+            .await
+            .context("cannot read the trading account at startup")?;
+        self.record_mtm(guarded, &states);
+        self.last_mtm_ok_mono_ns = self.clock.now_mono_ns();
+
+        guarded
+            .emergency_cancel_pending(ChainId::HyperEvm)
+            .await
+            .map_err(|e| anyhow::anyhow!("startup cancel of resting orders failed: {e}"))?;
+
+        let open: Vec<&HlVenuePosition> = states.iter().flat_map(|s| &s.positions).collect();
+        if !open.is_empty() {
+            for p in &open {
+                error!(
+                    dex = %p.dex,
+                    coin = %p.coin,
+                    szi = %UsdE8(p.szi_e8 as i128),
+                    entry_px = %UsdE8(p.entry_px_e8 as i128),
+                    unrealized_pnl = %UsdE8(p.unrealized_pnl_usd_e8 as i128),
+                    "open Hyperliquid position at startup that no strategy state owns; flattening it"
+                );
+            }
+            self.flatten_venue_positions(guarded)
+                .await
+                .context("startup flatten of positions left by an earlier run failed")?;
+        }
+        if guard.lock().is_halted() {
+            return Ok(());
+        }
+
+        let events = poller.poll().await;
+        let coins = snapshot_coins(&events);
+        for (key, action) in coins.iter().zip(self.cfg.startup_leverage_actions(&coins)) {
+            self.hl.apply_leverage(&action).await.map_err(|e| {
+                anyhow::anyhow!("startup updateLeverage for {}:{} failed: {e}", key.0, key.1)
+            })?;
+            self.leveraged.insert(key.clone());
+        }
+        info!(
+            strategy = HIP3_STRATEGY_ID,
+            leverage = self.cfg.startup_isolated_leverage_u32(),
+            coins = self.leveraged.len(),
+            "Hyperliquid startup reconcile complete (orders cancelled, account flat, isolated leverage set)"
+        );
+        Ok(())
+    }
+
+    /// Sets isolated leverage on coins the feed shows for the first time, before the strategy
+    /// sees them; a coin whose leverage cannot be set is withheld (retried next poll), so no
+    /// position ever opens at the account's default leverage (H-K).
+    async fn withhold_coins_without_leverage(&mut self, events: &mut Vec<DefiEvent>) {
+        let new: Vec<(String, String)> = snapshot_coins(events)
+            .into_iter()
+            .filter(|k| !self.leveraged.contains(k))
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        let mut failed = BTreeSet::new();
+        for (key, action) in new.iter().zip(self.cfg.startup_leverage_actions(&new)) {
+            match self.hl.apply_leverage(&action).await {
+                Ok(()) => {
+                    self.leveraged.insert(key.clone());
+                }
+                Err(err) => {
+                    warn!(
+                        dex = %key.0,
+                        coin = %key.1,
+                        error = %err,
+                        "updateLeverage failed; withholding this coin from the strategy until it succeeds"
+                    );
+                    failed.insert(key.clone());
+                }
+            }
+        }
+        if !failed.is_empty() {
+            events.retain(|ev| match &ev.payload {
+                DefiPayload::HyperliquidDexSnapshot { dex, coin, .. } => {
+                    !failed.contains(&(dex.clone(), coin.clone()))
+                }
+                _ => true,
+            });
+        }
+    }
+
+    /// Closes every position the account holds on the configured dexes with reduce-only IOC
+    /// orders through the risk guard (risk-reducing, so a HALT does not block them), re-reading
+    /// the venue each round and widening the limit from mark per
+    /// [`VENUE_FLATTEN_SLIPPAGE_BPS`]. Fails with the positions still open after the last round.
+    async fn flatten_venue_positions<E: DefiExecutor>(
+        &self,
+        guarded: &GuardedDefiExecutor<E>,
+    ) -> Result<()> {
+        for (round, &slip_bps) in VENUE_FLATTEN_SLIPPAGE_BPS.iter().enumerate() {
+            let states = self.fetch_states().await?;
+            self.record_mtm(guarded, &states);
+            let open: Vec<&HlVenuePosition> = states.iter().flat_map(|s| &s.positions).collect();
+            if open.is_empty() {
+                return Ok(());
+            }
+            warn!(round, positions = open.len(), slip_bps, "flattening Hyperliquid positions at the venue");
+            for p in open {
+                let intent = match self.flatten_intent(p, slip_bps) {
+                    Ok(intent) => intent,
+                    Err(err) => {
+                        error!(dex = %p.dex, coin = %p.coin, error = %format!("{err:#}"), "cannot build a flatten order");
+                        continue;
+                    }
+                };
+                if let Err(err) = guarded.submit(&intent).await {
+                    error!(
+                        dex = %p.dex,
+                        coin = %p.coin,
+                        intent_id = intent.intent_id(),
+                        error = %err,
+                        "venue flatten order refused"
+                    );
+                }
+            }
+            match guarded.poll_outcomes().await {
+                Ok(outcomes) => {
+                    for o in outcomes {
+                        info!(
+                            intent_id = o.intent_id,
+                            strategy = %o.strategy_id,
+                            status = ?o.status,
+                            realized_pnl = %o.realized_pnl_usd_e8,
+                            "venue flatten outcome"
+                        );
+                    }
+                }
+                Err(err) => error!(error = %err, "polling venue flatten outcomes failed"),
+            }
+            tokio::time::sleep(VENUE_FLATTEN_ROUND_PAUSE).await;
+        }
+        let states = self.fetch_states().await?;
+        self.record_mtm(guarded, &states);
+        let left: Vec<String> = states
+            .iter()
+            .flat_map(|s| &s.positions)
+            .map(|p| format!("{} szi={}", p.coin, UsdE8(p.szi_e8 as i128)))
+            .collect();
+        if left.is_empty() {
+            return Ok(());
+        }
+        bail!(
+            "{} Hyperliquid position(s) still open after {} flatten rounds: {}",
+            left.len(),
+            VENUE_FLATTEN_SLIPPAGE_BPS.len(),
+            left.join(", ")
+        )
+    }
+
+    /// Reduce-only IOC closing `p` with its limit `slip_bps` beyond the venue mark.
+    fn flatten_intent(&self, p: &HlVenuePosition, slip_bps: i128) -> Result<DefiIntent> {
+        if p.asset_id.is_none() {
+            bail!(
+                "{} on dex {} is not a configured asset; flatten it by hand",
+                p.coin,
+                p.dex
+            );
+        }
+        let mark = p.mark_px_e8().ok_or_else(|| {
+            anyhow::anyhow!("{}: no mark price (positionValue={})", p.coin, p.position_value_usd_e8)
+        })? as i128;
+        let is_buy = p.szi_e8 < 0;
+        let px = if is_buy {
+            (mark * (10_000 + slip_bps) + 9_999) / 10_000
+        } else {
+            mark * (10_000 - slip_bps) / 10_000
+        };
+        let notional = (p.position_value_usd_e8 as i128).abs();
+        let fee = (notional * self.cfg.growth_taker_fee_ppm as i128 + 999_999) / 1_000_000;
+        Ok(DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+            intent_id: self.next_flatten_intent_id.fetch_add(1, AtomicOrdering::Relaxed),
+            strategy_id: VENUE_FLATTEN_STRATEGY_ID.to_string(),
+            action: HyperliquidActionKind::PlaceOrder {
+                dex: p.dex.clone(),
+                coin: p.coin.clone(),
+                is_buy,
+                price_e8: i64::try_from(px).context("flatten price overflows i64")?,
+                size_e8: p.szi_e8.checked_abs().context("flatten size overflows i64")?,
+                post_only: false,
+                reduce_only: true,
+            },
+            expected_gross_profit_usd_e8: UsdE8::ZERO,
+            estimated_fee_usd_e8: UsdE8(fee),
+            notional_usd_e8: UsdE8(notional),
+            slippage_bps: None,
+            max_valid_mono_ns: 0,
+            is_inventory_expanding: false,
+            is_risk_reducing: true,
+        }))
+    }
+}
+
+/// Distinct `(dex, coin)` of the Hyperliquid book snapshots in `events`.
+fn snapshot_coins(events: &[DefiEvent]) -> Vec<(String, String)> {
+    events
+        .iter()
+        .filter_map(|ev| match &ev.payload {
+            DefiPayload::HyperliquidDexSnapshot { dex, coin, .. } => {
+                Some((dex.clone(), coin.clone()))
+            }
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 async fn process_event_step<E: DefiExecutor>(
@@ -1555,9 +2088,23 @@ async fn process_event_step<E: DefiExecutor>(
 
     out_buf.clear();
     strategy.on_event(ev, out_buf);
-    for intent in out_buf.drain(..) {
+    // Hyperliquid entry orders emitted by one event (e.g. both legs of a cross-dex pair) are
+    // risk-checked all-or-nothing, so the guard can never accept leg 1 and reject leg 2 (M11).
+    // Everything else, exits first, goes out one by one.
+    let (entries, others): (Vec<DefiIntent>, Vec<DefiIntent>) =
+        out_buf.drain(..).partition(is_paired_hl_entry);
+    let mut results = Vec::with_capacity(entries.len() + others.len());
+    for intent in others {
+        let res = guarded.submit(&intent).await;
+        results.push((intent, res));
+    }
+    if !entries.is_empty() {
+        let group = guarded.submit_group(&entries).await;
+        results.extend(entries.into_iter().zip(group));
+    }
+    for (intent, res) in results {
         metrics.intents_emitted += 1;
-        match guarded.submit(&intent).await {
+        match res {
             Ok(_ack) => {
                 metrics.accepted += 1;
             }
@@ -1587,6 +2134,15 @@ async fn process_event_step<E: DefiExecutor>(
         }
     }
     Ok(())
+}
+
+/// A Hyperliquid order that opens exposure (not risk-reducing).
+fn is_paired_hl_entry(intent: &DefiIntent) -> bool {
+    matches!(
+        intent,
+        DefiIntent::HyperliquidAction(act)
+            if matches!(act.action, HyperliquidActionKind::PlaceOrder { .. }) && !act.is_risk_reducing()
+    )
 }
 
 fn update_guard_and_prices<E: DefiExecutor>(
@@ -2070,7 +2626,9 @@ mod tests {
     use super::*;
     use alloy_primitives::{Bytes, address};
     use mm_core::{ClientOrderId, OrderIntent, Price, Qty, Side, SymbolId, TimeInForce, VenueId};
-    use mm_defi_core::{BroadcastMode, DefiTxIntent, HyperliquidActionKind, HyperliquidOrderAction, Wei};
+    use mm_core::EventTimings;
+    use mm_defi_core::{BroadcastMode, DefiTxIntent, Wei};
+    use mm_defi_evm::protocols::hyperliquid::{HlExchangeAction, HlExchangeRequest, TimeInForce as HlTif};
     use wiremock::matchers::{body_string_contains, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -2098,6 +2656,8 @@ mod tests {
             seconds: Some(1),
             allow_loss_cap_above_40: false,
             i_accept_live_risk: false,
+            testnet: false,
+            risk_state_file: None,
         };
         let err = run_live(missing_opt_in).await.unwrap_err();
         assert!(err.to_string().contains("--i-accept-live-risk"));
@@ -2116,6 +2676,8 @@ mod tests {
             seconds: Some(1),
             allow_loss_cap_above_40: false,
             i_accept_live_risk: true,
+            testnet: false,
+            risk_state_file: None,
         };
         let err2 = run_live(missing_key).await.unwrap_err();
         assert!(err2.to_string().contains("MM_DEFI_TEST_UNSET_KEY_XYZ"));
@@ -2135,6 +2697,8 @@ mod tests {
             seconds: Some(1),
             allow_loss_cap_above_40: false,
             i_accept_live_risk: true,
+            testnet: false,
+            risk_state_file: None,
         }
     }
 
@@ -2202,7 +2766,7 @@ mod tests {
         let signer = Arc::new(LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap());
         let info_url = format!("{}/info", server.uri());
         let exec =
-            build_hip3_live_executor(&cfg, signer, TEST_ADDR_1, &info_url, MonotonicClock::new())
+            build_hip3_live_executor(&cfg, signer, TEST_ADDR_1, &info_url, false, MonotonicClock::new())
                 .await
                 .unwrap();
 
@@ -2480,5 +3044,363 @@ mod tests {
         assert_eq!(limits.max_pending_nonces, 1);
         assert!(limits.require_eth_call_sim);
         assert_eq!(limits.min_net_profit_bps, 15);
+    }
+
+    /// `Hip3Live` on xyz + the guarded live executor, all pointed at `server`.
+    fn hip3_live_on(
+        server: &MockServer,
+        dexes: &[&str],
+    ) -> (Hip3Live, GuardedDefiExecutor<SharedExecutor<LiveHyperliquidExecutor>>, Arc<Mutex<DefiRiskGuard>>) {
+        let hl_cfg = LiveHyperliquidConfig {
+            exchange_url: format!("{}/exchange", server.uri()),
+            info_url: format!("{}/info", server.uri()),
+            account_address: Some(TEST_ADDR_1),
+            request_timeout: Duration::from_secs(2),
+            ..LiveHyperliquidConfig::default()
+        }
+        .with_asset("xyz", "xyz:NVDA", 110_002, 2)
+        .with_asset("io", "io:NVDA", 120_000, 2);
+        let signer = Arc::new(LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap());
+        let clock = MonotonicClock::new();
+        let hl = Arc::new(LiveHyperliquidExecutor::new(hl_cfg, signer, clock).unwrap());
+        let guard = Arc::new(Mutex::new(DefiRiskGuard::new(DefiRiskLimits::default())));
+        let guarded =
+            GuardedDefiExecutor::new(SharedExecutor(Arc::clone(&hl)), Arc::clone(&guard), clock);
+        let cfg = Hip3CrossDexConfig {
+            dexes: dexes.iter().map(|d| d.to_string()).collect(),
+            ..Hip3CrossDexConfig::default()
+        };
+        (Hip3Live::new(hl, TEST_ADDR_1, cfg, clock), guarded, guard)
+    }
+
+    fn clearinghouse_body(positions: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "assetPositions": positions,
+            "marginSummary": { "accountValue": "1000.0", "totalNtlPos": "0.0", "totalRawUsd": "1000.0", "totalMarginUsed": "0.0" },
+            "crossMarginSummary": { "accountValue": "1000.0", "totalNtlPos": "0.0", "totalRawUsd": "1000.0", "totalMarginUsed": "0.0" },
+            "crossMaintenanceMarginUsed": "0.0",
+            "withdrawable": "1000.0",
+            "time": 1
+        }))
+    }
+
+    /// A long `szi` xyz:NVDA position with entry 130, mark 128.
+    fn nvda_long(szi: &str, position_value: &str, upnl: &str) -> serde_json::Value {
+        serde_json::json!([{
+            "type": "oneWay",
+            "position": {
+                "coin": "xyz:NVDA", "szi": szi, "entryPx": "130.0",
+                "positionValue": position_value, "unrealizedPnl": upnl, "marginUsed": "128.0",
+                "liquidationPx": null, "maxLeverage": 10, "returnOnEquity": "0.0",
+                "cumFunding": { "allTime": "0.0", "sinceChange": "0.0", "sinceOpen": "0.0" },
+                "leverage": { "type": "isolated", "value": 2, "rawUsd": "-128.0" }
+            }
+        }])
+    }
+
+    async fn sent_exchange_actions(server: &MockServer) -> Vec<HlExchangeAction> {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/exchange")
+            .map(|r| serde_json::from_slice::<HlExchangeRequest>(&r.body).unwrap().action)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn exit_flatten_closes_venue_positions_reduce_only_through_a_halt_and_books_the_loss() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(nvda_long("2.0", "256.0", "-4.0")))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(serde_json::json!([])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": { "type": "order", "data": { "statuses": [
+                    { "filled": { "totalSz": "2", "avgPx": "127.8", "oid": 5 } }
+                ] } }
+            })))
+            .mount(&server)
+            .await;
+        let (h, guarded, guard) = hip3_live_on(&server, &["xyz"]);
+        guard.lock().halt("daily loss cap reached");
+
+        h.flatten_venue_positions(&guarded).await.unwrap();
+
+        let actions = sent_exchange_actions(&server).await;
+        assert_eq!(actions.len(), 1);
+        let HlExchangeAction::Order { orders, .. } = &actions[0] else {
+            panic!("expected a flatten order, got {actions:?}");
+        };
+        assert_eq!((orders[0].a, orders[0].b, orders[0].r, orders[0].s.as_str()), (110_002, false, true, "2"));
+        assert_eq!(orders[0].t.limit.tif, HlTif::Ioc);
+        // Sold 2 @ 127.8 against the venue's 130 entry: -$4.40, minus the taker fee estimate.
+        assert_eq!(
+            guard.lock().daily_realized_pnl_e8(),
+            UsdE8(-440_000_000 - 11_520_000)
+        );
+    }
+
+    #[tokio::test]
+    async fn exit_flatten_gives_up_after_bounded_rounds_and_names_the_open_position() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(nvda_long("2.0", "256.0", "-4.0")))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": { "type": "order", "data": { "statuses": [
+                    { "error": "Order could not immediately match against any resting orders." }
+                ] } }
+            })))
+            .mount(&server)
+            .await;
+        let (h, guarded, _guard) = hip3_live_on(&server, &["xyz"]);
+
+        let err = h.flatten_venue_positions(&guarded).await.unwrap_err();
+        assert!(format!("{err:#}").contains("xyz:NVDA"), "{err:#}");
+        assert_eq!(
+            sent_exchange_actions(&server).await.len(),
+            VENUE_FLATTEN_SLIPPAGE_BPS.len(),
+            "one attempt per bounded round, never unbounded retries"
+        );
+    }
+
+    #[tokio::test]
+    async fn live_mark_to_market_feeds_the_loss_cap_and_a_dark_account_feed_halts() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(nvda_long("2.0", "256.0", "-36.0")))
+            .mount(&server)
+            .await;
+        let (mut h, guarded, guard) = hip3_live_on(&server, &["xyz"]);
+        h.refresh_mtm_or_halt(&guarded, &guard).await;
+        assert!(
+            guard.lock().is_halted(),
+            "a $36 unrealized loss on the venue must trip the $35 cap"
+        );
+
+        let dark = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&dark)
+            .await;
+        let (mut h, guarded, guard) = hip3_live_on(&dark, &["xyz"]);
+        h.refresh_mtm_or_halt(&guarded, &guard).await;
+        assert!(!guard.lock().is_halted(), "a failed read within the heartbeat timeout is tolerated");
+        // The same silence measured against a 1 ns heartbeat timeout is past it.
+        *guard.lock() = DefiRiskGuard::new(DefiRiskLimits {
+            heartbeat_timeout_ns: 1,
+            ..DefiRiskLimits::default()
+        });
+        h.refresh_mtm_or_halt(&guarded, &guard).await;
+        assert!(
+            guard.lock().halt_reason().unwrap().contains("mark-to-market"),
+            "an account feed dark past the heartbeat timeout must halt"
+        );
+    }
+
+    fn nvda_snapshot(dex: &str) -> DefiEvent {
+        DefiEvent {
+            chain: ChainId::HyperEvm,
+            block_number: 0,
+            block_hash: alloy_primitives::B256::ZERO,
+            block_timestamp_s: 1,
+            base_fee_wei: Wei::ZERO,
+            timings: EventTimings::from_wire(1, 1, 0),
+            payload: DefiPayload::HyperliquidDexSnapshot {
+                dex: dex.into(),
+                coin: format!("{dex}:NVDA"),
+                bid_e8: 128_00000000,
+                ask_e8: 128_10000000,
+                bid_sz_e8: 1_00000000,
+                ask_sz_e8: 1_00000000,
+                oracle_e8: 128_00000000,
+                funding_hourly_e8: 0,
+                growth_mode: true,
+                only_isolated: true,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn a_coin_is_withheld_from_the_strategy_until_its_isolated_leverage_is_set() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "err", "response": "Cannot switch leverage type with open position."
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok", "response": { "type": "default" }
+            })))
+            .mount(&server)
+            .await;
+        let (mut h, _guarded, _guard) = hip3_live_on(&server, &["xyz"]);
+
+        let mut events = vec![nvda_snapshot("xyz")];
+        h.withhold_coins_without_leverage(&mut events).await;
+        assert!(events.is_empty(), "no leverage set: the strategy must not see the coin");
+
+        let mut events = vec![nvda_snapshot("xyz")];
+        h.withhold_coins_without_leverage(&mut events).await;
+        assert_eq!(events.len(), 1);
+        let mut events = vec![nvda_snapshot("xyz")];
+        h.withhold_coins_without_leverage(&mut events).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            sent_exchange_actions(&server).await,
+            vec![
+                HlExchangeAction::UpdateLeverage { asset: 110_002, is_cross: false, leverage: 2 };
+                2
+            ],
+            "set once on success, never re-sent for a coin already configured"
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_reconcile_flattens_leftover_positions_and_sets_isolated_leverage_before_trading() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .and(body_string_contains(r#""dex":"xyz""#))
+            .respond_with(clearinghouse_body(nvda_long("2.0", "256.0", "-4.0")))
+            // Read once by the startup mark-to-market and once by the flatten's first round.
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(serde_json::json!([])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("openOrders"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .mount(&server)
+            .await;
+        for (dex, oracle) in [("xyz", "128.50"), ("io", "128.52")] {
+            Mock::given(method("POST"))
+                .and(path("/info"))
+                .and(body_string_contains("metaAndAssetCtxs"))
+                .and(body_string_contains(format!("\"dex\":\"{dex}\"")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                    { "universe": [{
+                        "name": format!("{dex}:NVDA"), "szDecimals": 2, "maxLeverage": 10,
+                        "onlyIsolated": true, "marginMode": "strictIsolated",
+                        "growthMode": "enabled", "deployerFeeScale": "1.0", "isDelisted": false
+                    }] },
+                    [{ "funding": "0.00001", "oraclePx": oracle }]
+                ])))
+                .mount(&server)
+                .await;
+        }
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("l2Book"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "levels": [[{ "px": "128.40", "sz": "5.0", "n": 1 }], [{ "px": "128.60", "sz": "5.0", "n": 1 }]]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .and(body_string_contains(r#""type":"order""#))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": { "type": "order", "data": { "statuses": [
+                    { "filled": { "totalSz": "2", "avgPx": "128", "oid": 8 } }
+                ] } }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .and(body_string_contains("updateLeverage"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok", "response": { "type": "default" }
+            })))
+            .mount(&server)
+            .await;
+
+        let (mut h, guarded, guard) = hip3_live_on(&server, &["xyz", "io"]);
+        let poller = StrategyPoller::Hip3CrossDex {
+            http: reqwest::Client::new(),
+            collector_cfg: Hip3CollectorConfig {
+                info_url: format!("{}/info", server.uri()),
+                dexes: vec!["xyz".into(), "io".into()],
+                ..Hip3CollectorConfig::default()
+            },
+            clock: MonotonicClock::new(),
+        };
+
+        h.startup(&guarded, &guard, &poller).await.unwrap();
+
+        let actions = sent_exchange_actions(&server).await;
+        assert!(
+            matches!(&actions[0], HlExchangeAction::Order { orders, .. } if orders[0].r && !orders[0].b),
+            "the leftover long is flattened reduce-only first, got {actions:?}"
+        );
+        let leverage: BTreeSet<(u32, bool, u32)> = actions[1..]
+            .iter()
+            .map(|a| match a {
+                HlExchangeAction::UpdateLeverage { asset, is_cross, leverage } => (*asset, *is_cross, *leverage),
+                other => panic!("expected only updateLeverage after the flatten, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(leverage, BTreeSet::from([(110_002, false, 2), (120_000, false, 2)]));
+    }
+
+    #[test]
+    fn the_hip3_feed_reads_testnet_only_when_asked_and_http_still_overrides_it() {
+        let info_url = |http: &[String], testnet: bool| {
+            match StrategyPoller::build(
+                StrategyId::Hip3CrossDex,
+                None,
+                http,
+                None,
+                MonotonicClock::new(),
+                true,
+                testnet,
+            )
+            .unwrap()
+            {
+                StrategyPoller::Hip3CrossDex { collector_cfg, .. } => collector_cfg.info_url,
+                _ => unreachable!("hip3 builds the hip3 poller"),
+            }
+        };
+        assert_eq!(info_url(&[], true), HYPERLIQUID_TESTNET_INFO_URL);
+        assert!(!info_url(&[], false).contains("testnet"));
+        let mock = vec!["http://127.0.0.1:9/info".to_string()];
+        assert_eq!(info_url(&mock, true), mock[0]);
     }
 }
