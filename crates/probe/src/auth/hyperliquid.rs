@@ -36,7 +36,9 @@ use crate::endpoints::ProbeContext;
 /// `api-ui` wins 70% of WS races against `api` from Tokyo (`M-016`).
 pub const HL_AUTH_REST_BASE: &str = "https://api-ui.hyperliquid.xyz";
 pub const HL_AUTH_WS_URL: &str = "wss://api-ui.hyperliquid.xyz/ws";
-pub const HL_AGENT_KEY_ENV: &str = "HL_AGENT_KEY";
+/// The API wallet ("agent") private key, under the name `scripts/secrets/mmkeys.py` writes to
+/// `.env.local` and AWS Secrets Manager (and so to `/etc/mm/trading.env`).
+pub const HL_API_WALLET_KEY_ENV: &str = "HL_API_WALLET_PRIVATE_KEY";
 pub const HL_ACCOUNT_ENV: &str = "HL_ACCOUNT_ADDRESS";
 /// IP weight is `1 + floor(n / 40)`; the probe never needs more than 10 per action.
 const HL_BATCH_MAX: usize = 10;
@@ -84,7 +86,7 @@ pub struct HlCredentials {
 
 impl HlCredentials {
     pub fn from_env() -> Result<Self, AuthError> {
-        let key = required_env(HL_AGENT_KEY_ENV)?;
+        let key = required_env(HL_API_WALLET_KEY_ENV)?;
         let account = required_env(HL_ACCOUNT_ENV)?;
         Self::new(&key, &account)
     }
@@ -94,7 +96,7 @@ impl HlCredentials {
             AuthError::new(
                 "credentials",
                 AuthErrorKind::Config,
-                format!("{HL_AGENT_KEY_ENV}: {e}"),
+                format!("{HL_API_WALLET_KEY_ENV}: {e}"),
             )
         })?;
         let account = Address::from_str(account.trim()).map_err(|e| {
@@ -154,12 +156,59 @@ enum OrderStatus {
     Other(serde_json::Value),
 }
 
+#[derive(Debug, Deserialize)]
+struct Asset {
+    name: String,
+    #[serde(rename = "szDecimals")]
+    sz_decimals: u8,
+    #[serde(rename = "isDelisted", default)]
+    delisted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Meta {
+    universe: Vec<Asset>,
+}
+
+/// The perp named `coin` in `meta`'s universe, ignoring case: the probe symbol's base is
+/// upper-cased (`KPEPE`) while some coins are not (`kPEPE`). Two coins differing only in case
+/// are refused rather than guessed between.
+fn find_asset<'a>(universe: &'a [Asset], coin: &str) -> Result<(usize, &'a Asset), AuthError> {
+    let mut found = universe
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.name.eq_ignore_ascii_case(coin));
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one),
+        (None, _) => Err(AuthError::new(
+            "instrument",
+            AuthErrorKind::Config,
+            format!("unknown coin {coin}"),
+        )),
+        (Some((_, a)), Some((_, b))) => Err(AuthError::new(
+            "instrument",
+            AuthErrorKind::Config,
+            format!("coin {coin} is ambiguous: {} and {}", a.name, b.name),
+        )),
+    }
+}
+
+/// Hyperliquid's address-based request quota is exhausted (`Too many cumulative requests sent
+/// ...`). It comes back inside an HTTP 200 `err` reply, a WS `post` error or an order status,
+/// not as a 429, and must halt the probe like any throttle.
+fn quota_exhausted(op: &'static str, text: &str) -> Option<AuthError> {
+    text.to_ascii_lowercase()
+        .contains("too many cumulative requests")
+        .then(|| AuthError::new(op, AuthErrorKind::Throttled, text.to_string()))
+}
+
 fn parse_json<T: for<'de> Deserialize<'de>>(op: &'static str, text: &str) -> Result<T, AuthError> {
     serde_json::from_str(text)
         .map_err(|e| AuthError::new(op, AuthErrorKind::Parse, format!("{e}: {}", snippet(text))))
 }
 
-/// `statuses` of an `ok` exchange reply, or the whole-request error text of an `err` reply.
+/// `statuses` of an `ok` exchange reply, or the whole-request error text of an `err` reply
+/// (an exhausted address quota is a `Throttled` error instead).
 fn statuses(
     op: &'static str,
     reply: &ExchangeReply,
@@ -170,6 +219,9 @@ fn statuses(
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| reply.response.to_string());
+        if let Some(throttled) = quota_exhausted(op, &text) {
+            return Err(throttled);
+        }
         return Ok(Err(text));
     }
     reply.response["data"]["statuses"]
@@ -241,10 +293,15 @@ fn place_outcomes(
                     exchange_id: filled.oid.to_string(),
                     detail: format!("filled {}", filled.total_sz),
                 },
-                OrderStatus::Error { error } => PlaceOutcome::Rejected {
-                    client_id: o.client_id.clone(),
-                    reason: error,
-                },
+                OrderStatus::Error { error } => {
+                    if let Some(throttled) = quota_exhausted(op, &error) {
+                        return Err(throttled);
+                    }
+                    PlaceOutcome::Rejected {
+                        client_id: o.client_id.clone(),
+                        reason: error,
+                    }
+                }
                 OrderStatus::Other(v) => PlaceOutcome::Rejected {
                     client_id: o.client_id.clone(),
                     reason: format!("unexpected status {v}"),
@@ -401,11 +458,9 @@ impl HlAuthVenue {
                 let v: serde_json::Value = parse_json(op, &reply.text)?;
                 let resp = &v["data"]["response"];
                 if resp["type"] == "error" {
-                    return Err(AuthError::new(
-                        op,
-                        AuthErrorKind::Rejected,
-                        resp["payload"].to_string(),
-                    ));
+                    let text = resp["payload"].to_string();
+                    return Err(quota_exhausted(op, &text)
+                        .unwrap_or_else(|| AuthError::new(op, AuthErrorKind::Rejected, text)));
                 }
                 let payload = resp["payload"].clone();
                 let reply_body: ExchangeReply =
@@ -485,34 +540,13 @@ impl AuthVenue for HlAuthVenue {
     }
 
     async fn instrument(&mut self) -> Result<Instrument, AuthError> {
-        #[derive(Deserialize)]
-        struct Asset {
-            name: String,
-            #[serde(rename = "szDecimals")]
-            sz_decimals: u8,
-            #[serde(rename = "isDelisted", default)]
-            delisted: bool,
-        }
-        #[derive(Deserialize)]
-        struct Meta {
-            universe: Vec<Asset>,
-        }
         let r = self
             .info("instrument", serde_json::json!({"type": "meta"}))
             .await?;
         let meta: Meta = parse_json("instrument", &r.body)?;
-        let (idx, a) = meta
-            .universe
-            .iter()
-            .enumerate()
-            .find(|(_, a)| a.name == self.cfg.coin)
-            .ok_or_else(|| {
-                AuthError::new(
-                    "instrument",
-                    AuthErrorKind::Config,
-                    format!("unknown coin {}", self.cfg.coin),
-                )
-            })?;
+        let (idx, a) = find_asset(&meta.universe, &self.cfg.coin)?;
+        // Every later read (l2Book, open orders) names the coin exactly as the venue does.
+        self.cfg.coin = a.name.clone();
         if a.delisted {
             return Err(AuthError::new(
                 "instrument",
@@ -853,6 +887,55 @@ mod tests {
     }
 
     #[test]
+    fn coins_match_ignoring_case_and_later_reads_use_the_venue_spelling() {
+        let meta: Meta = serde_json::from_str(
+            r#"{"universe":[{"name":"BTC","szDecimals":5},{"name":"kPEPE","szDecimals":0}]}"#,
+        )
+        .unwrap();
+        let (idx, a) = find_asset(&meta.universe, "KPEPE").unwrap();
+        assert_eq!((idx, a.name.as_str()), (1, "kPEPE"));
+        assert_eq!(
+            find_asset(&meta.universe, "DOGE").unwrap_err().kind,
+            AuthErrorKind::Config
+        );
+        let twins: Meta = serde_json::from_str(
+            r#"{"universe":[{"name":"kABC","szDecimals":0},{"name":"KABC","szDecimals":0}]}"#,
+        )
+        .unwrap();
+        assert!(find_asset(&twins.universe, "KABC").is_err(), "never guess");
+    }
+
+    #[test]
+    fn an_exhausted_address_quota_is_a_throttle_wherever_it_arrives() {
+        let text = "Too many cumulative requests sent (10001 > 10000) for cumulative volume traded $0.00. Place taker orders to free up 1 request per USDC traded.";
+        let order = |id: &str| OrderSpec {
+            client_id: id.into(),
+            side: Side::Bid,
+            price_e8: 10_000_000,
+            qty_e8: 100 * 100_000_000,
+        };
+        let whole: ExchangeReply =
+            serde_json::from_value(serde_json::json!({"status": "err", "response": text})).unwrap();
+        let per_order: ExchangeReply = serde_json::from_value(serde_json::json!({
+            "status": "ok",
+            "response": {"type": "order", "data": {"statuses": [{"error": text}]}}
+        }))
+        .unwrap();
+        for reply in [&whole, &per_order] {
+            let err = place_outcomes("place", reply, &[order("a")]).unwrap_err();
+            assert_eq!(err.kind, AuthErrorKind::Throttled, "{err}");
+        }
+        let err = cancel_outcomes("cancel", &whole, &["1".into()]).unwrap_err();
+        assert_eq!(err.kind, AuthErrorKind::Throttled);
+        // Any other whole-request error stays a per-order rejection.
+        let margin: ExchangeReply = serde_json::from_value(
+            serde_json::json!({"status": "err", "response": "Insufficient margin"}),
+        )
+        .unwrap();
+        assert!(place_outcomes("place", &margin, &[order("a")]).is_ok());
+    }
+
+    #[test]
     fn credentials_errors_name_the_variable_not_the_value() {
         let Err(e) = HlCredentials::new(
             "not-hex-secret-material",
@@ -861,7 +944,8 @@ mod tests {
             panic!("bad key accepted");
         };
         assert!(
-            e.detail.contains(HL_AGENT_KEY_ENV) && !e.detail.contains("not-hex-secret-material"),
+            e.detail.contains("HL_API_WALLET_PRIVATE_KEY")
+                && !e.detail.contains("not-hex-secret-material"),
             "{e}"
         );
     }

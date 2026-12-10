@@ -19,6 +19,9 @@ pub const MIN_DISTANCE_BPS: u32 = 1_500;
 pub const DEFAULT_DISTANCE_BPS: u32 = 2_000;
 /// Distances beyond this leave too little price to be meaningful (and venues reject them).
 pub const MAX_DISTANCE_BPS: u32 = 9_000;
+/// Upper bound on the per-order notional cap (quote units, e.g. USDT).
+pub const MAX_ORDER_NOTIONAL_CEILING: i64 = 100;
+const E8: i64 = 100_000_000;
 
 /// Why the guard refused to price an order. Every refusal ends the run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +74,11 @@ pub enum Refusal {
         cap_e8: i64,
     },
     NotionalUnknown,
+    /// The configured per-order cap is not in `(0, MAX_ORDER_NOTIONAL_CEILING]` quote units.
+    NotionalCapOutOfRange {
+        cap_e8: i64,
+        ceiling_e8: i64,
+    },
 }
 
 impl std::fmt::Display for Refusal {
@@ -106,6 +114,13 @@ impl FarFromMidGuard {
             return Err(Refusal::DistanceAboveMax {
                 distance_bps,
                 max_bps: MAX_DISTANCE_BPS,
+            });
+        }
+        let ceiling_e8 = MAX_ORDER_NOTIONAL_CEILING * E8;
+        if max_order_notional_e8 <= 0 || max_order_notional_e8 > ceiling_e8 {
+            return Err(Refusal::NotionalCapOutOfRange {
+                cap_e8: max_order_notional_e8,
+                ceiling_e8,
             });
         }
         Ok(Self {
@@ -285,8 +300,6 @@ fn round_away(side: Side, price_e8: i64, rule: PriceRule) -> Result<i64, Refusal
 mod tests {
     use super::*;
 
-    const E8: i64 = 100_000_000;
-
     fn guard() -> FarFromMidGuard {
         FarFromMidGuard::new(DEFAULT_DISTANCE_BPS, Duration::from_secs(2), 50 * E8).unwrap()
     }
@@ -311,6 +324,22 @@ mod tests {
             })
         );
         assert!(FarFromMidGuard::new(1_500, Duration::from_secs(2), E8).is_ok());
+    }
+
+    #[test]
+    fn a_per_order_cap_outside_zero_to_the_ceiling_is_refused_at_construction() {
+        let ceiling_e8 = MAX_ORDER_NOTIONAL_CEILING * E8;
+        for cap_e8 in [0, -E8, ceiling_e8 + 1] {
+            assert_eq!(
+                FarFromMidGuard::new(DEFAULT_DISTANCE_BPS, Duration::from_secs(2), cap_e8),
+                Err(Refusal::NotionalCapOutOfRange { cap_e8, ceiling_e8 })
+            );
+        }
+        for cap_e8 in [1, ceiling_e8] {
+            assert!(
+                FarFromMidGuard::new(DEFAULT_DISTANCE_BPS, Duration::from_secs(2), cap_e8).is_ok()
+            );
+        }
     }
 
     #[test]

@@ -14,9 +14,8 @@ use mm_core::{MonotonicClock, VenueId};
 use mm_ingest::adapter_for_venue;
 use mm_probe::auth::bybit::{BYBIT_KEY_ENV, BYBIT_SECRET_ENV, BybitAuthConfig, BybitAuthVenue};
 use mm_probe::auth::gate::{GATE_KEY_ENV, GATE_SECRET_ENV, GateAuthConfig, GateAuthVenue};
-use mm_probe::auth::guard::MIN_DISTANCE_BPS;
+use mm_probe::auth::guard::{MAX_ORDER_NOTIONAL_CEILING, MIN_DISTANCE_BPS};
 use mm_probe::auth::hyperliquid::{HlAuthConfig, HlAuthVenue, HlCredentials};
-use mm_probe::auth::runner::MAX_ORDER_NOTIONAL_CEILING;
 use mm_probe::auth::secrets::ApiKeyPair;
 use mm_probe::auth::{
     AuthProbeConfig, AuthProbeReport, AuthVenue, ProbeStatus, Scenario, run_auth_probe,
@@ -38,7 +37,7 @@ use mm_probe::stats::NsSummary;
 use mm_probe::target::{Target, redact_url_arg};
 use serde::Serialize;
 
-use crate::common::{build_symbol_registry, resolve_venues, shutdown_signal};
+use crate::common::{ShutdownSignal, build_symbol_registry, resolve_venues};
 
 /// Clap parser for counts, limits, and durations where `0` has no meaning.
 fn positive<T>(s: &str) -> Result<T, String>
@@ -257,7 +256,8 @@ pub struct AuthProbeArgs {
     /// Measure authenticated order entry with real post-only orders >= 15% from the touch on
     /// keyed venues (gate-futures, bybit-linear, hyperliquid). Needs --confirm-far-from-mid and
     /// --auth-symbol; keys come from GATE_API_KEY/GATE_API_SECRET, BYBIT_API_KEY/BYBIT_API_SECRET,
-    /// HL_AGENT_KEY/HL_ACCOUNT_ADDRESS. Every probe order is cancelled on exit, including Ctrl-C.
+    /// HL_API_WALLET_PRIVATE_KEY/HL_ACCOUNT_ADDRESS (the names `mmkeys.py write-env` exports).
+    /// Every probe order is cancelled on exit, including Ctrl-C.
     #[arg(long)]
     pub auth_probe: bool,
     /// Acknowledge that --auth-probe places real orders (post-only, far from the market).
@@ -815,8 +815,9 @@ async fn run_ws_race(args: WsRaceArgs) -> Result<()> {
     }
     let mut cfg = RaceConfig::new(symbols, Duration::from_secs(args.seconds));
     cfg.settle = Duration::from_millis(args.settle_ms);
-    let stop = async {
-        let sig = shutdown_signal().await;
+    let mut shutdown = ShutdownSignal::install()?;
+    let stop = async move {
+        let sig = shutdown.recv().await;
         eprintln!("received {sig}; stopping race early");
     };
     let report = run_race(adapter, registry, specs, cfg, stop)
@@ -1155,7 +1156,9 @@ async fn run_exec(args: ExecModelArgs) -> Result<()> {
     .await;
     let mut unclean = Vec::new();
     if let Some(plan) = auth_plan {
-        run_auth_plan(&ctx, &clock, plan, &mut report, &mut unclean).await;
+        // Installed before the first order, so a signal always reaches the probe's cleanup.
+        let shutdown = ShutdownSignal::install()?;
+        run_auth_plan(&ctx, &clock, plan, shutdown, &mut report, &mut unclean).await;
     }
     emit("exec-model", &args.output, &clock, &report, || {
         print_exec(&report)
@@ -1289,12 +1292,14 @@ async fn run_auth_plan(
     ctx: &ProbeContext,
     clock: &MonotonicClock,
     mut plan: AuthPlan,
+    mut shutdown: ShutdownSignal,
     report: &mut [VenueExecReport],
     unclean: &mut Vec<String>,
 ) {
     let (stop_tx, stop_rx) = tokio::sync::watch::channel::<Option<String>>(None);
     tokio::spawn(async move {
-        let sig = shutdown_signal().await;
+        let sig = shutdown.recv().await;
+        // Fails only once every venue finished and no receiver is left to stop.
         let _ = stop_tx.send(Some(sig.to_string()));
     });
     let run_tag = (clock.now_pair().1 as u64 ^ ((std::process::id() as u64) << 20)) as u32;

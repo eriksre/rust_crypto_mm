@@ -9,8 +9,8 @@ use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use mm_telemetry::logging::OPERATOR_TARGET;
 
 use crate::common::{
-    ExtraStreamArgs, PinWsArgs, build_symbol_registry, fmt_bytes, resolve_venues_and_adapters,
-    shutdown_signal, validate_conns,
+    ExtraStreamArgs, PinWsArgs, ShutdownSignal, build_symbol_registry, fmt_bytes,
+    resolve_venues_and_adapters, validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
@@ -78,6 +78,7 @@ pub async fn run(args: RecordArgs, status: StatusOutput) -> Result<()> {
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
     // Fail closed on telemetry and racer misconfiguration before creating any segment files.
     let telemetry_plan = args.telemetry.plan()?;
+    let mut shutdown = ShutdownSignal::install()?;
     let clock = MonotonicClock::new();
     let cfg = RacerConfig {
         conns_per_venue: args.conns,
@@ -143,12 +144,9 @@ pub async fn run(args: RecordArgs, status: StatusOutput) -> Result<()> {
     };
     tokio::pin!(run_deadline);
 
-    let shutdown = shutdown_signal();
-    tokio::pin!(shutdown);
-
     loop {
         tokio::select! {
-            sig = &mut shutdown => {
+            sig = shutdown.recv() => {
                 println!("Received {sig}, finalizing active segment...");
                 break;
             }

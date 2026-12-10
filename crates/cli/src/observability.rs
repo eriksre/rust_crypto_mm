@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -15,7 +16,7 @@ use mm_core::{MonotonicClock, NormalizedEvent, RiskGuard, SCALE, SymbolId, Venue
 use mm_ingest::RaceStatsSnapshot;
 use mm_metrics::MarkoutReport;
 use mm_risk::HardRiskGuard;
-use mm_telemetry::logging::{LogConfig, LogFormat, LogGuard};
+use mm_telemetry::logging::{LogConfig, LogFormat, LogGuard, OPERATOR_TARGET};
 use mm_telemetry::schema::utf16_len;
 use mm_telemetry::{
     ApiToken, ControlPlaneEndpoint, ExchangeLagWindow, MarkoutSide, MarkoutSummary, PublishError,
@@ -69,11 +70,29 @@ impl StatusOutput {
             LogFormat::Json => Self::Structured,
         }
     }
+
+    /// The status output for the log format [`init_logging`] installed: `Text` until it runs
+    /// (unit tests). For code that cannot take the command's `status`, such as
+    /// [`LiveTelemetry`], whose launch and finish lines must follow `--log-format` too.
+    pub fn installed() -> Self {
+        INSTALLED_STATUS.get().copied().unwrap_or(Self::Text)
+    }
 }
+
+/// Set once by [`init_logging`], beside the process-wide subscriber it mirrors.
+static INSTALLED_STATUS: OnceLock<StatusOutput> = OnceLock::new();
 
 /// Installs the global subscriber; keep the guard alive until exit so queued lines flush.
 pub fn init_logging(cfg: &LogConfig) -> Result<LogGuard> {
-    mm_telemetry::logging::init(cfg).context("failed to initialise logging")
+    let guard = mm_telemetry::logging::init(cfg).context("failed to initialise logging")?;
+    // Only one subscriber can be installed per process, so this runs at most once.
+    if INSTALLED_STATUS
+        .set(StatusOutput::for_format(cfg.format))
+        .is_err()
+    {
+        bail!("logging was initialised twice");
+    }
+    Ok(guard)
 }
 
 /// Reports a failed command once per destination: as a structured log line when logs are JSON or
@@ -220,6 +239,8 @@ const SCALE_F64: f64 = SCALE as f64;
 
 pub struct LiveTelemetry {
     publisher: TelemetryPublisher,
+    /// How the launch and delivery-accounting lines are written (`--log-format`).
+    status: StatusOutput,
     host: String,
     interval: tokio::time::Interval,
     lag: ExchangeLagWindow,
@@ -249,14 +270,25 @@ impl LiveTelemetry {
         let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-        println!(
-            "Telemetry: publishing to {} as host '{}' every {}s",
-            endpoint.base(),
-            host,
-            period.as_secs()
-        );
+        let status = StatusOutput::installed();
+        match status {
+            StatusOutput::Text => println!(
+                "Telemetry: publishing to {} as host '{}' every {}s",
+                endpoint.base(),
+                host,
+                period.as_secs()
+            ),
+            StatusOutput::Structured => tracing::info!(
+                target: OPERATOR_TARGET,
+                endpoint = %endpoint.base(),
+                host = %host,
+                interval_s = period.as_secs(),
+                "telemetry publishing"
+            ),
+        }
         Ok(Self {
             publisher,
+            status,
             host,
             interval,
             lag: ExchangeLagWindow::new(),
@@ -379,22 +411,39 @@ impl LiveTelemetry {
         }
     }
 
-    /// Flushes queued telemetry (bounded wait) and prints delivery accounting.
+    /// Flushes queued telemetry (bounded wait) and reports delivery accounting.
     pub async fn finish(self) {
         let s = self.publisher.shutdown(SHUTDOWN_FLUSH_DEADLINE).await;
-        println!(
-            "Telemetry: sent={} records in {} batches | queue_drops={} invalid={} failed_batches={} lost={} retries={} | withheld snapshots/markouts/risk={}/{}/{}",
-            s.sent_records,
-            s.sent_batches,
-            s.dropped_queue_full + s.dropped_closed,
-            s.rejected_invalid,
-            s.failed_batches,
-            s.lost_records,
-            s.retries,
-            self.withheld_snapshots,
-            self.withheld_markouts,
-            self.withheld_risk,
-        );
+        let queue_drops = s.dropped_queue_full + s.dropped_closed;
+        match self.status {
+            StatusOutput::Text => println!(
+                "Telemetry: sent={} records in {} batches | queue_drops={} invalid={} failed_batches={} lost={} retries={} | withheld snapshots/markouts/risk={}/{}/{}",
+                s.sent_records,
+                s.sent_batches,
+                queue_drops,
+                s.rejected_invalid,
+                s.failed_batches,
+                s.lost_records,
+                s.retries,
+                self.withheld_snapshots,
+                self.withheld_markouts,
+                self.withheld_risk,
+            ),
+            StatusOutput::Structured => tracing::info!(
+                target: OPERATOR_TARGET,
+                sent_records = s.sent_records,
+                sent_batches = s.sent_batches,
+                queue_drops,
+                invalid = s.rejected_invalid,
+                failed_batches = s.failed_batches,
+                lost = s.lost_records,
+                retries = s.retries,
+                withheld_snapshots = self.withheld_snapshots,
+                withheld_markouts = self.withheld_markouts,
+                withheld_risk = self.withheld_risk,
+                "telemetry delivery"
+            ),
+        }
     }
 }
 

@@ -201,9 +201,6 @@ where
         pending
     }
 
-    /// Execution reports that carried fills for orders this gateway never submitted (for example
-    /// orders left over from a previous process). They cannot be attributed a side, so they are
-    /// logged loudly and counted instead of being applied.
     /// Starts queueing every fill booked into the guard's ledger (explicit venue fills and
     /// report-derived deltas alike, each exactly once) for [`Self::take_booked_fills`]. Off by
     /// default; a caller that turns it on must drain it.
@@ -222,6 +219,9 @@ where
         self.state.lock().dropped_booked_fills
     }
 
+    /// Execution reports that carried fills for orders this gateway never submitted (for example
+    /// orders left over from a previous process). They cannot be attributed a side, so they are
+    /// logged loudly and counted instead of being applied.
     pub fn untracked_fill_reports(&self) -> u64 {
         self.state.lock().untracked_fill_reports
     }

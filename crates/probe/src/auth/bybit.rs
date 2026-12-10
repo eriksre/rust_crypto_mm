@@ -37,6 +37,8 @@ pub const BYBIT_AUTH_WS_URL: &str = "wss://stream.bybit.com/v5/trade";
 pub const BYBIT_KEY_ENV: &str = "BYBIT_API_KEY";
 pub const BYBIT_SECRET_ENV: &str = "BYBIT_API_SECRET";
 const RECV_WINDOW: &str = "5000";
+/// Most orders one `/v5/order/realtime` page returns (Bybit's maximum `limit`).
+const OPEN_ORDERS_PAGE: usize = 50;
 /// Linear batch place/cancel allow up to 20 per the endpoint docs but the rate-limit page says
 /// 1-10; the probe stays at 10.
 const BYBIT_BATCH_MAX: usize = 10;
@@ -242,17 +244,19 @@ impl BybitAuthVenue {
         } else {
             format!("{path}?{query}")
         };
-        let ts = self.now_ms().to_string();
-        let payload = if method == "GET" { query } else { body };
-        let sign = bybit_sign(
-            &self.keys.secret,
-            &format!("{ts}{}{RECV_WINDOW}{payload}", self.keys.key),
-        );
+        let ts;
+        let sign;
         let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
         if !body.is_empty() {
             headers.push(("Content-Type", "application/json"));
         }
         if signed {
+            ts = self.now_ms().to_string();
+            let payload = if method == "GET" { query } else { body };
+            sign = bybit_sign(
+                &self.keys.secret,
+                &format!("{ts}{}{RECV_WINDOW}{payload}", self.keys.key),
+            );
             headers.extend([
                 ("X-BAPI-API-KEY", self.keys.key.as_str()),
                 ("X-BAPI-TIMESTAMP", ts.as_str()),
@@ -702,62 +706,14 @@ impl AuthVenue for BybitAuthVenue {
     }
 
     async fn open_orders(&mut self) -> Result<Vec<OpenOrder>, AuthError> {
-        #[derive(Deserialize)]
-        struct O {
-            #[serde(rename = "orderId")]
-            order_id: String,
-            #[serde(rename = "orderLinkId", default)]
-            link: String,
-            #[serde(default)]
-            side: String,
-            #[serde(default)]
-            price: String,
-            #[serde(rename = "orderStatus", default)]
-            status: String,
-            #[serde(rename = "createdTime", default)]
-            created: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct List {
-            list: Vec<O>,
-        }
-        let q = format!("category={}&symbol={}", self.cfg.category, self.cfg.symbol);
+        let q = format!(
+            "category={}&symbol={}&openOnly=0&limit={OPEN_ORDERS_PAGE}",
+            self.cfg.category, self.cfg.symbol
+        );
         let r = self
             .call("open_orders", "GET", "/v5/order/realtime", &q, "", true)
             .await?;
-        let env = parse_envelope("open_orders", &r.body)?;
-        env.require_ok("open_orders")?;
-        let list: List = env.result("open_orders")?;
-        list.list
-            .into_iter()
-            .filter(|o| {
-                !matches!(
-                    o.status.as_str(),
-                    "Cancelled" | "Filled" | "Rejected" | "Deactivated"
-                )
-            })
-            .map(|o| {
-                Ok(OpenOrder {
-                    exchange_id: o.order_id,
-                    client_id: (!o.link.is_empty()).then_some(o.link),
-                    side: match o.side.as_str() {
-                        "Buy" => Some(Side::Bid),
-                        "Sell" => Some(Side::Ask),
-                        _ => None,
-                    },
-                    price_e8: if o.price.is_empty() {
-                        None
-                    } else {
-                        Some(parse_e8("open_orders", "price", &o.price)?)
-                    },
-                    create_ts_ns: o
-                        .created
-                        .as_deref()
-                        .map(|t| ms_text_to_ns("open_orders", "createdTime", t))
-                        .transpose()?,
-                })
-            })
-            .collect()
+        open_orders_page(&r.body)
     }
 
     async fn place(
@@ -914,9 +870,99 @@ impl AuthVenue for BybitAuthVenue {
     }
 }
 
+/// One `/v5/order/realtime` page of the probe symbol's open orders. A full page fails closed:
+/// orders may follow it unseen. (A shorter page is complete; Bybit returns a `nextPageCursor`
+/// on the last page too, so the cursor alone does not mean more orders.)
+fn open_orders_page(body: &str) -> Result<Vec<OpenOrder>, AuthError> {
+    #[derive(Deserialize)]
+    struct O {
+        #[serde(rename = "orderId")]
+        order_id: String,
+        #[serde(rename = "orderLinkId", default)]
+        link: String,
+        #[serde(default)]
+        side: String,
+        #[serde(default)]
+        price: String,
+        #[serde(rename = "orderStatus", default)]
+        status: String,
+        #[serde(rename = "createdTime", default)]
+        created: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        list: Vec<O>,
+    }
+    let env = parse_envelope("open_orders", body)?;
+    env.require_ok("open_orders")?;
+    let list: List = env.result("open_orders")?;
+    if list.list.len() >= OPEN_ORDERS_PAGE {
+        return Err(AuthError::new(
+            "open_orders",
+            AuthErrorKind::Parse,
+            format!(
+                "{} open orders fill a {OPEN_ORDERS_PAGE}-order page; more may follow unseen",
+                list.list.len()
+            ),
+        ));
+    }
+    list.list
+        .into_iter()
+        .filter(|o| {
+            !matches!(
+                o.status.as_str(),
+                "Cancelled" | "Filled" | "Rejected" | "Deactivated"
+            )
+        })
+        .map(|o| {
+            Ok(OpenOrder {
+                exchange_id: o.order_id,
+                client_id: (!o.link.is_empty()).then_some(o.link),
+                side: match o.side.as_str() {
+                    "Buy" => Some(Side::Bid),
+                    "Sell" => Some(Side::Ask),
+                    _ => None,
+                },
+                price_e8: if o.price.is_empty() {
+                    None
+                } else {
+                    Some(parse_e8("open_orders", "price", &o.price)?)
+                },
+                create_ts_ns: o
+                    .created
+                    .as_deref()
+                    .map(|t| ms_text_to_ns("open_orders", "createdTime", t))
+                    .transpose()?,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn realtime_page(n: usize) -> String {
+        let list: Vec<_> = (0..n)
+            .map(|i| {
+                serde_json::json!({"orderId": format!("o{i}"), "orderLinkId": format!("mmp-{i}"),
+                    "side": "Sell", "price": "0.12", "orderStatus": "New", "createdTime": "1700000000000"})
+            })
+            .collect();
+        // Bybit sends a cursor on the last page too.
+        serde_json::json!({"retCode": 0, "retMsg": "OK",
+            "result": {"list": list, "nextPageCursor": "page_args%3Do0%26", "category": "linear"}})
+        .to_string()
+    }
+
+    #[test]
+    fn a_full_open_orders_page_fails_closed_and_a_shorter_one_is_complete() {
+        let short = open_orders_page(&realtime_page(OPEN_ORDERS_PAGE - 1)).unwrap();
+        assert_eq!(short.len(), OPEN_ORDERS_PAGE - 1);
+        assert_eq!(short[0].client_id.as_deref(), Some("mmp-0"));
+        let full = open_orders_page(&realtime_page(OPEN_ORDERS_PAGE)).unwrap_err();
+        assert_eq!(full.kind, AuthErrorKind::Parse, "{full}");
+    }
 
     #[test]
     fn signature_matches_the_documented_example_shape() {

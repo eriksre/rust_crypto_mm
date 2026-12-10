@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -8,8 +8,8 @@ use mm_ingest::{MultiConnRacer, RacerConfig};
 use mm_telemetry::logging::OPERATOR_TARGET;
 
 use crate::common::{
-    ExtraStreamArgs, PinWsArgs, build_symbol_registry, resolve_venues_and_adapters,
-    shutdown_signal, validate_conns,
+    ExtraStreamArgs, PinWsArgs, ShutdownSignal, build_symbol_registry, resolve_venues_and_adapters,
+    validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
@@ -45,6 +45,7 @@ pub async fn run(args: IngestArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let (venues, adapters) = resolve_venues_and_adapters(&args.venues, args.extra.streams())?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
+    let mut shutdown = ShutdownSignal::install()?;
     let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
 
     let clock = MonotonicClock::new();
@@ -93,12 +94,9 @@ pub async fn run(args: IngestArgs, status: StatusOutput) -> Result<()> {
     };
     tokio::pin!(run_deadline);
 
-    let shutdown = shutdown_signal();
-    tokio::pin!(shutdown);
-
     loop {
         tokio::select! {
-            sig = &mut shutdown => {
+            sig = shutdown.recv() => {
                 println!("Received {sig}, shutting down ingest...");
                 break;
             }
@@ -113,7 +111,12 @@ pub async fn run(args: IngestArgs, status: StatusOutput) -> Result<()> {
             }
             _ = status_tick.tick() => {
                 let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
-                let active_venues = per_venue_bbo.len().max(per_venue_book.len()).max(per_venue_trades.len());
+                let active_venues = active_venue_count([
+                    &per_venue_bbo,
+                    &per_venue_book,
+                    &per_venue_trades,
+                    &per_venue_extra,
+                ]);
                 let rate_per_s = total_events as f64 / elapsed_s;
                 match status {
                     StatusOutput::Text => println!(
@@ -240,6 +243,15 @@ pub async fn run(args: IngestArgs, status: StatusOutput) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Venues that delivered any market data so far (book, BBO, trades or extra streams).
+fn active_venue_count(per_venue: [&HashMap<VenueId, u64>; 4]) -> usize {
+    per_venue
+        .iter()
+        .flat_map(|counts| counts.keys())
+        .collect::<HashSet<_>>()
+        .len()
 }
 
 fn count_event(

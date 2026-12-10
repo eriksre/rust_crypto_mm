@@ -143,26 +143,34 @@ order ids need nonce leasing and account-index lookups through the signer FFI).
 |---|---|
 | `GATE_API_KEY`, `GATE_API_SECRET` | gate-futures |
 | `BYBIT_API_KEY`, `BYBIT_API_SECRET` | bybit-linear |
-| `HL_AGENT_KEY` (API wallet key), `HL_ACCOUNT_ADDRESS` (trading account) | hyperliquid |
+| `HL_API_WALLET_PRIVATE_KEY` (API wallet key), `HL_ACCOUNT_ADDRESS` (trading account) | hyperliquid |
+
+These are the names `scripts/secrets/mmkeys.py write-env` puts in `.env.local` and
+`sync_trading_secrets.sh` renders into `/etc/mm/trading.env`, so sourcing either is enough.
 
 Safety, all enforced in code (`crates/probe/src/auth/`):
 - Needs `--auth-probe --confirm-far-from-mid --auth-symbol BASE-QUOTE`; venues without a driver,
   missing keys, or a bad flag fail before any network call.
-- Before every placement step a fresh BBO is read. One-sided, crossed/locked, non-positive, or
-  older than `--max-bbo-age-ms` (venue stamp vs local clock, and local fetch age) refuses the
-  step and ends the run. Prices sit `--distance-pct` (default 20, hard floor 15) beyond the
+- Before every placement (each batch of a rate-limit sample included) a fresh BBO is read.
+  One-sided, crossed/locked, non-positive, or older than `--max-bbo-age-ms` (venue stamp vs
+  local clock, and local fetch age) refuses the step and ends the run. Prices sit `--distance-pct` (default 20, hard floor 15) beyond the
   same-side touch, rounded away from the market and re-verified after rounding. Every order is
   post-only (`poc` / `PostOnly` / `Alo`), minimum size (raised to clear venue min notional) and
-  at most `--max-order-notional` quote units (default 25, max 100).
+  at most `--max-order-notional` quote units (default 25, max 100); a price amend is re-checked
+  against that cap before it is sent (a sell amended further out grows in notional).
 - The probe symbol must have no open orders at start; cleanup cancels everything on it.
 - Every client id is recorded before its request is sent. Cleanup runs on completion, refusal,
   error and Ctrl-C/SIGTERM: per-order cancels, venue cancel-all (Hyperliquid: list + cancel), then
-  an open-orders read that must be empty. Anything still open is listed under
+  an open-orders read that must be empty; orders it still shows are cancelled one by one and read
+  again (up to 3 attempts, the last one ending on a read). Bybit's open-orders read fails closed
+  when its 50-order page is full. Anything still open is listed under
   `cleanup.unconfirmed_client_ids` / `still_open`, logged as an error, and the command exits
   non-zero. A fill, or an order that vanished before its own cancel (possible fill), also fails
   the exit code.
 - Every venue reply is scrubbed of the key/secret before it is parsed, so neither reaches the
   report or the logs.
+- A throttle stops the run at once: HTTP 429/418, venue rate-limit codes, and Hyperliquid's
+  address quota (`Too many cumulative requests sent`), which arrives inside a 200 reply.
 
 Report (`venues[].auth_probe` in the `exec-model` JSON): `single_vs_batch[]` (place/cancel RTT
 p50/p95/p99, gateway in->out time from Gate's `X-In-Time`/`X-Out-Time`, ingress/egress vs the

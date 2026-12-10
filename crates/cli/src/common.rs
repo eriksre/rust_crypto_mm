@@ -293,29 +293,21 @@ impl ShutdownSignal {
     }
 }
 
-/// Awaits either Ctrl-C (`SIGINT`) or `SIGTERM` (on Unix) for clean operator/systemd shutdown.
+/// One-shot [`ShutdownSignal`], installed when first polled, for commands that await a single
+/// stop (`ship`, `shadow`). Prefer [`ShutdownSignal::install`] before an event loop: it fails
+/// the command when a handler cannot be installed, where this can only log it and fall back to
+/// Ctrl-C.
 pub async fn shutdown_signal() -> &'static str {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        match signal(SignalKind::terminate()) {
-            Ok(mut sigterm) => {
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => "SIGINT",
-                    _ = sigterm.recv() => "SIGTERM",
-                }
-            }
-            Err(_) => {
-                let _ = tokio::signal::ctrl_c().await;
-                "SIGINT"
-            }
+    match ShutdownSignal::install() {
+        Ok(mut signals) => signals.recv().await,
+        Err(err) => {
+            tracing::error!(
+                error = %format!("{err:#}"),
+                "shutdown signal handlers not installed: only Ctrl-C (if it can register) stops this command"
+            );
+            let _ = tokio::signal::ctrl_c().await;
+            "SIGINT"
         }
-    }
-
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-        "SIGINT"
     }
 }
 

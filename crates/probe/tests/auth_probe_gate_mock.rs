@@ -79,6 +79,12 @@ struct Knobs {
     notify_after_orders: Option<(usize, oneshot::Sender<()>)>,
     /// The n-th single cancel finds its order already gone (as if it had filled).
     vanish_on_cancel: Option<usize>,
+    /// The book reads 60s stale once this many orders have been placed.
+    book_stale_after_orders: Option<usize>,
+    /// Cancel-all answers 500 and cancels nothing (single cancels still work).
+    cancel_all_broken: bool,
+    /// The first n single REST cancels answer 500 and cancel nothing.
+    fail_single_cancels: usize,
 }
 
 #[derive(Default)]
@@ -148,7 +154,16 @@ impl State {
     }
 
     fn book(&self) -> serde_json::Value {
-        let current_ms = now_ms() - self.knobs.book_age_ms;
+        let stale = self
+            .knobs
+            .book_stale_after_orders
+            .is_some_and(|n| self.orders_placed >= n);
+        let age_ms = if stale {
+            60_000
+        } else {
+            self.knobs.book_age_ms
+        };
+        let current_ms = now_ms() - age_ms;
         let (bid, ask) = if self.knobs.crossed {
             ("0.10020", "0.10010")
         } else {
@@ -272,7 +287,7 @@ fn rest_handler(state: Shared) -> impl Fn(&MockReq) -> MockResp + Send + Sync + 
             }
             ("DELETE", x) if x == format!("{p}/orders") => {
                 st.cancel_all_calls += 1;
-                if st.knobs.cancels_broken {
+                if st.knobs.cancels_broken || st.knobs.cancel_all_broken {
                     return MockResp::new(500, "internal");
                 }
                 let ids: Vec<i64> = st.open().iter().map(|o| o.id).collect();
@@ -288,6 +303,9 @@ fn rest_handler(state: Shared) -> impl Fn(&MockReq) -> MockResp + Send + Sync + 
                 }
                 let id: i64 = x.rsplit('/').next().unwrap().parse().unwrap();
                 st.single_cancels += 1;
+                if st.single_cancels <= st.knobs.fail_single_cancels {
+                    return MockResp::new(500, "internal");
+                }
                 if st.knobs.vanish_on_cancel == Some(st.single_cancels) {
                     st.cancel(id);
                 }
@@ -601,6 +619,25 @@ async fn a_distance_below_fifteen_percent_is_refused_before_any_request() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_empty_batch_size_is_refused_before_any_request() {
+    let h = harness(Knobs::default()).await;
+    let report = h
+        .run(&AuthProbeConfig {
+            batch_sizes: vec![2, 0],
+            ..cfg(&[Scenario::RestBatch], 3)
+        })
+        .await;
+    assert!(
+        matches!(&report.status, ProbeStatus::Refused { reason } if reason.contains("batch sizes")),
+        "{report:#?}"
+    );
+    assert!(
+        h.state.lock().unwrap().log.is_empty(),
+        "not even a read is sent"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_book_that_goes_stale_mid_run_stops_placement_and_cleans_up() {
     let (tx, rx) = oneshot::channel();
     let h = harness(Knobs {
@@ -628,6 +665,78 @@ async fn a_book_that_goes_stale_mid_run_stops_placement_and_cleans_up() {
         2,
         "nothing placed after the book went stale"
     );
+    assert!(report.cleanup.verified_empty);
+    assert_eq!(h.open_orders(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_second_rate_limit_batch_is_never_priced_off_the_first_batchs_quote() {
+    // The book goes stale while the first batch is placed: the second may not go out.
+    let h = harness(Knobs {
+        book_stale_after_orders: Some(1),
+        ..Knobs::default()
+    })
+    .await;
+    let report = h
+        .run(&AuthProbeConfig {
+            batch_sizes: vec![2],
+            ..cfg(&[Scenario::RateLimitCost], 1)
+        })
+        .await;
+    assert!(
+        matches!(report.refusal, Some(Refusal::BboStale { .. })),
+        "{report:#?}"
+    );
+    let placements = h
+        .order_requests()
+        .iter()
+        .filter(|s| s.method == "POST" && s.path.ends_with("/orders"))
+        .count();
+    assert_eq!(placements, 1, "only the first batch (k=1) was placed");
+    assert!(report.cleanup.verified_empty);
+    assert_eq!(h.open_orders(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_price_amend_that_would_lift_a_sell_past_the_notional_cap_is_refused_unsent() {
+    // One DOGE_USDT contract is 10 DOGE. The sell rests at 0.12012 (20% over the 0.10010 ask):
+    // $1.2012, under a $1.205 cap. Its price amend moves 1% further out, to 0.12113: $1.2113.
+    let cap_e8 = 120_500_000;
+    let h = harness(Knobs::default()).await;
+    let report = h
+        .run(&AuthProbeConfig {
+            max_order_notional_e8: cap_e8,
+            ..cfg(&[Scenario::Amend], 2)
+        })
+        .await;
+    assert!(
+        matches!(
+            report.refusal,
+            Some(Refusal::NotionalAboveCap {
+                notional_e8: 121_130_000,
+                cap_e8: 120_500_000
+            })
+        ),
+        "{report:#?}"
+    );
+    let st = h.state.lock().unwrap();
+    let sells_placed = st
+        .log
+        .iter()
+        .filter(|s| s.method == "POST" && s.body.contains("\"size\":-"))
+        .count();
+    assert_eq!(sells_placed, 1, "the sell under the cap was placed");
+    for amend in st.log.iter().filter(|s| s.method == "PUT") {
+        let v: serde_json::Value = serde_json::from_str(&amend.body).unwrap();
+        let px: f64 = v["price"].as_str().unwrap().parse().unwrap();
+        let notional = 10.0 * px * v["size"].as_i64().unwrap().unsigned_abs() as f64;
+        assert!(
+            notional <= 1.205,
+            "amend past the cap was sent: {}",
+            amend.body
+        );
+    }
+    drop(st);
     assert!(report.cleanup.verified_empty);
     assert_eq!(h.open_orders(), 0);
 }
@@ -865,6 +974,29 @@ async fn an_order_gone_before_its_cancel_is_flagged_as_a_possible_fill() {
         "the command must exit non-zero so the operator checks positions"
     );
     assert_eq!(report.single_vs_batch[0].samples_ok, 2);
+    assert!(report.cleanup.verified_empty);
+    assert_eq!(h.open_orders(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stragglers_cancelled_on_the_last_cleanup_attempt_are_verified_by_one_more_read() {
+    // Cancel-all never works and single cancels fail until the last cleanup attempt: the step's
+    // own cancel, cleanup's first pass, and the straggler cancels of attempts 1 and 2.
+    let h = harness(Knobs {
+        cancel_all_broken: true,
+        fail_single_cancels: 4,
+        ..Knobs::default()
+    })
+    .await;
+    let report = h.run(&cfg(&[Scenario::RestSingle], 1)).await;
+    assert_eq!(
+        report.status,
+        ProbeStatus::Completed,
+        "the step's cleanup verified the book empty and the run went on: {report:#?}"
+    );
+    let s = &report.single_vs_batch[0];
+    assert_eq!((s.samples_ok, s.failures.len()), (0, 1), "{:?}", s.failures);
+    assert_eq!(h.state.lock().unwrap().single_cancels, 5);
     assert!(report.cleanup.verified_empty);
     assert_eq!(h.open_orders(), 0);
 }

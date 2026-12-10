@@ -29,13 +29,11 @@ use super::{
 };
 use crate::stats::{NsSummary, SignedNsSummary};
 
-/// Upper bound on the per-order notional cap the CLI accepts (quote units, e.g. USDT).
-pub const MAX_ORDER_NOTIONAL_CEILING: i64 = 100;
-const E8: i64 = 100_000_000;
 /// Extra distance between orders of one batch, so every order has its own price.
 const BATCH_PRICE_STEP_BPS: u32 = 10;
 /// A price amend moves the order this much further away.
 const AMEND_EXTRA_BPS: u32 = 100;
+const E8: i64 = 100_000_000;
 const CLEANUP_ATTEMPTS: u32 = 3;
 const CLEANUP_BACKOFF: Duration = Duration::from_millis(500);
 const MAX_FAILURE_TEXTS: usize = 20;
@@ -367,6 +365,14 @@ struct Run<'a> {
     step_errors: Vec<AuthError>,
 }
 
+/// What one cleanup open-orders read found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenRead {
+    Empty,
+    Open,
+    Failed,
+}
+
 /// Runs the auth probe on `venue` until done, refused, aborted, or `shutdown` resolves, then
 /// cleans up. Never returns before cleanup has finished.
 pub async fn run_auth_probe(
@@ -420,12 +426,10 @@ pub async fn run_auth_probe(
                 return report;
             }
         };
-    if cfg.max_order_notional_e8 <= 0 || cfg.max_order_notional_e8 > MAX_ORDER_NOTIONAL_CEILING * E8
-    {
+    // A batch of 0 orders measures nothing (and divides per-order figures by zero).
+    if cfg.batch_sizes.contains(&0) {
         report.status = ProbeStatus::Refused {
-            reason: format!(
-                "per-order notional cap must be in (0, {MAX_ORDER_NOTIONAL_CEILING}] quote units"
-            ),
+            reason: format!("batch sizes must be >= 1, got {:?}", cfg.batch_sizes),
         };
         return report;
     }
@@ -1031,12 +1035,18 @@ impl Run<'_> {
                     .guard
                     .price(side, bid, ask, AMEND_EXTRA_BPS, inst.price_rule)
                     .map_err(StepError::Refused)?;
+                // Further out is a higher price for a sell: the same size can exceed the cap.
+                self.guard
+                    .check_notional(&inst, p, qty)
+                    .map_err(StepError::Refused)?;
                 AmendTo {
+                    side,
                     price_e8: p,
                     qty_e8: qty,
                 }
             }
             AmendKind::SizeDown => AmendTo {
+                side,
                 price_e8: orders[0].price_e8,
                 qty_e8: qty - inst.qty_step_e8,
             },
@@ -1180,15 +1190,18 @@ impl Run<'_> {
     }
 
     async fn rate_limit_step(&mut self, via: Via, k: usize, idx: usize) -> Result<(), StepError> {
-        let quote = self.quote().await?;
         let side = self.next_side();
         let mut resting = Vec::new();
+        // Every batch is priced from a quote read right before it: a slow first placement or
+        // quota read must not leave the next batch priced off a stale book.
         let reading: Result<Option<(QuotaReading, QuotaReading)>, StepError> = async {
             match self.caps.quota_source {
                 QuotaSource::ResponseHeaders => {
+                    let quote = self.quote().await?;
                     let a = self.build_orders(side, k, quote, 0, 0)?;
                     let (ta, ra) = self.place(via, &a).await?;
                     resting.extend(ra);
+                    let quote = self.quote().await?;
                     let b = self.build_orders(side, k, quote, 0, 0)?;
                     let (tb, rb) = self.place(via, &b).await?;
                     resting.extend(rb);
@@ -1196,6 +1209,7 @@ impl Run<'_> {
                 }
                 QuotaSource::AccountQuery => {
                     let q0 = self.venue.quota().await.map_err(StepError::Op)?;
+                    let quote = self.quote().await?;
                     let a = self.build_orders(side, k, quote, 0, 0)?;
                     let (_, ra) = self.place(via, &a).await?;
                     resting.extend(ra);
@@ -1267,6 +1281,7 @@ impl Run<'_> {
         }
         for attempt in 1..=CLEANUP_ATTEMPTS {
             rep.cancel_all_attempts = attempt;
+            let last = attempt == CLEANUP_ATTEMPTS;
             match self.venue.cancel_all().await {
                 Ok(t) => self.ledger.on_cancel(&t.value),
                 Err(e) => {
@@ -1274,29 +1289,27 @@ impl Run<'_> {
                     rep.errors.push(e);
                 }
             }
-            match self.venue.open_orders().await {
-                Ok(open) if open.is_empty() => {
-                    rep.verified_empty = true;
-                    rep.still_open.clear();
-                    self.ledger.close_all();
-                    break;
-                }
-                Ok(open) => {
-                    warn!(venue = %self.venue.venue(), attempt, open = open.len(), "orders still open after cancel-all");
-                    for o in &open {
+            match self.read_open_orders(attempt, &mut rep).await {
+                OpenRead::Empty => break,
+                OpenRead::Failed => {}
+                OpenRead::Open => {
+                    for o in rep.still_open.clone() {
                         let r = OrderRef {
-                            client_id: o.client_id.clone(),
-                            exchange_id: o.exchange_id.clone(),
+                            client_id: o.client_id,
+                            exchange_id: o.exchange_id,
                         };
                         rep.per_order_cancels += 1;
                         self.cleanup_cancel(&r, &mut rep).await;
                     }
-                    rep.still_open = open;
+                    // The next attempt's read confirms these cancels; after the last attempt
+                    // only one more read can.
+                    if last && self.read_open_orders(attempt, &mut rep).await == OpenRead::Empty {
+                        break;
+                    }
                 }
-                Err(e) => {
-                    warn!(venue = %self.venue.venue(), attempt, error = %e, "cleanup open-orders read failed");
-                    rep.errors.push(e);
-                }
+            }
+            if last {
+                break;
             }
             self.venue.reset_connections();
             tokio::time::sleep(CLEANUP_BACKOFF).await;
@@ -1312,6 +1325,30 @@ impl Run<'_> {
                 .collect();
         }
         rep
+    }
+
+    /// Reads the probe symbol's open orders during cleanup. `Empty` verifies the cleanup and
+    /// retires every ledger order; `Open` leaves them in `rep.still_open`; `Failed` is recorded
+    /// in `rep.errors` and keeps the previous read's `still_open`.
+    async fn read_open_orders(&mut self, attempt: u32, rep: &mut CleanupReport) -> OpenRead {
+        match self.venue.open_orders().await {
+            Ok(open) if open.is_empty() => {
+                rep.verified_empty = true;
+                rep.still_open.clear();
+                self.ledger.close_all();
+                OpenRead::Empty
+            }
+            Ok(open) => {
+                warn!(venue = %self.venue.venue(), attempt, open = open.len(), "orders still open after cancel-all");
+                rep.still_open = open;
+                OpenRead::Open
+            }
+            Err(e) => {
+                warn!(venue = %self.venue.venue(), attempt, error = %e, "cleanup open-orders read failed");
+                rep.errors.push(e);
+                OpenRead::Failed
+            }
+        }
     }
 
     /// One cleanup cancel. A transport error or a `Failed` outcome is logged and recorded; the

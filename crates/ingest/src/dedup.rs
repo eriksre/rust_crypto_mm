@@ -84,6 +84,15 @@ const SEEN_RING_MASK: usize = SEEN_RING_CAP - 1;
 /// Maximum recorded race latency savings in nanoseconds (60s cap for HdrHistogram).
 const MAX_SAVED_NS: u64 = 60_000_000_000;
 
+/// A state frame without an exchange timestamp (`exchange_ts_ns == 0`, e.g. Hyperliquid
+/// `activeAssetCtx`) matches an earlier one only by payload, so a value that returns
+/// (`A -> B -> A`) looks like a copy of the first `A`. A connection that is already past that
+/// entry is delivering a new update; one that is not is delivering its own (late) copy, which is
+/// a timed racing duplicate only within this long of the first arrival. Beyond it the saving is
+/// not trusted (the socket may have missed the entry, e.g. across a reconnect): the copy is
+/// dropped as stale, untimed.
+const ZERO_TS_RACE_WINDOW_NS: u64 = 500_000_000;
+
 /// Minimum spacing of the "stream table full" warning (monotonic wire time).
 const STREAM_CAP_WARN_INTERVAL_NS: u64 = 10_000_000_000;
 
@@ -143,6 +152,13 @@ struct StreamDedupState {
     hash_keys: [u64; SEEN_RING_CAP],
     hash_ts: [i64; SEEN_RING_CAP],
     hash_meta: [WinnerMeta; SEEN_RING_CAP],
+    /// Push number of each hash entry (`1` for the first ever pushed).
+    hash_pos: [u64; SEEN_RING_CAP],
+    hash_pushes: u64,
+    /// Newest hash entry (push number) each connection delivered, first or as a copy; `0` for
+    /// none. A connection delivers in order, so it never sends a copy of an entry older than
+    /// this: a match on one is a new update with an equal payload.
+    conn_hash_pos: [u64; MAX_CONNS],
     hash_cursor: usize,
     hash_filled: usize,
 }
@@ -162,6 +178,9 @@ impl Default for StreamDedupState {
             hash_keys: [0; SEEN_RING_CAP],
             hash_ts: [0; SEEN_RING_CAP],
             hash_meta: [WinnerMeta::default(); SEEN_RING_CAP],
+            hash_pos: [0; SEEN_RING_CAP],
+            hash_pushes: 0,
+            conn_hash_pos: [0; MAX_CONNS],
             hash_cursor: 0,
             hash_filled: 0,
         }
@@ -274,7 +293,24 @@ impl StreamDedupState {
         for _ in 0..count {
             if self.hash_keys[idx] == payload_hash && self.hash_ts[idx] == exchange_ts_ns {
                 let meta = self.hash_meta[idx];
+                let entry_pos = self.hash_pos[idx];
                 let saved_ns = recv_mono_ns.saturating_sub(meta.winner_mono_ns);
+                // Without an exchange timestamp, a state value that returns (A -> B -> A)
+                // matches the first A (see `ZERO_TS_RACE_WINDOW_NS`). Events (trades,
+                // liquidations) never return: for them a match is always a copy.
+                if exchange_ts_ns == 0 && !allow_out_of_order_accept {
+                    if self.conn_past(conn_id, entry_pos) {
+                        break;
+                    }
+                    self.mark_conn_pos(conn_id, entry_pos);
+                    if saved_ns > ZERO_TS_RACE_WINDOW_NS {
+                        return DedupOutcome::Stale {
+                            leader_conn_id: meta.winner_conn_id,
+                        };
+                    }
+                } else {
+                    self.mark_conn_pos(conn_id, entry_pos);
+                }
                 return DedupOutcome::Duplicate {
                     winner_conn_id: meta.winner_conn_id,
                     latency_saved_ns: saved_ns,
@@ -312,9 +348,28 @@ impl StreamDedupState {
             winner_mono_ns,
             winner_conn_id,
         };
+        self.hash_pushes += 1;
+        self.hash_pos[pos] = self.hash_pushes;
+        self.mark_conn_pos(winner_conn_id, self.hash_pushes);
         self.hash_cursor = (pos + 1) & SEEN_RING_MASK;
         if self.hash_filled < SEEN_RING_CAP {
             self.hash_filled += 1;
+        }
+    }
+
+    /// Whether `conn_id` already delivered hash entry `entry_pos` or a newer one. Ids beyond
+    /// [`MAX_CONNS`] are never past anything (their copies count as copies).
+    #[inline(always)]
+    fn conn_past(&self, conn_id: u8, entry_pos: u64) -> bool {
+        self.conn_hash_pos
+            .get(conn_id as usize)
+            .is_some_and(|&pos| pos >= entry_pos)
+    }
+
+    #[inline(always)]
+    fn mark_conn_pos(&mut self, conn_id: u8, entry_pos: u64) {
+        if let Some(pos) = self.conn_hash_pos.get_mut(conn_id as usize) {
+            *pos = (*pos).max(entry_pos);
         }
     }
 }
@@ -813,6 +868,84 @@ mod tests {
             warns.load(Ordering::SeqCst),
             2,
             "warns again once 10s of wire time passed, then is rate-limited again"
+        );
+    }
+
+    const MS: u64 = 1_000_000;
+
+    /// Open interest with neither a sequence number nor an exchange timestamp (Hyperliquid
+    /// `activeAssetCtx`), read by `conn_id` at `wire_mono_ns`.
+    fn untimed_oi(open_interest: i64, conn_id: u8, wire_mono_ns: u64) -> NormalizedEvent {
+        NormalizedEvent {
+            venue: VenueId::BinanceFutures,
+            symbol: SymbolId(0),
+            seq: 0,
+            timings: EventTimings::from_wire(wire_mono_ns, 1_796_800_000_000_000_000, conn_id),
+            payload: MarketEvent::OpenInterest { open_interest },
+        }
+    }
+
+    /// Feeds `(value, conn, ms)` frames in order; returns which were forwarded.
+    fn forwarded(dedup: &mut PacketDeduplicator, frames: &[(i64, u8, u64)]) -> Vec<(i64, u8)> {
+        frames
+            .iter()
+            .filter(|&&(v, c, ms)| {
+                matches!(
+                    dedup.check_and_record(&untimed_oi(v, c, SEC + ms * MS)),
+                    DedupOutcome::Accept { .. }
+                )
+            })
+            .map(|&(v, c, _)| (v, c))
+            .collect()
+    }
+
+    #[test]
+    fn an_untimed_state_value_that_returns_is_forwarded_and_only_true_racing_copies_are_timed() {
+        const A: i64 = 7;
+        const B: i64 = 8;
+        // The value goes A -> B -> A, the return landing 300ms (inside the race window) and
+        // 900ms (outside it) after the first A, first on conn 1 and then on conn 0.
+        for return_ms in [300, 900] {
+            let mut dedup = PacketDeduplicator::default();
+            let frames = [
+                (A, 0, 0),
+                (A, 1, 2),
+                (B, 0, 100),
+                (B, 1, 103),
+                (A, 1, return_ms),
+                (A, 0, return_ms + 4),
+            ];
+            assert_eq!(
+                forwarded(&mut dedup, &frames),
+                vec![(A, 0), (B, 0), (A, 1)],
+                "return after {return_ms}ms: every value change reaches consumers exactly once"
+            );
+            let s = stats(&dedup);
+            assert_eq!((s.accepted, s.duplicates_dropped), (3, 3));
+            assert_eq!(s.conn_wins[..2], [2, 1]);
+            // Only the three real races were timed (2, 3 and 4ms), never the gap to the first A.
+            assert_eq!(s.saved_samples, 3, "return after {return_ms}ms");
+            assert!(s.saved_max_us <= 4_100.0, "{}", s.saved_max_us);
+        }
+    }
+
+    #[test]
+    fn a_late_copy_of_an_untimed_state_value_never_regresses_consumers() {
+        const A: i64 = 7;
+        const B: i64 = 8;
+        let mut dedup = PacketDeduplicator::default();
+        // Conn 1 trails conn 0 by 400ms, then by 700ms: its copies are copies however late.
+        let frames = [(A, 0, 0), (B, 0, 100), (A, 1, 400), (B, 1, 800)];
+
+        assert_eq!(forwarded(&mut dedup, &frames), vec![(A, 0), (B, 0)]);
+        let s = stats(&dedup);
+        assert_eq!(s.duplicates_dropped, 2);
+        // The copy within the race window is timed; the one beyond it is dropped untimed.
+        assert_eq!(s.saved_samples, 1);
+        assert!(
+            (s.saved_p50_us - 400_000.0).abs() <= 400.0,
+            "{}",
+            s.saved_p50_us
         );
     }
 

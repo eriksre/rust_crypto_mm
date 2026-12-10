@@ -122,21 +122,15 @@ impl GateAuthVenue {
         } else {
             format!("{path}?{query}")
         };
-        let ts = self.now_secs().to_string();
+        let ts_secs = self.now_secs();
+        let ts = ts_secs.to_string();
         let sign;
         let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
         if !body.is_empty() {
             headers.push(("Content-Type", "application/json"));
         }
         if signed {
-            sign = sign_gate_rest(
-                &self.keys.secret,
-                method,
-                path,
-                query,
-                body,
-                ts.parse().unwrap_or_default(),
-            );
+            sign = sign_gate_rest(&self.keys.secret, method, path, query, body, ts_secs);
             headers.push(("KEY", self.keys.key.as_str()));
             headers.push(("Timestamp", ts.as_str()));
             headers.push(("SIGN", sign.as_str()));
@@ -1006,22 +1000,9 @@ impl AuthVenue for GateAuthVenue {
         order: &OrderRef,
         to: AmendTo,
     ) -> Result<Timed<AmendOutcome>, AuthError> {
-        // Gate amends `size` as the new signed total; the probe only amends price or reduces
-        // size, so read the side back from the open order.
-        let open = self.open_orders().await?;
-        let side = open
-            .iter()
-            .find(|o| o.exchange_id == order.exchange_id)
-            .and_then(|o| o.side)
-            .ok_or_else(|| {
-                AuthError::new(
-                    "amend",
-                    AuthErrorKind::Rejected,
-                    format!("order {} is not open", order.exchange_id),
-                )
-            })?;
+        // Gate amends `size` as the new signed total.
         let contracts = to.qty_e8 / E8;
-        let size = if side == Side::Bid {
+        let size = if to.side == Side::Bid {
             contracts
         } else {
             -contracts

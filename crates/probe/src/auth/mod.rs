@@ -185,6 +185,8 @@ pub enum AmendKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AmendTo {
+    /// The order's side, unchanged by the amend (Gate signs its new size by side).
+    pub side: Side,
     pub price_e8: i64,
     pub qty_e8: i64,
 }

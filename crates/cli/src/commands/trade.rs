@@ -71,7 +71,7 @@ use tracing::{debug, error, info, warn};
 use crate::RiskHaltExit;
 use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
 use crate::common::{
-    PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
+    PinWsArgs, ShutdownSignal, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues,
     validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs, TelemetryPlan};
@@ -1089,8 +1089,9 @@ struct CanaryStats {
     /// Execution reports for ids this run never sent (e.g. an earlier run's orders); they are
     /// not handed to the strategy.
     foreign_reports: u64,
-    /// Strategy intents never sent: the guard halted first, or trading stopped while they were
-    /// queued behind the order in flight.
+    /// Strategy intents never sent: the guard halted first, trading stopped while they were
+    /// queued behind the order in flight, or a submit with an unknown outcome was still being
+    /// settled by `cancel_all` (held-back submits are reported `Rejected` to the strategy).
     intents_not_sent: u64,
 }
 
@@ -1102,7 +1103,7 @@ impl CanaryStats {
         self.rejects += report.rejects;
         self.unknown_submits += report.unknown_submits;
         self.gateway_errors += report.gateway_errors;
-        self.intents_not_sent += report.skipped_after_halt;
+        self.intents_not_sent += report.skipped_after_halt + report.held_for_unknown;
     }
 }
 
@@ -1137,6 +1138,8 @@ struct DispatchReport {
     gateway_errors: u64,
     /// Intents not sent because the guard had halted (the halt cancels everything anyway).
     skipped_after_halt: u64,
+    /// Intents not sent because a submit's outcome was unknown (see [`Canary::hold_back`]).
+    held_for_unknown: u64,
     /// Rejected reports for the strategy, in routing order.
     rejected: Vec<ExecutionReport>,
     /// An order with an unknown submit outcome may still rest unmanaged: the market-wide cancel
@@ -1154,6 +1157,10 @@ async fn next_dispatch(in_flight: &mut Option<DispatchFuture<'_>>) -> DispatchRe
         None => std::future::pending().await,
     }
 }
+
+/// Why a strategy submit held back next to an unsettled unknown submit is reported `Rejected`.
+const HELD_FOR_UNKNOWN: &str =
+    "not sent: a submit with an unknown outcome awaits a confirmed cancel_all";
 
 /// Strategy intents waiting behind the dispatch in flight. Once this many are queued the loop
 /// stops reading market data (backpressure; the racer's bounded channel counts what it then
@@ -1419,8 +1426,9 @@ impl<V: CanaryVenue> Canary<V> {
         let mut resync_task: Option<JoinHandle<()>> = None;
         let mut queued: Vec<OrderIntent> = Vec::with_capacity(16);
         let mut in_flight: Option<DispatchFuture<'_>> = None;
-        // Set by a submit with an unknown outcome until a market-wide cancel_all is confirmed;
-        // retried with the next dispatch, or once per risk tick when idle.
+        // Set by a submit with an unknown outcome until a market-wide cancel_all is confirmed.
+        // Until then no strategy submit is sent (each is held back and reported rejected), and
+        // the cancel_all is retried at most once per risk tick, after the strategy's cancels.
         let mut unknown_submit_cancel_pending = false;
         let mut settle_retry_due = false;
         let mut intents: Vec<OrderIntent> = Vec::with_capacity(16);
@@ -1430,12 +1438,38 @@ impl<V: CanaryVenue> Canary<V> {
             if let Some(reason) = self.halt_reason() {
                 break LoopEnd::Halted(reason);
             }
-            let settle_due = unknown_submit_cancel_pending && settle_retry_due;
-            if in_flight.is_none() && (!queued.is_empty() || settle_due) {
-                settle_retry_due = false;
-                in_flight = Some(Box::pin(
-                    self.dispatch(std::mem::take(&mut queued), unknown_submit_cancel_pending),
-                ));
+            if in_flight.is_none() {
+                if unknown_submit_cancel_pending {
+                    let mut rejected = Vec::new();
+                    queued.retain(|intent| {
+                        let keep = is_cancel_intent(intent);
+                        if !keep {
+                            rejected.push(self.rejected_report(intent, HELD_FOR_UNKNOWN.into()));
+                        }
+                        keep
+                    });
+                    if !rejected.is_empty() {
+                        stats.intents_not_sent += rejected.len() as u64;
+                        warn!(
+                            intents = rejected.len(),
+                            "strategy submits not sent: a submit with an unknown outcome awaits a confirmed cancel_all"
+                        );
+                        for report in &rejected {
+                            strategy.on_execution_report(report);
+                        }
+                    }
+                    // The strategy's cancels (they only reduce risk) go out first.
+                    if settle_retry_due {
+                        settle_retry_due = false;
+                        in_flight =
+                            Some(Box::pin(self.dispatch(std::mem::take(&mut queued), true)));
+                    }
+                } else if !queued.is_empty() {
+                    // Should this dispatch leave a submit unsettled, its retry waits for the
+                    // next risk tick, not one that fired while it was in flight.
+                    settle_retry_due = false;
+                    in_flight = Some(Box::pin(self.dispatch(std::mem::take(&mut queued), false)));
+                }
             }
             tokio::select! {
                 reason = &mut stop => break LoopEnd::Stopped(reason),
@@ -1544,10 +1578,14 @@ impl<V: CanaryVenue> Canary<V> {
     /// Routes `intents` in order through the guard, then, if a submit's outcome is unknown (or
     /// `settle_unknown` carries one from an earlier dispatch), cancels the market so that order
     /// cannot rest unmanaged. Stops sending once the guard halts: the halt cancels everything.
+    /// Stops sending at the first unknown outcome too: nothing goes out next to an order that may
+    /// rest unmanaged, so the rest of the batch is held back (see [`Canary::hold_back`]) and the
+    /// market-wide cancel follows at once.
     async fn dispatch(&self, intents: Vec<OrderIntent>, settle_unknown: bool) -> DispatchReport {
         let mut report = DispatchReport::default();
         let mut needs_settle = settle_unknown;
-        for intent in intents {
+        let mut intents = intents.into_iter();
+        while let Some(intent) = intents.next() {
             if self.halt_reason().is_some() {
                 report.skipped_after_halt += 1;
                 continue;
@@ -1568,6 +1606,9 @@ impl<V: CanaryVenue> Canary<V> {
                     report.submits += 1;
                     report.unknown_submits += 1;
                     needs_settle = true;
+                    let held = self.hold_back(intents.by_ref(), &mut report.rejected);
+                    report.held_for_unknown += held;
+                    break;
                 }
             }
         }
@@ -1597,10 +1638,51 @@ impl<V: CanaryVenue> Canary<V> {
                 "strategy intents not sent: the risk guard halted"
             );
         }
+        if report.held_for_unknown > 0 {
+            warn!(
+                intents = report.held_for_unknown,
+                "strategy intents not sent: an earlier submit in the batch had an unknown outcome"
+            );
+        }
         for rejected in &report.rejected {
             strategy.on_execution_report(rejected);
         }
         report.unknown_outstanding
+    }
+
+    /// Holds back the rest of a batch after a submit with an unknown outcome, returning how many
+    /// intents that was. A held submit never reached the venue, so the strategy gets it back as
+    /// `Rejected` (pushed to `rejected`) and frees its slot; a held cancel is dropped, because the
+    /// market-wide `cancel_all` that follows at once covers it (and is retried until confirmed).
+    fn hold_back(
+        &self,
+        intents: impl Iterator<Item = OrderIntent>,
+        rejected: &mut Vec<ExecutionReport>,
+    ) -> u64 {
+        let mut held = 0;
+        for intent in intents {
+            held += 1;
+            if !is_cancel_intent(&intent) {
+                rejected.push(self.rejected_report(&intent, HELD_FOR_UNKNOWN.into()));
+            }
+        }
+        held
+    }
+
+    /// The `Rejected` report the strategy gets for `intent` (under its own id).
+    fn rejected_report(&self, intent: &OrderIntent, reason: String) -> ExecutionReport {
+        ExecutionReport {
+            client_order_id: intent.client_order_id,
+            exchange_order_id: None,
+            venue: intent.venue,
+            symbol: intent.symbol,
+            status: OrderStatus::Rejected,
+            filled_qty: Qty::ZERO,
+            avg_fill_price: None,
+            fee_e8: 0,
+            reject_reason: Some(reason),
+            ts_wall_ns: self.clock.now_pair().1,
+        }
     }
 
     /// Starts a venue resync beside the loop: it may wait on REST reads (and on Lighter hold a
@@ -1884,18 +1966,7 @@ impl<V: CanaryVenue> Canary<V> {
         warn!(client_order_id = %local, error = %err, "order rejected");
         // The venue never took the order (and the guard released its reservation): free the
         // strategy's slot.
-        RouteOutcome::Rejected(ExecutionReport {
-            client_order_id: local,
-            exchange_order_id: None,
-            venue: intent.venue,
-            symbol: intent.symbol,
-            status: OrderStatus::Rejected,
-            filled_qty: Qty::ZERO,
-            avg_fill_price: None,
-            fee_e8: 0,
-            reject_reason: Some(err.to_string()),
-            ts_wall_ns: self.clock.now_pair().1,
-        })
+        RouteOutcome::Rejected(self.rejected_report(&intent, err.to_string()))
     }
 
     /// Cancels every order on the traded market after a submit with an unknown outcome: if the
@@ -2079,12 +2150,13 @@ impl<V: CanaryVenue> Canary<V> {
 // Command
 // ============================================================================
 
-async fn stop_signal(seconds: u64) -> String {
+/// Resolves on `SIGINT`/`SIGTERM`, or once `seconds` (`0` = never) have elapsed.
+async fn stop_signal(shutdown: &mut ShutdownSignal, seconds: u64) -> String {
     if seconds == 0 {
-        return shutdown_signal().await.to_string();
+        return shutdown.recv().await.to_string();
     }
     tokio::select! {
-        sig = shutdown_signal() => sig.to_string(),
+        sig = shutdown.recv() => sig.to_string(),
         _ = tokio::time::sleep(Duration::from_secs(seconds)) => format!("--seconds {seconds} elapsed"),
     }
 }
@@ -2237,6 +2309,9 @@ async fn trade<V: CanaryVenue>(
     clock: MonotonicClock,
 ) -> Result<()> {
     let timings = PRODUCTION_TIMINGS;
+    // Installed before the venue is touched: a signal during startup is held until the loop,
+    // which then stops through its cancel_all instead of the process dying mid-startup.
+    let mut shutdown = ShutdownSignal::install()?;
     // Before the venue is touched, so a bad --record-out fails before any order action.
     let tape = reporting
         .record_out
@@ -2284,7 +2359,7 @@ async fn trade<V: CanaryVenue>(
         .run(
             strategy.as_mut(),
             &mut events,
-            stop_signal(seconds),
+            stop_signal(&mut shutdown, seconds),
             &timings,
             &mut obs,
             Some(&racer_handle),
@@ -2459,6 +2534,10 @@ mod tests {
         cancel_all_clears_orders: bool,
         /// `cancel_all` never confirms.
         cancel_all_fails: bool,
+        /// The next this-many `cancel_all` calls fail (then they confirm).
+        cancel_all_failures: AtomicUsize,
+        /// When each `cancel_all` was called.
+        cancel_all_times: Mutex<Vec<Instant>>,
         position: VenuePosition,
         /// Every submit fails with this error (nothing is recorded as sent).
         submit_error: Option<fn() -> GatewayError>,
@@ -2490,6 +2569,8 @@ mod tests {
                 resting_orders: Mutex::new(0),
                 cancel_all_clears_orders: true,
                 cancel_all_fails: false,
+                cancel_all_failures: AtomicUsize::new(0),
+                cancel_all_times: Mutex::new(Vec::new()),
                 position: FLAT,
                 submit_error: None,
                 resync_hangs: false,
@@ -2535,6 +2616,7 @@ mod tests {
     impl ExecutionGateway for ScriptedVenue {
         async fn submit(&self, intents: &[OrderIntent]) -> Result<Vec<OrderAck>, GatewayError> {
             if let Some(error) = self.submit_error {
+                self.timeline.lock().push("submit:error".into());
                 return Err(error());
             }
             self.submits.lock().extend_from_slice(intents);
@@ -2572,8 +2654,13 @@ mod tests {
 
         async fn cancel_all(&self, _venue: VenueId, _symbol: SymbolId) -> Result<(), GatewayError> {
             self.timeline.lock().push("cancel_all".into());
+            self.cancel_all_times.lock().push(Instant::now());
             self.cancel_alls.fetch_add(1, Ordering::SeqCst);
-            if self.cancel_all_fails {
+            let scripted_failure = self
+                .cancel_all_failures
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            if self.cancel_all_fails || scripted_failure {
                 return Err(GatewayError::Timeout("scripted cancel_all failure".into()));
             }
             if self.cancel_all_clears_orders {
@@ -3145,6 +3232,176 @@ mod tests {
             2,
             "one cancel_all settles the unknown order, one is the shutdown's"
         );
+    }
+
+    /// Bids 0.1 below every BBO's bid under a fresh strategy-local id (1, 2, ...), first
+    /// cancelling its first bid on the BBO with `seq == 3`; records every execution report.
+    #[derive(Default)]
+    struct BidEveryBbo {
+        last_id: u64,
+        reports: Vec<ExecutionReport>,
+    }
+
+    impl Strategy for BidEveryBbo {
+        fn name(&self) -> &str {
+            "bid-every-bbo"
+        }
+
+        fn on_event(&mut self, event: &NormalizedEvent, out: &mut Vec<OrderIntent>) {
+            if let MarketEvent::Bbo { bid_px, .. } = event.payload {
+                if event.seq == 3 {
+                    out.push(OrderIntent {
+                        client_order_id: ClientOrderId(1),
+                        venue: VENUE,
+                        symbol: SYMBOL,
+                        side: Side::Bid,
+                        price: Price::from_raw(0),
+                        qty: Qty::from_raw(0),
+                        tif: TimeInForce::PostOnly,
+                        reduce_only: false,
+                        created_mono_ns: 1,
+                    });
+                }
+                self.last_id += 1;
+                out.push(OrderIntent {
+                    client_order_id: ClientOrderId(self.last_id),
+                    venue: VENUE,
+                    symbol: SYMBOL,
+                    side: Side::Bid,
+                    price: Price::from_raw(bid_px - SCALE / 10),
+                    qty: Qty::from_raw(SCALE),
+                    tif: TimeInForce::PostOnly,
+                    reduce_only: false,
+                    created_mono_ns: 1,
+                });
+            }
+        }
+
+        fn on_execution_report(&mut self, report: &ExecutionReport) {
+            self.reports.push(report.clone());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_submit_holds_new_orders_until_its_cancel_all_confirms_retrying_per_risk_tick()
+     {
+        let dir = TempDir::new("unknown_hold");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        // Every submit times out (outcome unknown) and the first cancel_all that should settle
+        // it fails in the same venue hiccup.
+        let venue = Arc::new(ScriptedVenue {
+            submit_error: Some(|| GatewayError::Timeout("order reply lost".into())),
+            cancel_all_failures: AtomicUsize::new(1),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+        let timings = CanaryTimings {
+            risk_tick: Duration::from_millis(60),
+            ..FAST
+        };
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &timings)
+            .await
+            .unwrap();
+        // Three more BBOs arrive right behind the first, long before the next risk tick.
+        let (tx, mut events) = mpsc::channel(8);
+        for seq in 1..=4 {
+            tx.send(bbo_seq(&clock, seq)).await.unwrap();
+        }
+        let mut strategy = BidEveryBbo::default();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(90)).await;
+            "SIGTERM".to_string()
+        };
+
+        let stats = within_5s(canary.run_unobserved(&mut strategy, &mut events, stop, &timings))
+            .await
+            .unwrap();
+
+        // One submit, then only cancels: the failed settle is retried on the next risk tick,
+        // after the strategy's own cancel (it only reduces risk), then the shutdown's cancel_all.
+        assert_eq!(
+            venue.timeline(),
+            [
+                "submit:error",
+                "cancel_all",
+                "cancel",
+                "cancel_all",
+                "cancel_all"
+            ],
+            "nothing may be submitted next to an order whose outcome is unknown"
+        );
+        let times = venue.cancel_all_times.lock().clone();
+        assert!(
+            times[1] - times[0] >= Duration::from_millis(40),
+            "the settle retry waits for a risk tick: {:?}",
+            times[1] - times[0]
+        );
+        assert_eq!(
+            (
+                stats.submits,
+                stats.unknown_submits,
+                stats.cancels,
+                stats.intents_not_sent
+            ),
+            (1, 1, 1, 3)
+        );
+        // The held submits never left: the strategy gets them back to free its slots; the
+        // unknown one stays with it.
+        let rejected: Vec<_> = strategy
+            .reports
+            .iter()
+            .map(|r| (r.client_order_id.0, r.status))
+            .collect();
+        assert_eq!(
+            rejected,
+            [2, 3, 4].map(|id| (id, OrderStatus::Rejected)),
+            "{:?}",
+            strategy.reports
+        );
+    }
+
+    #[tokio::test]
+    async fn the_rest_of_a_batch_after_an_unknown_submit_is_held_back_and_the_market_cancelled() {
+        let dir = TempDir::new("unknown_batch");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue {
+            submit_error: Some(|| GatewayError::Connection("socket reset mid-submit".into())),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (tx, mut events) = mpsc::channel(8);
+        tx.send(bbo(&clock)).await.unwrap();
+        // One event emits [cancel_all, bid 1, ask 2].
+        let mut strategy = CancelThenQuote::new(&venue);
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            "SIGTERM".to_string()
+        };
+
+        let stats = within_5s(canary.run_unobserved(&mut strategy, &mut events, stop, &FAST))
+            .await
+            .unwrap();
+
+        let calls: Vec<_> = venue
+            .timeline()
+            .into_iter()
+            .filter(|e| !e.starts_with("event:"))
+            .collect();
+        assert_eq!(
+            calls,
+            ["cancel_all", "submit:error", "cancel_all", "cancel_all"],
+            "the ask never went out; the settle cancel_all came straight after the bid"
+        );
+        assert_eq!((stats.unknown_submits, stats.intents_not_sent), (1, 1));
+        let reports: Vec<_> = strategy
+            .reports
+            .iter()
+            .map(|r| (r.client_order_id.0, r.status))
+            .collect();
+        assert_eq!(reports, [(2, OrderStatus::Rejected)]);
     }
 
     #[tokio::test]
