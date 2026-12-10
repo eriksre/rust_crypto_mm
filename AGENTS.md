@@ -1,18 +1,18 @@
 # rust_crypto_mm — Workspace Architecture & Engineering Rules
 
-High-performance Rust crypto market-making and multi-venue market data engine (edition 2024), built to run on Linux AWS hosts with low-latency socket tuning, N-way WebSocket connection racing + O(1) packet deduplication, binary tick recording/replay, and diagnostic tooling.
+High-performance Rust crypto market-making and multi-venue market data engine (edition 2024), built to run on Linux AWS hosts with low-latency socket tuning, N-way WebSocket connection racing + O(1) packet deduplication across 20 venue adapters, binary tick recording/replay, a pure-Rust DeFi engine (HyperEVM, Ethereum, Hyperliquid HIP-3), and diagnostic tooling.
 
 ## Workspace Layout
 
 ```
 crates/
-  core/       Zero-alloc hot-path domain types: VenueId, SymbolId/SymbolRegistry,
+  core/       Zero-alloc hot-path domain types: VenueId (20 venues), SymbolId/SymbolRegistry,
               fixed-point Price/Qty (1e-8), flat L2Book<DEPTH>, MonotonicClock,
               EventTimings, NormalizedEvent, OrderIntent, ExecutionReport, shared traits
   ingest/     Low-latency WS connector (socket2 TCP_NODELAY / SO_BUSY_POLL),
               MultiConnRacer (N independent WS connections per venue),
               PacketDeduplicator (seq ring + hash fallback + race latency savings),
-              VenueAdapter trait & per-venue typed parsers (src/venues/)
+              VenueAdapter trait & 20 per-venue typed parsers (src/venues/)
   recorder/   Binary tick recording format v1 (zstd-framed) & TickWriter / TickReader
   replay/     Deterministic event-loop replay simulator & fill model
   risk/       Pre-trade & runtime HardRiskGuard (max notional, daily loss, rate, fat-finger)
@@ -20,18 +20,31 @@ crates/
               streaming microstructure `microscope` & anomaly scanner (`mm zoom`)
   pricing/    Online OLS fair-value estimator, cross-venue features & zero-lookahead
               weak-signal miner / orthogonal stacker (`mm signal-mine`)
-  execution/  ExecutionGateway implementations (PaperGateway, Gate.io, Lighter)
+  execution/  ExecutionGateway implementations (PaperGateway, Gate.io, Lighter) + RiskGuardedGateway
   telemetry/  Non-blocking JSONL logging, bounded Cloudflare TelemetryPublisher,
               knowledge-base validator/sync (`mm kb`), append-only ledger (`mm ledger`)
   probe/      Direct-from-source endpoint/IP discovery, multi-IP WS racer,
               16-venue market scanner & exec-surface modeler (`mm probe`)
+  defi-core/  DeFi domain types, exact integer money math, strategy/executor traits,
+              GuardedDefiExecutor risk enforcement, durable DefiRiskStateStore
+  defi-evm/   sol! ABI bindings, U256 AMM/gas math, env-only EVM signer, protocol seams
+              (Morpho Blue, HyperLend, Algebra Integral, Pendle, ERC-4626)
+  defi-rpc/   N-way newHeads/logs WS racer, HTTP/Multicall3 client, broadcaster,
+              Hyperliquid /exchange executor
+  defi-replay/ .defitick.zst recording, fixture replay, delay/gas stress, PaperShadowExecutor
+  defi-strategies/ isolated_liquidator, hip3_cross_dex, erc4626_yield_arb, dln_evm_filler (NO-GO)
   cli/        Unified `mm` CLI (`venues`, `ingest`, `record`, `ship-r2`, `inspect`, `export`,
-              `profile`, `lead-lag`, `zoom`, `signal-mine`, `replay`, `shadow`, `probe`, `kb`, `ledger`)
+              `profile`, `lead-lag`, `zoom`, `signal-mine`, `replay`, `shadow`, `probe`, `kb`, `ledger`,
+              `trade` ($30–$40-capped Lighter/Gate canary), `defi` (list/probe-rpc/replay/shadow/run))
 config/       Example YAML configs + 50-venue `long_tail_candidates.yaml` (no secrets)
-docs/         Architecture, Linux topology, venue WS specs, probe toolkit, agent research loop
+contracts/    FlashLiquidator.sol + live-HyperEVM Foundry fork tests (`forge test --fork-url ...`)
+docs/         Architecture, Linux topology, venue WS specs, probe toolkit, agent research loop, DeFi runbook
 infra/        Repeatable multi-AZ AWS Terraform + Linux tuner (`aws/`), Cloudflare D1/R2/Worker UI (`cloudflare/`)
-knowledge/    Epistemic knowledge base (`measured.md`, `assumptions.md`, `hypotheses.md`, `refuted.md`, `venues.md`, `long_tail_venues.md`)
-scripts/      Local <-> R2 <-> Tokyo SSM research-loop scripts (`sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh`)
+knowledge/    Epistemic knowledge base (`measured.md`, `assumptions.md`, `hypotheses.md`, `refuted.md`, `venues.md`, `long_tail_venues.md`, `idea_tree.yaml`)
+research/     Squad/wave research reports with raw evidence (`cex/`, `defi/`); facts graduate into `knowledge/`
+scripts/      Local <-> R2 <-> Tokyo SSM research-loop scripts (`sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh`),
+              dual-track loop harness (`scripts/loop/`), credential tooling (`scripts/secrets/`)
+.claude/skills/ Project skills (mirrored as `.agents/skills/` symlinks); load the matching one before editing its area
 libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 ```
 
@@ -60,11 +73,15 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Hyperliquid hosts:** `api-ui` wins 70% of WS races vs `api`; `api2` pings spike to 209 ms (`M-016`).
 - **HyperEVM RPC & Algebra:** pools are Algebra Integral (6-word `globalState`); official RPC throttles `eth_getLogs` (`-32005`) (`docs/defi_runbook.md` §5.3).
 - **HyperEVM liquidations:** HyperLend takes `10%` of the bonus; Morpho repays exactly inside `onMorphoLiquidate`, no buffer (`docs/defi_runbook.md` §5.3).
-- **deBridge DLN is exclusive:** `99.07%` of orders set an exclusive `allowedTakerDst`; permissionless filling earns `$0–$15/mo` (`research/defi/shadow_eval/shadow_eval_report.md`).
+- **deBridge DLN is exclusive:** `99.07%` of orders set an exclusive `allowedTakerDst`; permissionless filling earns `$0–$15/mo` (`M-019`, `R-009`).
+- **Bybit auth routes to Singapore:** keyed order/cancel calls take 77–87 ms from Tokyo; market data stays Tokyo (`R-018`).
+- **HIP-3 fees & access:** Tier-0 taker basis dead; growth-mode fee unverified; AU HTTP 200, no KYC (`M-018`, `A-009`).
+- **Fee pages in percent:** GRVT `-0.0001%` is `-0.01 bps`; convert before modelling (`R-016`).
 
 ## Operator & Trading Constraints (Hard Rules)
 
 - **Australian Resident / Passport Only:** The operator is an Australian resident with an Australian passport only. Every venue proposed for live execution must be legal under Australian law and physically accessible/KYC-able with an Australian passport. Venues unreachable for AU execution (for example, resident-only KRW/JPY fiat rails or US-only venues) may still be used as `SIGNAL_ONLY` public data feeds — never build execution gateways for them.
+- **No New Cloud Boxes Without Need:** No new cloud boxes spun up unless needed for testing (temporary box, torn down right after) or live trading with Eriks's explicit sign-off.
 - **No Artificial Region or Cloud Lock-In:** Do not restrict research or hosting to Tokyo or AWS. Colocate in whichever region or provider (AWS or non-AWS datacenter/VPS) offers the best edge, subject to `<= $300/mo` compute budget, **zero long-term lock-in** (On-Demand / cancel-anytime only; no Savings Plans or Reserved Instances), and minimal egress spend (Cloudflare R2 for free read egress; compress before upload).
 - **Live Trading Sign-Off & Loss Cap:** Explicit operator (Eriks) sign-off is required before any live trading runs. Early live experiments use small test size (`$500–$5,000` starting capital pool) with a hard **$30–$40 max loss cap** per experiment in `HardRiskGuard`; size up only after live proof.
 

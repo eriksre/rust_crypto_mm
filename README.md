@@ -12,8 +12,8 @@ Designed around a strict **2-plane architecture**:
 
 | Crate | Responsibility |
 |---|---|
-| [`crates/core`](crates/core) | Zero-alloc hot-path domain types: `VenueId` (18 venues), `SymbolId`/`SymbolRegistry`, exact `1e-8` fixed-point `Price`/`Qty`, flat `L2Book`, `MonotonicClock`, `EventTimings`, `NormalizedEvent`, `OrderIntent`, `ExecutionReport`, shared traits. |
-| [`crates/ingest`](crates/ingest) | Low-latency WebSocket connector (`socket2` `TCP_NODELAY` / `SO_BUSY_POLL`), `MultiConnRacer` (1–4 raced connections per venue, adaptive slow-shard churn, alternate-host racing, receive-side `permessage-deflate`), O(1) `PacketDeduplicator` + race savings histograms, and 18 typed `VenueAdapter` implementations. |
+| [`crates/core`](crates/core) | Zero-alloc hot-path domain types: `VenueId` (20 venues), `SymbolId`/`SymbolRegistry`, exact `1e-8` fixed-point `Price`/`Qty`, flat `L2Book`, `MonotonicClock`, `EventTimings`, `NormalizedEvent`, `OrderIntent`, `ExecutionReport`, shared traits. |
+| [`crates/ingest`](crates/ingest) | Low-latency WebSocket connector (`socket2` `TCP_NODELAY` / `SO_BUSY_POLL`), `MultiConnRacer` (1–4 raced connections per venue, adaptive slow-shard churn, alternate-host racing, receive-side `permessage-deflate`), O(1) `PacketDeduplicator` + race savings histograms, and 20 typed `VenueAdapter` implementations. |
 | [`crates/recorder`](crates/recorder) | `MMTICK01` v1 zstd-framed binary tick archive (`TickWriter`/`TickReader`), non-blocking `AsyncTickRecorder` with size/duration rotation + atomic fsync rename, streaming `SegmentDirReader`, CSV/NDJSON exporters, and pure-Rust SigV4 `R2Shipper` (never deletes data). |
 | [`crates/metrics`](crates/metrics) | `StageProfiler` (wire→parse, parse→dedup, signed clock skew, race winner splits, stalls), `LeadLagAnalyzer` (binned + Hayashi-Yoshida cross-venue price discovery), `MarkoutEngine` (symmetric long/short markout decomposition), and `WalkForwardEvaluator` + `StressGate`. |
 | [`crates/pricing`](crates/pricing) | Stack-allocated exact incremental/rolling/forgetting OLS regressors, multi-venue `FairValueEstimator`, and stateful microstructure `FeatureExtractor` (OBI, microprice, TFI, EWMA vol, basis z-score). |
@@ -21,26 +21,37 @@ Designed around a strict **2-plane architecture**:
 | [`crates/execution`](crates/execution) | `ExecutionGateway` implementations: `PaperGateway` (pessimistic shadow simulator), `GateExecutionGateway`, `LighterExecutionGateway` (native FFI signer), and structural `RiskGuardedGateway` decorator. |
 | [`crates/replay`](crates/replay) | Deterministic tick-by-tick `ReplayEngine`, latency/jitter/rate-limit `SimExchange` (`Pessimistic` vs `Touch` fill models), 4-scenario stress suite (`Baseline`, `2x Fee`, `+50ms Latency`, `Combined`), and low-DOF baseline strategies (`lead-lag-maker`, `lead-lag-taker`, `mean-reversion-fade`). |
 | [`crates/probe`](crates/probe) | Direct-from-source probes: all-IP endpoint discovery & fingerprinting (TCP/TLS/TTFB/WS upgrade, CDN PoP, AWS region, rate limits, clock offset), live multi-endpoint/IP WS racing, long-tail market scanner, read-only execution-surface model. See [`docs/probe_toolkit.md`](docs/probe_toolkit.md). |
-| [`crates/cli`](crates/cli) | Unified `mm` operator binary wiring all workspace crates. |
+| [`crates/telemetry`](crates/telemetry) | Non-blocking JSONL logging, bounded Cloudflare telemetry publisher, knowledge-base validator/sync (`mm kb`), append-only experiment ledger (`mm ledger`). |
+| [`crates/defi-core`](crates/defi-core) | DeFi domain types, exact integer money math, strategy/executor traits, non-bypassable `GuardedDefiExecutor`, durable `DefiRiskStateStore` (`$35` halt survives restarts). |
+| [`crates/defi-evm`](crates/defi-evm) | Compile-time `sol!` ABI bindings, exact `U256`/`I256` AMM & gas math, env-only EVM signer, protocol seams (Morpho Blue, HyperLend, Algebra Integral, Pendle, ERC-4626). |
+| [`crates/defi-rpc`](crates/defi-rpc) | N-way `newHeads`/logs WS racer, HTTP/Multicall3 client, raw-tx broadcaster, Hyperliquid `/exchange` executor. |
+| [`crates/defi-replay`](crates/defi-replay) | `.defitick.zst` recording/reading, fixture loading, delay & gas stress replay, `PaperShadowExecutor`. |
+| [`crates/defi-strategies`](crates/defi-strategies) | `isolated_liquidator` (HyperEVM/Monad), `hip3_cross_dex` (Hyperliquid HIP-3), `erc4626_yield_arb` (Ethereum), `dln_evm_filler` (research only, `NO-GO`). |
+| [`crates/cli`](crates/cli) | Unified `mm` operator binary wiring all workspace crates, including the `$30–$40`-capped `mm trade` canary and `mm defi`. |
 
 Supporting directories:
-- [`config/`](config/) — Clean YAML config templates (`risk.example.yaml`, `ingest.example.yaml`, `engine.example.yaml`; zero secrets).
+- [`config/`](config/) — Clean YAML config templates (`risk.example.yaml`, `risk.canary.example.yaml`, `defi_*.example.yaml`, …; zero secrets).
+- [`contracts/`](contracts/) — `FlashLiquidator.sol` and its live-HyperEVM Foundry fork tests.
 - [`infra/aws/`](infra/aws/) — Terraform IaC, `tune_linux.sh`, systemd units, and zero-SSH SSM deployment scripts.
 - [`infra/cloudflare/`](infra/cloudflare/) — Cloudflare Worker + D1 + R2 telemetry/knowledge/probe/experiment control plane and dark-mode operator UI.
-- [`scripts/`](scripts/) — Repeatable research-loop scripts: `sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh` (tests: `scripts/tests/run_tests.sh`).
-- [`knowledge/`](knowledge/) — Epistemic Knowledge Base (`MEASURED`, `ASSUMPTION`, `HYPOTHESIS`, `REFUTED`).
-- [`docs/`](docs/) — AWS Linux topology, venue WS wire specs, fair-value learnings, legacy protocol notes.
+- [`scripts/`](scripts/) — Repeatable research-loop scripts: `sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh` (tests: `scripts/tests/run_tests.sh`); dual-track loop harness in [`scripts/loop/`](scripts/loop/README.md) (tests: `scripts/tests/test_loop_harness.sh`); credential tooling in [`scripts/secrets/`](scripts/secrets/README.md).
+- [`knowledge/`](knowledge/) — Epistemic Knowledge Base (`MEASURED`, `ASSUMPTION`, `HYPOTHESIS`, `REFUTED`) and the research idea tree (`idea_tree.yaml`).
+- [`research/`](research/) — Squad and wave research reports with raw evidence (`cex/`, `defi/`); verified facts graduate into `knowledge/`.
+- [`docs/`](docs/) — AWS Linux topology, venue WS wire specs, probe toolkit, research loop, [DeFi runbook](docs/defi_runbook.md), fair-value learnings.
+- [`.claude/skills/`](.claude/skills/) — Project skills for agents (mirrored as `.agents/skills/` symlinks).
 
 ---
 
-## Implemented Venues (18 Live WebSocket Adapters)
+## Implemented Venues (20 Live WebSocket Adapters)
 
 Run `mm venues` at any time to inspect the full table, categories, and default retail fees:
 
 - **Tier-1 Price-Discovery Leaders (`--venues leaders`, 7 venues):**
   `binance-futures`, `binance-spot`, `bybit-linear`, `okx-swap`, `coinbase-spot`, `hyperliquid`, `deribit`
-- **Long-Tail / Regional / DEX Venues (`--venues long-tail`, 11 venues):**
-  `gate-futures`, `mexc-futures`, `bitget-futures`, `kucoin-futures`, `htx-linear`, `kraken-futures`, `bingx-swap`, `lighter`, `dydx-v4`, `paradex`, `backpack`
+- **Long-Tail / Regional / DEX Venues (`--venues long-tail`, 13 venues):**
+  `gate-futures`, `mexc-futures`, `bitget-futures`, `kucoin-futures`, `htx-linear`, `kraken-futures`, `bingx-swap`, `lighter`, `dydx-v4`, `paradex`, `backpack`, `aevo`, `extended`
+
+Hyperliquid's HIP-3 DEXs (`xyz`, `io`, `para`) are traded through `mm defi` (`hip3_cross_dex`), not as a `VenueId`. Venue facts and quirks: [`knowledge/venues.md`](knowledge/venues.md).
 
 All `--venues` flags accept `all`, `leaders`, `long-tail`, or any comma-separated combination (e.g. `leaders,gate-futures,lighter`).
 
@@ -65,7 +76,7 @@ cargo build --release --bin mm
 
 ### 2. Live Multi-WS Ingest & Connection Racing
 ```bash
-# Race 2 independent WS connections per venue across all 18 venues for 15s
+# Race 2 independent WS connections per venue across all 20 venues for 15s
 ./target/release/mm ingest \
   --venues all \
   --symbols BTC-USDT,ETH-USDT,SOL-USDT \
@@ -209,6 +220,18 @@ mm probe exec-model --venues gate,binance-futures,okx,hyperliquid   # add --reje
 ```
 
 Column meanings, gates, and limitations: [`docs/probe_toolkit.md`](docs/probe_toolkit.md).
+
+### 14. `$30–$40`-Capped Live Canary (`mm trade`)
+
+Live orders need Eriks's explicit sign-off (`AGENTS.md`). `mm trade` runs one strategy on Lighter or Gate under a persisted experiment loss latch: live requires both `--i-accept-live-trading` and `MM_LIVE_TRADING_APPROVED=1`, `--max-loss-usd` must be within `$30..=$40`, and any halt cancels all orders and exits `42`. `--dry-run` runs the same loop on paper fills.
+
+```bash
+./target/release/mm trade --help
+```
+
+### 15. DeFi Engine (`mm defi`)
+
+`list`, `probe-rpc`, `replay`, `shadow` (read-only, zero keys) and `run` (live, needs `--i-accept-live-risk` and sign-off) for `isolated_liquidator`, `hip3_cross_dex`, `erc4626_yield_arb` and `dln_evm_filler` (`NO-GO`, live refused). Commands, readiness gates and fork tests: [`docs/defi_runbook.md`](docs/defi_runbook.md).
 
 ---
 

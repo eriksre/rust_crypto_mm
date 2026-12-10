@@ -9,7 +9,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HERE/.." && pwd)"
 REPO="$(cd "$SCRIPTS/.." && pwd)"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mm-loop-tests.XXXXXX")" && pwd)"
+# A failed mktemp must stop the script here: resolving "" would point T (and the EXIT
+# trap's rm -rf) at the current directory.
+T="$(mktemp -d "${TMPDIR:-/tmp}/mm-loop-tests.XXXXXX")"
+T="$(cd "$T" && pwd)"
 trap '[[ -n "${KEEP_TMP:-}" ]] || rm -rf "$T"' EXIT
 unset MM_CONTROL_PLANE_URL MM_TELEMETRY_URL MM_API_TOKEN MM_EXPERIMENTS_DIR MM_RECORDINGS_DIR
 
@@ -502,8 +505,13 @@ done
 # ================================================================================================
 TR="$T/triage"
 mkdir -p "$TR/experiments" "$TR/.claude/skills" "$TR/logs/a" "$TR/logs/b"
-# The real project skills, so the areas they declare are what the triage maps clusters to.
+# The real project skills, so their descriptions are what the triage maps clusters to.
 cp -R "$REPO/.claude/skills/." "$TR/.claude/skills/"
+# A fixture skill whose description names its topic (benches) and whose body names a path it does
+# not cover (crates/ingest): coverage comes from the description, never from paths in the body.
+mkdir -p "$TR/.claude/skills/demo-bench"
+printf '%s\n' '---' 'name: demo-bench' 'description: Use when changing Criterion benches or their saved baselines.' \
+  '---' 'Bench code under crates/ingest/benches/ follows these rules.' > "$TR/.claude/skills/demo-bench/SKILL.md"
 commit_file() { # commit_file <message> <path> <content> [more paths...]
   local message="$1" path="$2" content="$3"
   shift 3
@@ -523,6 +531,8 @@ commit_file "Fix cross-model review findings in probe script" scripts/probe.sh "
 commit_file "execution: fix review findings in cancel path" crates/execution/src/cancel.rs "fn c() {}" crates/risk/src/guard.rs
 commit_file "risk: fix review finding in the loss latch" crates/risk/src/latch.rs "fn l() {}" crates/execution/src/fill.rs
 commit_file "probe: fix one review finding" crates/probe/src/race.rs "fn r() {}"
+commit_file "bench: fix review findings in the latency bench" crates/benchkit/src/bench.rs "fn b1() {}"
+commit_file "bench: fix review finding in bench baselines" crates/benchkit/src/bench.rs "fn b2() {}"
 commit_file "ingest: new venue adapter" crates/ingest/src/c.rs "fn c() {}"
 # Feature commits that only mention review: not review fixes, so their missing tests count nowhere.
 commit_file "ingest: make the depth parser reviewable" crates/ingest/src/d.rs "fn d() {}"
@@ -547,9 +557,18 @@ tr_entry() { # tr_entry <run_id> <verdict> <failed step or -> <warning or -> <ve
   tr_entry ref-2 refuted - - gate-futures
   jq -nc '{run_id: "old", ts_utc: "2020-01-01T00:00:00Z", verdict: "invalid", metrics_json: {steps: {zoom: "failed"}}}'
 } > "$TR/experiments/ledger.jsonl"
-tool_error() { # tool_error <ts> <text>
+tool_error() { # tool_error <ts> <text>: a failed Claude Code tool result
   jq -nc --arg ts "$1" --arg text "$2" \
-    '{type: "user", timestamp: $ts, message: {content: [{type: "tool_result", is_error: true, content: $text}]}}'
+    '{type: "user", timestamp: $ts, cwd: "/work/rust_crypto_mm",
+      message: {content: [{type: "tool_result", is_error: true, content: $text}]}}'
+}
+cc_bash() { # cc_bash <ts> <id> <command> <result text>: a Claude Code Bash call and its failed result
+  jq -nc --arg ts "$1" --arg id "$2" --arg cmd "$3" \
+    '{type: "assistant", timestamp: $ts, cwd: "/work/rust_crypto_mm",
+      message: {content: [{type: "tool_use", id: $id, name: "Bash", input: {command: $cmd}}]}}'
+  jq -nc --arg ts "$1" --arg id "$2" --arg text "$4" \
+    '{type: "user", timestamp: $ts, cwd: "/work/rust_crypto_mm",
+      message: {content: [{type: "tool_result", tool_use_id: $id, is_error: true, content: $text}]}}'
 }
 tool_error "$recent" $'Exit code 2\nerror: unknown flag --sinc at /Users/a/repo/scripts/sync.sh line 12' > "$TR/logs/a/s1.jsonl"
 tool_error "$recent" 'Exit code 1' >> "$TR/logs/a/s1.jsonl"
@@ -562,42 +581,120 @@ tool_error "$recent" $'Traceback (most recent call last):\n  File "b.py", line 9
 # A transcript last written before the window is skipped unread, whatever its records claim.
 tool_error "$recent" $'Exit code 2\nerror: unknown flag --sinc at /old/scripts/sync.sh line 1' > "$TR/logs/b/s0_old.jsonl"
 touch -t 202001010000 "$TR/logs/b/s0_old.jsonl"
+# Output that is only a number says nothing about what failed (grep -c with no match prints 0 and
+# exits 1). It is grouped by the failing program, never into one "N" group across unrelated
+# commands; with no tool call naming the command it is counted, not grouped.
+cc_bash "$recent" t1 "cd /repo && grep -c TODO src/a.rs" $'Exit code 1\n0' >> "$TR/logs/a/s1.jsonl"
+cc_bash "$recent" t2 "grep -c FIXME src/b.rs" $'Exit code 1\n0' >> "$TR/logs/b/s2.jsonl"
+cc_bash "$recent" t3 "python3 count.py" $'Exit code 1\n42' >> "$TR/logs/b/s2.jsonl"
+tool_error "$recent" $'Exit code 1\n7' >> "$TR/logs/a/s1.jsonl"
+# The key is the line that names the failure, not progress printed before it or a source line a
+# SyntaxError echoes.
+tool_error "$recent" $'Exit code 101\n   Compiling mm-core v0.2.0 (/a/crates/core)\nwarning: unused import\nerror[E0425]: cannot find value `x` in this scope' >> "$TR/logs/a/s1.jsonl"
+tool_error "$recent" $'Exit code 101\n   Compiling mm-risk v0.2.0 (/b/crates/risk)\nerror[E0425]: cannot find value `x` in this scope' >> "$TR/logs/b/s2.jsonl"
+tool_error "$recent" $'Exit code 1\n  File "<string>", line 6\n    print(v.get("error"))\n          ^\nSyntaxError: unexpected character after line continuation character' >> "$TR/logs/a/s1.jsonl"
+tool_error "$recent" $'Exit code 1\n  File "<string>", line 2\n    x = \\\nSyntaxError: unexpected character after line continuation character' >> "$TR/logs/b/s2.jsonl"
+# A failing cargo test keys on its panic, not on the "failures:" headings around it.
+cargo_fail=$'Exit code 101\nrunning 2 tests\ntest tests::quotes ... ok\ntest tests::fills ... FAILED\n\nfailures:\n\n---- tests::fills stdout ----\nthread \'tests::fills\' panicked at crates/replay/src/sim.rs:812:9:\nassertion failed: fills == 1\n\nfailures:\n    tests::fills\n\ntest result: FAILED. 1 passed; 1 failed'
+tool_error "$recent" "$cargo_fail" >> "$TR/logs/a/s1.jsonl"
+tool_error "$recent" "${cargo_fail/812:9/815:13}" >> "$TR/logs/b/s2.jsonl"
+
+# Antigravity/T3 transcripts: <brain>/<session>/.system_generated/logs/transcript.jsonl. A planner
+# step's tool_calls are answered in order by the following GENERIC model steps.
+AG="$TR/logs/brain"
+agy_dir() { mkdir -p "$AG/$1/.system_generated/logs" && printf '%s' "$AG/$1/.system_generated/logs"; }
+agy_user() { jq -nc --arg ts "$1" --arg c "$2" \
+  '{step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: $ts, content: $c}'; }
+agy_plan() { # agy_plan <ts> <tool> <command line or ->
+  jq -nc --arg ts "$1" --arg tool "$2" --arg cmd "$3" \
+    '{step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: $ts,
+      tool_calls: [{name: $tool, args: (if $cmd == "-" then {} else {CommandLine: ($cmd | tojson)} end)}]}'
+}
+agy_result() { # agy_result <ts> <status> <content> [error]
+  jq -nc --arg ts "$1" --arg st "$2" --arg c "$3" --arg err "${4:-}" \
+    '{step_index: 2, source: "MODEL", type: "GENERIC", status: $st, created_at: $ts, content: $c}
+     + (if $err == "" then {} else {error: $err} end)'
+}
+A1="$(agy_dir sess-1)" A2="$(agy_dir sess-2)" A3="$(agy_dir other-project)"
+{
+  agy_user "$recent" "work in rust_crypto_mm"
+  agy_plan "$recent" run_command "scripts/sync.sh --sinc"
+  agy_result "$recent" DONE $'Created At: x\nCompleted At: y\nCommand exited with code 2.\n\nCommand output:\nerror: unknown flag --sinc at /Users/b/wt/scripts/sync.sh line 3\n'
+  agy_plan "$recent" run_command "git status"
+  agy_result "$recent" DONE $'Created At: x\nCommand exited with code 0.\n\nCommand output:\nerror: printed by a command that passed\n'
+  agy_plan "$recent" delegate_task -
+  agy_result "$recent" INVALID 'Error invalid tool call: unknown tool' 'unknown tool: "delegate_task"'
+  jq -nc --arg ts "$recent" '{step_index: 9, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", created_at: $ts,
+    error: "API error (attempt 1): stream reading error"}'
+} > "$A1/transcript.jsonl"
+# Antigravity writes the same steps again to transcript_full.jsonl and byte-split chunks/: one
+# session, read once.
+cp "$A1/transcript.jsonl" "$A1/transcript_full.jsonl"
+mkdir -p "$A1/chunks/transcript" && head -c 300 "$A1/transcript.jsonl" > "$A1/chunks/transcript/00000000.jsonl"
+{
+  agy_user "$recent" "work in rust_crypto_mm"
+  agy_plan "$recent" delegate_task -
+  agy_result "$recent" INVALID 'Error invalid tool call: unknown tool' 'unknown tool: "delegate_task"'
+  agy_plan "$recent" run_command "grep -c TODO src/c.rs"
+  agy_result "$recent" DONE $'Created At: x\nCommand exited with code 1.\n\nCommand output:\n0\n'
+} > "$A2/transcript.jsonl"
+# Another project's session in the same brain dir: --session-filter leaves it unread.
+{
+  agy_user "$recent" "work in another repo"
+  agy_plan "$recent" delegate_task -
+  agy_result "$recent" INVALID 'Error invalid tool call: unknown tool' 'unknown tool: "delegate_task"'
+} > "$A3/transcript.jsonl"
 
 skills_tree() { (cd "$TR/.claude" && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort | shasum -a 256); }
 skills_before="$(skills_tree)"
 triage() { python3 "$TR/../repo/scripts/loop/triage_mistakes.py" --repo "$TR" "$@" > "$T/t.out" 2> "$T/t.err"; }
-triage --json --logs-dir "$TR/logs" && rc=0 || rc=$?
+triage --json --logs-dir "$TR/logs" --session-filter rust_crypto_mm && rc=0 || rc=$?
 keys() { jq -c '[.recurring[] | [.source, .key, .occurrences, .route]] | sort' "$T/t.out"; }
 check "triage: exits 0 and reports only groups with >= 2 independent occurrences" \
   test "$rc:$(jq '[.recurring[] | select(.occurrences < 2)] | length' "$T/t.out")" = "0:0"
 check "triage: review fixes cluster by code area; docs and one-off areas are not clusters" \
-  test "$(jq -c '[.recurring[] | select(.source == "git") | .key] | sort' "$T/t.out")" = '["crates/execution","crates/ingest","crates/risk","scripts"]'
+  test "$(jq -c '[.recurring[] | select(.source == "git") | .key] | sort' "$T/t.out")" = \
+    '["crates/benchkit","crates/execution","crates/ingest","crates/risk","scripts"]'
 check "triage: fixes that came with tests (test dir or inline #[test]) route to judgment, untested ones to mechanical" \
   test "$(jq -c '[.recurring[] | select(.source == "git") | [.key, .route]] | sort' "$T/t.out")" = \
-    '[["crates/execution","mechanical"],["crates/ingest","judgment"],["crates/risk","mechanical"],["scripts","mechanical"]]'
+    '[["crates/benchkit","mechanical"],["crates/execution","mechanical"],["crates/ingest","judgment"],["crates/risk","mechanical"],["scripts","mechanical"]]'
 check "triage: only commit subjects that name a review fix count; 'reviewable' or a body mention does not" \
-  test "$(jq -c '[.sources.git.review_fix_commits, ([.recurring[] | select(.key == "crates/ingest") | .occurrences][0])]' "$T/t.out")" = '[9,2]'
-check "triage: each cluster lists the project skills that declare its area" \
+  test "$(jq -c '[.sources.git.review_fix_commits, ([.recurring[] | select(.key == "crates/ingest") | .occurrences][0])]' "$T/t.out")" = '[11,2]'
+check "triage: each cluster lists the skills whose description names its topic, not skills that only mention its path" \
   test "$(jq -c '[.recurring[] | select(.source == "git") | [.key, .skills]] | sort' "$T/t.out")" = \
-    '[["crates/execution",["mm-live-exec-and-loss-cap-contract"]],["crates/ingest",["mm-fail-closed-streaming-and-time"]],["crates/risk",["mm-live-exec-and-loss-cap-contract"]],["scripts",["mm-infra-scripts-and-worker-sync"]]]'
+    '[["crates/benchkit",["demo-bench"]],["crates/execution",["mm-live-exec-and-loss-cap-contract"]],["crates/ingest",["mm-fail-closed-streaming-and-time"]],["crates/risk",["mm-live-exec-and-loss-cap-contract"]],["scripts",["mm-infra-scripts-and-worker-sync"]]]'
+check "triage: a skill match carries the description words it shares with the area" \
+  test "$(jq -c '[.recurring[] | select(.key == "crates/benchkit") | .skill_matches][0]' "$T/t.out")" = '{"demo-bench":["benches"]}'
 check "triage: invalid runs cluster by failing step and repeated report warnings by text, both mechanical" \
   test "$(jq -c '[.recurring[] | select(.source == "ledger" and .route == "mechanical") | [.key, .occurrences]] | sort' "$T/t.out")" = \
     '[["invalid: failed step(s) signal-mine",2],["warning: signal-mine report lacks .verdict.x",2]]'
 check "triage: repeated refuted runs route to research (kill rule), not to code or skills" \
   test "$(jq -c '[.recurring[] | select(.route == "research") | .key] | sort' "$T/t.out")" = \
     '["refuted: H-101","refuted: lead-lag-maker","refuted: lead-lag-maker gate-futures/BTC-USDT"]'
-check "triage: the same tool error in two sessions clusters despite different paths and line numbers; different tracebacks do not" \
-  test "$(jq -c '[.recurring[] | select(.source == "logs") | [.key, .occurrences]]' "$T/t.out")" = \
-    '[["error: unknown flag --sinc at …/sync.sh line N",2]]'
-check "triage: tool errors with no output are counted, not clustered" \
-  test "$(jq -c '.sources.logs | [.errors, .errors_without_output]' "$T/t.out")" = '[7,1]'
-check "triage: a transcript last modified before the window is skipped without being read" \
-  test "$(jq -c '.sources.logs | [.files, .files_before_window]' "$T/t.out")" = '[2,1]'
-triage --json --logs-dir "$TR/logs" --min-occurrences 3 && rc=0 || rc=$?
+# shellcheck disable=SC2016  # literal backticks in the expected keys
+check "triage: one tool error clusters across Claude Code and Antigravity sessions despite paths, line numbers and progress output before it; different tracebacks do not" \
+  test "$(jq -c '[.recurring[] | select(.source == "logs") | [.key, .occurrences]] | sort' "$T/t.out")" = \
+    '[["$ grep: exit 1 with no text output",3],["SyntaxError: unexpected character after line continuation character",2],["delegate_task: unknown tool: \"delegate_task\"",2],["error: unknown flag --sinc at …/sync.sh line N",3],["error[EN]: cannot find value `x` in this scope",2],["thread '\''tests::fills'\'' panicked at …/sim.rs:N:N: assertion failed: fills == N",2]]'
+check "triage: output that is only a number never forms its own group (was: unrelated outputs collapsed into one group 'N')" \
+  test "$(jq '[.recurring[] | select(.source == "logs") | .key | select(test("[A-Za-z]") | not)] | length' "$T/t.out")" -eq 0
+check "triage: wordless output groups by the failing program, from Claude Code Bash and Antigravity run_command alike" \
+  test "$(jq -c '[.recurring[] | select(.key == "$ grep: exit 1 with no text output") | .evidence[].session] | sort' "$T/t.out")" = \
+    '["s1.jsonl","s2.jsonl","sess-2 (antigravity)"]'
+check "triage: errors with no words and no known command are counted, not clustered; provider API errors are only counted" \
+  test "$(jq -c '.sources.logs | [.errors, .errors_without_output, .provider_errors]' "$T/t.out")" = '[21,2,1]'
+check "triage: an Antigravity command that exited 0 is not an error, whatever its output says" \
+  test "$(jq '[.recurring[] | select(.key | test("passed"))] | length' "$T/t.out")" -eq 0
+check "triage: one session per transcript (transcript_full.jsonl and chunks/ skipped), other projects filtered, stale transcripts unread" \
+  test "$(jq -c '.sources.logs | [.files, .duplicate_transcripts_skipped, .files_filtered_out, .files_before_window]' "$T/t.out")" = '[4,2,1,1]'
+triage --json --logs-dir "$TR/logs" && rc=0 || rc=$?
+check "triage: without --session-filter every project's sessions count" \
+  test "$(jq -c '[.recurring[] | select(.key == "delegate_task: unknown tool: \"delegate_task\"") | .occurrences][0]' "$T/t.out")" = 3
+triage --json --logs-dir "$TR/logs" --session-filter rust_crypto_mm --min-occurrences 4 && rc=0 || rc=$?
 check "triage: --min-occurrences raises the recurrence bar" test "$(jq '.recurring | length' "$T/t.out")" -eq 0
 triage --logs-dir "$TR/logs" && rc=0 || rc=$?
-check "triage: the markdown brief separates mechanical fixes, judgment rules and research actions" \
-  bash -c "grep -q '^## Mechanical fixes' '$T/t.out' && grep -q '^## Judgment rules (project skill candidates): 1' '$T/t.out' && grep -q '^## Research actions' '$T/t.out'"
+check "triage: the markdown brief separates mechanical fixes, judgment rules and research actions, and names covering skills" \
+  bash -c "grep -q '^## Mechanical fixes' '$T/t.out' && grep -q '^## Judgment rules (project skill candidates): 1' '$T/t.out' \
+    && grep -q '^## Research actions' '$T/t.out' && grep -q 'skills whose description covers this area: demo-bench (benches)' '$T/t.out'"
 triage --out "$TR/.claude/skills/demo/triage.md" && rc=0 || rc=$?
 check "triage: --out inside .claude/skills is refused" \
   bash -c "[[ $rc -eq 2 && ! -e '$TR/.claude/skills/demo/triage.md' ]] && grep -q 'skills change only by reviewed edits' '$T/t.err'"
@@ -615,17 +712,15 @@ for skill_md in "$REPO"/.claude/skills/*/SKILL.md; do
   if command -v ruby >/dev/null 2>&1; then
     ruby -ryaml -rjson -e 'm = File.read(ARGV[0]).match(/\A---\n(.*?)\n---\n/m) or abort "no frontmatter"
       puts JSON.dump(YAML.safe_load(m[1]))' "$skill_md" > "$T/fm.json" 2> "$T/yaml.err" || echo null > "$T/fm.json"
-    check "skill $name: frontmatter is YAML with only name/description/license/allowed-tools/metadata" \
-      jq_true 'type == "object" and ((keys - ["name","description","license","allowed-tools","metadata"]) | length == 0)' "$T/fm.json"
+    check "skill $name: frontmatter is YAML with exactly name and description" \
+      jq_true 'type == "object" and (keys == ["description","name"])' "$T/fm.json"
     # shellcheck disable=SC2016  # $n is a jq variable
     check "skill $name: name matches its directory; description is 1..1024 chars without angle brackets" \
       jq_true --arg n "$name" '.name == $n and ($n | test("^[a-z0-9]+(-[a-z0-9]+)*$"))
         and (.description | type == "string" and length > 0 and length <= 1024 and (test("[<>]") | not))' "$T/fm.json"
-    areas="$(jq -r 'if (.metadata.areas | type) == "string" then .metadata.areas else "" end' "$T/fm.json")"
-    missing_areas=""
-    for area in $areas; do [[ -d "$REPO/$area" ]] || missing_areas="$missing_areas $area"; done
-    check "skill $name: metadata.areas names the repo directories it covers, each one existing (triage maps fixes by it)" \
-      test -n "$areas" -a -z "$missing_areas"
+    # Two sentences at most, so the description says when to load the skill and nothing else.
+    check "skill $name: description is at most two sentences" \
+      jq_true '[.description | scan("[.!?](?:\\s|$)")] | length <= 2' "$T/fm.json"
   else
     printf 'SKIP   skill %s frontmatter YAML checks (ruby not found)\n' "$name"
   fi
@@ -634,7 +729,7 @@ for skill_md in "$REPO"/.claude/skills/*/SKILL.md; do
   check "skill $name: .agents/skills/$name is a relative symlink to the same directory" \
     bash -c "[[ -L '$link' && \$(readlink '$link') != /* && \$(cd '$link' && pwd -P) == \$(cd '$dir' && pwd -P) ]]"
 done
-check "skills: the three repo skills exist" test "$skill_count" -ge 3
+check "skills: the six repo skills exist" test "$skill_count" -ge 6
 dangling=0
 for link in "$REPO"/.agents/skills/*; do
   [[ -e "$link/SKILL.md" ]] || dangling=$((dangling + 1))

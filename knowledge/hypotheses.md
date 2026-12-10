@@ -86,3 +86,49 @@
 - **Expected Edge:** Gross `+10 to +30 bps` over 1–10 min; Fee drag `0–4 bps` (maker / 0-fee DEX); Target Net `+5 to +15 bps`.
 - **Required Data / Features:** 1s OHLCV / mid bars across `20–50` symbols on Binance + target DEX/Tier-2 venues; rolling 24h–72h realized beta to BTC & sector equal-weight index; volume/OI liquidity filter.
 - **Falsification Criterion:** On `>= 30` days walk-forward OOS (using 1s–1m bar history + live Parquet validation, `N >= 300` basket signals), if net annualized Sharpe `< 1.5` or net return per leg `< 2 bps` after realistic fees + slippage, **REFUTE**.
+
+---
+
+## DeFi, HIP-3 & AU Long-Tail Hypotheses (Wave 2A / DeFi Waves 1–6)
+
+> These relax the `200 ms – 15 min` horizon above where the mechanism is carry or an atomic on-chain action. Every one is still capped by the AGENTS.md operator rules: AU-legal execution only, Eriks's sign-off before live, `$30–$40` loss cap per experiment.
+
+### H-011: Hyperliquid Cross-HIP-3-DEX Funding Carry & Basis (`xyz` ↔ `io` ↔ `para`)
+- **Status:** `HYPOTHESIS`
+- **Target Venues & Horizon:** Hyperliquid L1 HIP-3 DEXs `xyz`, `io`, `para` on overlapping USDC equity/ETF perps (`NVDA`, `MU`, `NBIS`, `EWY`, `ANT/ANTH`, `CRCL`, …). **Horizon:** funding carry `1–30 days`; taker-taker basis `15–60 s`.
+- **Mechanism:** Each HIP-3 DEX is its own margin silo (`noCross` / `strictIsolated` on many assets), and books under `$100k` depth keep portfolio-margin HFTs out. Funding on the same underlying differs persistently across DEXs (`100%` 24h persistence on the core pairs, `M-018`), and short-lived basis crosses survive `+30 s` delays.
+- **Expected Edge:** Carry at measured Tier-0 fees (`18 bps` round trip): `+15%` to `+48%` net 1× APR on the persistent pairs (`$95–$220/mo` at `$5k`). Active taker basis only exists at growth-mode fees (`A-009`): `+2` to `+5 bps` net per cycle on `$500–$4k` depth-capped tickets.
+- **Required Data / Features:** Synchronized `l2Book`, `metaAndAssetCtxs` (`oraclePx`, `funding`, `growthMode`, `deployerFeeScale`, margin mode) and `fundingHistory` per DEX; `userFees`; `clearinghouseState` per DEX for live MTM; scheduled US earnings dates.
+- **Falsification Criterion:** **REFUTE** if any holds: (1) the first `$10` live fill shows taker `> 1.5 bps` or maker `> 0.5 bps` (kills active basis, not carry); (2) the 7-day cross-DEX net funding spread falls below `8%` APR across the top 5 pairs; (3) a 14-day shadow shows 30 s maker markout on `para`/`io` below `-1.0 bps`; (4) the DEXs disable `growthMode` on the core pairs. Oracle parity `> 15 bps` or a missing growth-mode flag rejects a pair before entry, not the hypothesis.
+
+### H-012: HyperEVM Isolated Lending Liquidations (Morpho Blue + HyperLend)
+- **Status:** `HYPOTHESIS`
+- **Target Venues & Horizon:** HyperEVM (`999`) Morpho Blue and HyperLend markets (`kHYPE`, `WHYPE`, `wstHYPE`, `UBTC`, `UETH` vs `USDC`/`USD₮0`); Monad Euler v2 only after a forked-chain test. **Horizon:** atomic, one block.
+- **Mechanism:** Liquidation bonuses are `1,000–2,000 bps`, gas is `0.44%–6.70%` of the bonus on `>$500` tickets (`M-017`), and the field is a crowd of small bots (36 bots, top share 11.1%), not one dominant searcher. A fast `newHeads` race plus a clean, exactly-sized unwind can win a share without principal (Morpho repays inside `onMorphoLiquidate`; HyperLend uses a `4 bps` flash loan).
+- **Expected Edge:** `400–1,800 bps` of notional net on won tickets after gas, HyperLend's `10%` protocol fee and `30–150 bps` unwind slippage; monthly PnL is lumpy and volatility-driven.
+- **Required Data / Features:** `newHeads` WS race across `rpc.purroofgroup.com` + `drpc`; Multicall3 borrower/oracle/pool reads pinned to one block; startup + periodic borrower discovery from `Borrow` logs; Algebra Integral / Uniswap V3 pool state; per-reserve `getConfiguration`.
+- **Falsification Criterion:** Over a 14-day shadow, **REFUTE** if the simulated win rate on `>$500` liquidations is `< 10%`, or realized winning gas exceeds `40%` of gross bonus across 10 consecutive events, or `eth_call` unwind output mismatches the realized pool output by `> 50 bps`, or the transaction needs `> 1.85M` gas.
+
+### H-013: Ethereum ERC-4626 Cooldown & Fixed-Rate Carry (`strUSD` Silo Rotation + 1× Pendle PT)
+- **Status:** `HYPOTHESIS`
+- **Target Venues & Horizon:** Ethereum mainnet `strUSD` (`StakedTrUSD`, 7-day cooldown via `silo()`) rotated across 7 weekday wallets, plus unlevered Pendle v2 PTs (`PT-reUSD`, `PT-fxSAVE`, `PT-siUSD`). **Horizon:** 7 days (cooldown) to PT maturity.
+- **Mechanism:** Holders who will not wait 7 days sell `strUSD` below `convertToAssets` on Curve/Fluid; buying the discount and running the cooldown captures it. PTs pay a fixed implied rate to maturity. Both survive `+10 blocks` / `+30 min` of delay.
+- **Expected Edge:** `strUSD` `~+42 bps` per 7-day cycle at `$25k` (`~22%` total USDC APR, capped at `$20k`); PT carry `6%–8%` implied. Net `~16%–26%` APR on `$15k–$50k`.
+- **Required Data / Features:** Live KyberSwap quotes (no hard-coded spread), `convertToAssets`, `cooldownDuration`, silo balance vs TVL, `trUSD/USDC` price, `reportLoss` events, Pendle market state, Morpho utilization.
+- **Falsification Criterion:** **REFUTE** if the gross `strUSD` USDC cycle spread falls below `20 bps` (below `10 bps` net over carry) for 7 days. **Halt** (and refute if it recurs) on silo balance `> 35%` of TVL, `trUSD < $0.995`, `cooldownDuration > 604800 s`, any drop in `convertToAssets`, or a Morpho PT market above `91.5%` utilization for `> 24 h`. `apyUSD`/`apxUSD` stays excluded (`R-010`).
+
+### H-014: Lighter Premium Maker on Active Equity/RWA Tails (`NET`, `SOXS`, …)
+- **Status:** `HYPOTHESIS`
+- **Target Venues & Horizon:** Lighter Premium account on genuinely active tail perps (`NET`, `SOXS` today; re-screened each week), excluding majors (`SOL`, `ZEC`: 1–2 bps spreads, 40+ makers) and dead tails (`AZTEC`). **Horizon:** quote life `1 s – 2 min`.
+- **Mechanism:** Premium gives `0 ms` cancels at `0.40 bps` maker (`A-002`), while tails like `NET` (15.5 bps spread, 19.8 prints/min, ~12 makers) and `SOXS` (18.1 bps, 7.2 prints/min) are too small for the large market makers. Wide quotes with one-sided adverse cancels, led by a reference price from outside Lighter, capture part of the spread.
+- **Expected Edge:** Gross `+4 to +8 bps` per fill (half-spread minus adverse selection); fee drag `0.4 bps` maker; target net `+2 to +5 bps` per fill.
+- **Required Data / Features:** Lighter `order_book` + trades with distinct-maker counts; leader reference (a Binance TradFi perp where one is listed, the HIP-3 `oraclePx` otherwise, Swissquote for metals/FX); per-key cancel latency; quota counters.
+- **Falsification Criterion:** **REFUTE** a symbol whose 7-day median is `< 5` prints/min or `< $500k/day`. **REFUTE** the hypothesis if a 7-day shadow (`N >= 200` simulated fills, measured Premium cancel latency, FIFO queue position) shows 30 s markout net of the `0.40 bps` maker fee `<= 0 bps`, or if the live Premium fee or cancel latency contradicts `A-002`.
+
+### H-015: CoinJar `0 bps` Maker on AUD Stablecoin Pairs (`USDCAUD`, `USDTAUD`)
+- **Status:** `HYPOTHESIS`
+- **Target Venues & Horizon:** CoinJar Exchange (AUSTRAC-registered spot, AU-legal, AU passport KYC) `USDCAUD` and `USDTAUD`; hedge reference `AUD/USD` (Swissquote ECN). **Horizon:** quote life `10 s – 10 min`; inventory flattened daily.
+- **Mechanism:** CoinJar charges `0.00%` maker on stablecoin/AUD pairs and `$0` AUD PayID withdrawals, while `USDCAUD` shows real retail flow (11.8 prints/min, 13.2 bps spread, `$115k` top-5 depth, `M-020`). A maker quoting around the FX-implied fair value earns part of the spread with no derivatives or ASIC exposure.
+- **Expected Edge:** Gross `+3 to +6 bps` per fill; fee drag `0 bps` maker; net after FX/inventory drift `+1 to +4 bps`. Capacity is small (retail-sized), so this is a side-pocket, not a core strategy.
+- **Required Data / Features:** CoinJar order book + trades (`USDCAUD`, `USDTAUD`); Swissquote `AUD/USD` ECN BBO; USDC/USDT peg; CoinJar fills with fee fields.
+- **Falsification Criterion:** **REFUTE** if a `$20` live API fill (after Eriks's sign-off) shows a maker fee `> 0 bps`, or if a 14-day shadow (`N >= 100` simulated fills) shows net 60 s markout after FX hedge cost `<= 0 bps`, or if `USDCAUD` falls below `3` prints/min on 7-day median.

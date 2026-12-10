@@ -14,7 +14,10 @@ set -euo pipefail
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AWS_DIR="$(cd "${TESTS_DIR}/.." && pwd)"
 REPO="$(cd "${AWS_DIR}/../.." && pwd)"
-W="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mm-ship-r2-test.XXXXXX")" && pwd)"
+# A failed mktemp must stop the script here: resolving "" would point W (and the EXIT
+# trap's rm -rf) at the current directory.
+W="$(mktemp -d "${TMPDIR:-/tmp}/mm-ship-r2-test.XXXXXX")"
+W="$(cd "$W" && pwd)"
 trap 'rm -rf "$W"' EXIT
 
 mkdir -p "$W/bin" "$W/state"

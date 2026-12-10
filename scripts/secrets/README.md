@@ -28,9 +28,13 @@ macOS Keychain (service rust_crypto_mm)        source of truth
                                                 mm-engine.service loads it
 ```
 
-Agents on the Mac read `.env.local` (for example `set -a; source .env.local; set +a`). On a host,
-processes running as the `mm` user read `/etc/mm/trading.env`. Never copy values anywhere else, put
-them in argv, configs, logs, commits, or chat.
+Agents on the Mac read `.env.local` (for example `set -a; source .env.local; set +a`). On a host, no
+service account can read `/etc/mm/trading.env` (`/etc/mm` is `0700 root:root`, every `*.env` `0600
+root:root`, per `infra/aws/host_accounts.sh`): systemd reads it as root through
+`EnvironmentFile=-/etc/mm/trading.env` in `mm-engine.service` and passes the values only to that unit,
+which then runs as `mm-engine`. To give another unit credentials, add the `EnvironmentFile=` line to
+that unit; never loosen the file's mode or owner. Never copy values anywhere else, put them in argv,
+configs, logs, commits, or chat.
 
 ## Setup and common operations
 
