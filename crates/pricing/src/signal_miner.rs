@@ -1092,6 +1092,13 @@ impl SignalMiner {
                 self.diagnostics.mark_funding_events += 1;
                 false
             }
+            VenueApplyOutcome::BookCrossedOrEmpty => {
+                self.diagnostics.rejected_events += 1;
+                // Keep internal FV book synchronized across mid-batch crossings & crossed snapshots.
+                let fv_mono_ns = self.fv_mono_ns_for(ts_ns);
+                let _ = self.fv.on_event_at(event, fv_mono_ns);
+                return;
+            }
             VenueApplyOutcome::MarkFundingRejected | VenueApplyOutcome::Rejected => {
                 self.diagnostics.rejected_events += 1;
                 return;

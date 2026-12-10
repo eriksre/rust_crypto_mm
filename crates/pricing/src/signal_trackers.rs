@@ -453,7 +453,12 @@ pub(crate) enum VenueApplyOutcome {
     MarkFundingRejected,
     /// Non-price / ignored event (FeedStatus, Liquidation, OpenInterest, VolatilityIndex).
     Ignored,
-    /// Invalid price, quantity, unseeded delta, or crossed/empty book rejected.
+    /// Well-formed `BookSnapshot` / `BookDelta` whose book is temporarily crossed or empty
+    /// (for example, mid-batch on venues that send bid updates before ask removals). Counted as
+    /// rejected for local BBO tracking, yet still forwarded to the feature `FairValueEstimator`
+    /// so its L2 book stays synchronized.
+    BookCrossedOrEmpty,
+    /// Invalid price, quantity, or unseeded delta rejected.
     Rejected,
 }
 
@@ -559,7 +564,7 @@ impl SignalVenueState {
                     self.book.clear();
                     self.book_invalidated = true;
                     self.clear_quote();
-                    return VenueApplyOutcome::Rejected;
+                    return VenueApplyOutcome::BookCrossedOrEmpty;
                 }
                 self.book.apply_snapshot(bids, asks, event.seq);
                 if let Some((bid, ask)) = self.book.bbo()
@@ -576,7 +581,7 @@ impl SignalVenueState {
                     self.book.clear();
                     self.book_invalidated = true;
                     self.clear_quote();
-                    VenueApplyOutcome::Rejected
+                    VenueApplyOutcome::BookCrossedOrEmpty
                 }
             }
             MarketEvent::BookDelta {
@@ -596,7 +601,7 @@ impl SignalVenueState {
                         mid_history_evictions: evictions,
                     }
                 } else {
-                    VenueApplyOutcome::Rejected
+                    VenueApplyOutcome::BookCrossedOrEmpty
                 }
             }
             MarketEvent::Trade {

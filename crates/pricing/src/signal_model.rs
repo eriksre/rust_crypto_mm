@@ -654,6 +654,29 @@ impl SignalModelArtifact {
         let raw = std::fs::read_to_string(path).map_err(|e| SignalModelError::Io(e.to_string()))?;
         Self::from_json_str(&raw)
     }
+
+    /// Returns the distinct explicit leader venues referenced by per-leader features
+    /// (`basis_demeaned_*`, `ret_*_100ms`, `ret_*_500ms`, `ret_*_2s`).
+    pub fn required_leader_venues(&self) -> Vec<VenueId> {
+        let mut out = Vec::new();
+        for f in &self.features {
+            if let Ok(id) = FeatureId::from_canonical_name(&f.name)
+                && let Some(venue) = id.leader_venue()
+                && venue != self.target_venue
+                && !out.contains(&venue)
+            {
+                out.push(venue);
+            }
+        }
+        out
+    }
+
+    /// Returns `true` if any active feature in this artifact depends on cross-venue leader feeds.
+    pub fn uses_leader_venues(&self) -> bool {
+        self.features.iter().any(|f| {
+            FeatureId::from_canonical_name(&f.name).is_ok_and(FeatureId::uses_leader_venue)
+        })
+    }
 }
 
 // ============================================================================
@@ -1169,6 +1192,15 @@ impl OnlineSignalFeatureTracker {
                     .diagnostics
                     .rejected_mark_funding_events
                     .saturating_add(1);
+                return;
+            }
+            VenueApplyOutcome::BookCrossedOrEmpty => {
+                self.diagnostics.rejected_events =
+                    self.diagnostics.rejected_events.saturating_add(1);
+                // Keep feature_fv's L2 book in sync across mid-batch crossings (e.g. Lighter
+                // sending new higher bids before removing old asks) and crossed snapshots.
+                let fv_mono_ns = self.fv_mono_ns_for(eff_now_ns);
+                let _ = self.feature_fv.on_event_at(event, fv_mono_ns);
                 return;
             }
             VenueApplyOutcome::Rejected => {

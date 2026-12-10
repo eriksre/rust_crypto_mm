@@ -70,7 +70,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::RiskHaltExit;
 use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
-use crate::commands::shadow::resolve_model_extra_streams;
+use crate::commands::shadow::{ensure_model_venues, resolve_model_extra_streams};
 use crate::common::{
     PinWsArgs, ShutdownSignal, adapters_for_venues_with, build_symbol_registry, fmt_e8,
     resolve_venues, validate_conns,
@@ -1507,7 +1507,9 @@ impl<V: CanaryVenue> Canary<V> {
                         stats.gateway_errors += 1;
                         error!(error = %err, "kill-switch cancel_all failed; retried every risk tick");
                     }
-                    settle_retry_due = true;
+                    if unknown_submit_cancel_pending && in_flight.is_none() {
+                        settle_retry_due = true;
+                    }
                     self.drain(strategy, &mut stats, obs).await;
                 }
                 _ = observability::tick(&mut obs.telemetry) => {
@@ -2205,6 +2207,7 @@ pub async fn run(args: TradeArgs, status: StatusOutput) -> Result<()> {
         &symbol_name,
     )?;
     let extra_streams = resolve_model_extra_streams(plan.venue, signal_model.as_ref())?;
+    ensure_model_venues(&mut venues, plan.venue, signal_model.as_ref(), status)?;
     if extra_streams.funding {
         match status {
             StatusOutput::Text => println!(

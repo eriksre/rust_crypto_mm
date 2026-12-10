@@ -335,10 +335,9 @@ fn cancel_outcomes(
             format!("{} statuses for {} cancels", list.len(), ids.len()),
         ));
     }
-    Ok(list
-        .into_iter()
-        .zip(ids)
-        .map(|(v, id)| match (&v, v["error"].as_str()) {
+    let mut out = Vec::with_capacity(list.len());
+    for (v, id) in list.into_iter().zip(ids) {
+        let outcome = match (&v, v["error"].as_str()) {
             (serde_json::Value::String(s), _) if s == "success" => CancelOutcome::Canceled {
                 exchange_id: id.clone(),
             },
@@ -348,16 +347,23 @@ fn cancel_outcomes(
                     reason: e.to_string(),
                 }
             }
-            (_, Some(e)) => CancelOutcome::Failed {
-                exchange_id: id.clone(),
-                reason: e.to_string(),
-            },
+            (_, Some(e)) => {
+                if let Some(throttled) = quota_exhausted(op, e) {
+                    return Err(throttled);
+                }
+                CancelOutcome::Failed {
+                    exchange_id: id.clone(),
+                    reason: e.to_string(),
+                }
+            }
             _ => CancelOutcome::Failed {
                 exchange_id: id.clone(),
                 reason: format!("unexpected status {v}"),
             },
-        })
-        .collect())
+        };
+        out.push(outcome);
+    }
+    Ok(out)
 }
 
 impl HlAuthVenue {

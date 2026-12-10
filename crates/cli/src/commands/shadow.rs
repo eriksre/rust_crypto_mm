@@ -219,6 +219,45 @@ pub(crate) fn resolve_model_extra_streams(
     Ok(ExtraStreams::NONE)
 }
 
+/// Ensures every leader venue required by a loaded [`SignalModelArtifact`] is present in
+/// `venues`, and fails closed if the model uses cross-venue leader features while only
+/// `target_venue` is subscribed.
+pub(crate) fn ensure_model_venues(
+    venues: &mut Vec<VenueId>,
+    target_venue: VenueId,
+    signal_model: Option<&SignalModelArtifact>,
+    status: StatusOutput,
+) -> Result<()> {
+    let Some(model) = signal_model else {
+        return Ok(());
+    };
+    for leader in model.required_leader_venues() {
+        if !venues.contains(&leader) {
+            match status {
+                StatusOutput::Text => println!(
+                    "Note: auto-adding required model leader venue '{}' to live feed subscriptions",
+                    leader.as_str()
+                ),
+                StatusOutput::Structured => tracing::info!(
+                    target: OPERATOR_TARGET,
+                    event = "model_leader_venue_added",
+                    venue = leader.as_str(),
+                    "auto-adding required model leader venue to live feed subscriptions"
+                ),
+            }
+            venues.push(leader);
+        }
+    }
+    if model.uses_leader_venues() && !venues.iter().any(|&v| v != target_venue) {
+        bail!(
+            "signal model uses cross-venue leader features, but only target venue '{}' is subscribed; \
+             include at least one leader venue via --venues",
+            target_venue.as_str()
+        );
+    }
+    Ok(())
+}
+
 pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let target_venue: VenueId = args.target_venue.parse().with_context(|| {
@@ -267,6 +306,7 @@ pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
         );
         venues.push(target_venue);
     }
+    ensure_model_venues(&mut venues, target_venue, signal_model.as_ref(), status)?;
     let adapters = adapters_for_venues_with(&venues, extra_streams)?;
 
     let risk_limits = match &args.risk_config {
@@ -846,5 +886,38 @@ mod tests {
             err.to_string().contains("MarkFunding"),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn ensure_model_venues_auto_adds_required_leaders_and_refuses_target_only_cross_venue_model() {
+        let mut model = model_with_funding(VenueId::Lighter, false);
+        model.features.push(ModelFeatureSpec {
+            name: "ret_binance_futures_500ms".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 0.2,
+        });
+        let mut venues = vec![VenueId::Lighter];
+        ensure_model_venues(&mut venues, VenueId::Lighter, Some(&model), StatusOutput::Structured)
+            .unwrap();
+        assert!(venues.contains(&VenueId::BinanceFutures));
+
+        // Aggregate leader feature with target-only subscription must fail closed.
+        let mut agg = model_with_funding(VenueId::Lighter, false);
+        agg.features.push(ModelFeatureSpec {
+            name: "leader_consensus_bps".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 0.3,
+        });
+        let mut target_only = vec![VenueId::Lighter];
+        let err = ensure_model_venues(
+            &mut target_only,
+            VenueId::Lighter,
+            Some(&agg),
+            StatusOutput::Structured,
+        )
+        .expect_err("target-only cross-venue model must fail closed");
+        assert!(err.to_string().contains("leader"));
     }
 }

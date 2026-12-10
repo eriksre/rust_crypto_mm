@@ -367,7 +367,7 @@ fn detect_git_sha() -> Option<String> {
         return None;
     }
     let dirty = Command::new("git")
-        .args(["status", "--porcelain"])
+        .args(["status", "--porcelain", "--untracked-files=no"])
         .output()
         .ok()
         .is_some_and(|st| st.status.success() && !st.stdout.is_empty());

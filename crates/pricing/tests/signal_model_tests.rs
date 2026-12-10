@@ -842,3 +842,83 @@ fn feature_id_round_trips_all_base_diagnostic_and_leader_names() {
         assert_eq!(fid.canonical_name(), name);
     }
 }
+
+#[test]
+fn mid_batch_crossed_book_deltas_keep_feature_fv_synchronized() {
+    use mm_core::BookLevel;
+    let sym = SymbolId(0);
+    let base_ts: u64 = 1_750_000_000_000_000_000;
+    let mut artifact = valid_sample_artifact();
+    artifact.target_venue = VenueId::Lighter;
+    artifact.feature_config = SignalFeatureConfig::for_target(VenueId::Lighter);
+    artifact.required_streams = RequiredStreams { funding: false };
+    artifact.features = vec![
+        ModelFeatureSpec {
+            name: "obi_l1".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 0.5,
+        },
+        ModelFeatureSpec {
+            name: "fv_dispersion_bps".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 0.2,
+        },
+    ];
+    let mut tracker = OnlineSignalFeatureTracker::from_artifact(&artifact, sym).unwrap();
+
+    // Seed Binance leader at 100.35 and Lighter book at bid 100.0, asks [100.1, 100.2, 100.4].
+    tracker.on_event(
+        &make_bbo(VenueId::BinanceFutures, sym, 100.35, 1.0, 5.0, 5.0, base_ts as i64, 1),
+        base_ts,
+    );
+    let snap = NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: sym,
+        seq: 1,
+        timings: EventTimings::from_wire(base_ts, base_ts as i64, 0),
+        payload: MarketEvent::BookSnapshot {
+            bids: vec![BookLevel::new(px(100.0), SCALE)],
+            asks: vec![
+                BookLevel::new(px(100.1), SCALE),
+                BookLevel::new(px(100.2), SCALE),
+                BookLevel::new(px(100.4), SCALE),
+            ],
+        },
+    };
+    tracker.on_event(&snap, base_ts);
+
+    // Lighter-style up-move batch: new bid 100.3 arrives BEFORE old asks 100.1 and 100.2 are
+    // removed (temporarily crossing the book mid-batch), followed by a new bid at 100.35.
+    let t1 = base_ts + 50 * MS_NS;
+    let delta = |side: Side, price_f: f64, qty: i64, seq: u64, ts: u64, last: bool| NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: sym,
+        seq,
+        timings: EventTimings::from_wire(ts, ts as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side,
+            price: px(price_f),
+            qty,
+            is_last_in_batch: last,
+        },
+    };
+    tracker.on_event(&delta(Side::Bid, 100.3, SCALE, 2, t1, false), t1);
+    tracker.on_event(&delta(Side::Ask, 100.1, 0, 3, t1, false), t1);
+    tracker.on_event(&delta(Side::Ask, 100.2, 0, 4, t1, true), t1);
+    let t2 = t1 + 50 * MS_NS;
+    tracker.on_event(&delta(Side::Bid, 100.35, SCALE, 5, t2, true), t2);
+    tracker.on_event(
+        &make_bbo(VenueId::BinanceFutures, sym, 100.375, 1.0, 5.0, 5.0, t2 as i64, 2),
+        t2,
+    );
+
+    let snap_feat = tracker
+        .snapshot(t2)
+        .expect("snapshot must succeed after mid-batch crossing resolves");
+    let disp = snap_feat
+        .fv_dispersion_bps
+        .expect("feature_fv must remain fresh and produce finite dispersion");
+    assert!(disp.is_finite() && disp < 5.0, "unexpected dispersion: {disp}");
+}

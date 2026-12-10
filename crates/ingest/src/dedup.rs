@@ -288,6 +288,45 @@ impl StreamDedupState {
             return DedupOutcome::Accept { seq_gap: None };
         }
 
+        if exchange_ts_ns == 0 && !allow_out_of_order_accept {
+            // Scan backwards for the *oldest* unseen match (`entry_pos > conn_pos`), stopping
+            // early once `entry_pos <= conn_pos` because `hash_pos` decreases monotonically.
+            // Taking the newest match would jump `conn_hash_pos` over intermediate updates when a
+            // fast connection oscillates A -> B -> A before a slower connection delivers its first A.
+            let conn_pos = self
+                .conn_hash_pos
+                .get(conn_id as usize)
+                .copied()
+                .unwrap_or(0);
+            let mut oldest_unseen = None;
+            let mut idx = self.hash_cursor.wrapping_sub(1) & SEEN_RING_MASK;
+            for _ in 0..count {
+                let entry_pos = self.hash_pos[idx];
+                if entry_pos <= conn_pos {
+                    break;
+                }
+                if self.hash_keys[idx] == payload_hash && self.hash_ts[idx] == 0 {
+                    oldest_unseen = Some((entry_pos, self.hash_meta[idx]));
+                }
+                idx = idx.wrapping_sub(1) & SEEN_RING_MASK;
+            }
+            if let Some((entry_pos, meta)) = oldest_unseen {
+                self.mark_conn_pos(conn_id, entry_pos);
+                let saved_ns = recv_mono_ns.saturating_sub(meta.winner_mono_ns);
+                if saved_ns > ZERO_TS_RACE_WINDOW_NS {
+                    return DedupOutcome::Stale {
+                        leader_conn_id: meta.winner_conn_id,
+                    };
+                }
+                return DedupOutcome::Duplicate {
+                    winner_conn_id: meta.winner_conn_id,
+                    latency_saved_ns: saved_ns,
+                };
+            }
+            self.push_hash(0, payload_hash, recv_mono_ns, conn_id);
+            return DedupOutcome::Accept { seq_gap: None };
+        }
+
         // Scan backwards from the most recent entry so racing duplicates hit immediately.
         let mut idx = self.hash_cursor.wrapping_sub(1) & SEEN_RING_MASK;
         for _ in 0..count {
@@ -295,22 +334,7 @@ impl StreamDedupState {
                 let meta = self.hash_meta[idx];
                 let entry_pos = self.hash_pos[idx];
                 let saved_ns = recv_mono_ns.saturating_sub(meta.winner_mono_ns);
-                // Without an exchange timestamp, a state value that returns (A -> B -> A)
-                // matches the first A (see `ZERO_TS_RACE_WINDOW_NS`). Events (trades,
-                // liquidations) never return: for them a match is always a copy.
-                if exchange_ts_ns == 0 && !allow_out_of_order_accept {
-                    if self.conn_past(conn_id, entry_pos) {
-                        break;
-                    }
-                    self.mark_conn_pos(conn_id, entry_pos);
-                    if saved_ns > ZERO_TS_RACE_WINDOW_NS {
-                        return DedupOutcome::Stale {
-                            leader_conn_id: meta.winner_conn_id,
-                        };
-                    }
-                } else {
-                    self.mark_conn_pos(conn_id, entry_pos);
-                }
+                self.mark_conn_pos(conn_id, entry_pos);
                 return DedupOutcome::Duplicate {
                     winner_conn_id: meta.winner_conn_id,
                     latency_saved_ns: saved_ns,
@@ -355,15 +379,6 @@ impl StreamDedupState {
         if self.hash_filled < SEEN_RING_CAP {
             self.hash_filled += 1;
         }
-    }
-
-    /// Whether `conn_id` already delivered hash entry `entry_pos` or a newer one. Ids beyond
-    /// [`MAX_CONNS`] are never past anything (their copies count as copies).
-    #[inline(always)]
-    fn conn_past(&self, conn_id: u8, entry_pos: u64) -> bool {
-        self.conn_hash_pos
-            .get(conn_id as usize)
-            .is_some_and(|&pos| pos >= entry_pos)
     }
 
     #[inline(always)]
@@ -945,6 +960,38 @@ mod tests {
         assert!(
             (s.saved_p50_us - 400_000.0).abs() <= 400.0,
             "{}",
+            s.saved_p50_us
+        );
+    }
+
+    #[test]
+    fn fast_untimed_oscillation_matches_oldest_unseen_without_phantom_replays() {
+        const A: i64 = 100;
+        const B: i64 = 101;
+        let mut dedup = PacketDeduplicator::default();
+        // Conn 0 delivers A, B, A faster than conn 1's 15ms lag. Conn 1's delayed A must match
+        // the FIRST A (pos=1), not the second A (pos=3), so its delayed B and second A are all
+        // recognized as duplicates with accurate 15ms race savings.
+        let frames = [
+            (A, 0, 0),
+            (B, 0, 5),
+            (A, 0, 10),
+            (A, 1, 15),
+            (B, 1, 20),
+            (A, 1, 25),
+        ];
+        assert_eq!(
+            forwarded(&mut dedup, &frames),
+            vec![(A, 0), (B, 0), (A, 0)],
+            "delayed conn 1 copies must never emit phantom B -> A oscillations"
+        );
+        let s = stats(&dedup);
+        assert_eq!((s.accepted, s.duplicates_dropped), (3, 3));
+        assert_eq!(s.conn_wins[..2], [3, 0]);
+        assert_eq!(s.saved_samples, 3);
+        assert!(
+            (s.saved_p50_us - 15_000.0).abs() <= 200.0,
+            "expected ~15ms race savings, got {}",
             s.saved_p50_us
         );
     }
