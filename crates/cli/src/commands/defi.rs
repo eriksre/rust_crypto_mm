@@ -37,7 +37,8 @@ use mm_defi_strategies::hip3_cross_dex::{
     Hip3CollectorConfig, Hip3CrossDexConfig, fetch_live_hip3_events_with_client,
 };
 use mm_defi_strategies::isolated_liquidator::{
-    IsolatedLiquidatorConfig, IsolatedLiquidatorStrategy, fetch_live_snapshot_events,
+    IsolatedLiquidatorConfig, IsolatedLiquidatorStrategy, discover_hyperevm_borrowers,
+    fetch_live_snapshot_events,
 };
 use mm_defi_strategies::{StrategyId, build_strategy, list_strategies};
 use parking_lot::Mutex;
@@ -146,6 +147,12 @@ pub struct DefiShadowArgs {
     /// (`hip3_cross_dex` only).
     #[arg(long, default_value_t = false)]
     pub testnet: bool,
+    /// `isolated_liquidator` only: discover risky HyperEVM borrowers at startup (Morpho API seed +
+    /// on-chain `Borrow` logs, verified at one pinned block) and add them to `watched_borrowers`.
+    /// On by default when the config's `watched_borrowers` is empty; `--discover-borrowers=false`
+    /// turns it off, `--discover-borrowers` turns it on alongside explicit entries.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    pub discover_borrowers: Option<bool>,
 }
 
 #[derive(Args, Debug)]
@@ -196,6 +203,12 @@ pub struct DefiRunArgs {
     /// `$XDG_STATE_HOME/mm/defi/<strategy>[.testnet].risk.json` (else `~/.local/state/...`).
     #[arg(long)]
     pub risk_state_file: Option<PathBuf>,
+    /// `isolated_liquidator` only: discover risky HyperEVM borrowers at startup (Morpho API seed +
+    /// on-chain `Borrow` logs, verified at one pinned block) and add them to `watched_borrowers`.
+    /// On by default when the config's `watched_borrowers` is empty; `--discover-borrowers=false`
+    /// turns it off, `--discover-borrowers` turns it on alongside explicit entries.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    pub discover_borrowers: Option<bool>,
 }
 
 pub async fn run(args: DefiArgs) -> Result<()> {
@@ -611,37 +624,7 @@ impl StrategyPoller {
                 if offline_mode && !cfg.allow_placeholder_executor && cfg.validate().is_err() {
                     cfg.allow_placeholder_executor = true;
                 }
-                let mut clients = Vec::new();
-                for c in &cfg.chains {
-                    if let Some(filter) = chain_override
-                        && c.chain != filter
-                    {
-                        continue;
-                    }
-                    let urls = if !http_overrides.is_empty()
-                        && (chain_override == Some(c.chain) || cfg.chains.len() == 1)
-                    {
-                        http_overrides.to_vec()
-                    } else if !c.http_urls.is_empty() {
-                        c.http_urls.clone()
-                    } else {
-                        default_public_http_rpcs(c.chain)
-                    };
-                    if urls.is_empty() {
-                        continue;
-                    }
-                    clients.push(Arc::new(build_hedged_rpc_client(c.chain, &urls, clock)?));
-                }
-                if clients.is_empty() {
-                    bail!(
-                        "isolated_liquidator has no configured HTTP RPC URLs (pass --http or set http_urls in config)"
-                    );
-                }
-                Ok(Self::IsolatedLiquidator {
-                    cfg,
-                    clients,
-                    clock,
-                })
+                Self::isolated_liquidator(cfg, http_overrides, chain_override, clock)
             }
             StrategyId::Hip3CrossDex => {
                 let cfg = load_hip3_config(config_path)?;
@@ -709,6 +692,47 @@ impl StrategyPoller {
             }
             StrategyId::NoopSmoke => Ok(Self::NoopSmoke),
         }
+    }
+
+    /// Polls `cfg` (already loaded, and in live mode already merged with discovered borrowers)
+    /// on one hedged RPC client per configured chain.
+    fn isolated_liquidator(
+        cfg: IsolatedLiquidatorConfig,
+        http_overrides: &[String],
+        chain_override: Option<ChainId>,
+        clock: MonotonicClock,
+    ) -> Result<Self> {
+        let mut clients = Vec::new();
+        for c in &cfg.chains {
+            if let Some(filter) = chain_override
+                && c.chain != filter
+            {
+                continue;
+            }
+            let urls = if !http_overrides.is_empty()
+                && (chain_override == Some(c.chain) || cfg.chains.len() == 1)
+            {
+                http_overrides.to_vec()
+            } else if !c.http_urls.is_empty() {
+                c.http_urls.clone()
+            } else {
+                default_public_http_rpcs(c.chain)
+            };
+            if urls.is_empty() {
+                continue;
+            }
+            clients.push(Arc::new(build_hedged_rpc_client(c.chain, &urls, clock)?));
+        }
+        if clients.is_empty() {
+            bail!(
+                "isolated_liquidator has no configured HTTP RPC URLs (pass --http or set http_urls in config)"
+            );
+        }
+        Ok(Self::IsolatedLiquidator {
+            cfg,
+            clients,
+            clock,
+        })
     }
 
     fn has_poller(&self) -> bool {
@@ -805,6 +829,7 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
     let strategy_id = StrategyId::from_str(&args.strategy)
         .with_context(|| format!("unknown strategy '{}'", args.strategy))?;
     ensure_testnet_supported(strategy_id, args.testnet)?;
+    ensure_borrower_discovery_supported(strategy_id, args.discover_borrowers)?;
     let mut strategy = build_strategy_for_offline(strategy_id, args.config.as_deref())?;
     let (risk_limits, risk_label) = match &args.risk_config {
         Some(path) => (
@@ -854,7 +879,7 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
     let paper = Arc::new(PaperShadowExecutor::new(clock));
     let guarded = GuardedDefiExecutor::new(SharedExecutor(Arc::clone(&paper)), Arc::clone(&guard), clock);
 
-    let poller = StrategyPoller::build(
+    let mut poller = StrategyPoller::build(
         strategy_id,
         args.config.as_deref(),
         &args.http,
@@ -863,6 +888,17 @@ async fn run_shadow(args: DefiShadowArgs) -> Result<()> {
         true,
         args.testnet,
     )?;
+    if let StrategyPoller::IsolatedLiquidator { cfg, clients, .. } = &mut poller
+        && wants_borrower_discovery(args.discover_borrowers, cfg)
+    {
+        let hyperevm = clients.iter().find(|c| c.chain() == ChainId::HyperEvm);
+        merge_discovered_borrowers(cfg, hyperevm.map(Arc::as_ref)).await?;
+        // The strategy must evaluate exactly the borrowers the poller reads.
+        strategy = Box::new(
+            IsolatedLiquidatorStrategy::new(cfg.clone())
+                .map_err(|e| anyhow::anyhow!("invalid isolated_liquidator config: {e}"))?,
+        );
+    }
 
     let mut racer = spawn_optional_ws_racer(primary_chain, &args.ws, Arc::clone(&guard), clock)?;
 
@@ -1018,22 +1054,41 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     let strategy_id = StrategyId::from_str(&args.strategy)
         .with_context(|| format!("unknown strategy '{}'", args.strategy))?;
     ensure_testnet_supported(strategy_id, args.testnet)?;
+    ensure_borrower_discovery_supported(strategy_id, args.discover_borrowers)?;
 
     let clock = MonotonicClock::new();
 
     // 3. Validate strategy config strictly for live mode & load ALL required signers BEFORE
     //    opening any RPC/WS network connection!
-    let live_wiring = prepare_live_wiring(
-        strategy_id,
-        &args,
-        &risk_limits,
-        expected_addr,
-        clock,
-    )
-    .await?;
+    let mut live_wiring =
+        prepare_live_wiring(strategy_id, &args, &risk_limits, expected_addr, clock).await?;
 
-    let mut strategy = build_strategy(strategy_id.as_str(), Some(&args.config))
-        .with_context(|| format!("failed to build live strategy '{}'", args.strategy))?;
+    // `isolated_liquidator` builds both from its pre-flight config so the strategy evaluates
+    // exactly the borrowers the poller reads, discovered ones included.
+    let (mut strategy, poller): (Box<dyn DefiStrategy>, StrategyPoller) =
+        match live_wiring.liquidator_cfg.take() {
+            Some(cfg) => (
+                Box::new(
+                    IsolatedLiquidatorStrategy::new(cfg.clone())
+                        .map_err(|e| anyhow::anyhow!("invalid isolated_liquidator config: {e}"))?,
+                ),
+                StrategyPoller::isolated_liquidator(cfg, &args.http, None, clock)?,
+            ),
+            None => (
+                build_strategy(strategy_id.as_str(), Some(&args.config)).with_context(|| {
+                    format!("failed to build live strategy '{}'", args.strategy)
+                })?,
+                StrategyPoller::build(
+                    strategy_id,
+                    Some(&args.config),
+                    &args.http,
+                    None,
+                    clock,
+                    false,
+                    args.testnet,
+                )?,
+            ),
+        };
 
     // 4. Durable risk state (M2): lock it before any order and restore the daily counters and
     //    HALT latch of earlier runs, so a restart never resets the $35 cap or a halt.
@@ -1071,16 +1126,6 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     let composite = LiveCompositeExecutor::new(live_wiring.evm_executor, live_wiring.hl_executor)
         .map_err(|e| anyhow::anyhow!("failed to construct LiveCompositeExecutor: {e}"))?;
     let guarded = GuardedDefiExecutor::new(composite, Arc::clone(&guard), clock);
-
-    let poller = StrategyPoller::build(
-        strategy_id,
-        Some(&args.config),
-        &args.http,
-        None,
-        clock,
-        false,
-        args.testnet,
-    )?;
 
     let primary_chain = strategy
         .required_chains()
@@ -1283,6 +1328,97 @@ fn ensure_testnet_supported(strategy_id: StrategyId, testnet: bool) -> Result<()
     Ok(())
 }
 
+/// `--discover-borrowers` feeds `isolated_liquidator`'s watchlist; any other strategy refuses it
+/// rather than silently ignoring it.
+fn ensure_borrower_discovery_supported(strategy_id: StrategyId, flag: Option<bool>) -> Result<()> {
+    if flag.is_some() && strategy_id != StrategyId::IsolatedLiquidator {
+        bail!(
+            "--discover-borrowers is only supported for isolated_liquidator, not '{}'",
+            strategy_id.as_str()
+        );
+    }
+    Ok(())
+}
+
+/// Startup borrower discovery runs when asked, and by default when the YAML lists no borrowers
+/// (the liquidator would otherwise watch nothing).
+fn wants_borrower_discovery(flag: Option<bool>, cfg: &IsolatedLiquidatorConfig) -> bool {
+    flag.unwrap_or(cfg.watched_borrowers.is_empty())
+}
+
+/// Discovers risky HyperEVM borrowers for `cfg`'s allowlisted markets and appends them after the
+/// YAML's explicit `watched_borrowers` (riskiest first, up to `max_watched_borrowers`).
+///
+/// A discovery that cannot read shared chain state is an error: the caller asked for it because
+/// the watchlist depends on it. A partial one (Morpho API seed down, or an `eth_getLogs` range
+/// failed every retry) is still merged, with a warning naming what is missing.
+async fn merge_discovered_borrowers(
+    cfg: &mut IsolatedLiquidatorConfig,
+    hyperevm: Option<&HedgedRpcClient>,
+) -> Result<()> {
+    let client = hyperevm.ok_or_else(|| {
+        anyhow::anyhow!(
+            "isolated_liquidator borrower discovery reads HyperEVM, but no hyperevm chain is configured or selected; list watched_borrowers and pass --discover-borrowers=false"
+        )
+    })?;
+    let yaml_borrowers = cfg.watched_borrowers.len();
+    let started = Instant::now();
+    let report = discover_hyperevm_borrowers(client, cfg).await.map_err(|e| {
+        anyhow::anyhow!(
+            "isolated_liquidator HyperEVM borrower discovery failed: {}",
+            scrub_url_secrets(&e.to_string(), "")
+        )
+    })?;
+    let merge = cfg.merge_watched_borrowers(&report.watched_borrowers());
+    info!(
+        strategy = "isolated_liquidator",
+        block = report.block_number,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        morpho_api_candidates = report.morpho_api_candidates,
+        log_candidates = report.log_candidates,
+        log_blocks_scanned = report.log_blocks_scanned,
+        candidates_verified = report.candidates_verified,
+        hot = report.hot_count(),
+        warm = report.warm_count(),
+        below_min_debt = report.below_min_debt,
+        at_or_above_warm_health_factor = report.at_or_above_warm_health_factor,
+        failed_borrower_reads = report.failed_borrower_reads,
+        failed_log_ranges = report.failed_log_ranges.len(),
+        complete = report.is_complete(),
+        yaml_borrowers,
+        added = merge.added,
+        duplicates = merge.duplicates,
+        dropped_at_cap = merge.dropped_at_cap,
+        watched_borrowers = cfg.watched_borrowers.len(),
+        "HyperEVM borrower discovery merged into watched_borrowers"
+    );
+    println!(
+        "Borrower discovery: block={} api_candidates={} log_candidates={} verified={} hot={} warm={} failed_log_ranges={} complete={} watched_borrowers={} (yaml={} added={} duplicates={} dropped_at_cap={})",
+        report.block_number,
+        report.morpho_api_candidates,
+        report.log_candidates,
+        report.candidates_verified,
+        report.hot_count(),
+        report.warm_count(),
+        report.failed_log_ranges.len(),
+        report.is_complete(),
+        cfg.watched_borrowers.len(),
+        yaml_borrowers,
+        merge.added,
+        merge.duplicates,
+        merge.dropped_at_cap,
+    );
+    if !report.is_complete() {
+        warn!(
+            strategy = "isolated_liquidator",
+            morpho_api_error = report.morpho_api_error.as_deref().unwrap_or("none"),
+            failed_log_ranges = ?report.failed_log_ranges,
+            "INCOMPLETE borrower discovery: risky borrowers from the failed source or block ranges may be missing from watched_borrowers until restart"
+        );
+    }
+    Ok(())
+}
+
 /// Default durable risk state path:
 /// `$XDG_STATE_HOME/mm/defi/<strategy>[.testnet].risk.json`, else `$HOME/.local/state/...`.
 fn default_risk_state_path(strategy_id: StrategyId, testnet: bool) -> Result<PathBuf> {
@@ -1382,6 +1518,9 @@ struct LiveWiring {
     default_ws_urls: Vec<String>,
     /// Venue-level reconcile, mark-to-market and flatten for `hip3_cross_dex`.
     hip3: Option<Hip3Live>,
+    /// `isolated_liquidator`'s pre-flight config, including borrowers discovered at startup; the
+    /// live strategy and poller are both built from it.
+    liquidator_cfg: Option<IsolatedLiquidatorConfig>,
 }
 
 async fn prepare_live_wiring(
@@ -1393,7 +1532,7 @@ async fn prepare_live_wiring(
 ) -> Result<LiveWiring> {
     match strategy_id {
         StrategyId::IsolatedLiquidator => {
-            let cfg = load_liquidator_config(Some(&args.config))?;
+            let mut cfg = load_liquidator_config(Some(&args.config))?;
             // Reject placeholder executors/senders/pools, dev-chain accounts, and
             // `allow_placeholder_executor: true` BEFORE loading keys/RPCs!
             cfg.validate_for_live()
@@ -1422,10 +1561,12 @@ async fn prepare_live_wiring(
                     );
                 }
             }
-            // M6 / M16 safety gate: refuse live liquidator with zero watched borrowers.
-            if cfg.watched_borrowers.is_empty() {
+            // M6 / M16 safety gate: never run live watching zero borrowers. With discovery off
+            // that is known now; with it on, it is re-checked after discovery below.
+            let discover = wants_borrower_discovery(args.discover_borrowers, &cfg);
+            if !discover && cfg.watched_borrowers.is_empty() {
                 bail!(
-                    "REFUSING live isolated_liquidator: watched_borrowers is empty (zero positions would be monitored; configure explicit watched_borrowers or wire a borrower indexer before live runs)"
+                    "REFUSING live isolated_liquidator: watched_borrowers is empty and --discover-borrowers=false (zero positions would be monitored)"
                 );
             }
 
@@ -1507,6 +1648,19 @@ async fn prepare_live_wiring(
                 chains.insert(c.chain, endpoints);
             }
 
+            // Discovery is slow (tens of seconds of reads), so it runs after every cheap refusal.
+            if discover {
+                let hyperevm = chains
+                    .get(&ChainId::HyperEvm)
+                    .map(|e| e.rpc_client.as_ref());
+                merge_discovered_borrowers(&mut cfg, hyperevm).await?;
+                if cfg.watched_borrowers.is_empty() {
+                    bail!(
+                        "REFUSING live isolated_liquidator: watched_borrowers is still empty after HyperEVM borrower discovery (no hot/warm borrower above min_debt_usd_e8 in the allowlisted markets; zero positions would be monitored)"
+                    );
+                }
+            }
+
             let nonce_mgr = Arc::new(NonceManager::new(risk_limits.max_pending_nonces.max(1)));
             let evm_exec = Arc::new(
                 LiveEvmExecutor::new(signers, Some(wallet), chains, nonce_mgr, clock)
@@ -1518,6 +1672,7 @@ async fn prepare_live_wiring(
                 loaded_wallets: vec![wallet],
                 default_ws_urls: default_ws,
                 hip3: None,
+                liquidator_cfg: Some(cfg),
             })
         }
         StrategyId::Erc4626YieldArb => {
@@ -1603,6 +1758,7 @@ async fn prepare_live_wiring(
                 loaded_wallets,
                 default_ws_urls: env_csv_urls("DEFI_ETH_WS_URLS").unwrap_or_default(),
                 hip3: None,
+                liquidator_cfg: None,
             })
         }
         StrategyId::DlnEvmFiller => {
@@ -1651,6 +1807,7 @@ async fn prepare_live_wiring(
                 loaded_wallets: vec![wallet],
                 default_ws_urls: Vec::new(),
                 hip3: Some(Hip3Live::new(hl_exec, account, cfg, clock)),
+                liquidator_cfg: None,
             })
         }
         StrategyId::NoopSmoke => {
@@ -1686,6 +1843,7 @@ async fn prepare_live_wiring(
                 loaded_wallets: vec![wallet],
                 default_ws_urls: Vec::new(),
                 hip3: None,
+                liquidator_cfg: None,
             })
         }
     }
@@ -2658,6 +2816,7 @@ mod tests {
             i_accept_live_risk: false,
             testnet: false,
             risk_state_file: None,
+            discover_borrowers: None,
         };
         let err = run_live(missing_opt_in).await.unwrap_err();
         assert!(err.to_string().contains("--i-accept-live-risk"));
@@ -2678,6 +2837,7 @@ mod tests {
             i_accept_live_risk: true,
             testnet: false,
             risk_state_file: None,
+            discover_borrowers: None,
         };
         let err2 = run_live(missing_key).await.unwrap_err();
         assert!(err2.to_string().contains("MM_DEFI_TEST_UNSET_KEY_XYZ"));
@@ -2699,6 +2859,7 @@ mod tests {
             i_accept_live_risk: true,
             testnet: false,
             risk_state_file: None,
+            discover_borrowers: None,
         }
     }
 

@@ -53,20 +53,6 @@ sol! {
         function liquidity() external view returns (uint128);
         function fee() external view returns (uint24);
     }
-
-    /// Algebra / Camelot / SparkDEX dynamic-fee concentrated-liquidity pool interface.
-    interface IAlgebraPool {
-        function globalState() external view returns (
-            uint160 price,
-            int24 tick,
-            uint16 fee,
-            uint16 timepointIndex,
-            uint8 communityFeeToken0,
-            uint8 communityFeeToken1,
-            bool unlocked
-        );
-        function liquidity() external view returns (uint128);
-    }
 }
 
 #[cfg(test)]

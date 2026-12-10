@@ -38,4 +38,5 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+alloy-sol-types.workspace = true
 wiremock.workspace = true

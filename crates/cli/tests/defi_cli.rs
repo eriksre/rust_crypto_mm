@@ -479,7 +479,8 @@ fn defi_cli_live_run_enforces_all_safety_gates_before_connecting() {
         "expected Anvil dev address refusal for erc4626_yield_arb, got: {stderr}"
     );
 
-    // (e5) M6/M16: `isolated_liquidator` with non-placeholder executor & sender but empty `watched_borrowers` MUST fail loudly!
+    // (e5) M6/M16: `isolated_liquidator` with non-placeholder executor & sender, empty
+    // `watched_borrowers` and discovery switched off MUST fail loudly before keys or RPC!
     let liq_no_borrowers_cfg = tmp.join("liq_no_borrowers.yaml");
     std::fs::write(
         &liq_no_borrowers_cfg,
@@ -519,6 +520,7 @@ watched_borrowers: []
             root.join("config/defi_risk_isolated_liquidator.example.yaml")
                 .to_str()
                 .unwrap(),
+            "--discover-borrowers=false",
             "--i-accept-live-risk",
         ])
         .output()
@@ -978,4 +980,442 @@ fn defi_cli_testnet_flag_is_refused_for_strategies_without_a_hyperliquid_testnet
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
+}
+
+// ============================================================================
+// isolated_liquidator startup borrower discovery, against a local fake HyperEVM node
+// ============================================================================
+
+mod borrower_discovery {
+    use std::collections::HashMap;
+    use std::process::Output;
+
+    use alloy_primitives::{Address, B256, Bytes, U256, address, b256, hex};
+    use alloy_sol_types::{SolCall, SolEvent};
+    use mm_defi_evm::IMulticall3;
+    use mm_defi_evm::protocols::lending::{
+        HYPEREVM_HYPERLEND_PRICE_ORACLE, HYPEREVM_MORPHO_BLUE, HYPEREVM_TOKEN_USDT0,
+        IHyperLendOracle, IMorphoBlue, IMorphoOracle,
+    };
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::method};
+
+    use super::{mm_bin, workspace_root};
+
+    const KHYPE_USDT0_MARKET: B256 =
+        b256!("78f6b57d825ef01a5dc496ad1f426a6375c685047d07a30cd07ac5107ffc7976");
+    const HEAD: u64 = 10_000;
+    const TOTAL_BORROW_ASSETS: u128 = 2_500_000_000_000;
+    const TOTAL_BORROW_SHARES: u128 = 2_412_345_678_900_000_000;
+    /// Health factor 1.05 on $10k of USDT0 debt: hot tier, must be watched.
+    const HOT_BORROWER: Address = address!("0xa100000000000000000000000000000000000001");
+    /// Health factor 2.00: above the warm tier, must not be watched.
+    const HEALTHY_BORROWER: Address = address!("0xa100000000000000000000000000000000000003");
+    /// Non-Anvil deterministic test key, used ONLY against the local fake node.
+    const TEST_KEY: &str = "0x7b3e9c1a2f4d5e6b8a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a";
+
+    /// One borrower in the fake chain: a `Borrow` log in the scanned window plus a position of
+    /// `debt_usd` USDT0 debt at health factor `hf_bps / 10_000`.
+    #[derive(Clone, Copy)]
+    struct Borrower {
+        address: Address,
+        debt_usd: u128,
+        hf_bps: u128,
+    }
+
+    impl Borrower {
+        fn borrow_shares(&self) -> u128 {
+            self.debt_usd * 1_000_000 * TOTAL_BORROW_SHARES / TOTAL_BORROW_ASSETS
+        }
+
+        /// kHYPE (18 dec) at the $64.51 oracle price and 62.5% LLTV giving `hf_bps`.
+        fn collateral(&self) -> u128 {
+            self.debt_usd * self.hf_bps * 1_000_000_000_000_000_000 / 10_000 * 1_000_000
+                / 40_318_750
+        }
+    }
+
+    const HOT: Borrower = Borrower {
+        address: HOT_BORROWER,
+        debt_usd: 10_000,
+        hf_bps: 10_500,
+    };
+    const HEALTHY: Borrower = Borrower {
+        address: HEALTHY_BORROWER,
+        debt_usd: 10_000,
+        hf_bps: 20_000,
+    };
+
+    /// Local HyperEVM JSON-RPC surface for one Morpho market: `eth_blockNumber`, `eth_getLogs`
+    /// (Morpho `Borrow`), `eth_getBlockByNumber`, `eth_getCode` (a deployed executor), and
+    /// Multicall3 `aggregate3` over the market, both oracles and borrower positions. Every other
+    /// method, `eth_sendRawTransaction` included, is refused.
+    #[derive(Clone)]
+    struct FakeHyperEvmNode {
+        borrowers: Vec<Borrower>,
+    }
+
+    impl FakeHyperEvmNode {
+        fn answer_call(&self, target: Address, data: &[u8]) -> IMulticall3::Result {
+            let ok = |bytes: Vec<u8>| IMulticall3::Result {
+                success: true,
+                returnData: Bytes::from(bytes),
+            };
+            let sel: [u8; 4] = data[..4].try_into().unwrap();
+            if target == HYPEREVM_MORPHO_BLUE && sel == IMorphoBlue::marketCall::SELECTOR {
+                return ok(IMorphoBlue::marketCall::abi_encode_returns(
+                    &IMorphoBlue::marketReturn {
+                        totalSupplyAssets: TOTAL_BORROW_ASSETS * 2,
+                        totalSupplyShares: TOTAL_BORROW_SHARES * 2,
+                        totalBorrowAssets: TOTAL_BORROW_ASSETS,
+                        totalBorrowShares: TOTAL_BORROW_SHARES,
+                        lastUpdate: 1_796_820_700,
+                        fee: 0,
+                    },
+                ));
+            }
+            if sel == IMorphoOracle::priceCall::SELECTOR {
+                // $64.51 per kHYPE in Morpho's 1e36-scaled loan-per-collateral units.
+                let px = U256::from(64_510_000u128) * U256::from(10u64).pow(U256::from(18u64));
+                return ok(IMorphoOracle::priceCall::abi_encode_returns(&px));
+            }
+            if target == HYPEREVM_HYPERLEND_PRICE_ORACLE
+                && sel == IHyperLendOracle::getAssetPriceCall::SELECTOR
+            {
+                let asset = IHyperLendOracle::getAssetPriceCall::abi_decode(data)
+                    .unwrap()
+                    .asset;
+                let px: u64 = if asset == HYPEREVM_TOKEN_USDT0 {
+                    100_000_000
+                } else {
+                    6_451_000_000
+                };
+                return ok(IHyperLendOracle::getAssetPriceCall::abi_encode_returns(
+                    &U256::from(px),
+                ));
+            }
+            if target == HYPEREVM_MORPHO_BLUE && sel == IMorphoBlue::positionCall::SELECTOR {
+                let c = IMorphoBlue::positionCall::abi_decode(data).unwrap();
+                let (shares, collateral) = self
+                    .borrowers
+                    .iter()
+                    .find(|b| c.id == KHYPE_USDT0_MARKET && b.address == c.user)
+                    .map(|b| (b.borrow_shares(), b.collateral()))
+                    .unwrap_or((0, 0));
+                return ok(IMorphoBlue::positionCall::abi_encode_returns(
+                    &IMorphoBlue::positionReturn {
+                        supplyShares: U256::ZERO,
+                        borrowShares: shares,
+                        collateral,
+                    },
+                ));
+            }
+            IMulticall3::Result {
+                success: false,
+                returnData: Bytes::new(),
+            }
+        }
+    }
+
+    impl Respond for FakeHyperEvmNode {
+        fn respond(&self, req: &Request) -> ResponseTemplate {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            let id = body["id"].clone();
+            let reply = |result: serde_json::Value| {
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                )
+            };
+            match body["method"].as_str().unwrap_or_default() {
+                "eth_blockNumber" => reply(serde_json::json!(format!("{HEAD:#x}"))),
+                "eth_getLogs" => {
+                    let logs: Vec<serde_json::Value> = self
+                        .borrowers
+                        .iter()
+                        .map(|b| {
+                            let topics = [
+                                IMorphoBlue::Borrow::SIGNATURE_HASH,
+                                KHYPE_USDT0_MARKET,
+                                b.address.into_word(),
+                                b.address.into_word(),
+                            ];
+                            serde_json::json!({
+                                "address": format!("{HYPEREVM_MORPHO_BLUE:#x}"),
+                                "topics": topics.iter().map(|t| format!("{t:#x}")).collect::<Vec<_>>(),
+                                "data": "0x",
+                                "blockNumber": format!("{:#x}", HEAD - 10),
+                                "removed": false,
+                            })
+                        })
+                        .collect();
+                    reply(serde_json::json!(logs))
+                }
+                "eth_getBlockByNumber" => reply(serde_json::json!({
+                    "number": format!("{HEAD:#x}"),
+                    "hash": format!("{:#x}", B256::repeat_byte(0x11)),
+                    "parentHash": format!("{:#x}", B256::repeat_byte(0x10)),
+                    "timestamp": "0x6a000000",
+                    "gasUsed": "0x10000",
+                    "gasLimit": "0x1e8480",
+                    "baseFeePerGas": "0x3b9aca00",
+                })),
+                "eth_getCode" => reply(serde_json::json!("0x6080604052")),
+                "eth_call" => {
+                    let data = hex::decode(body["params"][0]["data"].as_str().unwrap()).unwrap();
+                    let calls = IMulticall3::aggregate3Call::abi_decode(&data)
+                        .unwrap()
+                        .calls;
+                    let results: Vec<IMulticall3::Result> = calls
+                        .iter()
+                        .map(|c| self.answer_call(c.target, &c.callData))
+                        .collect();
+                    let encoded = IMulticall3::aggregate3Call::abi_encode_returns(&results);
+                    reply(serde_json::json!(format!("0x{}", hex::encode(encoded))))
+                }
+                _ => ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32601, "message": "method not available on the fake node"}
+                })),
+            }
+        }
+    }
+
+    async fn start_node(borrowers: Vec<Borrower>) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(FakeHyperEvmNode { borrowers })
+            .mount(&server)
+            .await;
+        server
+    }
+
+    /// Live-valid single-chain config: one allowlisted Morpho market, no explicit borrowers, and
+    /// every RPC (reads, logs) pointed at the fake node. The Morpho API seed is off.
+    fn write_config(dir: &std::path::Path, rpc_url: &str, sender: Address) -> std::path::PathBuf {
+        let path = dir.join("liquidator.yaml");
+        std::fs::write(
+            &path,
+            format!(
+                r#"
+sender_wallet: "{sender:#x}"
+allow_placeholder_executor: false
+allow_unverified_euler: false
+max_watched_borrowers: 10
+borrower_discovery:
+  morpho_api_url: null
+  log_rpc_urls: ["{rpc_url}"]
+  log_lookback_blocks: 1000
+  max_log_block_range: 1000
+chains:
+  - chain: HyperEvm
+    executor_contract: "0xab12cd34ef567890ab12cd34ef567890ab12cd34"
+    morpho_blue: "{HYPEREVM_MORPHO_BLUE:#x}"
+    hyperlend_oracle: "{HYPEREVM_HYPERLEND_PRICE_ORACLE:#x}"
+    native_token_price_usd_e8: 6266225269
+    max_gas_limit: 1800000
+    estimated_gas_morpho: 1200000
+    estimated_gas_hyperlend: 1000000
+    estimated_gas_euler: 1200000
+    max_fee_per_gas_wei: 300000000000
+    priority_fee_wei: 2000000000
+    max_valid_blocks_ahead: 1
+    ws_urls: []
+    http_urls: ["{rpc_url}"]
+allowed_markets:
+  - chain: HyperEvm
+    protocol: morpho_blue
+    market_id: "{KHYPE_USDT0_MARKET:#x}"
+    label: "HyperEVM Morpho kHYPE/USDT0 62.5%"
+    listed: true
+    collateral_token: "0xfD739d4e423301CE9385c1fb8850539D657C296D"
+    collateral_decimals: 18
+    debt_token: "{HYPEREVM_TOKEN_USDT0:#x}"
+    debt_decimals: 6
+    morpho_oracle: "0x5f5272eCaf3C9ef83697c7A0f560a8B8286108C7"
+    morpho_irm: "0xd4a426f010986dcad727e8dd6eed44ca4a9b7483"
+    morpho_lltv_wad: "625000000000000000"
+unwind_routes: []
+watched_borrowers: []
+"#
+            ),
+        )
+        .unwrap();
+        path
+    }
+
+    /// Every JSON-RPC request body the fake node received.
+    async fn rpc_bodies(server: &MockServer) -> Vec<serde_json::Value> {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect()
+    }
+
+    /// Morpho `position(market, borrower)` reads per borrower across all Multicall3 requests.
+    fn position_reads(bodies: &[serde_json::Value]) -> HashMap<Address, usize> {
+        let mut reads = HashMap::new();
+        for body in bodies.iter().filter(|b| b["method"] == "eth_call") {
+            let data = hex::decode(body["params"][0]["data"].as_str().unwrap()).unwrap();
+            for call in IMulticall3::aggregate3Call::abi_decode(&data)
+                .unwrap()
+                .calls
+            {
+                if call
+                    .callData
+                    .starts_with(&IMorphoBlue::positionCall::SELECTOR)
+                {
+                    let user = IMorphoBlue::positionCall::abi_decode(&call.callData)
+                        .unwrap()
+                        .user;
+                    *reads.entry(user).or_insert(0) += 1;
+                }
+            }
+        }
+        reads
+    }
+
+    fn sent_transactions(bodies: &[serde_json::Value]) -> usize {
+        bodies
+            .iter()
+            .filter(|b| b["method"] == "eth_sendRawTransaction")
+            .count()
+    }
+
+    async fn run_mm(args: Vec<String>) -> Output {
+        tokio::task::spawn_blocking(move || {
+            std::process::Command::new(mm_bin())
+                .args(&args)
+                .env("MM_DEFI_CLI_DISCOVERY_TEST_KEY", TEST_KEY)
+                .output()
+                .expect("spawn mm")
+        })
+        .await
+        .unwrap()
+    }
+
+    fn live_args(config: &std::path::Path, risk_state: &std::path::Path) -> Vec<String> {
+        let risk = workspace_root().join("config/defi_risk_isolated_liquidator.example.yaml");
+        [
+            "defi",
+            "run",
+            "--strategy",
+            "isolated_liquidator",
+            "--config",
+            config.to_str().unwrap(),
+            "--risk-config",
+            risk.to_str().unwrap(),
+            "--signer-key-env",
+            "MM_DEFI_CLI_DISCOVERY_TEST_KEY",
+            "--risk-state-file",
+            risk_state.to_str().unwrap(),
+            "--poll-ms",
+            "200",
+            "--seconds",
+            "1",
+            "--i-accept-live-risk",
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("mm_defi_cli_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn signer_address() -> Address {
+        mm_defi_evm::LocalEvmSigner::from_hex_key(TEST_KEY, None)
+            .unwrap()
+            .address()
+    }
+
+    /// Shadow with an empty YAML watchlist discovers the hot borrower at startup and then polls
+    /// it every cycle; the healthy candidate is read once during discovery and never polled.
+    #[tokio::test]
+    async fn shadow_discovers_hyperevm_borrowers_at_startup_and_polls_only_the_risky_ones() {
+        let node = start_node(vec![HOT, HEALTHY]).await;
+        let dir = temp_dir("shadow_discovery");
+        let config = write_config(&dir, &node.uri(), signer_address());
+
+        let out = run_mm(
+            [
+                "defi",
+                "shadow",
+                "--strategy",
+                "isolated_liquidator",
+                "--config",
+                config.to_str().unwrap(),
+                "--poll-ms",
+                "200",
+                "--seconds",
+                "1",
+            ]
+            .map(String::from)
+            .to_vec(),
+        )
+        .await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "stdout: {stdout}\nstderr: {stderr}");
+        assert!(
+            stdout.contains("log_candidates=2 verified=2 hot=1 warm=0")
+                && stdout.contains("complete=true")
+                && stdout.contains("watched_borrowers=1 (yaml=0 added=1"),
+            "{stdout}"
+        );
+
+        let reads = position_reads(&rpc_bodies(&node).await);
+        assert_eq!(reads.get(&HEALTHY_BORROWER), Some(&1), "{reads:?}");
+        assert!(
+            reads.get(&HOT_BORROWER).copied().unwrap_or(0) >= 2,
+            "discovered borrower must be polled after discovery: {reads:?}"
+        );
+    }
+
+    /// Live: discovery fills the empty watchlist before the strategy starts, so the run polls the
+    /// discovered borrower (and sends nothing for a healthy-enough book). When discovery finds no
+    /// risky borrower, the run refuses to start rather than watch nothing.
+    #[tokio::test]
+    async fn live_run_watches_discovered_borrowers_and_refuses_when_discovery_finds_none() {
+        let dir = temp_dir("live_discovery");
+
+        let node = start_node(vec![HOT, HEALTHY]).await;
+        let config = write_config(&dir, &node.uri(), signer_address());
+        let out = run_mm(live_args(&config, &dir.join("risk.json"))).await;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "stdout: {stdout}\nstderr: {stderr}");
+        assert!(
+            stdout.contains("watched_borrowers=1 (yaml=0 added=1"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("Live run stopped:") && stdout.contains("halted=false"),
+            "{stdout}"
+        );
+        let bodies = rpc_bodies(&node).await;
+        let reads = position_reads(&bodies);
+        assert_eq!(reads.get(&HEALTHY_BORROWER), Some(&1), "{reads:?}");
+        assert!(
+            reads.get(&HOT_BORROWER).copied().unwrap_or(0) >= 2,
+            "live poller must read the discovered borrower: {reads:?}"
+        );
+        assert_eq!(sent_transactions(&bodies), 0);
+
+        let quiet = start_node(vec![HEALTHY]).await;
+        let config = write_config(&dir, &quiet.uri(), signer_address());
+        let out = run_mm(live_args(&config, &dir.join("risk_quiet.json"))).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            stderr.contains("watched_borrowers is still empty after HyperEVM borrower discovery"),
+            "{stderr}"
+        );
+        assert_eq!(sent_transactions(&rpc_bodies(&quiet).await), 0);
+    }
 }

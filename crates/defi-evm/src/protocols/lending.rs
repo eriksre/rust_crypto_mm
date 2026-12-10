@@ -343,8 +343,8 @@ mod sol_bindings {
     }
 
     /// Algebra Integral pool state (HyperSwap / Project X style pools on HyperEVM). Integral
-    /// returns SIX words from `globalState()`; the Algebra v1 layout in `mm_defi_evm::abi`
-    /// (`IAlgebraPool`, seven words) fails to decode against these pools.
+    /// returns SIX words from `globalState()`; the seven-word Algebra v1 layout fails to decode
+    /// against these pools, so this crate deliberately ships no v1 binding.
     interface IAlgebraIntegralPool {
         function globalState() external view returns (
             uint160 price,
@@ -1620,7 +1620,7 @@ mod tests {
     }
 
     /// Real `globalState()` return of the HyperEVM kHYPE/WHYPE Algebra Integral pool
-    /// (`0xa83d…a8d6`, block 53,480,946): six words, which the Algebra v1 binding cannot decode.
+    /// (`0xa83d…a8d6`, block 53,480,946): six words, which Algebra v1's seven-word layout cannot decode.
     #[test]
     fn algebra_integral_global_state_decodes_live_hyperevm_pool_bytes() {
         let live = alloy_primitives::hex::decode(concat!(
@@ -1638,7 +1638,6 @@ mod tests {
         assert_eq!(gs.lastFee, 100);
         assert_eq!(gs.communityFee, 1_000);
         assert!(gs.unlocked);
-        assert!(crate::IAlgebraPool::globalStateCall::abi_decode_returns(&live).is_err());
     }
 
     /// Selectors of the compiled `contracts/FlashLiquidator.sol` (`forge inspect ... methodIdentifiers`).

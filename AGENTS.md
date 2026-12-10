@@ -58,6 +58,9 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Ethereal is dead:** all hosts 503; successor Meridian `ws.meridian.xyz` is Tokyo, not yet wired (`R-008`).
 - **dYdX `426` from Tokyo:** Cloudflare NRT demands `permessage-deflate`; adapters opt in via `requires_permessage_deflate` (`M-015`).
 - **Hyperliquid hosts:** `api-ui` wins 70% of WS races vs `api`; `api2` pings spike to 209 ms (`M-016`).
+- **HyperEVM RPC & Algebra:** pools are Algebra Integral (6-word `globalState`); official RPC throttles `eth_getLogs` (`-32005`) (`docs/defi_runbook.md` §5.3).
+- **HyperEVM liquidations:** HyperLend takes `10%` of the bonus; Morpho repays exactly inside `onMorphoLiquidate`, no buffer (`docs/defi_runbook.md` §5.3).
+- **deBridge DLN is exclusive:** `99.07%` of orders set an exclusive `allowedTakerDst`; permissionless filling earns `$0–$15/mo` (`research/defi/shadow_eval/shadow_eval_report.md`).
 
 ## Operator & Trading Constraints (Hard Rules)
 
