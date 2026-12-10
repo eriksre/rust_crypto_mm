@@ -15,8 +15,30 @@ allow_unverified_euler: false           # Blocked by default until Euler v2 EVC 
 min_debt_usd_e8: 50000000000            # $500.00 dust floor (eliminates <$150 71%-102% dust gas overpay)
 min_net_profit_usd_e8: 500000000        # $5.00 minimum expected net profit after flash fee & gas
 max_gas_share_of_net_profit_bps: 1500   # 15% cap: gas_cost_usd_e8 <= expected_net_profit_usd_e8 * 15 / 100
-slippage_buffer_bps: 30                 # 30 bps conservative min_out_guard buffer
-morpho_flash_buffer_bps: 25             # +25 bps (0.25%, min +2 wei) buffer over toAssetsUp(repaidShares); Morpho flash loans are 0 bps (H-H)
+slippage_buffer_bps: 30                 # 30 bps min_out collar declared on every intent; keep <= risk YAML max_slippage_bps.
+                                        # V3 hops moving sqrtPrice 50-250 bps haircut the expected output instead of widening this.
+# Morpho liquidations repay inside Morpho's own `onMorphoLiquidate` callback (no flash loan, no repay
+# buffer), so idle-market interest can never cause an allowance revert (fork-tested, H-H).
+
+# Borrowers polled every block. Keep explicit entries here; `discover_hyperevm_borrowers` merges live
+# hot/warm borrowers on top (riskiest first) up to `max_watched_borrowers`.
+max_watched_borrowers: 200
+borrower_discovery:
+  # Morpho GraphQL seed (full history). Morpho marks it deprecated, fields removed 2027-01-31; its REST
+  # replacement cannot list a market's borrowers, so on-chain Borrow logs below are the durable source.
+  morpho_api_url: "https://blue-api.morpho.org/graphql"
+  morpho_api_max_positions: 2000
+  # eth_getLogs only. rpc.hyperliquid.xyz rate-limits eth_getLogs almost immediately (-32005, measured
+  # 2026-12-10) and caps ranges at 1,000 blocks; purroofgroup served 100,000-block chunks in ~1.3 s.
+  log_rpc_urls:
+    - "https://rpc.purroofgroup.com"
+  log_lookback_blocks: 400000           # ~4.6 days of Morpho + HyperLend Borrow logs (8 requests)
+  max_log_block_range: 50000            # purroofgroup caps at 100,000 blocks per eth_getLogs
+  max_concurrent_log_requests: 4
+  max_candidates: 5000
+  multicall_batch_size: 100             # verification reads per Multicall3 eth_call (3 s client timeout)
+  hot_health_factor_wad: "1150000000000000000"    # HF < 1.15 -> hot tier
+  warm_health_factor_wad: "1350000000000000000"   # HF < 1.35 -> warm tier; healthier borrowers are not watched
 
 chains:
   - chain: HyperEvm
@@ -24,11 +46,12 @@ chains:
     morpho_blue: "0x68e37dE8d93d3496ae143F2E900490f6280C57cD"
     hyperlend_pool: "0x00a89d7a5a02160f20150ebea7a2b5e4879a1a8b"
     hyperlend_oracle: "0xc9fb4fbe842d57eac1df3e641a281827493a630e"
+    hyperlend_data_provider: "0x4f4d4cA1e0a8A21FE0B460613bEbe917f2eb4326"  # PoolAddressesProvider.getPoolDataProvider()
     native_token_price_usd_e8: 6266225269  # $62.66 live WHYPE oracle fallback (refreshed from OraclePrice events)
     native_price_oracle_token: "0x5555555555555555555555555555555555555555"
     max_gas_limit: 1800000                 # Hard HyperEVM 1s small-block ceiling (<= 1.8M of 2.0M protocol cap)
-    estimated_gas_morpho: 1580000          # Measured winning 3-hop kHYPE/USDT0 tx (blk 51257130): 1.58M gas
-    estimated_gas_hyperlend: 900000        # Measured HyperLend winning range: 512k - 1.64M gas
+    estimated_gas_morpho: 1200000          # Fork-measured FlashLiquidator 3-hop kHYPE/USDT0: 575k-743k tx gas; headroom for crash-time tick crossings
+    estimated_gas_hyperlend: 1000000       # Fork-measured FlashLiquidator WHYPE/USDC 1-hop: 621k-630k tx gas
     estimated_gas_euler: 1200000
     max_fee_per_gas_wei: 300000000000      # 300 gwei max fee cap
     priority_fee_wei: 2000000000           # 2 gwei default priority tip
@@ -99,6 +122,7 @@ allowed_markets:
     debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
     debt_decimals: 6
     hyperlend_liq_bonus_bps: 12000
+    hyperlend_liquidation_protocol_fee_bps: 1000   # 10% of the bonus goes to the treasury (getConfiguration, 2026-12-10)
     max_valid_blocks_ahead_override: 1
 
   - chain: HyperEvm
@@ -111,6 +135,7 @@ allowed_markets:
     debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
     debt_decimals: 6
     hyperlend_liq_bonus_bps: 11000
+    hyperlend_liquidation_protocol_fee_bps: 1000   # 10% of the bonus goes to the treasury (getConfiguration, 2026-12-10)
     max_valid_blocks_ahead_override: 1
 
   - chain: HyperEvm
@@ -123,6 +148,7 @@ allowed_markets:
     debt_token: "0xb88339cb7199b77e23db6e890353e22632ba630f"
     debt_decimals: 6
     hyperlend_liq_bonus_bps: 11500
+    hyperlend_liquidation_protocol_fee_bps: 1000   # 10% of the bonus goes to the treasury (getConfiguration, 2026-12-10)
     max_valid_blocks_ahead_override: 1
 
   - chain: Monad
@@ -240,4 +266,4 @@ unwind_routes:
         zero_for_one: true
         pool_kind: uni_v3
 
-watched_borrowers: []
+watched_borrowers: []   # filled at runtime by borrower discovery (see `borrower_discovery` above)

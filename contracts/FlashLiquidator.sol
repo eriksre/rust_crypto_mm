@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity ^0.8.28;
 
 /// @title FlashLiquidator
-/// @notice Minimal, <1.6M-gas atomic flash-loan liquidator for:
-///         - Morpho Blue (HyperEVM 999 & Monad 143, 0 bps flashLoan)
-///         - HyperLend Aave-v3 Pool (HyperEVM 999, 4 bps flashLoanSimple)
-///         - Euler v2 EVC + EVault Reverse Dutch Auction (Monad 143)
+/// @notice Owner-only atomic liquidator for:
+///         - Morpho Blue (HyperEVM 999 & Monad 143) through Morpho's own `onMorphoLiquidate`
+///           callback: Morpho sends the seized collateral first, this contract sells it inside the
+///           callback, and Morpho then pulls exactly `repaidAssets`. No flash loan and no repay
+///           buffer, so interest accrued while a market sat idle can never cause an allowance revert.
+///         - HyperLend Aave-v3 Pool (HyperEVM 999) funded by `flashLoanSimple` (4 bps premium).
+///         - Euler v2 EVC + EVault (Monad 143) funded by a 0 bps Morpho Blue `flashLoan`.
 ///
-/// @dev Security invariants:
-///      1. Strictly `onlyOwner` entrypoints and withdrawals (2-step ownership transfer).
-///      2. Transient callback lock (`_activeFlashLender` / `_activeSwapPool`) ensures only the
-///         expected lender or pool currently mid-execution can invoke callbacks.
-///      3. Every liquidation path enforces `profit >= minProfit` on-chain and reverts atomically
-///         if post-unwind debt-token balance fails to cover `repay + flashFee + minProfit`.
-///      4. Direct pool `swap()` callbacks (Uniswap V3, Algebra, Uniswap V2) avoid router overhead
-///         so 3-hop HyperEVM unwinds stay comfortably below the 1.8M small-block gas cap.
-///      5. Zero unlimited approvals left dangling after flash-loan repayment.
+/// @dev Security invariants (each one is exercised by `contracts/test/FlashLiquidator.t.sol`):
+///      1. Entrypoints and withdrawals are `onlyOwner` (2-step ownership transfer).
+///      2. Callbacks only run while this contract is mid-call into the expected lender or pool:
+///         the expected caller lives in transient storage, so it is cleared at the end of every
+///         transaction even if a path forgets to reset it.
+///      3. Every path reverts atomically unless the debt-token balance ends at least
+///         `minProfit` above where it started after repaying the lender.
+///      4. A swap callback pays only the active pool, only in that hop's input token, at most the
+///         hop's `amountIn`, and only once per hop.
+///      5. Unwinds call pools directly (no router) so a 3-hop HyperEVM unwind stays far below the
+///         1.8M small-block gas cap.
+///      6. Approvals are exact and consumed by the lender pull, so no allowance is left behind.
 ///
 /// NOTE: Audit independently before mainnet deployment.
 
@@ -26,6 +32,7 @@ interface IERC20 {
 }
 
 interface IERC4626 {
+    function asset() external view returns (address);
     function redeem(uint256 shares, address receiver, address owner) external returns (uint256 assets);
     function balanceOf(address account) external view returns (uint256);
 }
@@ -91,22 +98,14 @@ interface IEulerVault {
     function disableController() external;
 }
 
-interface IUniswapV3Pool {
+/// @dev Uniswap V3 and Algebra Integral pools share this exact `swap` signature; only the name of
+///      the callback they invoke differs (`uniswapV3SwapCallback` vs `algebraSwapCallback`).
+interface IConcentratedLiquidityPool {
     function swap(
         address recipient,
         bool zeroForOne,
         int256 amountSpecified,
         uint160 sqrtPriceLimitX96,
-        bytes calldata data
-    ) external returns (int256 amount0, int256 amount1);
-}
-
-interface IAlgebraPool {
-    function swap(
-        address recipient,
-        bool zeroForOne,
-        int256 amountSpecified,
-        uint160 limitSqrtPrice,
         bytes calldata data
     ) external returns (int256 amount0, int256 amount1);
 }
@@ -125,8 +124,9 @@ contract FlashLiquidator {
     uint8 internal constant POOL_KIND_ALGEBRA = 1;
     uint8 internal constant POOL_KIND_UNIV2 = 2;
 
-    uint8 internal constant FLASH_KIND_MORPHO = 1;
-    uint8 internal constant FLASH_KIND_EULER = 2;
+    uint8 internal constant PROTOCOL_MORPHO = 0;
+    uint8 internal constant PROTOCOL_HYPERLEND = 1;
+    uint8 internal constant PROTOCOL_EULER = 2;
 
     /// @dev Uniswap V3 / Algebra MIN_SQRT_RATIO + 1
     uint160 internal constant MIN_SQRT_RATIO_PLUS_ONE = 4295128740;
@@ -147,11 +147,15 @@ contract FlashLiquidator {
         uint8 poolKind;
     }
 
+    /// @dev Exactly one of `seizedAssets` / `repaidShares` must be non-zero (Morpho's own rule):
+    ///      - `repaidShares > 0`: repay the borrower's shares; Morpho rounds the seize DOWN.
+    ///      - `seizedAssets > 0`: seize this much collateral (used when the borrower's collateral
+    ///        is smaller than the full-debt seize, i.e. the "collateral-capped" crash case).
     struct MorphoLiqParams {
         address morpho;
         MarketParams marketParams;
         address borrower;
-        uint256 flashBorrowAssets;
+        uint256 seizedAssets;
         uint256 repaidShares;
         uint256 minSeizedCollateral;
         uint256 minProfitLoanToken;
@@ -190,6 +194,11 @@ contract FlashLiquidator {
     error ReentrantCall();
     error InvalidCallbackCaller();
     error InvalidPoolKind(uint8 poolKind);
+    error InvalidSwapPath();
+    error InvalidSwapCallbackAmount(int256 owed, uint256 maxIn);
+    error MissingSwapCallback(address pool);
+    error SwapAmountTooLarge(uint256 amountIn);
+    error InconsistentMorphoInput();
     error InsufficientSeizedCollateral(uint256 actual, uint256 minRequired);
     error InsufficientProfit(uint256 profit, uint256 minProfit);
     error InsufficientRepayBalance(uint256 balance, uint256 required);
@@ -197,7 +206,6 @@ contract FlashLiquidator {
     error TokenApproveFailed();
     error NativeTransferFailed();
     error ZeroSwapOutput();
-    error ZeroRepaidShares();
     error InsufficientYieldShares(uint256 actual, uint256 minRequired);
 
     // -------------------------------------------------------------------------
@@ -221,10 +229,13 @@ contract FlashLiquidator {
     address public owner;
     address public pendingOwner;
 
-    uint256 private _locked;
-    address private _activeFlashLender;
-    address private _activeSwapPool;
-    address private _activeSwapTokenIn;
+    // Per-transaction execution context (EIP-1153 transient storage; HyperEVM is Cancun).
+    bool private transient _locked;
+    address private transient _activeLender;
+    address private transient _activeSwapPool;
+    address private transient _activeSwapTokenIn;
+    bool private transient _activeSwapZeroForOne;
+    uint256 private transient _activeSwapMaxIn;
 
     // -------------------------------------------------------------------------
     // Modifiers
@@ -236,10 +247,10 @@ contract FlashLiquidator {
     }
 
     modifier nonReentrant() {
-        if (_locked == 1) revert ReentrantCall();
-        _locked = 1;
+        if (_locked) revert ReentrantCall();
+        _locked = true;
         _;
-        _locked = 0;
+        _locked = false;
     }
 
     constructor(address initialOwner) {
@@ -283,24 +294,31 @@ contract FlashLiquidator {
     // Execution Entrypoints
     // -------------------------------------------------------------------------
 
-    /// @notice Executes an atomic 0-bps Morpho Blue flash-loan liquidation (by `repaidShares`) + multi-hop unwind.
-    /// @dev Flash-borrows `flashBorrowAssets` (exact `toAssetsUp(repaidShares)` + safety buffer) so
-    ///      Morpho upward rounding and 1-block interest accrual never revert on allowance; unused
-    ///      loan tokens remain in `address(this)` and are returned cleanly when Morpho pulls `assets`.
+    /// @notice Liquidates a Morpho Blue borrower and unwinds the seized collateral inside
+    ///         Morpho's `onMorphoLiquidate` callback; Morpho then pulls exactly `repaidAssets`.
     function executeMorphoLiquidation(MorphoLiqParams calldata params)
         external
         onlyOwner
         nonReentrant
     {
-        if (params.repaidShares == 0) revert ZeroRepaidShares();
-        _activeFlashLender = params.morpho;
-        bytes memory payload = abi.encode(FLASH_KIND_MORPHO, params);
-        IMorphoBlue(params.morpho).flashLoan(
-            params.marketParams.loanToken,
-            params.flashBorrowAssets,
-            payload
+        if ((params.seizedAssets == 0) == (params.repaidShares == 0)) revert InconsistentMorphoInput();
+        address loanToken = params.marketParams.loanToken;
+        uint256 loanBefore = IERC20(loanToken).balanceOf(address(this));
+        uint256 collatBefore = IERC20(params.marketParams.collateralToken).balanceOf(address(this));
+
+        _activeLender = params.morpho;
+        (, uint256 repaidAssets) = IMorphoBlue(params.morpho).liquidate(
+            params.marketParams,
+            params.borrower,
+            params.seizedAssets,
+            params.repaidShares,
+            abi.encode(params, loanBefore, collatBefore)
         );
-        _activeFlashLender = address(0);
+        _activeLender = address(0);
+
+        // The callback already enforced `minProfitLoanToken` before Morpho pulled `repaidAssets`.
+        uint256 profit = IERC20(loanToken).balanceOf(address(this)) - loanBefore;
+        emit LiquidationExecuted(PROTOCOL_MORPHO, params.borrower, loanToken, repaidAssets, profit);
     }
 
     /// @notice Executes an atomic HyperLend `flashLoanSimple` liquidation + multi-hop unwind.
@@ -309,16 +327,15 @@ contract FlashLiquidator {
         onlyOwner
         nonReentrant
     {
-        _activeFlashLender = params.pool;
-        bytes memory payload = abi.encode(params);
+        _activeLender = params.pool;
         IHyperLendPool(params.pool).flashLoanSimple(
             address(this),
             params.debtAsset,
             params.debtToCover,
-            payload,
+            abi.encode(params),
             0
         );
-        _activeFlashLender = address(0);
+        _activeLender = address(0);
     }
 
     /// @notice Executes an atomic Euler v2 reverse Dutch auction liquidation funded via Morpho flashLoan.
@@ -327,36 +344,45 @@ contract FlashLiquidator {
         onlyOwner
         nonReentrant
     {
-        _activeFlashLender = params.flashLender;
-        bytes memory payload = abi.encode(FLASH_KIND_EULER, params);
-        IMorphoBlue(params.flashLender).flashLoan(
-            params.debtAsset,
-            params.repayAssets,
-            payload
-        );
-        _activeFlashLender = address(0);
+        _activeLender = params.flashLender;
+        IMorphoBlue(params.flashLender).flashLoan(params.debtAsset, params.repayAssets, abi.encode(params));
+        _activeLender = address(0);
     }
 
     // -------------------------------------------------------------------------
-    // Flash-Loan Callbacks
+    // Lender Callbacks
     // -------------------------------------------------------------------------
 
-    /// @notice Morpho Blue flashLoan callback (serves both Morpho liquidations and Monad Euler v2).
-    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {
-        if (msg.sender != _activeFlashLender || _activeFlashLender == address(0)) {
-            revert InvalidCallbackCaller();
-        }
+    /// @notice Morpho Blue `liquidate` callback: runs after Morpho transferred the seized
+    ///         collateral and before it pulls `repaidAssets` of the loan token.
+    function onMorphoLiquidate(uint256 repaidAssets, bytes calldata data) external {
+        if (msg.sender != _activeLender || msg.sender == address(0)) revert InvalidCallbackCaller();
 
-        uint8 flashKind = abi.decode(data, (uint8));
-        if (flashKind == FLASH_KIND_MORPHO) {
-            (, MorphoLiqParams memory p) = abi.decode(data, (uint8, MorphoLiqParams));
-            _handleMorphoLiquidation(assets, p);
-        } else if (flashKind == FLASH_KIND_EULER) {
-            (, EulerLiqParams memory p) = abi.decode(data, (uint8, EulerLiqParams));
-            _handleEulerLiquidation(assets, p);
-        } else {
-            revert InvalidCallbackCaller();
+        (MorphoLiqParams memory p, uint256 loanBefore, uint256 collatBefore) =
+            abi.decode(data, (MorphoLiqParams, uint256, uint256));
+        address loanToken = p.marketParams.loanToken;
+        address collateralToken = p.marketParams.collateralToken;
+
+        uint256 seized = IERC20(collateralToken).balanceOf(address(this)) - collatBefore;
+        if (seized < p.minSeizedCollateral) {
+            revert InsufficientSeizedCollateral(seized, p.minSeizedCollateral);
         }
+        _unwind(seized, collateralToken, loanToken, p.swapPath);
+
+        uint256 balance = IERC20(loanToken).balanceOf(address(this));
+        uint256 repayFloor = loanBefore + repaidAssets;
+        if (balance < repayFloor) revert InsufficientRepayBalance(balance, repayFloor);
+        uint256 profit = balance - repayFloor;
+        if (profit < p.minProfitLoanToken) revert InsufficientProfit(profit, p.minProfitLoanToken);
+
+        _safeApprove(loanToken, msg.sender, repaidAssets);
+    }
+
+    /// @notice Morpho Blue `flashLoan` callback (funds the Monad Euler v2 path only).
+    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {
+        if (msg.sender != _activeLender || msg.sender == address(0)) revert InvalidCallbackCaller();
+        EulerLiqParams memory p = abi.decode(data, (EulerLiqParams));
+        _handleEulerLiquidation(assets, p);
     }
 
     /// @notice HyperLend / Aave v3 `flashLoanSimple` callback.
@@ -368,95 +394,51 @@ contract FlashLiquidator {
         bytes calldata params
     ) external returns (bool) {
         if (
-            msg.sender != _activeFlashLender ||
-            _activeFlashLender == address(0) ||
+            msg.sender != _activeLender ||
+            msg.sender == address(0) ||
             initiator != address(this)
         ) {
             revert InvalidCallbackCaller();
         }
 
-        HyperLendLiqParams memory p = abi.decode(params, (HyperLendLiqParams));
-        uint256 balBefore = IERC20(asset).balanceOf(address(this)) - amount;
-        uint256 collatBefore = IERC20(p.collateralAsset).balanceOf(address(this));
-
-        _safeApprove(asset, p.pool, amount);
-        IHyperLendPool(p.pool).liquidationCall(
-            p.collateralAsset,
-            asset,
-            p.borrower,
-            p.debtToCover,
-            false
-        );
-
-        uint256 seized = IERC20(p.collateralAsset).balanceOf(address(this)) - collatBefore;
-        if (p.collateralAsset != asset && seized > 0) {
-            _unwindPath(seized, p.swapPath);
-        }
-
-        uint256 amountOwed = amount + premium;
-        uint256 balAfter = IERC20(asset).balanceOf(address(this));
-        uint256 requiredTotal = balBefore + amountOwed;
-        if (balAfter < requiredTotal) {
-            revert InsufficientRepayBalance(balAfter, requiredTotal);
-        }
-        uint256 profit = balAfter - requiredTotal;
-        if (profit < p.minProfitDebtToken) {
-            revert InsufficientProfit(profit, p.minProfitDebtToken);
-        }
-
-        _safeApprove(asset, p.pool, amountOwed);
-        emit LiquidationExecuted(1, p.borrower, asset, amount, profit);
+        _handleHyperLendLiquidation(asset, amount, amount + premium, abi.decode(params, (HyperLendLiqParams)));
         return true;
     }
 
-    // -------------------------------------------------------------------------
-    // Internal Liquidation Handlers
-    // -------------------------------------------------------------------------
+    function _handleHyperLendLiquidation(
+        address asset,
+        uint256 amount,
+        uint256 amountOwed,
+        HyperLendLiqParams memory p
+    ) internal {
+        uint256 balBefore = IERC20(asset).balanceOf(address(this)) - amount;
+        uint256 collatBefore = IERC20(p.collateralAsset).balanceOf(address(this));
 
-    function _handleMorphoLiquidation(uint256 assets, MorphoLiqParams memory p) internal {
-        address loanToken = p.marketParams.loanToken;
-        address collateralToken = p.marketParams.collateralToken;
+        _safeApprove(asset, msg.sender, amount);
+        IHyperLendPool(msg.sender).liquidationCall(p.collateralAsset, asset, p.borrower, p.debtToCover, false);
 
-        uint256 balBefore = IERC20(loanToken).balanceOf(address(this)) - assets;
-        uint256 collatBefore = IERC20(collateralToken).balanceOf(address(this));
-
-        _safeApprove(loanToken, p.morpho, assets);
-        // Liquidate strictly by `repaidShares` (`seizedAssets = 0`) so Morpho computes exact
-        // `repaidAssets = toAssetsUp(repaidShares)` without share-underflow or allowance reverts.
-        // Any unused safety buffer (`assets - repaidAssets`) remains in this contract and is
-        // returned to Morpho as part of the full `assets` flash-loan repayment below.
-        (uint256 seizedAssets, uint256 repaidAssets) = IMorphoBlue(p.morpho).liquidate(
-            p.marketParams,
-            p.borrower,
-            0,
-            p.repaidShares,
-            ""
+        // The seized amount is net of HyperLend's liquidation protocol fee (Aave v3 sends that slice
+        // of the bonus to the treasury), so the unwind only ever sells collateral this contract got.
+        _unwind(
+            IERC20(p.collateralAsset).balanceOf(address(this)) - collatBefore,
+            p.collateralAsset,
+            asset,
+            p.swapPath
         );
 
-        uint256 seized = IERC20(collateralToken).balanceOf(address(this)) - collatBefore;
-        if (seized < p.minSeizedCollateral || seizedAssets < p.minSeizedCollateral) {
-            revert InsufficientSeizedCollateral(seized, p.minSeizedCollateral);
-        }
-
-        if (collateralToken != loanToken && seized > 0) {
-            _unwindPath(seized, p.swapPath);
-        }
-
-        uint256 balAfter = IERC20(loanToken).balanceOf(address(this));
-        uint256 requiredTotal = balBefore + assets;
-        if (balAfter < requiredTotal) {
-            revert InsufficientRepayBalance(balAfter, requiredTotal);
-        }
+        uint256 requiredTotal = balBefore + amountOwed;
+        uint256 balAfter = IERC20(asset).balanceOf(address(this));
+        if (balAfter < requiredTotal) revert InsufficientRepayBalance(balAfter, requiredTotal);
         uint256 profit = balAfter - requiredTotal;
-        if (profit < p.minProfitLoanToken) {
-            revert InsufficientProfit(profit, p.minProfitLoanToken);
-        }
+        if (profit < p.minProfitDebtToken) revert InsufficientProfit(profit, p.minProfitDebtToken);
 
-        // Exact approval for Morpho Blue `transferFrom` flash-loan repayment (resets unused
-        // liquidation allowance to 0 first; 0 bps flash fee).
-        _safeApprove(loanToken, p.morpho, assets);
-        emit LiquidationExecuted(0, p.borrower, loanToken, repaidAssets, profit);
+        _safeApprove(asset, msg.sender, amountOwed);
+        emit LiquidationExecuted(PROTOCOL_HYPERLEND, p.borrower, asset, amount, profit);
     }
+
+    // -------------------------------------------------------------------------
+    // Euler v2 (Monad) handler
+    // -------------------------------------------------------------------------
 
     function _handleEulerLiquidation(uint256 assets, EulerLiqParams memory p) internal {
         uint256 balBefore = IERC20(p.debtAsset).balanceOf(address(this)) - assets;
@@ -510,38 +492,46 @@ contract FlashLiquidator {
         uint256 seizedAssets = seizedShares > 0
             ? IERC4626(p.collateralVault).redeem(seizedShares, address(this), address(this))
             : 0;
-
-        if (seizedAssets > 0 && p.swapPath.length > 0) {
-            _unwindPath(seizedAssets, p.swapPath);
-        }
+        _unwind(seizedAssets, IERC4626(p.collateralVault).asset(), p.debtAsset, p.swapPath);
 
         uint256 balAfter = IERC20(p.debtAsset).balanceOf(address(this));
         uint256 requiredTotal = balBefore + assets;
-        if (balAfter < requiredTotal) {
-            revert InsufficientRepayBalance(balAfter, requiredTotal);
-        }
+        if (balAfter < requiredTotal) revert InsufficientRepayBalance(balAfter, requiredTotal);
         uint256 profit = balAfter - requiredTotal;
-        if (profit < p.minProfitDebtToken) {
-            revert InsufficientProfit(profit, p.minProfitDebtToken);
-        }
+        if (profit < p.minProfitDebtToken) revert InsufficientProfit(profit, p.minProfitDebtToken);
 
         _safeApprove(p.debtAsset, p.flashLender, assets);
-        emit LiquidationExecuted(2, p.violator, p.debtAsset, assets, profit);
+        emit LiquidationExecuted(PROTOCOL_EULER, p.violator, p.debtAsset, assets, profit);
     }
 
     // -------------------------------------------------------------------------
     // Direct Multi-Hop AMM Unwind (UniV3 / Algebra / UniV2)
     // -------------------------------------------------------------------------
 
-    function _unwindPath(uint256 amountIn, SwapHop[] memory path) internal returns (uint256 current) {
-        current = amountIn;
+    /// @dev Sells `amountIn` of `tokenIn` along `path` into `tokenOut`. Same-token positions need an
+    ///      empty path; otherwise the path must start at `tokenIn`, chain hop-to-hop, and end at
+    ///      `tokenOut`, so a misconfigured route reverts with `InvalidSwapPath` instead of leaving
+    ///      the contract holding an unexpected token.
+    function _unwind(uint256 amountIn, address tokenIn, address tokenOut, SwapHop[] memory path)
+        internal
+        returns (uint256 current)
+    {
         uint256 len = path.length;
+        if (tokenIn == tokenOut) {
+            if (len != 0) revert InvalidSwapPath();
+            return amountIn;
+        }
+        if (len == 0 || path[0].tokenIn != tokenIn || path[len - 1].tokenOut != tokenOut) {
+            revert InvalidSwapPath();
+        }
+        if (amountIn == 0) return 0;
+
+        current = amountIn;
         for (uint256 i = 0; i < len; ) {
             SwapHop memory hop = path[i];
-            if (hop.poolKind == POOL_KIND_UNIV3) {
-                current = _swapUniV3(hop, current);
-            } else if (hop.poolKind == POOL_KIND_ALGEBRA) {
-                current = _swapAlgebra(hop, current);
+            if (i > 0 && hop.tokenIn != path[i - 1].tokenOut) revert InvalidSwapPath();
+            if (hop.poolKind == POOL_KIND_UNIV3 || hop.poolKind == POOL_KIND_ALGEBRA) {
+                current = _swapConcentrated(hop, current);
             } else if (hop.poolKind == POOL_KIND_UNIV2) {
                 current = _swapUniV2(hop, current);
             } else {
@@ -554,36 +544,29 @@ contract FlashLiquidator {
         }
     }
 
-    function _swapUniV3(SwapHop memory hop, uint256 amountIn) internal returns (uint256 amountOut) {
+    function _swapConcentrated(SwapHop memory hop, uint256 amountIn) internal returns (uint256 amountOut) {
         _activeSwapPool = hop.pool;
         _activeSwapTokenIn = hop.tokenIn;
+        _activeSwapZeroForOne = hop.zeroForOne;
+        _activeSwapMaxIn = amountIn;
         uint160 sqrtLimit = hop.zeroForOne ? MIN_SQRT_RATIO_PLUS_ONE : MAX_SQRT_RATIO_MINUS_ONE;
-        (int256 amount0, int256 amount1) = IUniswapV3Pool(hop.pool).swap(
+        // forge-lint: disable-next-line(unsafe-typecast) int256.max is positive and fits uint256
+        if (amountIn > uint256(type(int256).max)) revert SwapAmountTooLarge(amountIn);
+        (int256 amount0, int256 amount1) = IConcentratedLiquidityPool(hop.pool).swap(
             address(this),
             hop.zeroForOne,
+            // forge-lint: disable-next-line(unsafe-typecast) bounded by the check above
             int256(amountIn),
             sqrtLimit,
             ""
         );
-        _activeSwapPool = address(0);
-        _activeSwapTokenIn = address(0);
-        amountOut = uint256(-(hop.zeroForOne ? amount1 : amount0));
-    }
-
-    function _swapAlgebra(SwapHop memory hop, uint256 amountIn) internal returns (uint256 amountOut) {
-        _activeSwapPool = hop.pool;
-        _activeSwapTokenIn = hop.tokenIn;
-        uint160 sqrtLimit = hop.zeroForOne ? MIN_SQRT_RATIO_PLUS_ONE : MAX_SQRT_RATIO_MINUS_ONE;
-        (int256 amount0, int256 amount1) = IAlgebraPool(hop.pool).swap(
-            address(this),
-            hop.zeroForOne,
-            int256(amountIn),
-            sqrtLimit,
-            ""
-        );
-        _activeSwapPool = address(0);
-        _activeSwapTokenIn = address(0);
-        amountOut = uint256(-(hop.zeroForOne ? amount1 : amount0));
+        // The callback clears `_activeSwapPool` after paying; a pool that never asked to be paid
+        // did not execute the swap we expect.
+        if (_activeSwapPool != address(0)) revert MissingSwapCallback(hop.pool);
+        int256 outDelta = hop.zeroForOne ? amount1 : amount0;
+        if (outDelta >= 0) revert ZeroSwapOutput();
+        // forge-lint: disable-next-line(unsafe-typecast) outDelta < 0, so -outDelta is positive
+        amountOut = uint256(-outDelta);
     }
 
     function _swapUniV2(SwapHop memory hop, uint256 amountIn) internal returns (uint256 amountOut) {
@@ -600,22 +583,27 @@ contract FlashLiquidator {
         IUniswapV2Pair(hop.pool).swap(a0Out, a1Out, address(this), "");
     }
 
-    /// @notice Uniswap V3 callback paying exact `tokenIn` to the active pool.
+    /// @notice Uniswap V3 swap callback.
     function uniswapV3SwapCallback(int256 amount0Delta, int256 amount1Delta, bytes calldata) external {
-        if (msg.sender != _activeSwapPool || _activeSwapPool == address(0)) {
-            revert InvalidCallbackCaller();
-        }
-        uint256 amountToPay = amount0Delta > 0 ? uint256(amount0Delta) : uint256(amount1Delta);
-        _safeTransfer(_activeSwapTokenIn, msg.sender, amountToPay);
+        _paySwapCallback(amount0Delta, amount1Delta);
     }
 
-    /// @notice Algebra / HyperSwap / PRJX dynamic-fee pool callback.
+    /// @notice Algebra Integral (HyperSwap / Project X style) swap callback.
     function algebraSwapCallback(int256 amount0Delta, int256 amount1Delta, bytes calldata) external {
-        if (msg.sender != _activeSwapPool || _activeSwapPool == address(0)) {
-            revert InvalidCallbackCaller();
-        }
-        uint256 amountToPay = amount0Delta > 0 ? uint256(amount0Delta) : uint256(amount1Delta);
-        _safeTransfer(_activeSwapTokenIn, msg.sender, amountToPay);
+        _paySwapCallback(amount0Delta, amount1Delta);
+    }
+
+    function _paySwapCallback(int256 amount0Delta, int256 amount1Delta) internal {
+        address pool = _activeSwapPool;
+        if (msg.sender != pool || pool == address(0)) revert InvalidCallbackCaller();
+        int256 owed = _activeSwapZeroForOne ? amount0Delta : amount1Delta;
+        uint256 maxIn = _activeSwapMaxIn;
+        if (owed <= 0) revert InvalidSwapCallbackAmount(owed, maxIn);
+        // forge-lint: disable-next-line(unsafe-typecast) owed > 0 checked above
+        uint256 payment = uint256(owed);
+        if (payment > maxIn) revert InvalidSwapCallbackAmount(owed, maxIn);
+        _activeSwapPool = address(0);
+        _safeTransfer(_activeSwapTokenIn, pool, payment);
     }
 
     // -------------------------------------------------------------------------

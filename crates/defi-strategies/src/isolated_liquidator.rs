@@ -1,7 +1,12 @@
-//! Strategy 1 (`isolated_liquidator`): Modular Lending Atomic Flash-Loan Liquidator
-//! targeting:
-//! - HyperEVM (`999`): Morpho Blue (`0 bps` flashLoan) + HyperLend Aave-v3 (`4 bps` flashLoanSimple)
-//! - Monad (`143`): Morpho Blue + Euler v2 Reverse Dutch Auction (`EVC.batch`)
+//! Strategy 1 (`isolated_liquidator`): Modular Lending Atomic Liquidator targeting:
+//! - HyperEVM (`999`): Morpho Blue (repaid inside Morpho's `onMorphoLiquidate` callback, no flash
+//!   loan) + HyperLend Aave-v3 (`4 bps` flashLoanSimple). Both paths pass live-fork tests in
+//!   `contracts/test/FlashLiquidator.t.sol`.
+//! - Monad (`143`): Morpho Blue + Euler v2 Reverse Dutch Auction (`EVC.batch`; not fork-tested,
+//!   gated by `allow_unverified_euler` and refused by `validate_for_live`).
+//!
+//! Watched borrowers come from YAML plus [`discover_hyperevm_borrowers`] (Morpho API seed +
+//! on-chain `Borrow` logs, verified at one pinned block).
 //!
 //! Hard invariants enforced synchronously on every event (zero `f64`, zero wall/monotonic syscalls):
 //! 1. Strict `listed: true` market allowlist (rejects unlisted spam / exploded-IRM markets).
@@ -18,35 +23,37 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use alloy_primitives::{Address, B256, Bytes, U256, address, b256};
-use alloy_sol_types::SolCall;
+use alloy_sol_types::{SolCall, SolEvent};
 use mm_core::{EventTimings, MonotonicClock};
 use mm_defi_core::{
     BroadcastMode, ChainId, DefiEvent, DefiIntent, DefiPayload, DefiStrategy, DefiTxIntent,
-    MulticallReadSpec, RawAmount, StateUpdate, TokenMeta, TxOutcome, UsdE8, Wei, mul_div_ceil,
-    mul_div_floor, pow10_u256,
+    MulticallReadSpec, RawAmount, StateUpdate, TokenMeta, TxOutcome, UsdE8, Wei, pow10_u256,
 };
 use mm_defi_evm::math::{FEE_PPM_DENOM, calculate_tx_gas_cost_usd_e8};
 use mm_defi_evm::protocols::lending::{
-    EulerLiqParams, HYPEREVM_HYPERLEND_POOL, HYPEREVM_HYPERLEND_PRICE_ORACLE, HYPEREVM_MORPHO_BLUE,
-    HYPEREVM_POOL_KHYPE_WHYPE, HYPEREVM_POOL_USDC_USDT0, HYPEREVM_POOL_WHYPE_USDC,
-    HYPEREVM_SMALL_BLOCK_GAS_CAP, HYPEREVM_TOKEN_KHYPE, HYPEREVM_TOKEN_UBTC, HYPEREVM_TOKEN_USDC,
-    HYPEREVM_TOKEN_USDT0, HYPEREVM_TOKEN_WHYPE, HYPEREVM_TOKEN_WSTHYPE,
-    HYPERLEND_FLASHLOAN_PREMIUM_BPS, HyperLendLiqParams, IEulerVault, IHyperLendOracle,
-    IHyperLendPool, IMorphoBlue, IMorphoOracle, LendingMathError, LendingProtocol,
-    MONAD_EULER_EVC, MONAD_MORPHO_BLUE, MORPHO_FLASH_BUFFER_BPS, MORPHO_FLASH_MIN_BUFFER_WEI,
-    MORPHO_FLASHLOAN_FEE_BPS, MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI,
-    MORPHO_MIN_SEIZED_TOLERANCE_BPS, MarketParams, MorphoLiqParams, UnwindHopSpec,
-    UnwindPlanParams, UnwindPoolKind, compute_morpho_market_id, encode_euler_check_liquidation_call,
+    EulerLiqParams, HYPEREVM_HYPERLEND_DATA_PROVIDER, HYPEREVM_HYPERLEND_POOL,
+    HYPEREVM_HYPERLEND_PRICE_ORACLE, HYPEREVM_MORPHO_BLUE, HYPEREVM_POOL_KHYPE_WHYPE,
+    HYPEREVM_POOL_USDC_USDT0, HYPEREVM_POOL_WHYPE_USDC, HYPEREVM_SMALL_BLOCK_GAS_CAP,
+    HYPEREVM_TOKEN_KHYPE, HYPEREVM_TOKEN_UBTC, HYPEREVM_TOKEN_USDC, HYPEREVM_TOKEN_USDT0,
+    HYPEREVM_TOKEN_WHYPE, HYPEREVM_TOKEN_WSTHYPE, HYPERLEND_FLASHLOAN_PREMIUM_BPS,
+    HyperLendLiqParams, HyperLendReserveConfig, IAlgebraIntegralPool, IEulerVault,
+    IHyperLendDataProvider, IHyperLendOracle, IHyperLendPool, IMorphoBlue, IMorphoOracle,
+    LendingMathError, LendingProtocol, MONAD_EULER_EVC, MONAD_MORPHO_BLUE,
+    MORPHO_FLASHLOAN_FEE_BPS, MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI, MORPHO_MIN_SEIZED_TOLERANCE_BPS,
+    MarketParams, MorphoLiqParams, UnwindHopSpec, UnwindPlanParams, UnwindPoolKind,
+    compute_morpho_market_id, encode_euler_check_liquidation_call,
     encode_euler_convert_to_shares_call, encode_euler_max_liquidation_discount_call,
     encode_flash_euler_liquidation, encode_flash_hyperlend_liquidation,
-    encode_flash_morpho_liquidation, encode_hyperlend_oracle_price_call,
-    encode_hyperlend_user_account_data_call, encode_morpho_market_call,
+    encode_flash_morpho_liquidation, encode_hyperlend_get_configuration_call,
+    encode_hyperlend_oracle_price_call, encode_hyperlend_user_account_data_call,
+    encode_hyperlend_user_reserve_data_call, encode_morpho_market_call,
     encode_morpho_oracle_price_call, encode_morpho_position_call,
-    euler_convert_assets_to_shares_down, euler_liquidation_quote, hyperlend_liquidation_quote,
-    morpho_borrow_shares_to_assets_up, morpho_flash_borrow_with_buffer, morpho_liquidation_quote,
-    morpho_min_seized_collateral_down, plan_liquidation_unwind, wad_u256,
+    euler_convert_assets_to_shares_down, euler_convert_shares_to_assets_down,
+    euler_liquidation_quote, hyperlend_liquidation_quote, morpho_borrow_shares_to_assets_up,
+    morpho_health_factor_wad, morpho_liquidation_quote, morpho_min_seized_collateral_down,
+    morpho_repay_for_seized_assets, plan_liquidation_unwind, wad_u256,
 };
-use mm_defi_evm::{IAlgebraPool, IUniswapV2Pair, IUniswapV3Pool, PoolHop};
+use mm_defi_evm::{IUniswapV2Pair, IUniswapV3Pool, PoolHop};
 use mm_defi_rpc::{BlockTag, HedgedRpcClient, RpcError, format_reqwest_error, redact_url};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -61,6 +68,9 @@ const MAX_IN_FLIGHT_ENTRIES: usize = 4_096;
 const MAX_CACHED_POOLS: usize = 1_024;
 /// Hard upper bound on cached oracle USD prices.
 const MAX_CACHED_ORACLES: usize = 1_024;
+/// Hard upper bound on `max_watched_borrowers` (each HyperLend borrower costs 3 Multicall3 reads
+/// per poll, so 2,000 borrowers is already a ~6,000-call `aggregate3`).
+pub const MAX_WATCHED_BORROWERS_HARD_CAP: usize = 2_000;
 /// Default HyperEVM Morpho AdaptiveCurveIRM verified on-chain (`idToMarketParams` block 53439683).
 pub const HYPEREVM_MORPHO_ADAPTIVE_IRM: Address =
     address!("0xd4a426f010986dcad727e8dd6eed44ca4a9b7483");
@@ -87,6 +97,9 @@ pub struct LiquidatorChainConfig {
     /// Optional HyperLend / Aave-v3 PriceOracle address on this chain.
     #[serde(default)]
     pub hyperlend_oracle: Option<Address>,
+    /// Optional HyperLend / Aave-v3 `AaveProtocolDataProvider` (per-reserve borrower balances).
+    #[serde(default)]
+    pub hyperlend_data_provider: Option<Address>,
     /// Optional Euler v2 EVC address on this chain.
     #[serde(default)]
     pub euler_evc: Option<Address>,
@@ -124,11 +137,13 @@ pub struct LiquidatorChainConfig {
 }
 
 const fn default_gas_morpho() -> u64 {
-    1_580_000
+    // Fork-measured 575k–743k tx gas for the 3-hop kHYPE/USDT0 unwind (743k includes idle-market
+    // IRM accrual); headroom for extra tick crossings when a crash moves pool prices.
+    1_200_000
 }
 
 const fn default_gas_hyperlend() -> u64 {
-    950_000
+    1_000_000 // fork-measured 621k–630k tx gas for the 1-hop WHYPE/USDC unwind
 }
 
 const fn default_gas_euler() -> u64 {
@@ -171,9 +186,16 @@ pub struct AllowedMarketConfig {
     /// Morpho LLTV in WAD (`1e18`), e.g. `625_000_000_000_000_000` for 62.5%.
     #[serde(default)]
     pub morpho_lltv_wad: Option<U256>,
-    /// HyperLend liquidation bonus in Aave bps (`11_000` = 10%, `12_000` = 20%).
+    /// HyperLend collateral liquidation bonus in Aave bps (`11_000` = 10%, `12_000` = 20%).
+    /// Required for HyperLend markets; every live poll re-reads `getConfiguration(collateral)` and
+    /// rejects the market loudly if the on-chain value drifts from this declared one.
     #[serde(default)]
     pub hyperlend_liq_bonus_bps: Option<u32>,
+    /// HyperLend collateral liquidation protocol fee in bps of the bonus (`1_000` = 10% of the
+    /// bonus goes to the treasury, not the liquidator). Required for HyperLend markets and
+    /// drift-checked against `getConfiguration(collateral)` like the bonus.
+    #[serde(default)]
+    pub hyperlend_liquidation_protocol_fee_bps: Option<u32>,
     /// Euler v2 liability vault address.
     #[serde(default)]
     pub euler_liability_vault: Option<Address>,
@@ -208,8 +230,8 @@ pub struct UnwindRouteConfig {
     pub hops: Vec<RouteHopConfig>,
 }
 
-/// Optional watched borrower entry for generating single-RTT Multicall3 `state_read_specs`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Watched borrower entry for generating single-RTT Multicall3 `state_read_specs`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WatchedBorrowerConfig {
     pub chain: ChainId,
     pub protocol: LendingProtocol,
@@ -243,14 +265,11 @@ pub struct IsolatedLiquidatorConfig {
     /// Maximum gas cost as share of expected net profit in bps (`1_500` = `15%`).
     #[serde(default = "default_max_gas_share_bps")]
     pub max_gas_share_of_net_profit_bps: u32,
-    /// Conservative unwind slippage guard in bps (`30` = `0.30%`).
+    /// Unwind slippage collar in bps (`30` = `0.30%`) declared on every intent; keep it within the
+    /// risk YAML's `max_slippage_bps`. Single-tick model uncertainty is haircut from the expected
+    /// output instead of widening this collar.
     #[serde(default = "default_slippage_buffer_bps")]
     pub slippage_buffer_bps: u32,
-    /// Safety buffer in bps added to Morpho Blue flash-loan borrow above `toAssetsUp(borrowShares)`
-    /// (`25` bps = 0.25% with minimum `+2` wei; Morpho flash loans cost `0 bps`, covering >9 days
-    /// of unaccrued interest at 10% APR, H-H).
-    #[serde(default = "default_morpho_flash_buffer_bps")]
-    pub morpho_flash_buffer_bps: u32,
     /// Hard capacity bound on tracked in-flight liquidations (`1..=4_096`).
     /// New submissions are rejected loudly whenever the map is full (never sent untracked).
     #[serde(default = "default_max_in_flight_entries")]
@@ -261,9 +280,16 @@ pub struct IsolatedLiquidatorConfig {
     /// Multi-hop AMM unwind routes (`kHYPE -> WHYPE -> USDC -> USD₮0`, `UBTC -> USDC`, etc.).
     #[serde(default)]
     pub unwind_routes: Vec<UnwindRouteConfig>,
-    /// Optional hot-tier borrowers monitored every block via Multicall3.
+    /// Borrowers read every poll via Multicall3: explicit entries plus whatever
+    /// [`discover_hyperevm_borrowers`] merged in (see [`IsolatedLiquidatorConfig::merge_watched_borrowers`]).
     #[serde(default)]
     pub watched_borrowers: Vec<WatchedBorrowerConfig>,
+    /// Hard cap on `watched_borrowers` (default `200`, at most [`MAX_WATCHED_BORROWERS_HARD_CAP`]).
+    #[serde(default = "default_max_watched_borrowers")]
+    pub max_watched_borrowers: usize,
+    /// Settings for the live HyperEVM borrower indexer.
+    #[serde(default)]
+    pub borrower_discovery: BorrowerDiscoveryConfig,
 }
 
 const fn default_min_debt_usd_e8() -> i128 {
@@ -282,8 +308,8 @@ const fn default_slippage_buffer_bps() -> u32 {
     30 // 0.30%
 }
 
-const fn default_morpho_flash_buffer_bps() -> u32 {
-    MORPHO_FLASH_BUFFER_BPS // 25 bps (+ min 2 wei), H-H
+const fn default_max_watched_borrowers() -> usize {
+    200
 }
 
 const fn default_max_in_flight_entries() -> usize {
@@ -346,11 +372,21 @@ impl IsolatedLiquidatorConfig {
                 "slippage_buffer_bps must be < 10_000".into(),
             ));
         }
-        if self.morpho_flash_buffer_bps >= 10_000 {
-            return Err(IsolatedLiquidatorConfigError::Invalid(
-                "morpho_flash_buffer_bps must be < 10_000".into(),
-            ));
+        if self.max_watched_borrowers == 0
+            || self.max_watched_borrowers > MAX_WATCHED_BORROWERS_HARD_CAP
+        {
+            return Err(IsolatedLiquidatorConfigError::Invalid(format!(
+                "max_watched_borrowers must be in 1..={MAX_WATCHED_BORROWERS_HARD_CAP}"
+            )));
         }
+        if self.watched_borrowers.len() > self.max_watched_borrowers {
+            return Err(IsolatedLiquidatorConfigError::Invalid(format!(
+                "watched_borrowers has {} entries, above max_watched_borrowers {}",
+                self.watched_borrowers.len(),
+                self.max_watched_borrowers
+            )));
+        }
+        self.borrower_discovery.validate()?;
         if self.max_in_flight_entries == 0 || self.max_in_flight_entries > MAX_IN_FLIGHT_ENTRIES {
             return Err(IsolatedLiquidatorConfigError::Invalid(format!(
                 "max_in_flight_entries must be in 1..={MAX_IN_FLIGHT_ENTRIES}"
@@ -489,7 +525,38 @@ impl IsolatedLiquidatorConfig {
                         )));
                     }
                 }
-                LendingProtocol::HyperLend => {}
+                LendingProtocol::HyperLend => {
+                    let bonus = m.hyperlend_liq_bonus_bps.ok_or_else(|| {
+                        IsolatedLiquidatorConfigError::Invalid(format!(
+                            "HyperLend market '{}' missing hyperlend_liq_bonus_bps",
+                            m.label
+                        ))
+                    })?;
+                    let fee = m.hyperlend_liquidation_protocol_fee_bps.ok_or_else(|| {
+                        IsolatedLiquidatorConfigError::Invalid(format!(
+                            "HyperLend market '{}' missing hyperlend_liquidation_protocol_fee_bps",
+                            m.label
+                        ))
+                    })?;
+                    if bonus < 10_000 || fee > 10_000 {
+                        return Err(IsolatedLiquidatorConfigError::Invalid(format!(
+                            "HyperLend market '{}' needs hyperlend_liq_bonus_bps >= 10_000 and hyperlend_liquidation_protocol_fee_bps <= 10_000",
+                            m.label
+                        )));
+                    }
+                    let chain_cfg = self.chains.iter().find(|c| c.chain == m.chain);
+                    let wired = chain_cfg.is_some_and(|c| {
+                        c.hyperlend_pool.is_some()
+                            && c.hyperlend_oracle.is_some()
+                            && c.hyperlend_data_provider.is_some()
+                    });
+                    if !wired {
+                        return Err(IsolatedLiquidatorConfigError::Invalid(format!(
+                            "HyperLend market '{}' needs chain {} hyperlend_pool, hyperlend_oracle and hyperlend_data_provider",
+                            m.label, m.chain
+                        )));
+                    }
+                }
             }
         }
         for route in &self.unwind_routes {
@@ -513,6 +580,13 @@ impl IsolatedLiquidatorConfig {
         if self.allow_placeholder_executor {
             return Err(IsolatedLiquidatorConfigError::Invalid(
                 "allow_placeholder_executor must be false for live trading".into(),
+            ));
+        }
+        // Only the HyperEVM Morpho Blue and HyperLend paths have passed live-fork tests
+        // (`contracts/test/FlashLiquidator.t.sol`); the Monad Euler v2 EVC path has not.
+        if self.allow_unverified_euler {
+            return Err(IsolatedLiquidatorConfigError::Invalid(
+                "allow_unverified_euler must be false for live trading: the Euler v2 EVC liquidation path has not passed a forked-chain test".into(),
             ));
         }
         self.validate()?;
@@ -554,12 +628,13 @@ impl IsolatedLiquidatorConfig {
                     morpho_blue: Some(HYPEREVM_MORPHO_BLUE),
                     hyperlend_pool: Some(HYPEREVM_HYPERLEND_POOL),
                     hyperlend_oracle: Some(HYPEREVM_HYPERLEND_PRICE_ORACLE),
+                    hyperlend_data_provider: Some(HYPEREVM_HYPERLEND_DATA_PROVIDER),
                     euler_evc: None,
                     native_token_price_usd_e8: 6_266_225_269, // $62.66 live WHYPE oracle
                     native_price_oracle_token: Some(HYPEREVM_TOKEN_WHYPE),
                     max_gas_limit: HYPEREVM_SMALL_BLOCK_GAS_CAP,
-                    estimated_gas_morpho: 1_580_000,
-                    estimated_gas_hyperlend: 900_000,
+                    estimated_gas_morpho: default_gas_morpho(),
+                    estimated_gas_hyperlend: default_gas_hyperlend(),
                     estimated_gas_euler: 1_200_000,
                     max_fee_per_gas_wei: 300_000_000_000, // 300 gwei
                     priority_fee_wei: 2_000_000_000,      // 2 gwei
@@ -580,6 +655,7 @@ impl IsolatedLiquidatorConfig {
                     morpho_blue: Some(MONAD_MORPHO_BLUE),
                     hyperlend_pool: None,
                     hyperlend_oracle: None,
+                    hyperlend_data_provider: None,
                     euler_evc: Some(MONAD_EULER_EVC),
                     native_token_price_usd_e8: 15_000_000, // $0.15 MON fallback
                     native_price_oracle_token: None,
@@ -589,7 +665,7 @@ impl IsolatedLiquidatorConfig {
                     estimated_gas_euler: 1_250_000,
                     max_fee_per_gas_wei: 250_000_000_000, // 250 gwei
                     priority_fee_wei: 1_000_000_000,      // 1 gwei
-                    max_valid_blocks_ahead: 3,            // Euler v2 reverse Dutch survives multi-block
+                    max_valid_blocks_ahead: 3, // Euler v2 reverse Dutch survives multi-block
                     ws_urls: vec![],
                     http_urls: vec![
                         "https://rpc.monad.xyz".into(),
@@ -604,7 +680,6 @@ impl IsolatedLiquidatorConfig {
             min_net_profit_usd_e8: default_min_net_profit_usd_e8(),
             max_gas_share_of_net_profit_bps: default_max_gas_share_bps(),
             slippage_buffer_bps: default_slippage_buffer_bps(),
-            morpho_flash_buffer_bps: default_morpho_flash_buffer_bps(),
             max_in_flight_entries: default_max_in_flight_entries(),
             allowed_markets: vec![
                 // HyperEVM Morpho Blue kHYPE/USDT0 (62.5% LLTV, 1267 bps LIF) — verified block 51257130
@@ -620,12 +695,11 @@ impl IsolatedLiquidatorConfig {
                     collateral_decimals: 18,
                     debt_token: HYPEREVM_TOKEN_USDT0,
                     debt_decimals: 6,
-                    morpho_oracle: Some(address!(
-                        "0x5f5272eCaf3C9ef83697c7A0f560a8B8286108C7"
-                    )),
+                    morpho_oracle: Some(address!("0x5f5272eCaf3C9ef83697c7A0f560a8B8286108C7")),
                     morpho_irm: Some(HYPEREVM_MORPHO_ADAPTIVE_IRM),
                     morpho_lltv_wad: Some(U256::from(625_000_000_000_000_000u128)),
                     hyperlend_liq_bonus_bps: None,
+                    hyperlend_liquidation_protocol_fee_bps: None,
                     euler_liability_vault: None,
                     euler_collateral_vault: None,
                     euler_max_discount_bps: None,
@@ -644,12 +718,11 @@ impl IsolatedLiquidatorConfig {
                     collateral_decimals: 18,
                     debt_token: HYPEREVM_TOKEN_USDC,
                     debt_decimals: 6,
-                    morpho_oracle: Some(address!(
-                        "0x3939328B1Ca39683eF2C5EFBbEd14798F58c5283"
-                    )),
+                    morpho_oracle: Some(address!("0x3939328B1Ca39683eF2C5EFBbEd14798F58c5283")),
                     morpho_irm: Some(HYPEREVM_MORPHO_ADAPTIVE_IRM),
                     morpho_lltv_wad: Some(U256::from(770_000_000_000_000_000u128)),
                     hyperlend_liq_bonus_bps: None,
+                    hyperlend_liquidation_protocol_fee_bps: None,
                     euler_liability_vault: None,
                     euler_collateral_vault: None,
                     euler_max_discount_bps: None,
@@ -672,6 +745,7 @@ impl IsolatedLiquidatorConfig {
                     morpho_irm: None,
                     morpho_lltv_wad: None,
                     hyperlend_liq_bonus_bps: Some(12_000),
+                    hyperlend_liquidation_protocol_fee_bps: Some(1_000),
                     euler_liability_vault: None,
                     euler_collateral_vault: None,
                     euler_max_discount_bps: None,
@@ -694,6 +768,7 @@ impl IsolatedLiquidatorConfig {
                     morpho_irm: None,
                     morpho_lltv_wad: None,
                     hyperlend_liq_bonus_bps: Some(11_000),
+                    hyperlend_liquidation_protocol_fee_bps: Some(1_000),
                     euler_liability_vault: None,
                     euler_collateral_vault: None,
                     euler_max_discount_bps: None,
@@ -716,6 +791,7 @@ impl IsolatedLiquidatorConfig {
                     morpho_irm: None,
                     morpho_lltv_wad: None,
                     hyperlend_liq_bonus_bps: Some(11_500),
+                    hyperlend_liquidation_protocol_fee_bps: Some(1_000),
                     euler_liability_vault: None,
                     euler_collateral_vault: None,
                     euler_max_discount_bps: None,
@@ -739,6 +815,7 @@ impl IsolatedLiquidatorConfig {
                     morpho_irm: None,
                     morpho_lltv_wad: None,
                     hyperlend_liq_bonus_bps: None,
+                    hyperlend_liquidation_protocol_fee_bps: None,
                     euler_liability_vault: Some(monad_eweth3),
                     euler_collateral_vault: Some(monad_ewsteth2),
                     euler_max_discount_bps: Some(1_500),
@@ -872,6 +949,8 @@ impl IsolatedLiquidatorConfig {
                 },
             ],
             watched_borrowers: Vec::new(),
+            max_watched_borrowers: default_max_watched_borrowers(),
+            borrower_discovery: BorrowerDiscoveryConfig::default(),
         }
     }
 }
@@ -919,16 +998,22 @@ pub struct BorrowerPositionSnapshot {
     /// Pre-computed or on-chain `healthFactor` in WAD (`1e18`) for HyperLend & Euler v2.
     #[serde(default)]
     pub health_factor_wad: Option<U256>,
-    /// HyperLend liquidation bonus in bps (`11_000` = 10%, `12_000` = 20%).
+    /// HyperLend liquidation bonus in bps (`11_000` = 10%, `12_000` = 20%); defaults to the
+    /// market's declared `hyperlend_liq_bonus_bps`.
     #[serde(default)]
     pub liq_bonus_bps: Option<u32>,
+    /// HyperLend liquidation protocol fee in bps of the bonus; defaults to the market's declared
+    /// `hyperlend_liquidation_protocol_fee_bps`.
+    #[serde(default)]
+    pub hyperlend_protocol_fee_bps: Option<u32>,
     /// Euler v2 `maxLiquidationDiscount` in bps (0 = liquidations disabled zombie vault!).
     #[serde(default)]
     pub max_discount_bps: Option<u32>,
     /// Euler v2 collateral vault `convertToShares(10^collateral_decimals)` exchange rate.
     #[serde(default)]
     pub euler_collateral_shares_per_unit: Option<U256>,
-    /// Optional direct on-chain `EVault.checkLiquidation()` `(maxRepay, maxYield)`.
+    /// Optional direct on-chain `EVault.checkLiquidation()` `(maxRepay, maxYield)`, with
+    /// `maxYield` already converted from collateral-vault shares into collateral ASSET units.
     #[serde(default)]
     pub euler_check_max_repay_raw: Option<U256>,
     #[serde(default)]
@@ -972,7 +1057,14 @@ pub struct IsolatedLiquidatorStats {
     pub rejected_dust_below_floor: u64,
     pub rejected_gas_limit_cap: u64,
     pub rejected_bad_debt_or_unprofitable: u64,
-    pub rejected_collateral_capped: u64,
+    /// Morpho intents that seize all collateral by assets because the position is collateral-capped.
+    pub morpho_seize_by_assets_intents: u64,
+    /// HyperLend borrower whose collateral reserve is disabled as collateral, paused, inactive, or
+    /// whose live bonus / protocol fee drifted from the declared market config.
+    pub rejected_hyperlend_reserve_config: u64,
+    /// Watched-borrower reads that reverted or returned undecodable data (borrower skipped,
+    /// rest of the chain snapshot still evaluated).
+    pub failed_borrower_reads: u64,
     pub rejected_gas_share_exceeded: u64,
     pub rejected_missing_route_or_state: u64,
     pub rejected_in_flight: u64,
@@ -1021,6 +1113,21 @@ struct CachedMorphoMarket {
     total_borrow_shares: U256,
 }
 
+/// How `executeMorphoLiquidation` asks Morpho to size a liquidation (exactly one of Morpho's
+/// `seizedAssets` / `repaidShares` inputs is non-zero).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MorphoLiquidationMode {
+    /// Repay the borrower's full share balance; Morpho rounds the seize down, so the contract
+    /// checks `min_seized_collateral` (downward share math minus a 2 bps / 2 wei tolerance).
+    RepayShares {
+        repaid_shares: U256,
+        min_seized_collateral: U256,
+    },
+    /// Collateral-capped position: seize all collateral and let Morpho burn the shares that
+    /// collateral pays for (the rest is realised as Morpho bad debt, not the liquidator's loss).
+    SeizeAssets { seized_assets: U256 },
+}
+
 /// Tracked in-flight liquidation lock correlated 1-to-1 with its monotonic `intent_id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct InFlightEntry {
@@ -1061,6 +1168,8 @@ struct StrategyState {
     morpho_oracle_prices: FastHashMap<(ChainId, B256), U256>,
     euler_collat_shares_per_unit: FastHashMap<(ChainId, B256), U256>,
     euler_max_discounts: FastHashMap<(ChainId, B256), u32>,
+    /// Live HyperLend `getConfiguration(asset)` of every allowlisted collateral reserve.
+    hyperlend_reserve_configs: FastHashMap<(ChainId, Address), HyperLendReserveConfig>,
     in_flight: FastHashMap<BorrowerKey, InFlightEntry>,
     intent_to_borrower: FastHashMap<u64, BorrowerKey>,
     next_intent_id: u64,
@@ -1103,10 +1212,8 @@ impl StrategyState {
         {
             return;
         }
-        self.pool_states.insert(
-            (chain, pool),
-            CachedPoolState::UniV2 { reserve0, reserve1 },
-        );
+        self.pool_states
+            .insert((chain, pool), CachedPoolState::UniV2 { reserve0, reserve1 });
     }
 
     fn record_oracle_price(&mut self, chain: ChainId, asset: Address, price_e8: i64) {
@@ -1175,7 +1282,12 @@ impl StrategyState {
             .insert((chain, market_id), shares_per_unit);
     }
 
-    fn record_euler_max_discount(&mut self, chain: ChainId, market_id: B256, max_discount_bps: u32) {
+    fn record_euler_max_discount(
+        &mut self,
+        chain: ChainId,
+        market_id: B256,
+        max_discount_bps: u32,
+    ) {
         if self.euler_max_discounts.len() >= MAX_CACHED_ORACLES
             && !self.euler_max_discounts.contains_key(&(chain, market_id))
         {
@@ -1183,6 +1295,21 @@ impl StrategyState {
         }
         self.euler_max_discounts
             .insert((chain, market_id), max_discount_bps);
+    }
+
+    fn record_hyperlend_reserve_config(
+        &mut self,
+        chain: ChainId,
+        asset: Address,
+        config: HyperLendReserveConfig,
+    ) {
+        if self.hyperlend_reserve_configs.len() >= MAX_CACHED_ORACLES
+            && !self.hyperlend_reserve_configs.contains_key(&(chain, asset))
+        {
+            return;
+        }
+        self.hyperlend_reserve_configs
+            .insert((chain, asset), config);
     }
 
     #[inline]
@@ -1254,6 +1381,18 @@ impl IsolatedLiquidatorStrategy {
             unwind_routes.insert((r.chain, r.collateral_token, r.debt_token), r.hops.clone());
         }
 
+        for wb in &cfg.watched_borrowers {
+            if !allowed_markets.contains_key(&(wb.chain, wb.protocol, wb.market_id)) {
+                warn!(
+                    chain = %wb.chain,
+                    protocol = ?wb.protocol,
+                    market_id = %wb.market_id,
+                    borrower = %wb.borrower,
+                    "watched borrower references a market outside allowed_markets; it can never be liquidated (Morpho reads count as rejected_unlisted, HyperLend reads are not issued)"
+                );
+            }
+        }
+
         let (read_specs_by_chain, poll_meta_by_chain) = build_read_specs_and_meta_by_chain(&cfg);
 
         Ok(Self {
@@ -1276,6 +1415,10 @@ impl IsolatedLiquidatorStrategy {
                     Default::default(),
                 ),
                 euler_max_discounts: FastHashMap::with_capacity_and_hasher(16, Default::default()),
+                hyperlend_reserve_configs: FastHashMap::with_capacity_and_hasher(
+                    16,
+                    Default::default(),
+                ),
                 in_flight: FastHashMap::with_capacity_and_hasher(64, Default::default()),
                 intent_to_borrower: FastHashMap::with_capacity_and_hasher(64, Default::default()),
                 next_intent_id: 1,
@@ -1306,10 +1449,10 @@ impl IsolatedLiquidatorStrategy {
         };
 
         // Gate 1: Strict `listed: true` allowlist only.
-        let Some(market_cfg) = self
-            .lookup
-            .allowed_markets
-            .get(&(event.chain, snap.protocol, snap.market_id))
+        let Some(market_cfg) =
+            self.lookup
+                .allowed_markets
+                .get(&(event.chain, snap.protocol, snap.market_id))
         else {
             self.state.stats.rejected_unlisted += 1;
             return;
@@ -1355,7 +1498,7 @@ impl IsolatedLiquidatorStrategy {
         let native_price_e8 = self.state.effective_native_price_e8(chain_cfg);
 
         // Gate 4: Protocol-specific liquidation sizing & health-factor check.
-        let mut morpho_exec_plan: Option<(U256, U256, U256)> = None; // (flash_borrow_assets, repaid_shares, min_seized_collateral)
+        let mut morpho_mode: Option<MorphoLiquidationMode> = None;
         let mut euler_shares_per_unit: Option<U256> = None;
         let (
             debt_to_repay_raw,
@@ -1434,52 +1577,80 @@ impl IsolatedLiquidatorStrategy {
                             self.state.stats.rejected_bad_debt_or_unprofitable += 1;
                             return;
                         }
-                        // H-H: Reject collateral-capped Morpho positions (`collateral < theoretical_seize`)
-                        // explicitly rather than emitting a guaranteed-reverting `repaidShares` tx!
-                        if q.collateral_capped {
-                            self.state.stats.rejected_collateral_capped += 1;
-                            warn!(
-                                strategy = self.id(),
-                                chain = %event.chain,
-                                market_id = %snap.market_id,
-                                borrower = %snap.borrower,
-                                collateral_raw = %snap.collateral_raw,
-                                repay_assets_up = %debt_assets_up,
-                                "Morpho liquidation skipped: collateral < theoretical seize (collateral-capped position)"
-                            );
-                            return;
-                        }
-                        let Ok(flash_borrow_assets) = morpho_flash_borrow_with_buffer(
-                            debt_assets_up,
-                            self.cfg.morpho_flash_buffer_bps,
-                            U256::from(MORPHO_FLASH_MIN_BUFFER_WEI),
-                        ) else {
-                            self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                            return;
+                        let (mode, repay_assets, seized_assets) = if q.collateral_capped {
+                            // H-H (b): repaying every share would seize more collateral than
+                            // exists and underflow Morpho's accounting; seize it all instead.
+                            let repay = match morpho_repay_for_seized_assets(
+                                snap.collateral_raw,
+                                total_borrow_assets,
+                                total_borrow_shares,
+                                oracle_e36,
+                                lltv_wad,
+                            ) {
+                                Ok(r)
+                                    if !r.repaid_shares.is_zero()
+                                        && r.repaid_shares <= borrow_shares =>
+                                {
+                                    r
+                                }
+                                Ok(r) => {
+                                    self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                                    warn!(
+                                        strategy = self.id(),
+                                        chain = %event.chain,
+                                        market_id = %snap.market_id,
+                                        borrower = %snap.borrower,
+                                        repaid_shares = %r.repaid_shares,
+                                        borrow_shares = %borrow_shares,
+                                        "Morpho seize-by-assets would burn more shares than the borrower owes; skipping"
+                                    );
+                                    return;
+                                }
+                                Err(_) => {
+                                    self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                                    return;
+                                }
+                            };
+                            (
+                                MorphoLiquidationMode::SeizeAssets {
+                                    seized_assets: snap.collateral_raw,
+                                },
+                                repay.repaid_assets,
+                                snap.collateral_raw,
+                            )
+                        } else {
+                            let Ok(min_seized_collateral) = morpho_min_seized_collateral_down(
+                                borrow_shares,
+                                total_borrow_assets,
+                                total_borrow_shares,
+                                oracle_e36,
+                                lltv_wad,
+                                MORPHO_MIN_SEIZED_TOLERANCE_BPS,
+                                U256::from(MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI),
+                            ) else {
+                                self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                                return;
+                            };
+                            if min_seized_collateral.is_zero() {
+                                self.state.stats.rejected_bad_debt_or_unprofitable += 1;
+                                return;
+                            }
+                            (
+                                MorphoLiquidationMode::RepayShares {
+                                    repaid_shares: borrow_shares,
+                                    min_seized_collateral,
+                                },
+                                debt_assets_up,
+                                q.seized_collateral_raw,
+                            )
                         };
-                        let Ok(min_seized_collateral) = morpho_min_seized_collateral_down(
-                            borrow_shares,
-                            total_borrow_assets,
-                            total_borrow_shares,
-                            oracle_e36,
-                            lltv_wad,
-                            MORPHO_MIN_SEIZED_TOLERANCE_BPS,
-                            U256::from(MORPHO_MIN_SEIZED_MIN_TOLERANCE_WEI),
-                        ) else {
-                            self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                            return;
-                        };
-                        if min_seized_collateral.is_zero() {
-                            self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                            return;
-                        }
-                        morpho_exec_plan =
-                            Some((flash_borrow_assets, borrow_shares, min_seized_collateral));
+                        morpho_mode = Some(mode);
                         (
-                            debt_assets_up,
-                            q.seized_collateral_raw,
+                            repay_assets,
+                            seized_assets,
                             q.is_insolvent_bad_debt,
-                            MORPHO_FLASHLOAN_FEE_BPS,
+                            // Repaid inside Morpho's own `onMorphoLiquidate` callback: no flash loan.
+                            0,
                             chain_cfg.estimated_gas_morpho,
                         )
                     }
@@ -1506,12 +1677,38 @@ impl IsolatedLiquidatorStrategy {
                     self.state.stats.rejected_missing_route_or_state += 1;
                     return;
                 };
-                let Some(liq_bonus_bps) =
-                    snap.liq_bonus_bps.or(market_cfg.hyperlend_liq_bonus_bps)
-                else {
+                let (Some(liq_bonus_bps), Some(protocol_fee_bps)) = (
+                    snap.liq_bonus_bps.or(market_cfg.hyperlend_liq_bonus_bps),
+                    snap.hyperlend_protocol_fee_bps
+                        .or(market_cfg.hyperlend_liquidation_protocol_fee_bps),
+                ) else {
                     self.state.stats.rejected_missing_route_or_state += 1;
                     return;
                 };
+                if let Some(live) = self
+                    .state
+                    .hyperlend_reserve_configs
+                    .get(&(event.chain, snap.collateral_token))
+                    && (!live.liquidatable_collateral()
+                        || live.liquidation_bonus_bps != liq_bonus_bps
+                        || live.liquidation_protocol_fee_bps != protocol_fee_bps)
+                {
+                    self.state.stats.rejected_hyperlend_reserve_config += 1;
+                    warn!(
+                        strategy = self.id(),
+                        chain = %event.chain,
+                        market = %market_cfg.label,
+                        collateral = %snap.collateral_token,
+                        live_bonus_bps = live.liquidation_bonus_bps,
+                        declared_bonus_bps = liq_bonus_bps,
+                        live_protocol_fee_bps = live.liquidation_protocol_fee_bps,
+                        declared_protocol_fee_bps = protocol_fee_bps,
+                        active = live.active,
+                        paused = live.paused,
+                        "HyperLend collateral reserve is not liquidatable or its live config drifted from the declared market config; update the YAML after review"
+                    );
+                    return;
+                }
                 match hyperlend_liquidation_quote(
                     snap.collateral_raw,
                     snap.debt_raw,
@@ -1520,6 +1717,7 @@ impl IsolatedLiquidatorStrategy {
                     collat_price_e8,
                     debt_price_e8,
                     liq_bonus_bps,
+                    protocol_fee_bps,
                     hf_wad,
                 ) {
                     Ok(q) => (
@@ -1642,8 +1840,8 @@ impl IsolatedLiquidatorStrategy {
         }
 
         // Gate 5: Dust floor (`debt_to_repay_usd_e8 >= min_debt_usd_e8`, default $500).
-        let Ok(debt_usd_e8) = RawAmount(debt_to_repay_raw)
-            .to_usd_e8_floor(market_cfg.debt_decimals, debt_price_e8)
+        let Ok(debt_usd_e8) =
+            RawAmount(debt_to_repay_raw).to_usd_e8_floor(market_cfg.debt_decimals, debt_price_e8)
         else {
             self.state.stats.rejected_bad_debt_or_unprofitable += 1;
             return;
@@ -1673,21 +1871,22 @@ impl IsolatedLiquidatorStrategy {
             self.state.stats.rejected_gas_share_exceeded += 1;
             return;
         }
-        let max_priority_fee_per_gas = Wei(
-            priority_wei.min(
-                chain_cfg
-                    .max_fee_per_gas_wei
-                    .saturating_sub(event.base_fee_wei.0),
-            ),
-        );
+        let max_priority_fee_per_gas = Wei(priority_wei.min(
+            chain_cfg
+                .max_fee_per_gas_wei
+                .saturating_sub(event.base_fee_wei.0),
+        ));
         let desired_max_fee = event
             .base_fee_wei
             .0
             .saturating_mul(2)
             .saturating_add(max_priority_fee_per_gas.0);
-        let max_fee_per_gas = Wei(desired_max_fee
-            .min(chain_cfg.max_fee_per_gas_wei)
-            .max(event.base_fee_wei.0.saturating_add(max_priority_fee_per_gas.0)));
+        let max_fee_per_gas = Wei(desired_max_fee.min(chain_cfg.max_fee_per_gas_wei).max(
+            event
+                .base_fee_wei
+                .0
+                .saturating_add(max_priority_fee_per_gas.0),
+        ));
 
         // Gate 7: Resolve live AMM pool states along configured multi-hop unwind route (stack-allocated for <= 4 hops).
         let dummy_hop = UnwindHopSpec {
@@ -1708,11 +1907,11 @@ impl IsolatedLiquidatorStrategy {
         let mut hop_overflow: Vec<UnwindHopSpec> = Vec::new();
 
         if snap.collateral_token != snap.debt_token {
-            let Some(route_hops) = self
-                .lookup
-                .unwind_routes
-                .get(&(event.chain, snap.collateral_token, snap.debt_token))
-            else {
+            let Some(route_hops) = self.lookup.unwind_routes.get(&(
+                event.chain,
+                snap.collateral_token,
+                snap.debt_token,
+            )) else {
                 self.state.stats.rejected_missing_route_or_state += 1;
                 return;
             };
@@ -1739,10 +1938,7 @@ impl IsolatedLiquidatorStrategy {
                         fee_ppm: if fee_ppm > 0 { fee_ppm } else { rh.fee_ppm },
                         zero_for_one: rh.zero_for_one,
                     },
-                    (
-                        UnwindPoolKind::UniV2,
-                        CachedPoolState::UniV2 { reserve0, reserve1 },
-                    ) => {
+                    (UnwindPoolKind::UniV2, CachedPoolState::UniV2 { reserve0, reserve1 }) => {
                         let (reserve_in, reserve_out) = if rh.zero_for_one {
                             (reserve0, reserve1)
                         } else {
@@ -1814,9 +2010,7 @@ impl IsolatedLiquidatorStrategy {
             return;
         };
 
-        let flash_fee_bps = snap
-            .flash_fee_bps_override
-            .unwrap_or(default_flash_fee_bps);
+        let flash_fee_bps = snap.flash_fee_bps_override.unwrap_or(default_flash_fee_bps);
 
         let plan_params = UnwindPlanParams {
             collateral_token: snap.collateral_token,
@@ -1890,21 +2084,24 @@ impl IsolatedLiquidatorStrategy {
         };
         let calldata = match snap.protocol {
             LendingProtocol::MorphoBlue => {
-                let (
-                    Some(morpho),
-                    Some(oracle),
-                    Some(irm),
-                    Some(lltv),
-                    Some((flash_borrow_assets, repaid_shares, min_seized_collateral)),
-                ) = (
+                let (Some(morpho), Some(oracle), Some(irm), Some(lltv), Some(mode)) = (
                     chain_cfg.morpho_blue,
                     market_cfg.morpho_oracle,
                     market_cfg.morpho_irm,
                     snap.lltv_wad.or(market_cfg.morpho_lltv_wad),
-                    morpho_exec_plan,
+                    morpho_mode,
                 ) else {
                     self.state.stats.rejected_missing_route_or_state += 1;
                     return;
+                };
+                let (seized_assets, repaid_shares, min_seized_collateral) = match mode {
+                    MorphoLiquidationMode::RepayShares {
+                        repaid_shares,
+                        min_seized_collateral,
+                    } => (U256::ZERO, repaid_shares, min_seized_collateral),
+                    MorphoLiquidationMode::SeizeAssets { seized_assets } => {
+                        (seized_assets, U256::ZERO, seized_assets)
+                    }
                 };
                 encode_flash_morpho_liquidation(MorphoLiqParams {
                     morpho,
@@ -1916,7 +2113,7 @@ impl IsolatedLiquidatorStrategy {
                         lltv,
                     },
                     borrower: snap.borrower,
-                    flashBorrowAssets: flash_borrow_assets,
+                    seizedAssets: seized_assets,
                     repaidShares: repaid_shares,
                     minSeizedCollateral: min_seized_collateral,
                     minProfitLoanToken: plan.min_profit_debt_raw,
@@ -2043,6 +2240,9 @@ impl IsolatedLiquidatorStrategy {
         self.state.intent_to_borrower.insert(intent_id, bkey);
 
         self.state.stats.intents_emitted += 1;
+        if matches!(morpho_mode, Some(MorphoLiquidationMode::SeizeAssets { .. })) {
+            self.state.stats.morpho_seize_by_assets_intents += 1;
+        }
         out.push(DefiIntent::EvmTx(DefiTxIntent {
             intent_id,
             strategy_id: self.id().to_string(),
@@ -2061,7 +2261,7 @@ impl IsolatedLiquidatorStrategy {
             estimated_flash_fee_usd_e8: plan.flash_fee_usd_e8,
             notional_usd_e8: plan.debt_notional_usd_e8,
             min_out_guard: Some((snap.debt_token, RawAmount(plan.min_out_debt_raw))),
-            slippage_bps: Some(plan.effective_slippage_bps as i32),
+            slippage_bps: Some(plan.slippage_collar_bps as i32),
             broadcast_mode: BroadcastMode::PublicFanout,
             involved_tokens: vec![collat_meta, debt_meta],
             approval_amount: None,
@@ -2108,6 +2308,11 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                 let mut raw_v3_price: Option<HashMap<Address, (U256, u32)>> = None;
                 let mut raw_v3_liq: Option<HashMap<Address, u128>> = None;
                 let mut raw_borrower_evals: Vec<RawBorrowerEval> = Vec::new();
+                // HyperLend borrowers need three reads each; keep first-seen order for determinism.
+                let mut hyperlend_reads: Vec<((B256, Address), HyperLendBorrowerReads)> =
+                    Vec::new();
+                let mut hyperlend_read_idx: FastHashMap<(B256, Address), usize> =
+                    FastHashMap::default();
 
                 for upd in updates {
                     match upd {
@@ -2164,7 +2369,11 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                 continue;
                             };
                             if !*success {
-                                self.state.stats.rejected_parse_error += 1;
+                                if meta.is_borrower_read() {
+                                    self.state.stats.failed_borrower_reads += 1;
+                                } else {
+                                    self.state.stats.rejected_parse_error += 1;
+                                }
                                 warn!(
                                     strategy = self.id(),
                                     chain = %event.chain,
@@ -2198,12 +2407,12 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                     }
                                 }
                                 PollCallMeta::AlgebraGlobalState { pool, fee_ppm, .. } => {
-                                    match IAlgebraPool::globalStateCall::abi_decode_returns(
+                                    match IAlgebraIntegralPool::globalStateCall::abi_decode_returns(
                                         return_data,
                                     ) {
                                         Ok(gs) => {
                                             let live_fee =
-                                                if gs.fee > 0 { gs.fee as u32 } else { fee_ppm };
+                                                if gs.lastFee > 0 { gs.lastFee as u32 } else { fee_ppm };
                                             raw_v3_price
                                                 .get_or_insert_with(HashMap::new)
                                                 .insert(pool, (U256::from(gs.price), live_fee));
@@ -2369,7 +2578,7 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                             });
                                         }
                                         Err(err) => {
-                                            self.state.stats.rejected_parse_error += 1;
+                                            self.state.stats.failed_borrower_reads += 1;
                                             warn!(
                                                 strategy = self.id(),
                                                 chain = %event.chain,
@@ -2390,16 +2599,15 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                         return_data,
                                     ) {
                                         Ok(acct) => {
-                                            raw_borrower_evals.push(RawBorrowerEval::HyperLend {
-                                                market_id,
-                                                borrower,
-                                                total_collateral_base: acct.totalCollateralBase,
-                                                total_debt_base: acct.totalDebtBase,
-                                                health_factor_wad: acct.healthFactor,
+                                            let key = (market_id, borrower);
+                                            let idx = *hyperlend_read_idx.entry(key).or_insert_with(|| {
+                                                hyperlend_reads.push((key, HyperLendBorrowerReads::default()));
+                                                hyperlend_reads.len() - 1
                                             });
+                                            hyperlend_reads[idx].1.health_factor_wad = Some(acct.healthFactor);
                                         }
                                         Err(err) => {
-                                            self.state.stats.rejected_parse_error += 1;
+                                            self.state.stats.failed_borrower_reads += 1;
                                             warn!(
                                                 strategy = self.id(),
                                                 chain = %event.chain,
@@ -2407,6 +2615,72 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                                 borrower = %borrower,
                                                 error = %err,
                                                 "failed to decode HyperLend getUserAccountData() RawCallResult"
+                                            );
+                                        }
+                                    }
+                                }
+                                PollCallMeta::HyperLendUserReserve {
+                                    market_id,
+                                    borrower,
+                                    role,
+                                    ..
+                                } => {
+                                    match IHyperLendDataProvider::getUserReserveDataCall::abi_decode_returns(
+                                        return_data,
+                                    ) {
+                                        Ok(r) => {
+                                            let key = (market_id, borrower);
+                                            let idx = *hyperlend_read_idx.entry(key).or_insert_with(|| {
+                                                hyperlend_reads.push((key, HyperLendBorrowerReads::default()));
+                                                hyperlend_reads.len() - 1
+                                            });
+                                            let reads = &mut hyperlend_reads[idx].1;
+                                            match role {
+                                                HyperLendReserveRole::Collateral => {
+                                                    reads.collateral = Some((
+                                                        r.currentATokenBalance,
+                                                        r.usageAsCollateralEnabled,
+                                                    ));
+                                                }
+                                                HyperLendReserveRole::Debt => {
+                                                    reads.debt_raw = r
+                                                        .currentVariableDebt
+                                                        .checked_add(r.currentStableDebt);
+                                                }
+                                            }
+                                        }
+                                        Err(err) => {
+                                            self.state.stats.failed_borrower_reads += 1;
+                                            warn!(
+                                                strategy = self.id(),
+                                                chain = %event.chain,
+                                                market_id = %market_id,
+                                                borrower = %borrower,
+                                                error = %err,
+                                                "failed to decode HyperLend getUserReserveData() RawCallResult"
+                                            );
+                                        }
+                                    }
+                                }
+                                PollCallMeta::HyperLendReserveConfig { asset, .. } => {
+                                    match IHyperLendPool::getConfigurationCall::abi_decode_returns(
+                                        return_data,
+                                    ) {
+                                        Ok(raw_cfg) => {
+                                            self.state.record_hyperlend_reserve_config(
+                                                event.chain,
+                                                asset,
+                                                HyperLendReserveConfig::decode(raw_cfg),
+                                            );
+                                        }
+                                        Err(err) => {
+                                            self.state.stats.rejected_parse_error += 1;
+                                            warn!(
+                                                strategy = self.id(),
+                                                chain = %event.chain,
+                                                asset = %asset,
+                                                error = %err,
+                                                "failed to decode HyperLend getConfiguration() RawCallResult"
                                             );
                                         }
                                     }
@@ -2495,11 +2769,11 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                                 market_id,
                                                 borrower,
                                                 max_repay_raw: chk.maxRepay,
-                                                max_yield_raw: chk.maxYield,
+                                                max_yield_shares: chk.maxYield,
                                             });
                                         }
                                         Err(err) => {
-                                            self.state.stats.rejected_parse_error += 1;
+                                            self.state.stats.failed_borrower_reads += 1;
                                             warn!(
                                                 strategy = self.id(),
                                                 chain = %event.chain,
@@ -2544,6 +2818,26 @@ impl DefiStrategy for IsolatedLiquidatorStrategy {
                                 "missing companion liquidity() for raw V3/Algebra pool update"
                             );
                         }
+                    }
+                }
+
+                // HyperLend borrowers with all three reads decoded join the evaluation queue;
+                // a borrower missing one was already counted in `failed_borrower_reads`.
+                for ((market_id, borrower), reads) in hyperlend_reads {
+                    if let (
+                        Some(health_factor_wad),
+                        Some((collateral_raw, collateral_enabled)),
+                        Some(debt_raw),
+                    ) = (reads.health_factor_wad, reads.collateral, reads.debt_raw)
+                    {
+                        raw_borrower_evals.push(RawBorrowerEval::HyperLend {
+                            market_id,
+                            borrower,
+                            health_factor_wad,
+                            collateral_raw,
+                            collateral_enabled,
+                            debt_raw,
+                        });
                     }
                 }
 
@@ -2621,19 +2915,34 @@ enum RawBorrowerEval {
         borrow_shares: U256,
         collateral_raw: U256,
     },
+    /// Per-reserve HyperLend balances for one allowlisted (collateral, debt) market (M16: sizing
+    /// from account-wide USD totals mis-sized every multi-asset borrower).
     HyperLend {
         market_id: B256,
         borrower: Address,
-        total_collateral_base: U256,
-        total_debt_base: U256,
         health_factor_wad: U256,
+        /// aToken balance of the market's collateral reserve.
+        collateral_raw: U256,
+        /// `usageAsCollateralEnabled` for that reserve; `liquidationCall` cannot seize it otherwise.
+        collateral_enabled: bool,
+        /// Variable + stable debt in the market's debt reserve.
+        debt_raw: U256,
     },
     Euler {
         market_id: B256,
         borrower: Address,
         max_repay_raw: U256,
-        max_yield_raw: U256,
+        /// `checkLiquidation().maxYield`, in collateral-vault SHARES.
+        max_yield_shares: U256,
     },
+}
+
+/// The three reads that make up one HyperLend borrower evaluation, assembled across a batch.
+#[derive(Debug, Clone, Copy, Default)]
+struct HyperLendBorrowerReads {
+    health_factor_wad: Option<U256>,
+    collateral: Option<(U256, bool)>,
+    debt_raw: Option<U256>,
 }
 
 impl IsolatedLiquidatorStrategy {
@@ -2704,6 +3013,7 @@ impl IsolatedLiquidatorStrategy {
                     lltv_wad: market_cfg.morpho_lltv_wad,
                     health_factor_wad: None,
                     liq_bonus_bps: None,
+                    hyperlend_protocol_fee_bps: None,
                     max_discount_bps: None,
                     euler_collateral_shares_per_unit: None,
                     euler_check_max_repay_raw: None,
@@ -2717,11 +3027,12 @@ impl IsolatedLiquidatorStrategy {
             RawBorrowerEval::HyperLend {
                 market_id,
                 borrower,
-                total_collateral_base,
-                total_debt_base,
                 health_factor_wad,
+                collateral_raw,
+                collateral_enabled,
+                debt_raw,
             } => {
-                if total_debt_base.is_zero() || health_factor_wad >= wad_u256() {
+                if debt_raw.is_zero() || health_factor_wad >= wad_u256() {
                     self.state.stats.borrower_snapshots_evaluated += 1;
                     self.state.stats.rejected_healthy += 1;
                     return;
@@ -2736,41 +3047,19 @@ impl IsolatedLiquidatorStrategy {
                     self.state.stats.rejected_unlisted += 1;
                     return;
                 };
-                let (Some(&collat_px), Some(&debt_px)) = (
-                    self.state
-                        .oracle_prices_e8
-                        .get(&(event.chain, market_cfg.collateral_token)),
-                    self.state
-                        .oracle_prices_e8
-                        .get(&(event.chain, market_cfg.debt_token)),
-                ) else {
+                if !collateral_enabled || collateral_raw.is_zero() {
                     self.state.stats.borrower_snapshots_evaluated += 1;
-                    self.state.stats.rejected_missing_route_or_state += 1;
-                    return;
-                };
-                if collat_px <= 0 || debt_px <= 0 {
-                    self.state.stats.borrower_snapshots_evaluated += 1;
-                    self.state.stats.rejected_missing_route_or_state += 1;
+                    self.state.stats.rejected_hyperlend_reserve_config += 1;
+                    debug!(
+                        strategy = self.id(),
+                        chain = %event.chain,
+                        market = %market_cfg.label,
+                        borrower = %borrower,
+                        collateral_enabled,
+                        "HyperLend borrower holds no seizable collateral in this market's reserve"
+                    );
                     return;
                 }
-                let (Ok(collat_scale), Ok(debt_scale)) = (
-                    pow10_u256(market_cfg.collateral_decimals),
-                    pow10_u256(market_cfg.debt_decimals),
-                ) else {
-                    self.state.stats.borrower_snapshots_evaluated += 1;
-                    self.state.stats.rejected_missing_route_or_state += 1;
-                    return;
-                };
-                // Convert 8-decimal USD base totals into conservative raw token amounts
-                // (collateral floored, debt ceiled).
-                let (Ok(collateral_raw), Ok(debt_raw)) = (
-                    mul_div_floor(total_collateral_base, collat_scale, U256::from(collat_px as u64)),
-                    mul_div_ceil(total_debt_base, debt_scale, U256::from(debt_px as u64)),
-                ) else {
-                    self.state.stats.borrower_snapshots_evaluated += 1;
-                    self.state.stats.rejected_bad_debt_or_unprofitable += 1;
-                    return;
-                };
                 let snap = BorrowerPositionSnapshot {
                     protocol: LendingProtocol::HyperLend,
                     market_id,
@@ -2786,7 +3075,8 @@ impl IsolatedLiquidatorStrategy {
                     morpho_total_borrow_shares: None,
                     lltv_wad: None,
                     health_factor_wad: Some(health_factor_wad),
-                    liq_bonus_bps: market_cfg.hyperlend_liq_bonus_bps,
+                    liq_bonus_bps: None,
+                    hyperlend_protocol_fee_bps: None,
                     max_discount_bps: None,
                     euler_collateral_shares_per_unit: None,
                     euler_check_max_repay_raw: None,
@@ -2801,9 +3091,9 @@ impl IsolatedLiquidatorStrategy {
                 market_id,
                 borrower,
                 max_repay_raw,
-                max_yield_raw,
+                max_yield_shares,
             } => {
-                if max_repay_raw.is_zero() || max_yield_raw.is_zero() {
+                if max_repay_raw.is_zero() || max_yield_shares.is_zero() {
                     self.state.stats.borrower_snapshots_evaluated += 1;
                     self.state.stats.rejected_healthy += 1;
                     return;
@@ -2818,6 +3108,33 @@ impl IsolatedLiquidatorStrategy {
                     self.state.stats.rejected_unlisted += 1;
                     return;
                 };
+                // M16: `maxYield` is in collateral-vault shares. Convert it to asset units exactly
+                // once here; `evaluate_borrower` converts the planned seize back to shares once
+                // for `minYieldShares` (the old code converted shares -> shares a second time).
+                let shares_per_unit = self
+                    .state
+                    .euler_collat_shares_per_unit
+                    .get(&(event.chain, market_id))
+                    .copied();
+                let yield_assets =
+                    match (shares_per_unit, pow10_u256(market_cfg.collateral_decimals)) {
+                        (Some(rate), Ok(unit)) => {
+                            euler_convert_shares_to_assets_down(max_yield_shares, rate, unit).ok()
+                        }
+                        _ => None,
+                    };
+                let Some(yield_assets) = yield_assets else {
+                    self.state.stats.borrower_snapshots_evaluated += 1;
+                    self.state.stats.rejected_missing_route_or_state += 1;
+                    warn!(
+                        strategy = self.id(),
+                        chain = %event.chain,
+                        market_id = %market_id,
+                        borrower = %borrower,
+                        "Euler v2 liquidation skipped: missing collateralVault convertToShares rate to convert maxYield shares"
+                    );
+                    return;
+                };
                 let snap = BorrowerPositionSnapshot {
                     protocol: LendingProtocol::EulerV2,
                     market_id,
@@ -2825,7 +3142,7 @@ impl IsolatedLiquidatorStrategy {
                     borrower,
                     collateral_token: market_cfg.collateral_token,
                     debt_token: market_cfg.debt_token,
-                    collateral_raw: max_yield_raw,
+                    collateral_raw: yield_assets,
                     debt_raw: max_repay_raw,
                     morpho_oracle_price_e36: None,
                     morpho_borrow_shares: None,
@@ -2835,19 +3152,16 @@ impl IsolatedLiquidatorStrategy {
                     // On-chain `checkLiquidation` returned non-zero `(maxRepay, maxYield)`, confirming HF < 1.
                     health_factor_wad: Some(U256::from(900_000_000_000_000_000u128)),
                     liq_bonus_bps: None,
+                    hyperlend_protocol_fee_bps: None,
                     max_discount_bps: self
                         .state
                         .euler_max_discounts
                         .get(&(event.chain, market_id))
                         .copied()
                         .or(market_cfg.euler_max_discount_bps),
-                    euler_collateral_shares_per_unit: self
-                        .state
-                        .euler_collat_shares_per_unit
-                        .get(&(event.chain, market_id))
-                        .copied(),
+                    euler_collateral_shares_per_unit: shares_per_unit,
                     euler_check_max_repay_raw: Some(max_repay_raw),
-                    euler_check_max_yield_raw: Some(max_yield_raw),
+                    euler_check_max_yield_raw: Some(yield_assets),
                     estimated_gas_override: None,
                     priority_fee_override_wei: None,
                     flash_fee_bps_override: None,
@@ -2911,6 +3225,18 @@ enum PollCallMeta {
         market_id: B256,
         borrower: Address,
     },
+    HyperLendUserReserve {
+        tag: u32,
+        target: Address,
+        market_id: B256,
+        borrower: Address,
+        role: HyperLendReserveRole,
+    },
+    HyperLendReserveConfig {
+        tag: u32,
+        pool: Address,
+        asset: Address,
+    },
     EulerConvertToShares {
         tag: u32,
         vault: Address,
@@ -2947,6 +3273,8 @@ impl PollCallMeta {
             | Self::MorphoOraclePrice { tag, .. }
             | Self::MorphoBorrowerPosition { tag, .. }
             | Self::HyperLendUserAccountData { tag, .. }
+            | Self::HyperLendUserReserve { tag, .. }
+            | Self::HyperLendReserveConfig { tag, .. }
             | Self::EulerConvertToShares { tag, .. }
             | Self::EulerMaxDiscount { tag, .. }
             | Self::EulerTotalBorrows { tag, .. }
@@ -2966,12 +3294,35 @@ impl PollCallMeta {
             Self::MorphoOraclePrice { .. } => "MorphoOracle.price",
             Self::MorphoBorrowerPosition { .. } => "MorphoBlue.position",
             Self::HyperLendUserAccountData { .. } => "HyperLendPool.getUserAccountData",
+            Self::HyperLendUserReserve { .. } => "HyperLendDataProvider.getUserReserveData",
+            Self::HyperLendReserveConfig { .. } => "HyperLendPool.getConfiguration",
             Self::EulerConvertToShares { .. } => "EulerVault.convertToShares",
             Self::EulerMaxDiscount { .. } => "EulerVault.maxLiquidationDiscount",
             Self::EulerTotalBorrows { .. } => "EulerVault.totalBorrows",
             Self::EulerCheckLiquidation { .. } => "EulerVault.checkLiquidation",
         }
     }
+}
+
+impl PollCallMeta {
+    /// Per-borrower reads: a failure skips that borrower (counted) instead of the whole chain.
+    #[inline]
+    fn is_borrower_read(&self) -> bool {
+        matches!(
+            self,
+            Self::MorphoBorrowerPosition { .. }
+                | Self::HyperLendUserAccountData { .. }
+                | Self::HyperLendUserReserve { .. }
+                | Self::EulerCheckLiquidation { .. }
+        )
+    }
+}
+
+/// Which of a HyperLend market's two reserves a `getUserReserveData` read is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HyperLendReserveRole {
+    Collateral,
+    Debt,
 }
 
 type ReadSpecsByChain = BTreeMap<ChainId, Vec<MulticallReadSpec>>;
@@ -3046,7 +3397,9 @@ fn build_chain_multicall_plan(
                         tag: next_tag,
                         target: hop.pool,
                         allow_failure: true,
-                        calldata: Bytes::from(IAlgebraPool::globalStateCall {}.abi_encode()),
+                        calldata: Bytes::from(
+                            IAlgebraIntegralPool::globalStateCall {}.abi_encode(),
+                        ),
                     });
                     metas.push(PollCallMeta::AlgebraGlobalState {
                         tag: next_tag,
@@ -3059,7 +3412,7 @@ fn build_chain_multicall_plan(
                         tag: next_tag,
                         target: hop.pool,
                         allow_failure: true,
-                        calldata: Bytes::from(IAlgebraPool::liquidityCall {}.abi_encode()),
+                        calldata: Bytes::from(IAlgebraIntegralPool::liquidityCall {}.abi_encode()),
                     });
                     metas.push(PollCallMeta::PoolLiquidity {
                         tag: next_tag,
@@ -3128,11 +3481,41 @@ fn build_chain_multicall_plan(
         }
     }
 
+    // 2b. HyperLend `getConfiguration(collateral)` per allowlisted HyperLend collateral reserve,
+    //     drift-checked against the declared bonus / protocol fee on every poll.
+    if let Some(pool) = chain_cfg.hyperlend_pool {
+        let mut seen_assets: Vec<Address> = Vec::new();
+        for m in cfg
+            .allowed_markets
+            .iter()
+            .filter(|m| m.chain == chain && m.listed && m.protocol == LendingProtocol::HyperLend)
+        {
+            if seen_assets.contains(&m.collateral_token) {
+                continue;
+            }
+            seen_assets.push(m.collateral_token);
+            specs.push(MulticallReadSpec {
+                tag: next_tag,
+                target: pool,
+                allow_failure: true,
+                calldata: encode_hyperlend_get_configuration_call(m.collateral_token),
+            });
+            metas.push(PollCallMeta::HyperLendReserveConfig {
+                tag: next_tag,
+                pool,
+                asset: m.collateral_token,
+            });
+            next_tag += 1;
+        }
+    }
+
     // 3. Morpho market() + Morpho oracle price() reads for all allowlisted Morpho markets.
     if let Some(morpho) = chain_cfg.morpho_blue {
-        for m in cfg.allowed_markets.iter().filter(|m| {
-            m.chain == chain && m.listed && m.protocol == LendingProtocol::MorphoBlue
-        }) {
+        for m in cfg
+            .allowed_markets
+            .iter()
+            .filter(|m| m.chain == chain && m.listed && m.protocol == LendingProtocol::MorphoBlue)
+        {
             specs.push(MulticallReadSpec {
                 tag: next_tag,
                 target: morpho,
@@ -3184,7 +3567,16 @@ fn build_chain_multicall_plan(
                 }
             }
             LendingProtocol::HyperLend => {
-                if let Some(pool) = chain_cfg.hyperlend_pool {
+                let market = cfg.allowed_markets.iter().find(|m| {
+                    m.chain == chain
+                        && m.protocol == LendingProtocol::HyperLend
+                        && m.market_id == wb.market_id
+                });
+                if let (Some(pool), Some(provider), Some(m)) = (
+                    chain_cfg.hyperlend_pool,
+                    chain_cfg.hyperlend_data_provider,
+                    market,
+                ) {
                     specs.push(MulticallReadSpec {
                         tag: next_tag,
                         target: pool,
@@ -3198,6 +3590,25 @@ fn build_chain_multicall_plan(
                         borrower: wb.borrower,
                     });
                     next_tag += 1;
+                    for (role, asset) in [
+                        (HyperLendReserveRole::Collateral, m.collateral_token),
+                        (HyperLendReserveRole::Debt, m.debt_token),
+                    ] {
+                        specs.push(MulticallReadSpec {
+                            tag: next_tag,
+                            target: provider,
+                            allow_failure: true,
+                            calldata: encode_hyperlend_user_reserve_data_call(asset, wb.borrower),
+                        });
+                        metas.push(PollCallMeta::HyperLendUserReserve {
+                            tag: next_tag,
+                            target: provider,
+                            market_id: wb.market_id,
+                            borrower: wb.borrower,
+                            role,
+                        });
+                        next_tag += 1;
+                    }
                 }
             }
             LendingProtocol::EulerV2 => {
@@ -3307,8 +3718,14 @@ pub enum LiveSnapshotError {
     },
     #[error("incomplete pool state for {pool}: missing companion liquidity() result")]
     IncompletePoolState { pool: Address },
-    #[error("failed to fetch/decode eth_getBlockByNumber header for block {block_number}: {reason}")]
+    #[error(
+        "failed to fetch/decode eth_getBlockByNumber header for block {block_number}: {reason}"
+    )]
     BlockHeaderDecode { block_number: u64, reason: String },
+    #[error("HyperLend oracle has no positive price for debt token {token}")]
+    MissingDebtPrice { token: Address },
+    #[error("borrower discovery failed: {0}")]
+    Discovery(String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -3416,7 +3833,11 @@ async fn fetch_block_header_by_number(
             }
         };
         if !resp.status().is_success() {
-            last_err = Some(format!("HTTP {} from {}", resp.status().as_u16(), prov.name));
+            last_err = Some(format!(
+                "HTTP {} from {}",
+                resp.status().as_u16(),
+                prov.name
+            ));
             continue;
         }
         let text = match resp.text().await {
@@ -3556,7 +3977,9 @@ async fn fetch_block_header_by_number(
 /// (`BlockTag::Number(block_number)`) of all configured unwind pools, oracle prices, Morpho
 /// markets/oracles, and watched borrowers.
 ///
-/// Fails loudly on any failed Multicall3 read, corrupt ABI payload, or missing `baseFeePerGas`.
+/// Fails loudly on any failed pool / oracle / market / reserve-config read, corrupt ABI payload,
+/// or missing `baseFeePerGas`. Per-borrower reads are forwarded as `RawCallResult` even when they
+/// revert, so one bad borrower costs only that borrower (the strategy counts it).
 pub async fn fetch_live_snapshot_events(
     client: &HedgedRpcClient,
     cfg: &IsolatedLiquidatorConfig,
@@ -3635,20 +4058,19 @@ pub async fn fetch_live_snapshot_events(
                         target: pool,
                     });
                 }
-                let gs =
-                    IAlgebraPool::globalStateCall::abi_decode_returns(&ret_data).map_err(|e| {
-                        LiveSnapshotError::Decode {
-                            tag,
-                            kind,
-                            target: pool,
-                            reason: e.to_string(),
-                        }
+                let gs = IAlgebraIntegralPool::globalStateCall::abi_decode_returns(&ret_data)
+                    .map_err(|e| LiveSnapshotError::Decode {
+                        tag,
+                        kind,
+                        target: pool,
+                        reason: e.to_string(),
                     })?;
-                let live_fee = if gs.fee > 0 { gs.fee as u32 } else { fee_ppm };
-                pool_price_part.insert(
-                    pool,
-                    (U256::from(gs.price), gs.tick.as_i32(), live_fee),
-                );
+                let live_fee = if gs.lastFee > 0 {
+                    gs.lastFee as u32
+                } else {
+                    fee_ppm
+                };
+                pool_price_part.insert(pool, (U256::from(gs.price), gs.tick.as_i32(), live_fee));
             }
             PollCallMeta::PoolLiquidity { tag, pool } => {
                 if !success {
@@ -3755,14 +4177,15 @@ pub async fn fetch_live_snapshot_events(
                         target: oracle,
                     });
                 }
-                let px_e36 = IMorphoOracle::priceCall::abi_decode_returns(&ret_data).map_err(
-                    |e| LiveSnapshotError::Decode {
-                        tag,
-                        kind,
-                        target: oracle,
-                        reason: e.to_string(),
-                    },
-                )?;
+                let px_e36 =
+                    IMorphoOracle::priceCall::abi_decode_returns(&ret_data).map_err(|e| {
+                        LiveSnapshotError::Decode {
+                            tag,
+                            kind,
+                            target: oracle,
+                            reason: e.to_string(),
+                        }
+                    })?;
                 if px_e36.is_zero() {
                     return Err(LiveSnapshotError::Decode {
                         tag,
@@ -3778,40 +4201,51 @@ pub async fn fetch_live_snapshot_events(
                     return_data: ret_data,
                 });
             }
-            PollCallMeta::MorphoBorrowerPosition { tag, target, .. } => {
+            // M16: one watched borrower's revert or malformed return must not discard every
+            // other borrower, pool and oracle read on this chain. Forward it verbatim; the
+            // strategy decodes it, skips just that borrower and counts `failed_borrower_reads`.
+            PollCallMeta::MorphoBorrowerPosition { tag, target, .. }
+            | PollCallMeta::HyperLendUserAccountData { tag, target, .. }
+            | PollCallMeta::HyperLendUserReserve { tag, target, .. }
+            | PollCallMeta::EulerCheckLiquidation {
+                tag, vault: target, ..
+            } => {
                 if !success {
-                    return Err(LiveSnapshotError::CallFailed { tag, kind, target });
-                }
-                IMorphoBlue::positionCall::abi_decode_returns(&ret_data).map_err(|e| {
-                    LiveSnapshotError::Decode {
+                    warn!(
+                        chain = %chain,
+                        block = block_number,
                         tag,
                         kind,
-                        target,
-                        reason: e.to_string(),
-                    }
-                })?;
+                        target = %target,
+                        "watched-borrower read reverted; that borrower is skipped this poll"
+                    );
+                }
                 updates.push(StateUpdate::RawCallResult {
                     tag,
                     target,
-                    success: true,
+                    success,
                     return_data: ret_data,
                 });
             }
-            PollCallMeta::HyperLendUserAccountData { tag, target, .. } => {
+            PollCallMeta::HyperLendReserveConfig { tag, pool, .. } => {
                 if !success {
-                    return Err(LiveSnapshotError::CallFailed { tag, kind, target });
+                    return Err(LiveSnapshotError::CallFailed {
+                        tag,
+                        kind,
+                        target: pool,
+                    });
                 }
-                IHyperLendPool::getUserAccountDataCall::abi_decode_returns(&ret_data).map_err(
+                IHyperLendPool::getConfigurationCall::abi_decode_returns(&ret_data).map_err(
                     |e| LiveSnapshotError::Decode {
                         tag,
                         kind,
-                        target,
+                        target: pool,
                         reason: e.to_string(),
                     },
                 )?;
                 updates.push(StateUpdate::RawCallResult {
                     tag,
-                    target,
+                    target: pool,
                     success: true,
                     return_data: ret_data,
                 });
@@ -3824,15 +4258,13 @@ pub async fn fetch_live_snapshot_events(
                         target: vault,
                     });
                 }
-                let rate =
-                    IEulerVault::convertToSharesCall::abi_decode_returns(&ret_data).map_err(
-                        |e| LiveSnapshotError::Decode {
-                            tag,
-                            kind,
-                            target: vault,
-                            reason: e.to_string(),
-                        },
-                    )?;
+                let rate = IEulerVault::convertToSharesCall::abi_decode_returns(&ret_data)
+                    .map_err(|e| LiveSnapshotError::Decode {
+                        tag,
+                        kind,
+                        target: vault,
+                        reason: e.to_string(),
+                    })?;
                 if rate.is_zero() {
                     return Err(LiveSnapshotError::Decode {
                         tag,
@@ -3894,29 +4326,6 @@ pub async fn fetch_live_snapshot_events(
                     return_data: ret_data,
                 });
             }
-            PollCallMeta::EulerCheckLiquidation { tag, vault, .. } => {
-                if !success {
-                    return Err(LiveSnapshotError::CallFailed {
-                        tag,
-                        kind,
-                        target: vault,
-                    });
-                }
-                IEulerVault::checkLiquidationCall::abi_decode_returns(&ret_data).map_err(|e| {
-                    LiveSnapshotError::Decode {
-                        tag,
-                        kind,
-                        target: vault,
-                        reason: e.to_string(),
-                    }
-                })?;
-                updates.push(StateUpdate::RawCallResult {
-                    tag,
-                    target: vault,
-                    success: true,
-                    return_data: ret_data,
-                });
-            }
         }
     }
 
@@ -3958,4 +4367,1166 @@ pub async fn fetch_live_snapshot_events(
     };
 
     Ok(vec![head_event, state_event])
+}
+
+// ============================================================================
+// Live HyperEVM Borrower Discovery (Morpho Blue + HyperLend)
+// ============================================================================
+//
+// Sources, merged and de-duplicated into one bounded candidate set:
+// 1. Morpho's GraphQL API (`marketPositions` on chain 999, allowlisted markets, `healthFactor <=`
+//    warm tier). It has full history, but Morpho marks it deprecated (fields removed 2027-01-31)
+//    and its REST replacement cannot list a market's borrowers, so it is only a seed.
+// 2. On-chain `Borrow` logs from Morpho Blue (`topic1` = allowlisted market id) and the HyperLend
+//    pool (`topic1` = allowlisted debt reserve) over a recent window, chunked to the log RPC's
+//    `eth_getLogs` block-range limit. Logs go to `log_rpc_urls`, not the trading RPCs: measured
+//    2026-12-10, rpc.hyperliquid.xyz answered 148 of 150 sequential 1,000-block `eth_getLogs`
+//    calls with `-32005 rate limited` (and then rate-limited the Multicall3 reads too), while
+//    rpc.purroofgroup.com served 100,000-block chunks in ~1.3 s each.
+//
+// Every candidate is then re-read at ONE pinned block via Multicall3 and tiered by its exact
+// integer health factor; API health factors are never trusted.
+
+/// Default Morpho GraphQL endpoint (seed source; see the module note on its retirement).
+pub const MORPHO_BLUE_GRAPHQL_URL: &str = "https://blue-api.morpho.org/graphql";
+/// Hard cap on `BorrowerDiscoveryConfig::max_candidates` (bounded memory).
+const MAX_DISCOVERY_CANDIDATES_HARD_CAP: usize = 50_000;
+/// Attempts per `eth_getLogs` chunk / Morpho API page (first try + 2 retries with backoff).
+const DISCOVERY_MAX_ATTEMPTS: u32 = 3;
+const DISCOVERY_BACKOFF_BASE_MS: u64 = 250;
+const DISCOVERY_BACKOFF_CAP_MS: u64 = 4_000;
+
+/// Settings for [`discover_hyperevm_borrowers`]. The `$500` debt floor is the strategy's own
+/// `min_debt_usd_e8` and the output cap is `max_watched_borrowers`, so they have one owner.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BorrowerDiscoveryConfig {
+    /// Morpho GraphQL endpoint used to seed Morpho candidates; `null` disables it.
+    #[serde(default = "default_morpho_api_url")]
+    pub morpho_api_url: Option<String>,
+    /// Maximum Morpho API positions fetched (paged by 500).
+    #[serde(default = "default_morpho_api_max_positions")]
+    pub morpho_api_max_positions: usize,
+    /// RPC endpoints used only for `eth_getLogs`, tried in order (public URLs only; no secrets).
+    #[serde(default = "default_log_rpc_urls")]
+    pub log_rpc_urls: Vec<String>,
+    /// Blocks of `Borrow` logs scanned back from head (HyperEVM produces ~1 block/s).
+    #[serde(default = "default_log_lookback_blocks")]
+    pub log_lookback_blocks: u64,
+    /// Max blocks per `eth_getLogs` request (purroofgroup caps at 100,000; rpc.hyperliquid.xyz at 1,000).
+    #[serde(default = "default_max_log_block_range")]
+    pub max_log_block_range: u64,
+    /// Concurrent `eth_getLogs` requests.
+    #[serde(default = "default_max_concurrent_log_requests")]
+    pub max_concurrent_log_requests: usize,
+    /// Bound on de-duplicated candidates before on-chain verification.
+    #[serde(default = "default_max_candidates")]
+    pub max_candidates: usize,
+    /// Reads per Multicall3 `aggregate3` during verification.
+    #[serde(default = "default_multicall_batch_size")]
+    pub multicall_batch_size: usize,
+    /// Hot tier: health factor below this (WAD, default `1.15e18`).
+    #[serde(default = "default_hot_health_factor_wad")]
+    pub hot_health_factor_wad: U256,
+    /// Warm tier: health factor below this (WAD, default `1.35e18`); healthier borrowers are dropped.
+    #[serde(default = "default_warm_health_factor_wad")]
+    pub warm_health_factor_wad: U256,
+}
+
+fn default_morpho_api_url() -> Option<String> {
+    Some(MORPHO_BLUE_GRAPHQL_URL.to_string())
+}
+const fn default_morpho_api_max_positions() -> usize {
+    2_000
+}
+fn default_log_rpc_urls() -> Vec<String> {
+    vec!["https://rpc.purroofgroup.com".to_string()]
+}
+const fn default_log_lookback_blocks() -> u64 {
+    400_000
+}
+const fn default_max_log_block_range() -> u64 {
+    50_000
+}
+const fn default_max_concurrent_log_requests() -> usize {
+    4
+}
+const fn default_max_candidates() -> usize {
+    5_000
+}
+const fn default_multicall_batch_size() -> usize {
+    100
+}
+fn default_hot_health_factor_wad() -> U256 {
+    U256::from(1_150_000_000_000_000_000u128)
+}
+fn default_warm_health_factor_wad() -> U256 {
+    U256::from(1_350_000_000_000_000_000u128)
+}
+
+impl Default for BorrowerDiscoveryConfig {
+    fn default() -> Self {
+        Self {
+            morpho_api_url: default_morpho_api_url(),
+            morpho_api_max_positions: default_morpho_api_max_positions(),
+            log_rpc_urls: default_log_rpc_urls(),
+            log_lookback_blocks: default_log_lookback_blocks(),
+            max_log_block_range: default_max_log_block_range(),
+            max_concurrent_log_requests: default_max_concurrent_log_requests(),
+            max_candidates: default_max_candidates(),
+            multicall_batch_size: default_multicall_batch_size(),
+            hot_health_factor_wad: default_hot_health_factor_wad(),
+            warm_health_factor_wad: default_warm_health_factor_wad(),
+        }
+    }
+}
+
+impl BorrowerDiscoveryConfig {
+    fn validate(&self) -> Result<(), IsolatedLiquidatorConfigError> {
+        let invalid = |msg: &str| {
+            Err(IsolatedLiquidatorConfigError::Invalid(format!(
+                "borrower_discovery: {msg}"
+            )))
+        };
+        if self.max_log_block_range == 0 {
+            return invalid("max_log_block_range must be > 0");
+        }
+        if self.max_concurrent_log_requests == 0 || self.max_concurrent_log_requests > 32 {
+            return invalid("max_concurrent_log_requests must be in 1..=32");
+        }
+        if self.max_candidates == 0 || self.max_candidates > MAX_DISCOVERY_CANDIDATES_HARD_CAP {
+            return invalid("max_candidates must be in 1..=50_000");
+        }
+        if self.multicall_batch_size == 0 || self.multicall_batch_size > 1_000 {
+            return invalid("multicall_batch_size must be in 1..=1_000");
+        }
+        if self.hot_health_factor_wad.is_zero()
+            || self.hot_health_factor_wad > self.warm_health_factor_wad
+        {
+            return invalid("need 0 < hot_health_factor_wad <= warm_health_factor_wad");
+        }
+        let is_http = |u: &str| u.starts_with("https://") || u.starts_with("http://");
+        if let Some(url) = &self.morpho_api_url
+            && !is_http(url)
+        {
+            return invalid("morpho_api_url must be an http(s) URL");
+        }
+        if self.log_rpc_urls.is_empty() || !self.log_rpc_urls.iter().all(|u| is_http(u)) {
+            return invalid("log_rpc_urls must list at least one http(s) URL");
+        }
+        Ok(())
+    }
+}
+
+/// Risk tier of a discovered borrower.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BorrowerTier {
+    /// Health factor below `hot_health_factor_wad` (includes already-liquidatable HF < 1).
+    Hot,
+    /// Health factor below `warm_health_factor_wad`.
+    Warm,
+}
+
+/// A borrower verified on-chain at the discovery block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredBorrower {
+    pub watched: WatchedBorrowerConfig,
+    pub health_factor_wad: U256,
+    /// Debt in this market's debt token, valued with the HyperLend oracle (floored).
+    pub debt_usd_e8: UsdE8,
+    pub tier: BorrowerTier,
+}
+
+/// Result of [`discover_hyperevm_borrowers`]: verified borrowers riskiest-first plus every
+/// count needed to tell a quiet market from a broken source.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BorrowerDiscoveryReport {
+    pub block_number: u64,
+    /// Verified hot/warm borrowers sorted by health factor ascending, capped at `max_watched_borrowers`.
+    pub borrowers: Vec<DiscoveredBorrower>,
+    pub morpho_api_candidates: usize,
+    /// Set when the Morpho API seed failed; discovery still used the on-chain logs.
+    pub morpho_api_error: Option<String>,
+    pub log_candidates: usize,
+    pub log_blocks_scanned: u64,
+    /// `eth_getLogs` ranges that failed every attempt (borrowers there may be missing).
+    pub failed_log_ranges: Vec<(u64, u64)>,
+    /// Candidates beyond `max_candidates` that were never verified.
+    pub candidates_over_cap: usize,
+    pub candidates_verified: usize,
+    pub failed_borrower_reads: usize,
+    pub below_min_debt: usize,
+    pub at_or_above_warm_health_factor: usize,
+    /// Verified hot/warm borrowers left out by `max_watched_borrowers`.
+    pub dropped_by_watch_cap: usize,
+}
+
+impl BorrowerDiscoveryReport {
+    /// `true` when both sources answered in full.
+    pub fn is_complete(&self) -> bool {
+        self.morpho_api_error.is_none() && self.failed_log_ranges.is_empty()
+    }
+
+    pub fn hot_count(&self) -> usize {
+        self.borrowers
+            .iter()
+            .filter(|b| b.tier == BorrowerTier::Hot)
+            .count()
+    }
+
+    pub fn warm_count(&self) -> usize {
+        self.borrowers
+            .iter()
+            .filter(|b| b.tier == BorrowerTier::Warm)
+            .count()
+    }
+
+    pub fn watched_borrowers(&self) -> Vec<WatchedBorrowerConfig> {
+        self.borrowers.iter().map(|b| b.watched.clone()).collect()
+    }
+}
+
+/// Outcome of [`IsolatedLiquidatorConfig::merge_watched_borrowers`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WatchedBorrowerMerge {
+    pub added: usize,
+    pub duplicates: usize,
+    pub dropped_at_cap: usize,
+}
+
+impl IsolatedLiquidatorConfig {
+    /// Appends `discovered` (expected riskiest-first) to `watched_borrowers`, skipping entries
+    /// already present and stopping at `max_watched_borrowers`. Call it on a fresh copy of the
+    /// YAML-loaded config for each refresh so stale discoveries never pin slots.
+    pub fn merge_watched_borrowers(
+        &mut self,
+        discovered: &[WatchedBorrowerConfig],
+    ) -> WatchedBorrowerMerge {
+        let mut merge = WatchedBorrowerMerge::default();
+        let key = |b: &WatchedBorrowerConfig| (b.chain, b.protocol, b.market_id, b.borrower);
+        let mut seen: std::collections::HashSet<_> =
+            self.watched_borrowers.iter().map(key).collect();
+        for b in discovered {
+            if !seen.insert(key(b)) {
+                merge.duplicates += 1;
+                continue;
+            }
+            if self.watched_borrowers.len() >= self.max_watched_borrowers {
+                merge.dropped_at_cap += 1;
+                continue;
+            }
+            self.watched_borrowers.push(b.clone());
+            merge.added += 1;
+        }
+        merge
+    }
+}
+
+type DiscoveryKey = (LendingProtocol, B256, Address);
+
+/// Bounded, insertion-ordered candidate set.
+struct CandidateSet {
+    cap: usize,
+    order: Vec<DiscoveryKey>,
+    seen: std::collections::HashSet<DiscoveryKey>,
+    over_cap: usize,
+}
+
+impl CandidateSet {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            order: Vec::new(),
+            seen: std::collections::HashSet::new(),
+            over_cap: 0,
+        }
+    }
+
+    /// Returns `true` when `key` was new and stored.
+    fn insert(&mut self, key: DiscoveryKey) -> bool {
+        if self.seen.contains(&key) {
+            return false;
+        }
+        if self.order.len() >= self.cap {
+            self.over_cap += 1;
+            return false;
+        }
+        self.seen.insert(key);
+        self.order.push(key);
+        true
+    }
+}
+
+fn shared_discovery_http_client() -> Result<&'static reqwest::Client, LiveSnapshotError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(20))
+            .user_agent("mm-defi-borrower-indexer")
+            .build()
+            .map_err(format_reqwest_error)
+    });
+    match res {
+        Ok(c) => Ok(c),
+        Err(reason) => Err(LiveSnapshotError::Discovery(format!(
+            "failed to build discovery HTTP client: {reason}"
+        ))),
+    }
+}
+
+/// Exponential backoff with deterministic jitter derived from `seed` (spreads concurrent retries).
+fn discovery_backoff(attempt: u32, seed: u64) -> Duration {
+    let base = DISCOVERY_BACKOFF_BASE_MS.saturating_mul(1u64 << attempt.min(8));
+    let capped = base.min(DISCOVERY_BACKOFF_CAP_MS);
+    let jitter = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) % (capped / 2 + 1);
+    Duration::from_millis(capped / 2 + jitter)
+}
+
+#[derive(Deserialize)]
+struct JsonRpcEnvelope<T> {
+    result: Option<T>,
+    error: Option<JsonRpcErrorObject>,
+}
+
+#[derive(Deserialize)]
+struct JsonRpcErrorObject {
+    code: i64,
+    message: String,
+}
+
+/// One JSON-RPC call tried against each URL in turn.
+async fn discovery_json_rpc<T: serde::de::DeserializeOwned>(
+    urls: &[String],
+    method: &'static str,
+    params: serde_json::Value,
+) -> Result<T, String> {
+    let http = shared_discovery_http_client().map_err(|e| e.to_string())?;
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        .to_string();
+    let mut last_err = format!("{method}: no RPC URLs configured");
+    for url in urls {
+        let name = redact_url(url);
+        let resp = match http
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.clone())
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                last_err = format!("{method} via {name}: {}", format_reqwest_error(err));
+                continue;
+            }
+        };
+        let status = resp.status();
+        if !status.is_success() {
+            last_err = format!("{method} via {name}: HTTP {}", status.as_u16());
+            continue;
+        }
+        let parsed: JsonRpcEnvelope<T> = match resp.json().await {
+            Ok(p) => p,
+            Err(err) => {
+                last_err = format!("{method} via {name}: {}", format_reqwest_error(err));
+                continue;
+            }
+        };
+        if let Some(e) = parsed.error {
+            last_err = format!(
+                "{method} via {name}: JSON-RPC error {}: {}",
+                e.code, e.message
+            );
+            continue;
+        }
+        match parsed.result {
+            Some(v) => return Ok(v),
+            None => last_err = format!("{method} via {name}: missing result"),
+        }
+    }
+    Err(last_err)
+}
+
+#[derive(Deserialize)]
+struct RpcLogEntry {
+    address: Address,
+    topics: Vec<B256>,
+    #[serde(default)]
+    removed: bool,
+}
+
+/// Allowlisted markets the indexer looks for on this chain.
+struct DiscoveryTargets {
+    morpho: Option<Address>,
+    hyperlend_pool: Option<Address>,
+    morpho_markets: Vec<AllowedMarketConfig>,
+    hyperlend_markets: Vec<AllowedMarketConfig>,
+}
+
+impl DiscoveryTargets {
+    fn new(cfg: &IsolatedLiquidatorConfig, chain_cfg: &LiquidatorChainConfig) -> Self {
+        let listed = |p: LendingProtocol| -> Vec<AllowedMarketConfig> {
+            cfg.allowed_markets
+                .iter()
+                .filter(|m| m.chain == chain_cfg.chain && m.listed && m.protocol == p)
+                .cloned()
+                .collect()
+        };
+        Self {
+            morpho: chain_cfg.morpho_blue,
+            hyperlend_pool: chain_cfg.hyperlend_pool,
+            morpho_markets: if chain_cfg.morpho_blue.is_some() {
+                listed(LendingProtocol::MorphoBlue)
+            } else {
+                Vec::new()
+            },
+            hyperlend_markets: if chain_cfg.hyperlend_pool.is_some() {
+                listed(LendingProtocol::HyperLend)
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    /// `eth_getLogs` filter matching `Borrow` on both protocols for allowlisted markets only.
+    fn log_filter(&self, from: u64, to: u64) -> Option<serde_json::Value> {
+        let mut addresses: Vec<String> = Vec::new();
+        let mut topic0: Vec<String> = Vec::new();
+        let mut topic1: Vec<String> = Vec::new();
+        if let Some(m) = self.morpho
+            && !self.morpho_markets.is_empty()
+        {
+            addresses.push(format!("{m:#x}"));
+            topic0.push(format!("{:#x}", IMorphoBlue::Borrow::SIGNATURE_HASH));
+            topic1.extend(
+                self.morpho_markets
+                    .iter()
+                    .map(|m| format!("{:#x}", m.market_id)),
+            );
+        }
+        if let Some(p) = self.hyperlend_pool
+            && !self.hyperlend_markets.is_empty()
+        {
+            addresses.push(format!("{p:#x}"));
+            topic0.push(format!("{:#x}", IHyperLendPool::Borrow::SIGNATURE_HASH));
+            let mut debt_tokens: Vec<Address> = self
+                .hyperlend_markets
+                .iter()
+                .map(|m| m.debt_token)
+                .collect();
+            debt_tokens.sort();
+            debt_tokens.dedup();
+            topic1.extend(debt_tokens.iter().map(|t| format!("{:#x}", t.into_word())));
+        }
+        if addresses.is_empty() {
+            return None;
+        }
+        Some(serde_json::json!({
+            "fromBlock": format!("0x{from:x}"),
+            "toBlock": format!("0x{to:x}"),
+            "address": addresses,
+            "topics": [topic0, topic1],
+        }))
+    }
+
+    /// Maps one `Borrow` log to the allowlisted markets it can belong to.
+    fn candidates_from_log(&self, log: &RpcLogEntry) -> Vec<DiscoveryKey> {
+        if log.removed || log.topics.len() < 3 {
+            return Vec::new();
+        }
+        let borrower = Address::from_word(log.topics[2]);
+        if Some(log.address) == self.morpho && log.topics[0] == IMorphoBlue::Borrow::SIGNATURE_HASH
+        {
+            let market_id = log.topics[1];
+            if self.morpho_markets.iter().any(|m| m.market_id == market_id) {
+                return vec![(LendingProtocol::MorphoBlue, market_id, borrower)];
+            }
+        } else if Some(log.address) == self.hyperlend_pool
+            && log.topics[0] == IHyperLendPool::Borrow::SIGNATURE_HASH
+        {
+            // A HyperLend account is cross-collateral: the debt reserve narrows it to every
+            // allowlisted market with that debt token; verification keeps the ones it collateralises.
+            let reserve = Address::from_word(log.topics[1]);
+            return self
+                .hyperlend_markets
+                .iter()
+                .filter(|m| m.debt_token == reserve)
+                .map(|m| (LendingProtocol::HyperLend, m.market_id, borrower))
+                .collect();
+        }
+        Vec::new()
+    }
+}
+
+/// Scans `[from, to]` in `max_log_block_range` chunks with bounded concurrency and retries.
+/// Returns the candidates found plus every chunk that failed all attempts.
+async fn scan_borrow_logs(
+    chain: ChainId,
+    targets: &DiscoveryTargets,
+    dcfg: &BorrowerDiscoveryConfig,
+    from: u64,
+    to: u64,
+) -> (Vec<DiscoveryKey>, Vec<(u64, u64)>) {
+    use futures_util::StreamExt;
+
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let mut start = from;
+    while start <= to {
+        let end = start.saturating_add(dcfg.max_log_block_range - 1).min(to);
+        ranges.push((start, end));
+        if end == u64::MAX {
+            break;
+        }
+        start = end + 1;
+    }
+
+    let results: Vec<Result<Vec<DiscoveryKey>, (u64, u64)>> = futures_util::stream::iter(ranges)
+        .map(|(lo, hi)| async move {
+            let Some(filter) = targets.log_filter(lo, hi) else {
+                return Ok(Vec::new());
+            };
+            let mut last_err = String::new();
+            for attempt in 0..DISCOVERY_MAX_ATTEMPTS {
+                match discovery_json_rpc::<Vec<RpcLogEntry>>(&dcfg.log_rpc_urls, "eth_getLogs", serde_json::json!([filter.clone()])).await {
+                    Ok(logs) => {
+                        return Ok(logs.iter().flat_map(|l| targets.candidates_from_log(l)).collect());
+                    }
+                    Err(err) => last_err = err,
+                }
+                if attempt + 1 < DISCOVERY_MAX_ATTEMPTS {
+                    let sleep = discovery_backoff(attempt, lo);
+                    warn!(
+                        chain = %chain,
+                        from_block = lo,
+                        to_block = hi,
+                        attempt = attempt + 1,
+                        sleep_ms = sleep.as_millis() as u64,
+                        error = %redact_url(&last_err),
+                        "eth_getLogs Borrow scan failed; retrying"
+                    );
+                    tokio::time::sleep(sleep).await;
+                }
+            }
+            warn!(
+                chain = %chain,
+                from_block = lo,
+                to_block = hi,
+                error = %redact_url(&last_err),
+                "eth_getLogs Borrow scan failed every attempt; borrowers in this range may be missing"
+            );
+            Err((lo, hi))
+        })
+        .buffered(dcfg.max_concurrent_log_requests)
+        .collect()
+        .await;
+
+    let mut found = Vec::new();
+    let mut failed = Vec::new();
+    for r in results {
+        match r {
+            Ok(keys) => found.extend(keys),
+            Err(range) => failed.push(range),
+        }
+    }
+    (found, failed)
+}
+
+#[derive(Deserialize)]
+struct MorphoGraphqlResponse {
+    data: Option<MorphoGraphqlData>,
+    errors: Option<Vec<MorphoGraphqlErrorEntry>>,
+}
+
+#[derive(Deserialize)]
+struct MorphoGraphqlErrorEntry {
+    message: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MorphoGraphqlData {
+    market_positions: MorphoGraphqlPositions,
+}
+
+#[derive(Deserialize)]
+struct MorphoGraphqlPositions {
+    items: Vec<MorphoGraphqlPosition>,
+}
+
+#[derive(Deserialize)]
+struct MorphoGraphqlPosition {
+    user: MorphoGraphqlUser,
+    market: MorphoGraphqlMarket,
+}
+
+#[derive(Deserialize)]
+struct MorphoGraphqlUser {
+    address: Address,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MorphoGraphqlMarket {
+    market_id: B256,
+}
+
+const MORPHO_POSITIONS_QUERY: &str = "query RiskyPositions($chainIds: [Int!], $marketIds: [String!], $hfMax: Float, $first: Int, $skip: Int) { marketPositions(first: $first, skip: $skip, orderBy: HealthFactor, orderDirection: Asc, where: { chainId_in: $chainIds, marketUniqueKey_in: $marketIds, borrowShares_gte: \"1\", healthFactor_lte: $hfMax }) { items { user { address } market { marketId } } } }";
+const MORPHO_API_PAGE_SIZE: usize = 500;
+
+/// Pages Morpho's `marketPositions` for allowlisted markets with health factor at or below the
+/// warm tier. Only `(market, user)` pairs are taken; amounts are re-read on-chain.
+async fn fetch_morpho_api_candidates(
+    url: &str,
+    chain: ChainId,
+    markets: &[AllowedMarketConfig],
+    dcfg: &BorrowerDiscoveryConfig,
+) -> Result<Vec<DiscoveryKey>, String> {
+    if markets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let http = shared_discovery_http_client().map_err(|e| e.to_string())?;
+    let market_ids: Vec<String> = markets
+        .iter()
+        .map(|m| format!("{:#x}", m.market_id))
+        .collect();
+    // The API filter is a float; this only narrows the request, the on-chain integer HF decides.
+    let hf_max = dcfg.warm_health_factor_wad.to::<u128>() as f64 / 1e18;
+    let mut out = Vec::new();
+    let mut skip = 0usize;
+    while skip < dcfg.morpho_api_max_positions {
+        let first = MORPHO_API_PAGE_SIZE.min(dcfg.morpho_api_max_positions - skip);
+        let body = serde_json::json!({
+            "query": MORPHO_POSITIONS_QUERY,
+            "variables": {
+                "chainIds": [chain.chain_id()],
+                "marketIds": market_ids,
+                "hfMax": hf_max,
+                "first": first,
+                "skip": skip,
+            }
+        });
+        let mut page: Option<Vec<MorphoGraphqlPosition>> = None;
+        let mut last_err = String::new();
+        for attempt in 0..DISCOVERY_MAX_ATTEMPTS {
+            let result = async {
+                let resp = http
+                    .post(url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(format_reqwest_error)?;
+                let status = resp.status();
+                if !status.is_success() {
+                    return Err(format!("HTTP {}", status.as_u16()));
+                }
+                let parsed: MorphoGraphqlResponse =
+                    resp.json().await.map_err(format_reqwest_error)?;
+                if let Some(errs) = parsed.errors
+                    && !errs.is_empty()
+                {
+                    let msgs: Vec<String> = errs.into_iter().map(|e| e.message).collect();
+                    return Err(format!("GraphQL errors: {}", msgs.join("; ")));
+                }
+                parsed
+                    .data
+                    .map(|d| d.market_positions.items)
+                    .ok_or_else(|| "GraphQL response has no data".to_string())
+            }
+            .await;
+            match result {
+                Ok(items) => {
+                    page = Some(items);
+                    break;
+                }
+                Err(err) => last_err = err,
+            }
+            if attempt + 1 < DISCOVERY_MAX_ATTEMPTS {
+                tokio::time::sleep(discovery_backoff(attempt, skip as u64)).await;
+            }
+        }
+        let Some(items) = page else {
+            return Err(format!("Morpho API page skip={skip}: {last_err}"));
+        };
+        let n = items.len();
+        out.extend(items.into_iter().map(|p| {
+            (
+                LendingProtocol::MorphoBlue,
+                p.market.market_id,
+                p.user.address,
+            )
+        }));
+        if n < first {
+            break;
+        }
+        skip += n;
+    }
+    Ok(out)
+}
+
+/// What one verification read is for.
+#[derive(Debug, Clone, Copy)]
+enum DiscoveryRead {
+    MorphoMarket {
+        market_id: B256,
+    },
+    MorphoOracle {
+        market_id: B256,
+    },
+    HyperLendPrice {
+        token: Address,
+    },
+    MorphoPosition {
+        idx: usize,
+    },
+    HyperLendAccount {
+        idx: usize,
+    },
+    HyperLendReserve {
+        idx: usize,
+        role: HyperLendReserveRole,
+    },
+}
+
+/// Runs `specs` as Multicall3 batches pinned to `block`, returning results in input order.
+async fn multicall_in_batches(
+    client: &HedgedRpcClient,
+    specs: &[MulticallReadSpec],
+    block: u64,
+    batch: usize,
+) -> Result<Vec<(bool, Bytes)>, LiveSnapshotError> {
+    let mut out = Vec::with_capacity(specs.len());
+    for (n, chunk) in specs.chunks(batch).enumerate() {
+        let mut attempt = 0u32;
+        let res = loop {
+            match client
+                .multicall3_aggregate3_at_block(chunk, BlockTag::Number(block))
+                .await
+            {
+                Ok(r) => break r,
+                Err(err) if attempt + 1 < DISCOVERY_MAX_ATTEMPTS => {
+                    let sleep = discovery_backoff(attempt, n as u64);
+                    warn!(
+                        chain = %client.chain(),
+                        block,
+                        batch = n,
+                        calls = chunk.len(),
+                        attempt = attempt + 1,
+                        sleep_ms = sleep.as_millis() as u64,
+                        error = %err,
+                        "borrower discovery Multicall3 batch failed; retrying"
+                    );
+                    tokio::time::sleep(sleep).await;
+                    attempt += 1;
+                }
+                Err(err) => return Err(err.into()),
+            }
+        };
+        if res.len() != chunk.len() {
+            return Err(LiveSnapshotError::ResultCountMismatch {
+                expected: chunk.len(),
+                got: res.len(),
+            });
+        }
+        out.extend(res);
+    }
+    Ok(out)
+}
+
+/// Discovers risky Morpho Blue and HyperLend borrowers on HyperEVM for the config's allowlisted
+/// markets and returns them verified at one pinned block, riskiest first.
+///
+/// Fails loudly (`Err`) when shared state cannot be read (head block, Morpho market / oracle, debt
+/// token prices). A failed Morpho API seed or `eth_getLogs` chunk does not abort discovery; it is
+/// logged and recorded in the report (`is_complete() == false`) so the caller can retry.
+pub async fn discover_hyperevm_borrowers(
+    client: &HedgedRpcClient,
+    cfg: &IsolatedLiquidatorConfig,
+) -> Result<BorrowerDiscoveryReport, LiveSnapshotError> {
+    let chain = client.chain();
+    if chain != ChainId::HyperEvm {
+        return Err(LiveSnapshotError::Discovery(format!(
+            "discover_hyperevm_borrowers needs a HyperEVM client, got {chain}"
+        )));
+    }
+    let chain_cfg = cfg
+        .chains
+        .iter()
+        .find(|c| c.chain == chain)
+        .ok_or(LiveSnapshotError::ChainNotConfigured(chain))?;
+    let dcfg = &cfg.borrower_discovery;
+    let targets = DiscoveryTargets::new(cfg, chain_cfg);
+    let mut report = BorrowerDiscoveryReport::default();
+
+    let (head, _, _) = client.eth_block_number().await?;
+    report.block_number = head;
+
+    // --- Candidate sources (independent, run concurrently) ---
+    let api_fut = async {
+        match &dcfg.morpho_api_url {
+            Some(url) => {
+                Some(fetch_morpho_api_candidates(url, chain, &targets.morpho_markets, dcfg).await)
+            }
+            None => None,
+        }
+    };
+    let from = head.saturating_sub(dcfg.log_lookback_blocks.saturating_sub(1));
+    let logs_fut = scan_borrow_logs(chain, &targets, dcfg, from, head);
+    let (api_res, (log_keys, failed_ranges)) = tokio::join!(api_fut, logs_fut);
+    report.log_blocks_scanned = head - from + 1;
+    report.failed_log_ranges = failed_ranges;
+
+    let mut candidates = CandidateSet::new(dcfg.max_candidates);
+    match api_res {
+        Some(Ok(keys)) => {
+            for k in keys {
+                // The API filter is the allowlist, but never trust it blindly.
+                if targets.morpho_markets.iter().any(|m| m.market_id == k.1) && candidates.insert(k)
+                {
+                    report.morpho_api_candidates += 1;
+                }
+            }
+        }
+        Some(Err(err)) => {
+            warn!(chain = %chain, error = %err, "Morpho API borrower seed failed; continuing with on-chain Borrow logs only");
+            report.morpho_api_error = Some(err);
+        }
+        None => {}
+    }
+    for k in log_keys {
+        if candidates.insert(k) {
+            report.log_candidates += 1;
+        }
+    }
+    report.candidates_over_cap = candidates.over_cap;
+    let keys = candidates.order;
+
+    // --- Verification reads pinned to `head` ---
+    let mut specs: Vec<MulticallReadSpec> = Vec::new();
+    let mut reads: Vec<DiscoveryRead> = Vec::new();
+    let mut push = |target: Address, calldata: Bytes, read: DiscoveryRead| {
+        specs.push(MulticallReadSpec {
+            tag: specs.len() as u32,
+            target,
+            allow_failure: true,
+            calldata,
+        });
+        reads.push(read);
+    };
+    if let Some(morpho) = targets.morpho {
+        for m in &targets.morpho_markets {
+            push(
+                morpho,
+                encode_morpho_market_call(m.market_id),
+                DiscoveryRead::MorphoMarket {
+                    market_id: m.market_id,
+                },
+            );
+            if let Some(oracle) = m.morpho_oracle {
+                push(
+                    oracle,
+                    encode_morpho_oracle_price_call(),
+                    DiscoveryRead::MorphoOracle {
+                        market_id: m.market_id,
+                    },
+                );
+            }
+        }
+    }
+    let mut debt_tokens: Vec<Address> = targets
+        .morpho_markets
+        .iter()
+        .chain(targets.hyperlend_markets.iter())
+        .map(|m| m.debt_token)
+        .collect();
+    debt_tokens.sort();
+    debt_tokens.dedup();
+    if !debt_tokens.is_empty() {
+        let oracle = chain_cfg.hyperlend_oracle.ok_or_else(|| {
+            LiveSnapshotError::Discovery(
+                "borrower discovery values debt with the HyperLend oracle; set hyperlend_oracle"
+                    .into(),
+            )
+        })?;
+        for t in &debt_tokens {
+            push(
+                oracle,
+                encode_hyperlend_oracle_price_call(*t),
+                DiscoveryRead::HyperLendPrice { token: *t },
+            );
+        }
+    }
+    for (idx, (protocol, market_id, borrower)) in keys.iter().enumerate() {
+        match protocol {
+            LendingProtocol::MorphoBlue => {
+                if let Some(morpho) = targets.morpho {
+                    push(
+                        morpho,
+                        encode_morpho_position_call(*market_id, *borrower),
+                        DiscoveryRead::MorphoPosition { idx },
+                    );
+                }
+            }
+            LendingProtocol::HyperLend => {
+                let market = targets
+                    .hyperlend_markets
+                    .iter()
+                    .find(|m| m.market_id == *market_id);
+                if let (Some(pool), Some(provider), Some(m)) = (
+                    targets.hyperlend_pool,
+                    chain_cfg.hyperlend_data_provider,
+                    market,
+                ) {
+                    push(
+                        pool,
+                        encode_hyperlend_user_account_data_call(*borrower),
+                        DiscoveryRead::HyperLendAccount { idx },
+                    );
+                    push(
+                        provider,
+                        encode_hyperlend_user_reserve_data_call(m.collateral_token, *borrower),
+                        DiscoveryRead::HyperLendReserve {
+                            idx,
+                            role: HyperLendReserveRole::Collateral,
+                        },
+                    );
+                    push(
+                        provider,
+                        encode_hyperlend_user_reserve_data_call(m.debt_token, *borrower),
+                        DiscoveryRead::HyperLendReserve {
+                            idx,
+                            role: HyperLendReserveRole::Debt,
+                        },
+                    );
+                }
+            }
+            LendingProtocol::EulerV2 => {}
+        }
+    }
+    let results = multicall_in_batches(client, &specs, head, dcfg.multicall_batch_size).await?;
+
+    // --- Decode: shared reads fail loudly, per-borrower reads skip that borrower ---
+    let mut market_totals: HashMap<B256, (U256, U256)> = HashMap::new();
+    let mut oracle_prices: HashMap<B256, U256> = HashMap::new();
+    let mut debt_prices: HashMap<Address, i64> = HashMap::new();
+    let mut morpho_positions: HashMap<usize, (U256, U256)> = HashMap::new();
+    let mut hl_reads: HashMap<usize, HyperLendBorrowerReads> = HashMap::new();
+    let mut failed_borrowers: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    for (i, (read, (ok, data))) in reads.iter().zip(results.iter()).enumerate() {
+        let spec = &specs[i];
+        let shared_err = |kind: &'static str, reason: String| LiveSnapshotError::Decode {
+            tag: spec.tag,
+            kind,
+            target: spec.target,
+            reason,
+        };
+        match *read {
+            DiscoveryRead::MorphoMarket { market_id } => {
+                if !ok {
+                    return Err(LiveSnapshotError::CallFailed {
+                        tag: spec.tag,
+                        kind: "MorphoBlue.market",
+                        target: spec.target,
+                    });
+                }
+                let m = IMorphoBlue::marketCall::abi_decode_returns(data)
+                    .map_err(|e| shared_err("MorphoBlue.market", e.to_string()))?;
+                market_totals.insert(
+                    market_id,
+                    (
+                        U256::from(m.totalBorrowAssets),
+                        U256::from(m.totalBorrowShares),
+                    ),
+                );
+            }
+            DiscoveryRead::MorphoOracle { market_id } => {
+                if !ok {
+                    return Err(LiveSnapshotError::CallFailed {
+                        tag: spec.tag,
+                        kind: "MorphoOracle.price",
+                        target: spec.target,
+                    });
+                }
+                let px = IMorphoOracle::priceCall::abi_decode_returns(data)
+                    .map_err(|e| shared_err("MorphoOracle.price", e.to_string()))?;
+                if px.is_zero() {
+                    return Err(shared_err(
+                        "MorphoOracle.price",
+                        "price() returned 0".into(),
+                    ));
+                }
+                oracle_prices.insert(market_id, px);
+            }
+            DiscoveryRead::HyperLendPrice { token } => {
+                if !ok {
+                    return Err(LiveSnapshotError::CallFailed {
+                        tag: spec.tag,
+                        kind: "HyperLendOracle.getAssetPrice",
+                        target: spec.target,
+                    });
+                }
+                let px = IHyperLendOracle::getAssetPriceCall::abi_decode_returns(data)
+                    .map_err(|e| shared_err("HyperLendOracle.getAssetPrice", e.to_string()))?;
+                match i64::try_from(px) {
+                    Ok(p) if p > 0 => {
+                        debt_prices.insert(token, p);
+                    }
+                    _ => {
+                        return Err(LiveSnapshotError::MissingDebtPrice { token });
+                    }
+                }
+            }
+            DiscoveryRead::MorphoPosition { idx } => {
+                match (ok, IMorphoBlue::positionCall::abi_decode_returns(data)) {
+                    (true, Ok(p)) => {
+                        morpho_positions
+                            .insert(idx, (U256::from(p.borrowShares), U256::from(p.collateral)));
+                    }
+                    _ => {
+                        failed_borrowers.insert(idx);
+                    }
+                }
+            }
+            DiscoveryRead::HyperLendAccount { idx } => {
+                match (
+                    ok,
+                    IHyperLendPool::getUserAccountDataCall::abi_decode_returns(data),
+                ) {
+                    (true, Ok(a)) => {
+                        hl_reads.entry(idx).or_default().health_factor_wad = Some(a.healthFactor)
+                    }
+                    _ => {
+                        failed_borrowers.insert(idx);
+                    }
+                }
+            }
+            DiscoveryRead::HyperLendReserve { idx, role } => {
+                match (
+                    ok,
+                    IHyperLendDataProvider::getUserReserveDataCall::abi_decode_returns(data),
+                ) {
+                    (true, Ok(r)) => {
+                        let e = hl_reads.entry(idx).or_default();
+                        match role {
+                            HyperLendReserveRole::Collateral => {
+                                e.collateral =
+                                    Some((r.currentATokenBalance, r.usageAsCollateralEnabled));
+                            }
+                            HyperLendReserveRole::Debt => {
+                                e.debt_raw = r.currentVariableDebt.checked_add(r.currentStableDebt);
+                            }
+                        }
+                    }
+                    _ => {
+                        failed_borrowers.insert(idx);
+                    }
+                }
+            }
+        }
+    }
+    report.failed_borrower_reads = failed_borrowers.len();
+
+    // --- Health factor, debt floor and tiering ---
+    let mut verified: Vec<DiscoveredBorrower> = Vec::new();
+    for (idx, &(protocol, market_id, borrower)) in keys.iter().enumerate() {
+        if failed_borrowers.contains(&idx) {
+            continue;
+        }
+        let market = match protocol {
+            LendingProtocol::MorphoBlue => targets
+                .morpho_markets
+                .iter()
+                .find(|m| m.market_id == market_id),
+            LendingProtocol::HyperLend => targets
+                .hyperlend_markets
+                .iter()
+                .find(|m| m.market_id == market_id),
+            LendingProtocol::EulerV2 => None,
+        };
+        let Some(market) = market else { continue };
+        let Some(&debt_px) = debt_prices.get(&market.debt_token) else {
+            return Err(LiveSnapshotError::MissingDebtPrice {
+                token: market.debt_token,
+            });
+        };
+        let measured: Option<(U256, U256)> = match protocol {
+            LendingProtocol::MorphoBlue => {
+                let (Some(&(shares, collateral)), Some(&(tba, tbs)), Some(&px), Some(lltv)) = (
+                    morpho_positions.get(&idx),
+                    market_totals.get(&market_id),
+                    oracle_prices.get(&market_id),
+                    market.morpho_lltv_wad,
+                ) else {
+                    continue;
+                };
+                if shares.is_zero() {
+                    None
+                } else {
+                    morpho_borrow_shares_to_assets_up(shares, tba, tbs)
+                        .ok()
+                        .and_then(|debt| {
+                            morpho_health_factor_wad(collateral, debt, px, lltv)
+                                .ok()
+                                .map(|hf| (hf, debt))
+                        })
+                }
+            }
+            LendingProtocol::HyperLend => {
+                let Some(r) = hl_reads.get(&idx) else {
+                    continue;
+                };
+                match (r.health_factor_wad, r.collateral, r.debt_raw) {
+                    (Some(hf), Some((collateral, true)), Some(debt))
+                        if !collateral.is_zero() && !debt.is_zero() =>
+                    {
+                        Some((hf, debt))
+                    }
+                    _ => None,
+                }
+            }
+            LendingProtocol::EulerV2 => None,
+        };
+        report.candidates_verified += 1;
+        let Some((health_factor_wad, debt_raw)) = measured else {
+            continue; // no debt, or no seizable collateral in this market's reserve
+        };
+        let Ok(debt_usd_e8) = RawAmount(debt_raw).to_usd_e8_floor(market.debt_decimals, debt_px)
+        else {
+            continue;
+        };
+        if debt_usd_e8.0 < cfg.min_debt_usd_e8 {
+            report.below_min_debt += 1;
+            continue;
+        }
+        if health_factor_wad >= dcfg.warm_health_factor_wad {
+            report.at_or_above_warm_health_factor += 1;
+            continue;
+        }
+        let tier = if health_factor_wad < dcfg.hot_health_factor_wad {
+            BorrowerTier::Hot
+        } else {
+            BorrowerTier::Warm
+        };
+        verified.push(DiscoveredBorrower {
+            watched: WatchedBorrowerConfig {
+                chain,
+                protocol,
+                market_id,
+                borrower,
+            },
+            health_factor_wad,
+            debt_usd_e8,
+            tier,
+        });
+    }
+    verified.sort_by(|a, b| {
+        a.health_factor_wad
+            .cmp(&b.health_factor_wad)
+            .then(b.debt_usd_e8.0.cmp(&a.debt_usd_e8.0))
+    });
+    if verified.len() > cfg.max_watched_borrowers {
+        report.dropped_by_watch_cap = verified.len() - cfg.max_watched_borrowers;
+        verified.truncate(cfg.max_watched_borrowers);
+    }
+    report.borrowers = verified;
+    Ok(report)
 }
