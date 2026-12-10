@@ -218,8 +218,18 @@ fn venues_command_lists_every_implemented_venue() {
     assert!(rows.iter().all(|r| r["adapter_wired"] == true));
     let leaders = rows.iter().filter(|r| r["category"] == "leader").count();
     let long_tail = rows.iter().filter(|r| r["category"] == "long-tail").count();
-    assert_eq!(leaders + long_tail, VenueId::COUNT);
+    let signal_only = rows.iter().filter(|r| r["category"] == "signal-only").count();
+    assert_eq!(leaders + long_tail + signal_only, VenueId::COUNT);
     assert!(leaders > 0 && long_tail > 0);
+
+    // KRW spot and the bank FX/metals feed are public reference feeds, never execution venues.
+    for name in ["upbit-spot", "bithumb-spot", "swissquote-ecn"] {
+        let row = rows
+            .iter()
+            .find(|r| r["venue"] == name)
+            .unwrap_or_else(|| panic!("`mm venues` is missing {name}"));
+        assert_eq!(row["category"], "signal-only", "{name}");
+    }
 
     // Tokyo same-AZ perp DEXs (M-012) are listed as live long-tail venues.
     for name in ["aevo", "extended"] {

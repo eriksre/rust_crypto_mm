@@ -4,8 +4,8 @@ use mm_core::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
-use crate::venues::{canonical_base, parse_raw_fixed_e8, resolve_usd_or_base_symbol};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::{canonical_base, epoch_ms_to_ns, parse_raw_fixed_e8, resolve_usd_or_base_symbol};
 
 const DERIBIT_WS: &str = "wss://www.deribit.com/ws/api/v2";
 
@@ -24,7 +24,51 @@ const DERIBIT_WS: &str = "wss://www.deribit.com/ws/api/v2";
 ///   signals; regular on-book CLOB prints (including exchange liquidations) are kept.
 /// - Note: Deribit restricts `.raw` subscriptions to authenticated sessions; public feeds use
 ///   `.100ms` for trades and real-time `quote.<instrument>` for BBO. Parser accepts both.
-pub struct DeribitAdapter;
+///
+/// Opt-in [`ExtraStreams`] on the same socket (the `quote`/`trades` subscription is unchanged):
+/// - `funding`: `ticker.<perp>.100ms` -> [`MarketEvent::MarkFunding`] (`mark_price`,
+///   `index_price`, `funding_8h` = the rate normalised to 8 h; Deribit accrues funding
+///   continuously, so `next_funding_ts_ns` is 0 = unknown) and [`MarketEvent::OpenInterest`]
+///   (`open_interest`, in the instrument's amount unit: USD on inverse BTC/ETH perps). Plus
+///   `deribit_volatility_index.{btc,eth}_usd` (1 Hz DVOL, `volatility` in vol points) ->
+///   [`MarketEvent::VolatilityIndex`] on the BTC/ETH symbol. Option IV surfaces
+///   (`markprice.options.*`, per-option tickers) are not wired: an option has no identity in the
+///   `BASE-QUOTE` symbol registry.
+/// - `liquidations`: ignored; on-book liquidation prints already arrive as trades.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DeribitAdapter {
+    extra: ExtraStreams,
+}
+
+impl DeribitAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self { extra }
+    }
+}
+
+#[derive(Deserialize)]
+struct DeribitTicker<'a> {
+    timestamp: i64,
+    #[serde(borrow)]
+    instrument_name: &'a str,
+    mark_price: &'a RawValue,
+    index_price: &'a RawValue,
+    /// Funding rate normalised to 8 hours (fraction, may be in scientific notation).
+    funding_8h: &'a RawValue,
+    open_interest: &'a RawValue,
+}
+
+#[derive(Deserialize)]
+struct DeribitVolIndex<'a> {
+    timestamp: i64,
+    /// `btc_usd` / `eth_usd`.
+    #[serde(borrow)]
+    index_name: &'a str,
+    volatility: &'a RawValue,
+}
+
+/// Underlyings Deribit publishes a DVOL index for.
+const DVOL_BASES: [&str; 2] = ["BTC", "ETH"];
 
 #[derive(Deserialize)]
 struct DeribitEnvelope<'a> {
@@ -132,11 +176,23 @@ impl VenueAdapter for DeribitAdapter {
     }
 
     fn subscribe_messages(&self, symbols: &[String]) -> Vec<String> {
-        let mut channels = Vec::with_capacity(symbols.len() * 2);
+        let mut channels = Vec::with_capacity(symbols.len() * 4);
+        let mut dvol_bases: Vec<String> = Vec::new();
         for sym in symbols {
             let inst = canonical_to_deribit_instrument(sym);
             channels.push(format!("\"quote.{inst}\""));
             channels.push(format!("\"trades.{inst}.100ms\""));
+            if self.extra.funding {
+                channels.push(format!("\"ticker.{inst}.100ms\""));
+                let base = canonical_base(sym).to_ascii_uppercase();
+                if DVOL_BASES.contains(&base.as_str()) && !dvol_bases.contains(&base) {
+                    channels.push(format!(
+                        "\"deribit_volatility_index.{}_usd\"",
+                        base.to_ascii_lowercase()
+                    ));
+                    dvol_bases.push(base);
+                }
+            }
         }
         vec![
             r#"{"jsonrpc":"2.0","id":1,"method":"public/set_heartbeat","params":{"interval":30}}"#
@@ -410,6 +466,125 @@ impl VenueAdapter for DeribitAdapter {
             return ParseOutcome::Events(emitted);
         }
 
+        if sub.channel.starts_with("ticker.") {
+            return parse_ticker(sub.data, registry, timings, out);
+        }
+
+        if sub.channel.starts_with("deribit_volatility_index.") {
+            return parse_vol_index(sub.data, registry, timings, out);
+        }
+
         ParseOutcome::Error(format!("unexpected deribit channel '{}'", sub.channel))
     }
+}
+
+/// `ticker.<perp>.100ms` -> mark/index/funding + open interest.
+fn parse_ticker(
+    raw: &RawValue,
+    registry: &SymbolRegistry,
+    mut timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> ParseOutcome {
+    let t: DeribitTicker<'_> = match serde_json::from_str(raw.get()) {
+        Ok(v) => v,
+        Err(err) => return ParseOutcome::Error(format!("deribit ticker: {err}")),
+    };
+    let Some(symbol) = resolve_usd_or_base_symbol(registry, t.instrument_name) else {
+        return ParseOutcome::Error(format!(
+            "unknown deribit instrument '{}'",
+            t.instrument_name
+        ));
+    };
+    let (Some(mark_px), Some(index_px), Some(funding_rate_e8), Some(open_interest)) = (
+        parse_raw_fixed_e8(t.mark_price).filter(|&v| v > 0),
+        parse_raw_fixed_e8(t.index_price).filter(|&v| v > 0),
+        parse_raw_fixed_e8(t.funding_8h),
+        parse_raw_fixed_e8(t.open_interest).filter(|&v| v >= 0),
+    ) else {
+        return ParseOutcome::Error(format!(
+            "invalid deribit ticker {} mark_price={} index_price={} funding_8h={} open_interest={}",
+            t.instrument_name,
+            t.mark_price.get(),
+            t.index_price.get(),
+            t.funding_8h.get(),
+            t.open_interest.get()
+        ));
+    };
+    let Some(ts_ns) = epoch_ms_to_ns(t.timestamp) else {
+        return ParseOutcome::Error(format!(
+            "deribit ticker {} timestamp {} is not 13-digit epoch ms",
+            t.instrument_name, t.timestamp
+        ));
+    };
+    timings.exchange_ts_ns = ts_ns;
+    out.push(NormalizedEvent {
+        venue: VenueId::Deribit,
+        symbol,
+        seq: 0,
+        timings,
+        payload: MarketEvent::MarkFunding {
+            mark_px,
+            index_px,
+            funding_rate_e8,
+            // Continuous funding: no discrete next settlement on this stream.
+            next_funding_ts_ns: 0,
+        },
+    });
+    out.push(NormalizedEvent {
+        venue: VenueId::Deribit,
+        symbol,
+        seq: 0,
+        timings,
+        payload: MarketEvent::OpenInterest { open_interest },
+    });
+    ParseOutcome::Events(2)
+}
+
+/// `deribit_volatility_index.<ccy>_usd` -> DVOL level on that underlying's symbol.
+fn parse_vol_index(
+    raw: &RawValue,
+    registry: &SymbolRegistry,
+    mut timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> ParseOutcome {
+    let v: DeribitVolIndex<'_> = match serde_json::from_str(raw.get()) {
+        Ok(v) => v,
+        Err(err) => return ParseOutcome::Error(format!("deribit volatility index: {err}")),
+    };
+    let Some(base) = v.index_name.strip_suffix("_usd") else {
+        return ParseOutcome::Error(format!(
+            "deribit volatility index name '{}' is not <ccy>_usd",
+            v.index_name
+        ));
+    };
+    // 1 Hz stream: the allocation is irrelevant.
+    let base_upper = base.to_ascii_uppercase();
+    let Some(symbol) = resolve_usd_or_base_symbol(registry, &base_upper) else {
+        return ParseOutcome::Error(format!(
+            "deribit volatility index '{}' has no registered {base_upper} symbol",
+            v.index_name
+        ));
+    };
+    let Some(value) = parse_raw_fixed_e8(v.volatility).filter(|&x| x > 0) else {
+        return ParseOutcome::Error(format!(
+            "invalid deribit volatility index {} volatility={}",
+            v.index_name,
+            v.volatility.get()
+        ));
+    };
+    let Some(ts_ns) = epoch_ms_to_ns(v.timestamp) else {
+        return ParseOutcome::Error(format!(
+            "deribit volatility index {} timestamp {} is not 13-digit epoch ms",
+            v.index_name, v.timestamp
+        ));
+    };
+    timings.exchange_ts_ns = ts_ns;
+    out.push(NormalizedEvent {
+        venue: VenueId::Deribit,
+        symbol,
+        seq: 0,
+        timings,
+        payload: MarketEvent::VolatilityIndex { value },
+    });
+    ParseOutcome::Events(1)
 }

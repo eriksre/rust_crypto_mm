@@ -5,7 +5,10 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mm_core::{BookLevel, FeedStatusKind, MarketEvent, NormalizedEvent, Side, SymbolId, VenueId};
+use mm_core::{
+    BookLevel, FeedStatusKind, LiquidationPriceKind, MarketEvent, NormalizedEvent, Side, SymbolId,
+    VenueId,
+};
 use parquet::basic::{Compression, Encoding, ZstdLevel};
 use parquet::data_type::{BoolType, ByteArray, ByteArrayType, Int32Type, Int64Type};
 use parquet::file::metadata::{KeyValue, SortingColumn};
@@ -22,7 +25,7 @@ use crate::reader::{SegmentDirReader, TickReader};
 ///
 /// Prices and quantities are emitted in exact integer `1e-8` fixed-point units (never floats)
 /// for lossless DuckDB / Polars ingestion.
-pub const CSV_HEADER: &str = "exchange_ts_ns,wire_recv_mono_ns,wire_recv_wall_ns,parsed_mono_ns,deduped_mono_ns,winner_conn_id,venue,symbol,seq,event_type,bid_px,bid_qty,ask_px,ask_qty,price,qty,side,is_last_in_batch,trade_id,mark_px,index_px,funding_rate_e8,next_funding_ts_ns,status_conn_id,feed_status,levels_json";
+pub const CSV_HEADER: &str = "exchange_ts_ns,wire_recv_mono_ns,wire_recv_wall_ns,parsed_mono_ns,deduped_mono_ns,winner_conn_id,venue,symbol,seq,event_type,bid_px,bid_qty,ask_px,ask_qty,price,qty,side,is_last_in_batch,trade_id,mark_px,index_px,funding_rate_e8,next_funding_ts_ns,status_conn_id,feed_status,levels_json,liq_price_kind,open_interest,vol_index";
 
 /// Summary statistics produced by [`inspect_path`] for a single `.mmtick.zst` file or a
 /// directory of segments.
@@ -80,6 +83,17 @@ fn event_type_str(payload: &MarketEvent) -> &'static str {
         MarketEvent::Trade { .. } => "trade",
         MarketEvent::MarkFunding { .. } => "mark_funding",
         MarketEvent::FeedStatus { .. } => "feed_status",
+        MarketEvent::Liquidation { .. } => "liquidation",
+        MarketEvent::OpenInterest { .. } => "open_interest",
+        MarketEvent::VolatilityIndex { .. } => "volatility_index",
+    }
+}
+
+#[inline]
+fn liq_price_kind_str(kind: LiquidationPriceKind) -> &'static str {
+    match kind {
+        LiquidationPriceKind::Fill => "fill",
+        LiquidationPriceKind::Bankruptcy => "bankruptcy",
     }
 }
 
@@ -166,11 +180,12 @@ fn write_csv_row<W: Write>(
     write_csv_escaped(out, sym.as_ref())?;
     write!(out, ",{},", event.seq)?;
 
-    // Columns 10..=26
+    // Columns 10..=29
     // 10:event_type, 11:bid_px, 12:bid_qty, 13:ask_px, 14:ask_qty,
     // 15:price, 16:qty, 17:side, 18:is_last_in_batch, 19:trade_id,
     // 20:mark_px, 21:index_px, 22:funding_rate_e8, 23:next_funding_ts_ns,
-    // 24:status_conn_id, 25:feed_status, 26:levels_json
+    // 24:status_conn_id, 25:feed_status, 26:levels_json,
+    // 27:liq_price_kind, 28:open_interest, 29:vol_index
     match &event.payload {
         MarketEvent::Bbo {
             bid_px,
@@ -180,7 +195,7 @@ fn write_csv_row<W: Write>(
         } => {
             writeln!(
                 out,
-                "bbo,{bid_px},{bid_qty},{ask_px},{ask_qty},,,,,,,,,,,,"
+                "bbo,{bid_px},{bid_qty},{ask_px},{ask_qty},,,,,,,,,,,,,,,"
             )?;
         }
         MarketEvent::BookSnapshot { bids, asks } => {
@@ -207,7 +222,7 @@ fn write_csv_row<W: Write>(
             }
             out.write_all(b",,,,,,,,,,,,")?;
             write_csv_escaped(out, levels_buf)?;
-            out.write_all(b"\n")?;
+            out.write_all(b",,,\n")?;
         }
         MarketEvent::BookDelta {
             side,
@@ -217,7 +232,7 @@ fn write_csv_row<W: Write>(
         } => {
             writeln!(
                 out,
-                "book_delta,,,,,{price},{qty},{},{is_last_in_batch},,,,,,,,",
+                "book_delta,,,,,{price},{qty},{},{is_last_in_batch},,,,,,,,,,,",
                 side_str(*side)
             )?;
         }
@@ -229,7 +244,7 @@ fn write_csv_row<W: Write>(
         } => {
             writeln!(
                 out,
-                "trade,,,,,{price},{qty},{},,{trade_id},,,,,,,",
+                "trade,,,,,{price},{qty},{},,{trade_id},,,,,,,,,,",
                 side_str(*aggressor_side)
             )?;
         }
@@ -241,15 +256,34 @@ fn write_csv_row<W: Write>(
         } => {
             writeln!(
                 out,
-                "mark_funding,,,,,,,,,,{mark_px},{index_px},{funding_rate_e8},{next_funding_ts_ns},,,"
+                "mark_funding,,,,,,,,,,{mark_px},{index_px},{funding_rate_e8},{next_funding_ts_ns},,,,,,"
             )?;
         }
         MarketEvent::FeedStatus { conn_id, status } => {
             let status_label = feed_status_str(*status);
             writeln!(
                 out,
-                "feed_status,,,,,,,,,,,,,,{conn_id},{status_label},"
+                "feed_status,,,,,,,,,,,,,,{conn_id},{status_label},,,,"
             )?;
+        }
+        MarketEvent::Liquidation {
+            side,
+            price,
+            price_kind,
+            qty,
+            trade_id,
+        } => {
+            write!(out, "liquidation,,,,,{price},{qty},{},,", side_str(*side))?;
+            if let Some(id) = trade_id {
+                write!(out, "{id}")?;
+            }
+            writeln!(out, ",,,,,,,,{},,", liq_price_kind_str(*price_kind))?;
+        }
+        MarketEvent::OpenInterest { open_interest } => {
+            writeln!(out, "open_interest,,,,,,,,,,,,,,,,,,{open_interest},")?;
+        }
+        MarketEvent::VolatilityIndex { value } => {
+            writeln!(out, "volatility_index,,,,,,,,,,,,,,,,,,,{value}")?;
         }
     }
     Ok(())
@@ -515,6 +549,9 @@ message mmtick_event {
     optional group bid_qty_levels (LIST) { repeated group list { required int64 element; } }
     optional group ask_px_levels (LIST) { repeated group list { required int64 element; } }
     optional group ask_qty_levels (LIST) { repeated group list { required int64 element; } }
+    optional binary liq_price_kind (STRING);
+    optional int64 open_interest;
+    optional int64 vol_index;
 }
 ";
 
@@ -743,17 +780,12 @@ fn write_parquet_columns<W: Write + Send>(
         .iter()
         .map(|v| (*v, str_col(v.as_str())))
         .collect();
-    let kind_col: HashMap<&'static str, ByteArray> = [
-        "bbo",
-        "book_snapshot",
-        "book_delta",
-        "trade",
-        "mark_funding",
-        "feed_status",
-    ]
-    .into_iter()
-    .map(|k| (k, str_col(k)))
-    .collect();
+    // Built from the rows themselves so `event_type_str` stays the only list of kinds.
+    let mut kind_col: HashMap<&'static str, ByteArray> = HashMap::new();
+    for e in rows {
+        let kind = event_type_str(&e.payload);
+        kind_col.entry(kind).or_insert_with(|| str_col(kind));
+    }
     let side_col = |side: Side| str_col(side_str(side));
 
     // Envelope.
@@ -832,6 +864,9 @@ fn write_parquet_columns<W: Write + Send>(
             aggressor_side,
             ..
         } => Some((*price, *qty, *aggressor_side)),
+        MarketEvent::Liquidation {
+            side, price, qty, ..
+        } => Some((*price, *qty, *side)),
         _ => None,
     };
     write_i64(rg, "price", rows.iter().map(|e| px_qty_side(e).map(|t| t.0)), true)?;
@@ -852,6 +887,7 @@ fn write_parquet_columns<W: Write + Send>(
         "trade_id",
         rows.iter().map(|e| match &e.payload {
             MarketEvent::Trade { trade_id, .. } => Some(*trade_id as i64),
+            MarketEvent::Liquidation { trade_id, .. } => trade_id.map(|id| id as i64),
             _ => None,
         }),
         true,
@@ -900,6 +936,37 @@ fn write_parquet_columns<W: Write + Send>(
     write_i64_list(rg, "bid_qty_levels", rows.iter().map(|e| snapshot_side(e, Side::Bid).map(|l| l.iter().map(|x| x.qty))))?;
     write_i64_list(rg, "ask_px_levels", rows.iter().map(|e| snapshot_side(e, Side::Ask).map(|l| l.iter().map(|x| x.price))))?;
     write_i64_list(rg, "ask_qty_levels", rows.iter().map(|e| snapshot_side(e, Side::Ask).map(|l| l.iter().map(|x| x.qty))))?;
+
+    // Liquidations, open interest, volatility index.
+    write_bytes(
+        rg,
+        "liq_price_kind",
+        rows.iter().map(|e| match &e.payload {
+            MarketEvent::Liquidation { price_kind, .. } => {
+                Some(str_col(liq_price_kind_str(*price_kind)))
+            }
+            _ => None,
+        }),
+        true,
+    )?;
+    write_i64(
+        rg,
+        "open_interest",
+        rows.iter().map(|e| match &e.payload {
+            MarketEvent::OpenInterest { open_interest } => Some(*open_interest),
+            _ => None,
+        }),
+        true,
+    )?;
+    write_i64(
+        rg,
+        "vol_index",
+        rows.iter().map(|e| match &e.payload {
+            MarketEvent::VolatilityIndex { value } => Some(*value),
+            _ => None,
+        }),
+        true,
+    )?;
 
     if rg.next_column()?.is_some() {
         return Err(RecorderError::Codec(

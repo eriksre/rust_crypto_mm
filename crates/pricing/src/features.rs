@@ -815,7 +815,10 @@ impl VenueSymbolFeatures {
                 *next_funding_ts_ns,
                 now_ns,
             ),
-            MarketEvent::FeedStatus { .. } => false,
+            MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => false,
         }
     }
 
@@ -992,7 +995,15 @@ impl FeatureExtractor {
         let now_ns = event.timings.wire_recv_mono_ns;
         let applied = self.slots[slot_idx].apply_event(event);
         if !applied {
-            if !matches!(event.payload, MarketEvent::FeedStatus { .. }) {
+            // Only a rejected price/book/trade/mark update counts; non-price reference
+            // events are ignored by design, not rejected.
+            if !matches!(
+                event.payload,
+                MarketEvent::FeedStatus { .. }
+                    | MarketEvent::Liquidation { .. }
+                    | MarketEvent::OpenInterest { .. }
+                    | MarketEvent::VolatilityIndex { .. }
+            ) {
                 self.rejected_events += 1;
             }
             return self.slots[slot_idx].snapshot(now_ns);

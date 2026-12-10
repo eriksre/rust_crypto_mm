@@ -306,6 +306,16 @@ impl<'a> JsonCursor<'a> {
         self.skip_value_depth(0)
     }
 
+    /// Skips one JSON value and returns its raw bytes (zero-copy), for envelopes whose fields
+    /// needed to interpret `data` (a timestamp, a sequence) come after it.
+    #[inline]
+    pub(crate) fn read_raw_value(&mut self) -> Result<&'a [u8], FastJsonErr> {
+        self.skip_ws();
+        let start = self.pos;
+        self.skip_value_depth(0)?;
+        Ok(&self.buf[start..self.pos])
+    }
+
     fn skip_value_depth(&mut self, depth: usize) -> Result<(), FastJsonErr> {
         if depth > MAX_SKIP_DEPTH {
             return Err(FastJsonErr::NeedsFallback);

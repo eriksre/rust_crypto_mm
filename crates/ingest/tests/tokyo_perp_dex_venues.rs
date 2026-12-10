@@ -393,7 +393,7 @@ fn extended_selects_live_streams_by_url_path_per_symbol() {
     let base = "wss://api.starknet.extended.exchange/stream.extended.exchange/v1";
     let symbols = ["BTC-USDT".to_string(), "sol-usdt".to_string()];
     assert_eq!(
-        ExtendedAdapter.ws_urls(&symbols),
+        ExtendedAdapter::default().ws_urls(&symbols),
         [
             format!("{base}/orderbooks/BTC-USD?depth=1"),
             format!("{base}/publicTrades/BTC-USD"),
@@ -401,7 +401,7 @@ fn extended_selects_live_streams_by_url_path_per_symbol() {
             format!("{base}/publicTrades/SOL-USD"),
         ]
     );
-    assert!(ExtendedAdapter.subscribe_messages(&symbols).is_empty());
+    assert!(ExtendedAdapter::default().subscribe_messages(&symbols).is_empty());
 
     // `BTC-USDT` and `BTC-USDC` are both Extended's `BTC-USD`: one pair of streams, not two.
     let overlapping = [
@@ -411,8 +411,8 @@ fn extended_selects_live_streams_by_url_path_per_symbol() {
         "btc-usdt".to_string(),
     ];
     assert_eq!(
-        ExtendedAdapter.ws_urls(&overlapping),
-        ExtendedAdapter.ws_urls(&symbols)
+        ExtendedAdapter::default().ws_urls(&overlapping),
+        ExtendedAdapter::default().ws_urls(&symbols)
     );
 }
 
@@ -425,7 +425,7 @@ fn extended_accepts_its_former_x10_name() {
 #[test]
 fn extended_depth1_snapshot_becomes_bbo_with_millisecond_exchange_time() {
     let (outcome, ev) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         fixture!("extended/bbo_btc_conn_a.json"),
         0,
         1,
@@ -456,7 +456,7 @@ fn extended_depth1_snapshot_becomes_bbo_with_millisecond_exchange_time() {
             1_796_826_525_291_000_000,
         ),
     ] {
-        let (outcome, ev) = parse(&ExtendedAdapter, frame, 0, 1);
+        let (outcome, ev) = parse(&ExtendedAdapter::default(), frame, 0, 1);
         assert_eq!(outcome, ParseOutcome::Events(1), "{canonical}");
         assert_eq!(ev[0].symbol, symbol(canonical));
         assert_eq!(ev[0].timings.exchange_ts_ns, ts_ns);
@@ -468,19 +468,19 @@ fn extended_per_connection_seq_does_not_break_cross_socket_dedup() {
     // The same update arrived as `seq` 35 on socket A and `seq` 1 on socket B, which had just
     // connected. B's next update (`seq` 2) is new data and must survive dedup.
     let (_, a) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         fixture!("extended/bbo_btc_conn_a.json"),
         0,
         5_000_000,
     );
     let (_, b) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         fixture!("extended/bbo_btc_conn_b.json"),
         1,
         5_400_000,
     );
     let (_, b_next) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         fixture!("extended/bbo_btc_conn_b_next.json"),
         1,
         5_600_000,
@@ -516,7 +516,7 @@ fn extended_per_connection_seq_does_not_break_cross_socket_dedup() {
 #[test]
 fn extended_trades_map_taker_side_and_keep_the_snowflake_id_as_trade_id() {
     let (outcome, sells) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         fixture!("extended/trades_btc_live_sells.json"),
         0,
         1,
@@ -543,7 +543,7 @@ fn extended_trades_map_taker_side_and_keep_the_snowflake_id_as_trade_id() {
     }
 
     let (outcome, buys) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         fixture!("extended/trades_btc_live_buys.json"),
         0,
         1,
@@ -563,7 +563,7 @@ fn extended_trades_map_taker_side_and_keep_the_snowflake_id_as_trade_id() {
         r#","ts":1796826540011"#,
         "",
     );
-    let (outcome, ev) = parse(&ExtendedAdapter, &no_ts, 0, 1);
+    let (outcome, ev) = parse(&ExtendedAdapter::default(), &no_ts, 0, 1);
     assert_eq!(outcome, ParseOutcome::Events(3));
     assert_eq!(ev[0].timings.exchange_ts_ns, 1_796_826_540_004_000_000);
 }
@@ -580,7 +580,7 @@ fn extended_connect_replay_is_a_control_frame_and_never_counts_as_race_savings()
     let mut dedup = PacketDeduplicator::default();
 
     // Socket 0 connects: its replay is history, not live prints.
-    let (outcome, verdicts) = race(&mut dedup, &ExtendedAdapter, replay, 0, 1_000_000);
+    let (outcome, verdicts) = race(&mut dedup, &ExtendedAdapter::default(), replay, 0, 1_000_000);
     assert_eq!(outcome, ParseOutcome::Control);
     assert!(verdicts.is_empty());
 
@@ -595,7 +595,7 @@ fn extended_connect_replay_is_a_control_frame_and_never_counts_as_race_savings()
         .to_string();
         let (outcome, verdicts) = race(
             &mut dedup,
-            &ExtendedAdapter,
+            &ExtendedAdapter::default(),
             &frame,
             0,
             2_000_000 + k as u64,
@@ -606,7 +606,7 @@ fn extended_connect_replay_is_a_control_frame_and_never_counts_as_race_savings()
 
     // Socket 1 connects 60 s later and gets the same replay. Emitting it would re-publish 30
     // stale prints and book 20 "wins" for socket 0 worth a minute of fake latency savings.
-    let (outcome, verdicts) = race(&mut dedup, &ExtendedAdapter, replay, 1, 60_000_000_000);
+    let (outcome, verdicts) = race(&mut dedup, &ExtendedAdapter::default(), replay, 1, 60_000_000_000);
     assert_eq!(outcome, ParseOutcome::Control);
     assert!(verdicts.is_empty());
 
@@ -619,7 +619,7 @@ fn extended_connect_replay_is_a_control_frame_and_never_counts_as_race_savings()
 
     // A zero-history market's replay is empty; still a control frame, not a parse error.
     let (outcome, events) = parse(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         r#"{"data":[],"ts":1796826540011,"seq":1}"#,
         0,
         1,
@@ -629,11 +629,11 @@ fn extended_connect_replay_is_a_control_frame_and_never_counts_as_race_savings()
 
     // A non-array data payload with seq=1 and no type must fail loudly, not be swallowed as Control.
     assert_error_mentions(
-        &ExtendedAdapter,
+        &ExtendedAdapter::default(),
         r#"{"data":{"error":"bad stream"},"seq":1}"#,
         "non-array",
     );
-    assert_error_mentions(&ExtendedAdapter, r#"{"data":null,"seq":1}"#, "non-array");
+    assert_error_mentions(&ExtendedAdapter::default(), r#"{"data":null,"seq":1}"#, "non-array");
 }
 
 /// A live `publicTrades` frame for trade `k` of a synthetic run built from a real live frame:
@@ -702,7 +702,7 @@ fn extended_live_trades_race_without_seq_gaps_and_survive_cross_socket_reorderin
     for (i, (conn, frame, recv_ns, expected_outcome, expected_verdicts)) in
         arrivals.iter().enumerate()
     {
-        let (outcome, verdicts) = race(&mut dedup, &ExtendedAdapter, frame, *conn, *recv_ns);
+        let (outcome, verdicts) = race(&mut dedup, &ExtendedAdapter::default(), frame, *conn, *recv_ns);
         assert_eq!(&outcome, expected_outcome, "arrival {i}");
         assert_eq!(verdicts, *expected_verdicts, "arrival {i}");
     }
@@ -725,11 +725,11 @@ fn extended_same_millisecond_identical_prints_stay_distinct_by_trade_id() {
         .replace(r#""q":"0.00014""#, r#""q":"0.00010""#);
 
     let mut dedup = PacketDeduplicator::default();
-    let (outcome, first) = race(&mut dedup, &ExtendedAdapter, &identical, 0, 1_000_000);
+    let (outcome, first) = race(&mut dedup, &ExtendedAdapter::default(), &identical, 0, 1_000_000);
     assert_eq!(outcome, ParseOutcome::Events(3));
     assert_eq!(first, [DedupOutcome::Accept { seq_gap: None }; 3]);
 
-    let (_, second) = race(&mut dedup, &ExtendedAdapter, &identical, 1, 1_300_000);
+    let (_, second) = race(&mut dedup, &ExtendedAdapter::default(), &identical, 1, 1_300_000);
     assert_eq!(
         second,
         [DedupOutcome::Duplicate {
@@ -751,12 +751,12 @@ fn extended_skips_off_book_deleverage_fills_but_keeps_liquidations() {
     let sells = fixture!("extended/trades_btc_live_sells.json");
 
     let liquidation = mutate(sells, r#""tT":"TRADE""#, r#""tT":"LIQUIDATION""#);
-    let (outcome, ev) = parse(&ExtendedAdapter, &liquidation, 0, 1);
+    let (outcome, ev) = parse(&ExtendedAdapter::default(), &liquidation, 0, 1);
     assert_eq!(outcome, ParseOutcome::Events(3));
     assert_eq!(trade_id(&ev[0]), 2_130_671_054_501_187_585);
 
     let one_adl = mutate(sells, r#""tT":"TRADE""#, r#""tT":"DELEVERAGE""#);
-    let (outcome, ev) = parse(&ExtendedAdapter, &one_adl, 0, 1);
+    let (outcome, ev) = parse(&ExtendedAdapter::default(), &one_adl, 0, 1);
     assert_eq!(outcome, ParseOutcome::Events(2));
     assert_eq!(
         ev.iter().map(trade_id).collect::<Vec<_>>(),
@@ -764,14 +764,14 @@ fn extended_skips_off_book_deleverage_fills_but_keeps_liquidations() {
     );
 
     let all_adl = sells.replace(r#""tT":"TRADE""#, r#""tT":"DELEVERAGE""#);
-    let (outcome, ev) = parse(&ExtendedAdapter, &all_adl, 0, 1);
+    let (outcome, ev) = parse(&ExtendedAdapter::default(), &all_adl, 0, 1);
     assert_eq!(outcome, ParseOutcome::Control);
     assert!(ev.is_empty());
 }
 
 #[test]
 fn extended_rejects_unexpected_and_malformed_frames_loudly() {
-    let x = &ExtendedAdapter;
+    let x = &ExtendedAdapter::default();
     let bbo = fixture!("extended/bbo_btc_conn_a.json");
     let sells = fixture!("extended/trades_btc_live_sells.json");
 
@@ -844,7 +844,7 @@ fn extended_rejects_unexpected_and_malformed_frames_loudly() {
 
 #[test]
 fn extended_rejects_zero_or_negative_prices_and_sizes() {
-    let x = &ExtendedAdapter;
+    let x = &ExtendedAdapter::default();
     let bbo = fixture!("extended/bbo_btc_conn_a.json");
     let sells = fixture!("extended/trades_btc_live_sells.json");
     for (from, to) in [

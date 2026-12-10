@@ -1369,7 +1369,10 @@ impl OnlineSignalFeatureTracker {
                 );
                 false
             }
-            MarketEvent::FeedStatus { .. } => false,
+            MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => false,
         };
 
         if is_quote_update {

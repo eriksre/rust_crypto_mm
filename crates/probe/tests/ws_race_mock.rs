@@ -94,7 +94,7 @@ async fn race_attributes_winner_and_measures_lead() {
     let symbols = vec!["BTC-USDT".to_string()];
     let registry = Arc::new(SymbolRegistry::from_symbols(&symbols).unwrap());
     let report = run_race(
-        Arc::new(BinanceFuturesAdapter),
+        Arc::new(BinanceFuturesAdapter::default()),
         registry,
         specs,
         RaceConfig::new(symbols, Duration::from_millis(2500)),
@@ -164,7 +164,7 @@ async fn unpinned_contenders_report_the_peer_they_connected_to() {
     let symbols = vec!["BTC-USDT".to_string()];
     let registry = Arc::new(SymbolRegistry::from_symbols(&symbols).unwrap());
     let report = run_race(
-        Arc::new(BinanceFuturesAdapter),
+        Arc::new(BinanceFuturesAdapter::default()),
         registry,
         specs,
         RaceConfig::new(symbols, Duration::from_millis(500)),

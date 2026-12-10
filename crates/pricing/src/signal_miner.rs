@@ -1190,7 +1190,10 @@ impl VenueTrackState {
                 );
                 (ok, false)
             }
-            MarketEvent::FeedStatus { .. } => (true, false),
+            MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => (true, false),
         }
     }
 

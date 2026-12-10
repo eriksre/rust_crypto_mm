@@ -46,6 +46,8 @@ pub fn default_base_url(venue: VenueId) -> Option<&'static str> {
         VenueId::BinanceSpot | VenueId::CoinbaseSpot => return None,
         // No markets scanner yet; `scan` names the gap if one is requested explicitly.
         VenueId::Aevo | VenueId::Extended => return None,
+        // SIGNAL_ONLY spot/FX reference feeds have no perpetual markets to scan.
+        VenueId::UpbitSpot | VenueId::BithumbSpot | VenueId::SwissquoteEcn => return None,
     })
 }
 
@@ -437,7 +439,11 @@ pub async fn scan(ctx: &ScanCtx, venue: VenueId, base: &str) -> Result<VenueOutp
                 "{venue} has no markets scanner yet; only its public WS market data is wired"
             ),
         }),
-        VenueId::BinanceSpot | VenueId::CoinbaseSpot => Err(FetchError {
+        VenueId::BinanceSpot
+        | VenueId::CoinbaseSpot
+        | VenueId::UpbitSpot
+        | VenueId::BithumbSpot
+        | VenueId::SwissquoteEcn => Err(FetchError {
             url: String::new(),
             kind: FetchErrorKind::Api,
             detail: format!(

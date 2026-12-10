@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use mm_core::{SCALE, SymbolId, SymbolRegistry, VenueId};
-use mm_ingest::{VenueAdapter, adapter_for_venue, implemented_venues};
+use mm_ingest::{ExtraStreams, VenueAdapter, adapter_for_venue_with, implemented_venues};
 use mm_recorder::{ArchiveHeader, SegmentDirReader, TickReader};
 
 const SCALE_I128: i128 = SCALE as i128;
@@ -50,8 +50,36 @@ impl PinWsArgs {
     }
 }
 
+/// `--funding` / `--liquidations`: opt-in derivatives streams on venues that publish them.
+#[derive(Args, Debug, Default, Clone, Copy)]
+pub struct ExtraStreamArgs {
+    /// Also stream mark/index/funding (`MarkFunding`), open interest and, on Deribit, the DVOL
+    /// volatility index where the venue publishes them (Binance, Bybit, OKX, Gate, Hyperliquid,
+    /// Lighter, Deribit). Off by default: adds ~1-10 events/s per symbol.
+    #[arg(long)]
+    pub funding: bool,
+
+    /// Also stream forced-order (`Liquidation`) reports where the venue publishes them
+    /// (Binance `!forceOrder@arr`, Bybit `allLiquidation`, OKX `liquidation-orders`, Lighter and
+    /// Extended liquidation fills).
+    #[arg(long)]
+    pub liquidations: bool,
+}
+
+impl ExtraStreamArgs {
+    pub fn streams(&self) -> ExtraStreams {
+        ExtraStreams {
+            funding: self.funding,
+            liquidations: self.liquidations,
+        }
+    }
+}
+
 /// Expands venue tokens (`all`, `leaders`, `long-tail`, or explicit venue names) into a
 /// deduplicated, order-preserving list of [`VenueId`]s.
+///
+/// Presets cover the crypto venues only: `SIGNAL_ONLY` reference feeds (Upbit, Bithumb,
+/// Swissquote) quote other markets (`BTC-KRW`, `XAU-USD`) and are added by name.
 pub fn resolve_venues(raw_venues: &[String]) -> Result<Vec<VenueId>> {
     if raw_venues.is_empty() {
         bail!("at least one venue or preset (all|leaders|long-tail) must be provided");
@@ -71,19 +99,21 @@ pub fn resolve_venues(raw_venues: &[String]) -> Result<Vec<VenueId>> {
         match token.as_str() {
             "all" => {
                 for &v in implemented_venues() {
-                    push_unique(v);
+                    if !v.is_signal_only() {
+                        push_unique(v);
+                    }
                 }
             }
             "leaders" | "tier-1" | "tier1" => {
                 for &v in implemented_venues() {
-                    if !v.is_long_tail() {
+                    if !v.is_long_tail() && !v.is_signal_only() {
                         push_unique(v);
                     }
                 }
             }
             "long-tail" | "longtail" => {
                 for &v in implemented_venues() {
-                    if v.is_long_tail() {
+                    if v.is_long_tail() && !v.is_signal_only() {
                         push_unique(v);
                     }
                 }
@@ -107,17 +137,25 @@ pub fn resolve_venues(raw_venues: &[String]) -> Result<Vec<VenueId>> {
 pub type AdapterList = Vec<Arc<dyn VenueAdapter>>;
 
 /// Resolves venue tokens and constructs their corresponding [`VenueAdapter`] instances.
-pub fn resolve_venues_and_adapters(raw_venues: &[String]) -> Result<(Vec<VenueId>, AdapterList)> {
+pub fn resolve_venues_and_adapters(
+    raw_venues: &[String],
+    extra: ExtraStreams,
+) -> Result<(Vec<VenueId>, AdapterList)> {
     let venues = resolve_venues(raw_venues)?;
-    let adapters = adapters_for_venues(&venues)?;
+    let adapters = adapters_for_venues_with(&venues, extra)?;
     Ok((venues, adapters))
 }
 
-/// Builds [`VenueAdapter`] instances for an explicit slice of [`VenueId`]s.
+/// Builds [`VenueAdapter`] instances (BBO + trades only) for an explicit slice of [`VenueId`]s.
 pub fn adapters_for_venues(venues: &[VenueId]) -> Result<AdapterList> {
+    adapters_for_venues_with(venues, ExtraStreams::NONE)
+}
+
+/// Builds [`VenueAdapter`] instances that also subscribe the opt-in `extra` streams.
+pub fn adapters_for_venues_with(venues: &[VenueId], extra: ExtraStreams) -> Result<AdapterList> {
     let mut adapters = Vec::with_capacity(venues.len());
     for &venue in venues {
-        let adapter = adapter_for_venue(venue).ok_or_else(|| {
+        let adapter = adapter_for_venue_with(venue, extra).ok_or_else(|| {
             let avail: Vec<&str> = implemented_venues().iter().map(|v| v.as_str()).collect();
             anyhow::anyhow!(
                 "venue '{}' adapter is not wired (available: {})",

@@ -252,6 +252,26 @@ fn fmt_detail(row: &TapeRow) -> String {
             status_conn_id,
             status,
         } => format!("{status:?} (conn {status_conn_id})"),
+        TapePayload::Liquidation {
+            side,
+            px_e8,
+            price_kind,
+            qty_e8,
+            trade_id,
+        } => format!(
+            "LIQ forced {} {} @ {} ({price_kind:?}){}",
+            match side {
+                TradeSide::Buy => "BUY",
+                TradeSide::Sell => "SELL",
+            },
+            qty(*qty_e8),
+            px(*px_e8),
+            trade_id.map_or_else(String::new, |id| format!(" id {id}"))
+        ),
+        TapePayload::OpenInterest { open_interest_e8 } => {
+            format!("open interest {}", qty(*open_interest_e8))
+        }
+        TapePayload::VolatilityIndex { value_e8 } => format!("vol index {}", px(*value_e8)),
     }
 }
 

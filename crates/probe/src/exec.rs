@@ -407,6 +407,11 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                 &[],
                 "execution surfaces not catalogued yet; only public market data is wired (crates/ingest)",
             ),
+            VenueId::UpbitSpot | VenueId::BithumbSpot | VenueId::SwissquoteEcn => (
+                None,
+                &[],
+                "SIGNAL_ONLY reference feed: never an execution venue (AGENTS.md AU constraint)",
+            ),
         };
     VenueExecSpec {
         venue,

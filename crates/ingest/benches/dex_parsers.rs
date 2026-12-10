@@ -41,7 +41,7 @@ fn bench_frame(
 fn bench_dex_parsers(c: &mut Criterion) {
     let mut group = c.benchmark_group("dex_parse_frame");
 
-    let hyperliquid = HyperliquidAdapter;
+    let hyperliquid = HyperliquidAdapter::default();
     bench_frame(
         &mut group,
         "hyperliquid_bbo",
@@ -69,7 +69,7 @@ fn bench_dex_parsers(c: &mut Criterion) {
         fixture!("aevo/trade_buy_btc.json"),
     );
 
-    let extended = ExtendedAdapter;
+    let extended = ExtendedAdapter::default();
     bench_frame(
         &mut group,
         "extended_bbo_snapshot",

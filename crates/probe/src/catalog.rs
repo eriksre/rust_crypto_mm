@@ -188,6 +188,12 @@ const BUILTIN: &[Builtin] = &[
     e(V::Extended, "https://api.starknet.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Primary, "REST", None),
     e(V::Extended, "wss://api.starknet.extended.exchange/stream.extended.exchange/v1/orderbooks/BTC-USD?depth=1", R::Primary, "public stream WS (stream chosen by path)", None),
     e(V::Extended, "https://api.extended.exchange/api/v1/info/markets?market=BTC-USD", R::Speculative, "non-Starknet domain", None),
+    // SIGNAL_ONLY reference feeds (research/cex/squad4_external_feeds_signal_stacking.md)
+    e(V::UpbitSpot, "https://api.upbit.com/v1/market/all", R::Primary, "KRW/USDT spot REST catalog", None),
+    e(V::UpbitSpot, "wss://api.upbit.com/websocket/v1", R::Primary, "KRW/USDT spot WS (trade + orderbook)", None),
+    e(V::BithumbSpot, "wss://ws-api.bithumb.com/websocket/v1", R::Primary, "KRW spot WS v1 (Upbit wire format)", None),
+    e(V::BithumbSpot, "wss://pubwss.bithumb.com/pub/ws", R::Speculative, "legacy KRW spot WS (17.7 Hz vs 40.4 Hz on v1)", None),
+    e(V::SwissquoteEcn, "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD", R::Primary, "bank FX/metals ECN quotes (REST poll)", None),
 ];
 
 /// Built-in candidates for `venues` (all venues when empty).
@@ -227,6 +233,9 @@ pub fn venue_domains(venue: VenueId) -> &'static [&'static str] {
         V::Deribit => &["deribit.com"],
         V::Aevo => &["aevo.xyz"],
         V::Extended => &["extended.exchange"],
+        V::UpbitSpot => &["upbit.com"],
+        V::BithumbSpot => &["bithumb.com"],
+        V::SwissquoteEcn => &["swissquote.com"],
     }
 }
 

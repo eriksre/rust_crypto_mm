@@ -1185,6 +1185,11 @@ impl FairValueEstimator {
                 }
                 return self.estimate_at(now_ns);
             }
+            // Non-price reference events never move the consensus or train the horizon OLS:
+            // answer with the current estimate, exactly like `MarkFunding`.
+            MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => return self.estimate_at(now_ns),
             MarketEvent::FeedStatus { .. } => {}
         }
 

@@ -23,7 +23,9 @@ use url::Url;
 use crate::adapter::{ParseOutcome, VenueAdapter};
 use crate::dedup::{DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStatsSnapshot};
 use crate::shard_churn::{ShardChurnConfig, ShardGroup, run_shard_churn_supervisor};
-use crate::ws::{SocketConfig, connect_ws, connect_ws_pinned, default_tls_config};
+use crate::ws::{
+    SocketConfig, WS_USER_AGENT, connect_ws, connect_ws_pinned, default_tls_config,
+};
 
 const WELCOME_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bound on sending the Close frame before dropping a socket (churn or shutdown), so a stalled
@@ -32,6 +34,11 @@ const CLOSE_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_RETAINED_GUNZIP_CAP: usize = 256 * 1024;
 /// Minimum interval between rate-limited per-connection warnings (parse errors, sequence gaps).
 const WARN_INTERVAL_NS: u64 = 1_000_000_000;
+/// HTTP poll transport: TCP+TLS connect bound and whole-request bound (headers and body).
+const POLL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const POLL_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// Largest HTTP poll response body accepted; one byte more is an error.
+const MAX_POLL_BODY_BYTES: usize = 256 * 1024;
 
 /// Configuration for [`MultiConnRacer`].
 #[derive(Debug, Clone)]
@@ -206,6 +213,30 @@ impl MultiConnRacer {
             let mut task_cfg = self.cfg.clone();
             task_cfg.socket.offer_permessage_deflate = adapter.requires_permessage_deflate();
 
+            // REST-only venues: each racing connection polls each URL; no sockets to churn.
+            if let Some(poll_interval) = adapter.http_poll_interval() {
+                for url_idx in 0..url_count {
+                    for conn_id in 0..self.cfg.conns_per_venue {
+                        let params = ConnTaskParams {
+                            adapter: adapter.clone(),
+                            symbols: symbols.clone(),
+                            url_idx,
+                            conn_id,
+                            cfg: task_cfg.clone(),
+                            clock: self.clock,
+                            registry: self.registry.clone(),
+                            dedup: venue_dedup.clone(),
+                            event_tx: event_tx.clone(),
+                            shutdown_rx: shutdown_rx.clone(),
+                            tls_config: tls_config.clone(),
+                            shard: None,
+                        };
+                        tasks.push(tokio::spawn(run_poll_loop(params, poll_interval)));
+                    }
+                }
+                continue;
+            }
+
             for url_idx in 0..url_count {
                 let group = churn_cfg.is_some().then(|| {
                     let group = Arc::new(ShardGroup::new(self.cfg.conns_per_venue));
@@ -289,6 +320,10 @@ fn validate_pinned_ws_addrs(
     }
     let mut dialed: HashSet<String> = HashSet::new();
     for adapter in adapters {
+        // Polled HTTP venues resolve through DNS only; a pin for them would be ignored.
+        if adapter.http_poll_interval().is_some() {
+            continue;
+        }
         for url in adapter.ws_urls(symbols) {
             if let Some(host) = Url::parse(&url)
                 .ok()
@@ -775,11 +810,25 @@ fn process_frame(
     p: &ConnTaskParams,
     s: &mut FrameScratch,
 ) {
-    let venue = p.adapter.venue_id();
-    s.parsed.clear();
     let timings = EventTimings::from_wire(wire_mono_ns, wire_wall_ns, p.conn_id);
+    s.parsed.clear();
+    let outcome = p
+        .adapter
+        .parse_frame(raw, &p.registry, timings, &mut s.parsed);
+    forward_parsed(outcome, raw, wire_mono_ns, p, s);
+}
 
-    match p.adapter.parse_frame(raw, &p.registry, timings, &mut s.parsed) {
+/// Dedups and forwards what one frame (or HTTP poll body) parsed into `s.parsed`, or counts and
+/// rate-limit-logs its control/error outcome.
+fn forward_parsed(
+    outcome: ParseOutcome,
+    raw: &[u8],
+    wire_mono_ns: u64,
+    p: &ConnTaskParams,
+    s: &mut FrameScratch,
+) {
+    let venue = p.adapter.venue_id();
+    match outcome {
         ParseOutcome::Events(_) => {
             if s.parsed.is_empty() {
                 return;
@@ -880,6 +929,147 @@ fn process_frame(
             }
         }
     }
+}
+
+/// Polls one HTTP quote URL per `interval` on behalf of a REST-only venue
+/// ([`VenueAdapter::http_poll_interval`]), feeding each body through the same parse, dedup and
+/// output path as a WebSocket frame.
+///
+/// Racing connections start staggered evenly across one interval, so `N` connections sample the
+/// endpoint `N` times per interval between them and dedup keeps the first copy of each quote. A
+/// failed poll logs, backs off with the reconnect schedule, and reports `Disconnected` once (with
+/// [`VenueAdapter::on_disconnect`]); the next good poll reports `Connected` again.
+async fn run_poll_loop(mut p: ConnTaskParams, interval: Duration) {
+    let venue = p.adapter.venue_id();
+    let client = match reqwest::Client::builder()
+        .connect_timeout(POLL_CONNECT_TIMEOUT)
+        .timeout(POLL_REQUEST_TIMEOUT)
+        .tcp_nodelay(true)
+        .user_agent(WS_USER_AGENT)
+        .build()
+    {
+        Ok(client) => client,
+        Err(err) => {
+            tracing::error!(venue = %venue, conn_id = p.conn_id, error = %err, "HTTP poll client build failed; this connection stays down");
+            return;
+        }
+    };
+    let mut scratch = FrameScratch::default();
+    let mut backoff = p.cfg.initial_reconnect_backoff;
+    let mut healthy = false;
+
+    let stagger = interval.saturating_mul(u32::from(p.conn_id))
+        / u32::from(p.cfg.conns_per_venue.max(1));
+    if sleep_or_shutdown(stagger, &mut p.shutdown_rx).await {
+        return;
+    }
+    let mut tick = interval_at_now(interval);
+    loop {
+        tokio::select! {
+            biased;
+            res = p.shutdown_rx.changed() => {
+                if is_shutdown(res, &p.shutdown_rx) {
+                    p.adapter.on_disconnect(p.conn_id);
+                    return;
+                }
+                continue;
+            }
+            _ = tick.tick() => {}
+        }
+
+        let result = match p.adapter.resolve_connection_plan(&p.symbols).await {
+            Ok(plan) => match plan.urls.get(p.url_idx) {
+                Some(url) => poll_once(&client, url, &p.clock)
+                    .await
+                    .map(|polled| (url.clone(), polled)),
+                None => Err(format!(
+                    "connection plan has {} urls, missing url_idx {}",
+                    plan.urls.len(),
+                    p.url_idx
+                )),
+            },
+            Err(err) => Err(format!("connection plan resolution failed: {err}")),
+        };
+
+        match result {
+            Ok((url, (body, wire_mono_ns, wire_wall_ns))) => {
+                if !healthy {
+                    healthy = true;
+                    info!(venue = %venue, conn_id = p.conn_id, url = %url, "HTTP poll connected");
+                    emit_status(&p.event_tx, &p.clock, venue, p.conn_id, FeedStatusKind::Connected);
+                }
+                backoff = p.cfg.initial_reconnect_backoff;
+                let timings = EventTimings::from_wire(wire_mono_ns, wire_wall_ns, p.conn_id);
+                scratch.parsed.clear();
+                let outcome = p.adapter.parse_poll_response(
+                    &url,
+                    &body,
+                    &p.registry,
+                    timings,
+                    &mut scratch.parsed,
+                );
+                forward_parsed(outcome, &body, wire_mono_ns, &p, &mut scratch);
+            }
+            Err(reason) => {
+                warn!(
+                    venue = %venue,
+                    conn_id = p.conn_id,
+                    url_idx = p.url_idx,
+                    next_backoff_ms = backoff.as_millis() as u64,
+                    reason = %reason,
+                    "HTTP poll failed"
+                );
+                if healthy {
+                    healthy = false;
+                    p.adapter.on_disconnect(p.conn_id);
+                    emit_status(&p.event_tx, &p.clock, venue, p.conn_id, FeedStatusKind::Disconnected);
+                }
+                if sleep_or_shutdown(backoff, &mut p.shutdown_rx).await {
+                    return;
+                }
+                backoff = next_backoff(backoff, p.cfg.max_reconnect_backoff, p.conn_id);
+            }
+        }
+    }
+}
+
+/// An interval whose first tick fires immediately and that delays (never bursts) after a slow
+/// poll.
+fn interval_at_now(period: Duration) -> tokio::time::Interval {
+    let mut tick = interval(period);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    tick
+}
+
+/// One `GET`: a non-2xx status or a body over [`MAX_POLL_BODY_BYTES`] is an error. Returns the
+/// body with monotonic + wall stamps taken right after its last byte was read (before parsing).
+async fn poll_once(
+    client: &reqwest::Client,
+    url: &str,
+    clock: &MonotonicClock,
+) -> Result<(Vec<u8>, u64, i64), String> {
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|err| format!("request failed: {err}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status}"));
+    }
+    let mut body = Vec::with_capacity(4096);
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|err| format!("body read failed: {err}"))?
+    {
+        if body.len() + chunk.len() > MAX_POLL_BODY_BYTES {
+            return Err(format!("body exceeds {MAX_POLL_BODY_BYTES} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let (mono, wall) = clock.now_pair();
+    Ok((body, mono, wall))
 }
 
 /// Scores a frame this connection delivered after `winner` already had it (a duplicate, or an

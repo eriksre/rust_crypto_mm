@@ -1,19 +1,88 @@
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, Side, SymbolRegistry, VenueId, parse_fixed_e8,
+    EventTimings, LiquidationPriceKind, MarketEvent, NormalizedEvent, Side, SymbolRegistry,
+    VenueId, parse_fixed_e8,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::deriv::{funding_fraction_e8, positive_px, positive_qty};
+use crate::venues::epoch_ms_to_ns;
 use crate::venues::json_fast::{FastJsonErr, JsonCursor};
 
-// Binance USD-M Futures splits public book streams (`/public/stream`) from
-// market trade streams (`/market/stream`, required for `@aggTrade`).
+// Binance USD-M Futures splits public book streams (`/public/stream`) from market streams
+// (`/market/stream`). `M-002`: `aggTrade`, `markPrice` and `forceOrder` only flow on
+// `/market/stream`; on `/stream` or `/public/stream` they connect fine and silently send nothing.
 const BINANCE_FUTURES_PUBLIC_STREAM_BASE: &str = "wss://fstream.binance.com/public/stream?streams=";
 const BINANCE_FUTURES_MARKET_STREAM_BASE: &str = "wss://fstream.binance.com/market/stream?streams=";
+/// All-market liquidation snapshot stream (one push per symbol per second at most).
+const FORCE_ORDER_ALL_STREAM: &str = "!forceOrder@arr";
 
 /// Binance USD-M Perpetual Futures adapter (`bookTicker` + `aggTrade` combined streams).
-pub struct BinanceFuturesAdapter;
+///
+/// Opt-in [`ExtraStreams`], both on the `/market/stream` socket that already carries `aggTrade`
+/// (no extra connections; the `/public/stream` BBO socket is unchanged):
+/// - `funding`: `<sym>@markPrice@1s` -> [`MarketEvent::MarkFunding`] (`p` mark, `i` index,
+///   `r` funding rate for the period ending `T`), stamped with event time `E`. 1 Hz per symbol.
+/// - `liquidations`: `!forceOrder@arr` -> [`MarketEvent::Liquidation`] with the order's average
+///   fill price `ap` and filled size `z`. The stream covers every symbol; symbols outside the
+///   registry are filtered (a `Control` frame). Binance throttles it to the latest forced order
+///   per symbol per second (`E - o.T` ~1,009 ms live), so it undercounts bursts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BinanceFuturesAdapter {
+    extra: ExtraStreams,
+}
+
+impl BinanceFuturesAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self { extra }
+    }
+}
+
+#[derive(Deserialize)]
+struct BinanceMarkPrice<'a> {
+    /// Event time (ms).
+    #[serde(rename = "E")]
+    event_ms: i64,
+    #[serde(borrow)]
+    s: &'a str,
+    /// Mark price.
+    #[serde(borrow)]
+    p: &'a str,
+    /// Index price.
+    #[serde(borrow)]
+    i: &'a str,
+    /// Funding rate for the period ending at `T`.
+    #[serde(borrow)]
+    r: &'a str,
+    /// Next funding time (ms).
+    #[serde(rename = "T")]
+    next_funding_ms: i64,
+}
+
+#[derive(Deserialize)]
+struct BinanceForceOrderEvent<'a> {
+    #[serde(borrow)]
+    o: BinanceForceOrder<'a>,
+}
+
+#[derive(Deserialize)]
+struct BinanceForceOrder<'a> {
+    #[serde(borrow)]
+    s: &'a str,
+    /// Side of the forced order (`SELL` closes a long).
+    #[serde(borrow, rename = "S")]
+    side: &'a str,
+    /// Average fill price.
+    #[serde(borrow)]
+    ap: &'a str,
+    /// Filled accumulated quantity.
+    #[serde(borrow)]
+    z: &'a str,
+    /// Order trade time (ms).
+    #[serde(rename = "T")]
+    trade_ms: i64,
+}
 
 #[derive(Deserialize)]
 struct CombinedFrame<'a> {
@@ -73,11 +142,17 @@ impl VenueAdapter for BinanceFuturesAdapter {
 
     fn ws_urls(&self, symbols: &[String]) -> Vec<String> {
         let mut book_streams = Vec::with_capacity(symbols.len());
-        let mut trade_streams = Vec::with_capacity(symbols.len());
+        let mut market_streams = Vec::with_capacity(symbols.len() * 2 + 1);
         for sym in symbols {
             let compact = sym.replace('-', "").to_ascii_lowercase();
             book_streams.push(format!("{compact}@bookTicker"));
-            trade_streams.push(format!("{compact}@aggTrade"));
+            market_streams.push(format!("{compact}@aggTrade"));
+            if self.extra.funding {
+                market_streams.push(format!("{compact}@markPrice@1s"));
+            }
+        }
+        if self.extra.liquidations {
+            market_streams.push(FORCE_ORDER_ALL_STREAM.to_string());
         }
         vec![
             format!(
@@ -86,7 +161,7 @@ impl VenueAdapter for BinanceFuturesAdapter {
             ),
             format!(
                 "{BINANCE_FUTURES_MARKET_STREAM_BASE}{}",
-                trade_streams.join("/")
+                market_streams.join("/")
             ),
         ]
     }
@@ -378,6 +453,95 @@ fn parse_binance_serde(
                 qty,
                 aggressor_side,
                 trade_id: tr.a,
+            },
+        });
+        ParseOutcome::Events(1)
+    } else if frame.stream.ends_with("@markPrice@1s") {
+        let mp: BinanceMarkPrice<'_> = match serde_json::from_str(frame.data.get()) {
+            Ok(t) => t,
+            Err(err) => return ParseOutcome::Error(format!("binance markPrice: {err}")),
+        };
+        let Some(symbol) = registry.resolve_venue_symbol(mp.s) else {
+            return ParseOutcome::Error(format!("unknown binance symbol '{}'", mp.s));
+        };
+        let (Some(mark_px), Some(index_px), Some(funding_rate_e8)) = (
+            positive_px(mp.p.as_bytes()),
+            positive_px(mp.i.as_bytes()),
+            funding_fraction_e8(mp.r.as_bytes()),
+        ) else {
+            return ParseOutcome::Error(format!(
+                "invalid binance markPrice {} p={} i={} r={}: need mark/index > 0 and a funding rate",
+                mp.s, mp.p, mp.i, mp.r
+            ));
+        };
+        let (Some(event_ns), Some(next_funding_ts_ns)) =
+            (epoch_ms_to_ns(mp.event_ms), epoch_ms_to_ns(mp.next_funding_ms))
+        else {
+            return ParseOutcome::Error(format!(
+                "binance markPrice {} E={} T={} are not 13-digit epoch ms",
+                mp.s, mp.event_ms, mp.next_funding_ms
+            ));
+        };
+        timings.exchange_ts_ns = event_ns;
+        out.push(NormalizedEvent {
+            venue: VenueId::BinanceFutures,
+            symbol,
+            // No sequence on markPrice: dedup on (E, payload).
+            seq: 0,
+            timings,
+            payload: MarketEvent::MarkFunding {
+                mark_px,
+                index_px,
+                funding_rate_e8,
+                next_funding_ts_ns,
+            },
+        });
+        ParseOutcome::Events(1)
+    } else if frame.stream == FORCE_ORDER_ALL_STREAM {
+        let ev: BinanceForceOrderEvent<'_> = match serde_json::from_str(frame.data.get()) {
+            Ok(t) => t,
+            Err(err) => return ParseOutcome::Error(format!("binance forceOrder: {err}")),
+        };
+        let o = ev.o;
+        // The all-market stream carries every symbol; only registered ones are recorded.
+        let Some(symbol) = registry.resolve_venue_symbol(o.s) else {
+            return ParseOutcome::Control;
+        };
+        let side = match o.side {
+            "SELL" => Side::Ask,
+            "BUY" => Side::Bid,
+            other => {
+                return ParseOutcome::Error(format!(
+                    "binance forceOrder {} has side '{other}'",
+                    o.s
+                ));
+            }
+        };
+        let (Some(price), Some(qty)) = (positive_px(o.ap.as_bytes()), positive_qty(o.z.as_bytes()))
+        else {
+            return ParseOutcome::Error(format!(
+                "binance forceOrder {} ap={} z={}: need a filled forced order (ap > 0, z > 0)",
+                o.s, o.ap, o.z
+            ));
+        };
+        let Some(trade_ns) = epoch_ms_to_ns(o.trade_ms) else {
+            return ParseOutcome::Error(format!(
+                "binance forceOrder {} T={} is not 13-digit epoch ms",
+                o.s, o.trade_ms
+            ));
+        };
+        timings.exchange_ts_ns = trade_ns;
+        out.push(NormalizedEvent {
+            venue: VenueId::BinanceFutures,
+            symbol,
+            seq: 0,
+            timings,
+            payload: MarketEvent::Liquidation {
+                side,
+                price,
+                price_kind: LiquidationPriceKind::Fill,
+                qty,
+                trade_id: None,
             },
         });
         ParseOutcome::Events(1)

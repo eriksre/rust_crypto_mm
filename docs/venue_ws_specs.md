@@ -544,6 +544,46 @@ test fixtures in `crates/ingest/tests/fixtures/{aevo,extended}/` are the same ra
   {"e":"TradeFill","t":1796826876110,"data":{"s":"ETHUSD","t":1796826876091,"d":[{"id":"01a25b3a-48c0-72bb-b5fd-2fb73538c9ae","px":"1491.1","sz":"0.898","sd":0,"sids":["01a108d8-3af3-777e-bcb7-87dbd07bcaf2","01a06b74-185a-765c-8593-c1e044cf79e0"]}]}}
   ```
 
+### 3.5 Opt-in derivatives reference streams (`--funding`, `--liquidations`)
+
+Off by default so BBO/trade recordings keep their size; `mm ingest` / `mm record` turn them on per
+run (`ExtraStreams` in `crates/ingest/src/adapter.rs`). Wire schemas and live rates: Squad 4
+(`research/cex/squad4_external_feeds_signal_stacking.md`, `research/cex/raw/squad4/`).
+
+| Venue | `--funding` -> `MarkFunding` (+ `OpenInterest`) | `--liquidations` -> `Liquidation` (price kind) |
+|---|---|---|
+| Binance Futures | `<sym>@markPrice@1s` on `/market/stream` (never `/public/stream`, `M-002`); no OI on WS | `!forceOrder@arr` on `/market/stream`, all symbols filtered to the registry; average fill `ap`, filled `z` (fill); throttled to 1/s/symbol |
+| Bybit Linear | `tickers.<SYM>` snapshot + changed-field deltas merged per connection; `openInterest` (base) | `allLiquidation.<SYM>`; `S` is the **position** side (`Buy` = long liquidated = forced sell); `p` bankruptcy |
+| OKX Swap | `mark-price` + `index-tickers` + `funding-rate` merged per connection; `open-interest` (`oi`, contracts) | `liquidation-orders` (`instType: SWAP`), filtered to the registry; `bkPx` (bankruptcy), `sz` contracts |
+| Gate Futures | `futures.tickers`: mark, index, funding, `funding_next_apply` (s); `total_size` (contracts) | not wired (`futures.public_liquidates` schema not captured yet) |
+| Hyperliquid | `activeAssetCtx`: `markPx`, `oraclePx` as index, hourly `funding`; `openInterest`. No timestamp or next funding time (both 0 = unknown); emitted on change only | none public |
+| Lighter | `market_stats/{id}`: rates are **percent** (divided by 100); next = `funding_timestamp` + 1 h; OI not emitted (`open_interest` = half of `open_interest_usd`, unit unverified) | live `liquidation_trades` also emit `Liquidation` (fill, `trade_id`); the fill stays a `Trade`; the subscribe snapshot's history does not |
+| Deribit | `ticker.<perp>.100ms`: mark, index, `funding_8h` (continuous funding: next = 0); `open_interest` (USD on inverse perps). Plus `deribit_volatility_index.{btc,eth}_usd` -> `VolatilityIndex` | on-book liquidation prints already arrive as trades |
+| Extended | not wired | `tT = LIQUIDATION` prints also emit `Liquidation` (fill, snowflake id) |
+
+### 3.6 SIGNAL_ONLY external reference feeds (never execution venues)
+
+Not in any `--venues` preset: name them (`upbit-spot`, `bithumb-spot`, `swissquote-ecn`) with
+their own symbols (`BTC-KRW`, `XAU-USD`).
+
+#### 21. Upbit (KRW/USDT spot) and 22. Bithumb (KRW spot, v1 socket)
+- **URLs:** `wss://api.upbit.com/websocket/v1`, `wss://ws-api.bithumb.com/websocket/v1` (Upbit wire format;
+  40.4 Hz live vs 17.7 Hz on the legacy `pubwss.bithumb.com/pub/ws`).
+- **Subscribe:** one frame `[{"ticket":..},{"type":"trade","codes":["KRW-BTC"]},{"type":"orderbook","codes":["KRW-BTC.5"]}]`
+  (Bithumb without `.5`). Codes are `QUOTE-BASE`; canonical `BTC-KRW` <-> `KRW-BTC`, `BTC-USDT` <-> Upbit `USDT-BTC`.
+- **Frames:** binary JSON. `orderbook` is a full top-N snapshot per push -> `Bbo` from the first unit. Upbit timestamps
+  are ms; Bithumb orderbook `timestamp` is **µs** on the same socket as ms trades (normalised by digit count).
+  `trade.ask_bid` is the aggressor; `sequential_id` is the trade id (sparse: `seq = 0`). The `SNAPSHOT` trade after
+  subscribing is the last print before connecting (history -> `Control`). `PING` -> `{"status":"UP"}`.
+- **Verified live 2026-12-10** from Sydney through `mm ingest` (45 s, 2 conns): 0 parse errors, Upbit 1,454 / Bithumb 1,954 accepted.
+
+#### 23. Swissquote bank FX/metals ECN quotes (REST poll)
+- **URL:** `https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/{BASE}/{QUOTE}` (no WebSocket).
+  Polled by the racer's HTTP transport (`VenueAdapter::http_poll_interval`): 1 s per connection, staggered.
+- **Body:** array of platforms, each `ts` (ms) + `spreadProfilePrices` (profiles differ by platform; same mid). The adapter
+  takes the newest platform and its tightest profile -> `Bbo` with sizes `0` (unknown). Unknown instrument -> `[]` (error).
+- **Captured raw body:** `crates/ingest/tests/fixtures/swissquote/xau_usd.json`. Live 20 s run: 140 quotes, 0 errors.
+
 ---
 
 ## 4. Implementation Checklist for Wave 2 Parser Crate

@@ -63,6 +63,12 @@ impl BuildHasher for FxBuildHasher {
     }
 }
 
+// `pack_dedup_key` layout: 16 symbol bits, 4 stream bits, 12 venue bits.
+const _: () = assert!(
+    StreamKind::COUNT <= 16 && VenueId::COUNT <= 4096,
+    "pack_dedup_key bit layout overflows"
+);
+
 #[inline(always)]
 const fn pack_dedup_key(venue: VenueId, symbol: SymbolId, stream: StreamKind) -> u32 {
     ((venue.as_u8() as u32) << 20) | ((stream.as_u8() as u32) << 16) | (symbol.as_u16() as u32)
@@ -587,7 +593,10 @@ impl PacketDeduplicator {
         let conn_id = event.timings.winner_conn_id;
         let recv_mono_ns = event.timings.wire_recv_mono_ns;
 
-        let allow_ooo = stream_kind == StreamKind::Trade;
+        // Trades and liquidations are events that legitimately arrive out of order (Lighter lists
+        // liquidations newest first; batches interleave timestamps); every other stream carries
+        // state, where an older update is stale.
+        let allow_ooo = matches!(stream_kind, StreamKind::Trade | StreamKind::Liquidation);
         let outcome = if event.seq > 0 {
             state.check_seq(event.seq, recv_mono_ns, conn_id, allow_ooo)
         } else {

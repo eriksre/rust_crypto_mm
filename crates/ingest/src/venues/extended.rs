@@ -1,11 +1,13 @@
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, Side, SymbolRegistry, VenueId, parse_fixed_e8,
+    EventTimings, LiquidationPriceKind, MarketEvent, NormalizedEvent, Side, SymbolRegistry,
+    VenueId, parse_fixed_e8,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
-use crate::venues::{canonical_base, resolve_usd_or_base_symbol};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::json_fast::{FastJsonErr, JsonCursor};
+use crate::venues::{canonical_base, epoch_ms_to_ns, resolve_usd_or_base_symbol};
 
 const EXTENDED_STREAM_BASE: &str =
     "wss://api.starknet.extended.exchange/stream.extended.exchange/v1";
@@ -41,7 +43,24 @@ const CONNECT_REPLAY_SEQ: u64 = 1;
 ///   because it is not a market print; `TRADE` and `LIQUIDATION` are emitted.
 /// - Server sends an RFC 6455 ping every 15 s and expects a pong within 10 s (handled by
 ///   `racer.rs`).
-pub struct ExtendedAdapter;
+/// - Depth-1 snapshots and live trades are parsed in one zero-allocation pass ([`JsonCursor`]);
+///   anything unusual (an error case, the connect replay, an escaped string) is re-parsed by the
+///   typed `serde_json` path, which owns every error message.
+///
+/// Opt-in [`ExtraStreams`]: `liquidations` also emits a [`MarketEvent::Liquidation`] (fill
+/// price, taker side `S`, snowflake id) for every live `tT = LIQUIDATION` print, which stays on
+/// the trade tape as a `Trade` too. `funding` is ignored (`prices/mark` and `funding/` are
+/// separate per-market sockets, not wired yet).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ExtendedAdapter {
+    extra: ExtraStreams,
+}
+
+impl ExtendedAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self { extra }
+    }
+}
 
 #[derive(Deserialize)]
 struct ExtendedEnvelope<'a> {
@@ -103,18 +122,6 @@ struct ExtendedTrade<'a> {
 
 fn canonical_to_extended_market(sym: &str) -> String {
     format!("{}-USD", canonical_base(sym).to_ascii_uppercase())
-}
-
-/// Converts a 13-digit epoch-millisecond timestamp to nanoseconds. Any other magnitude means the
-/// venue changed units, and a 13-digit value past `i64::MAX / 1e6` (year 2262) is malformed;
-/// both surface as a parse error instead of panicking or wrapping negative.
-#[inline]
-fn epoch_ms_to_ns(ms: i64) -> Option<i64> {
-    if (1_000_000_000_000..10_000_000_000_000).contains(&ms) {
-        ms.checked_mul(1_000_000)
-    } else {
-        None
-    }
 }
 
 impl ExtendedAdapter {
@@ -181,6 +188,7 @@ impl ExtendedAdapter {
     }
 
     fn parse_trades(
+        &self,
         data: &RawValue,
         registry: &SymbolRegistry,
         timings: EventTimings,
@@ -199,8 +207,9 @@ impl ExtendedAdapter {
                 out.truncate(start);
                 return ParseOutcome::Error(format!("extended trade with id 0 on {}", tr.m));
             }
-            match tr.trade_type {
-                "TRADE" | "LIQUIDATION" => {}
+            let is_liquidation = match tr.trade_type {
+                "TRADE" => false,
+                "LIQUIDATION" => true,
                 "DELEVERAGE" => continue,
                 other => {
                     out.truncate(start);
@@ -209,7 +218,7 @@ impl ExtendedAdapter {
                         tr.i
                     ));
                 }
-            }
+            };
             let Some(symbol) = resolve_usd_or_base_symbol(registry, tr.m) else {
                 out.truncate(start);
                 return ParseOutcome::Error(format!("unknown extended market '{}'", tr.m));
@@ -265,6 +274,21 @@ impl ExtendedAdapter {
                     trade_id: tr.i,
                 },
             });
+            if is_liquidation && self.extra.liquidations {
+                out.push(NormalizedEvent {
+                    venue: VenueId::Extended,
+                    symbol,
+                    seq: 0,
+                    timings: e_timings,
+                    payload: MarketEvent::Liquidation {
+                        side: aggressor_side,
+                        price,
+                        price_kind: LiquidationPriceKind::Fill,
+                        qty,
+                        trade_id: Some(tr.i),
+                    },
+                });
+            }
         }
         match out.len() - start {
             // Every entry was an off-book DELEVERAGE fill.
@@ -310,6 +334,26 @@ impl VenueAdapter for ExtendedAdapter {
         timings: EventTimings,
         out: &mut Vec<NormalizedEvent>,
     ) -> ParseOutcome {
+        let start_len = out.len();
+        match self.parse_fast(bytes, registry, timings, out) {
+            Ok(outcome) => outcome,
+            Err(FastJsonErr::NeedsFallback | FastJsonErr::Syntax) => {
+                out.truncate(start_len);
+                self.parse_serde(bytes, registry, timings, out)
+            }
+        }
+    }
+}
+
+impl ExtendedAdapter {
+    #[cold]
+    fn parse_serde(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
         let env: ExtendedEnvelope<'_> = match serde_json::from_slice(bytes) {
             Ok(e) => e,
             Err(err) => return ParseOutcome::Error(format!("extended envelope: {err}")),
@@ -327,7 +371,7 @@ impl VenueAdapter for ExtendedAdapter {
                     "extended seq=1 frame without type has non-array data payload".to_string(),
                 ),
                 Some(seq) if seq > CONNECT_REPLAY_SEQ => {
-                    Self::parse_trades(env.data, registry, timings, out)
+                    self.parse_trades(env.data, registry, timings, out)
                 }
                 Some(seq) => ParseOutcome::Error(format!(
                     "extended publicTrades frame has seq {seq}; per-connection seq starts at 1"
@@ -346,9 +390,258 @@ impl VenueAdapter for ExtendedAdapter {
     }
 }
 
+impl ExtendedAdapter {
+    /// Zero-allocation pass over a valid depth-1 snapshot or live trade frame. Returns
+    /// `NeedsFallback` for anything else so `parse_serde` reports it.
+    #[inline]
+    fn parse_fast(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> Result<ParseOutcome, FastJsonErr> {
+        let mut cur = JsonCursor::new(bytes);
+        let mut msg_type: Option<&[u8]> = None;
+        let mut data: Option<&[u8]> = None;
+        let mut ts: Option<i64> = None;
+        let mut seq: Option<u64> = None;
+        cur.read_object(|k, c| match k {
+            b"type" => {
+                msg_type = Some(c.read_raw_str()?);
+                Ok(())
+            }
+            b"data" => {
+                data = Some(c.read_raw_value()?);
+                Ok(())
+            }
+            b"ts" => {
+                ts = Some(c.read_i64()?);
+                Ok(())
+            }
+            b"seq" => {
+                seq = Some(c.read_u64()?);
+                Ok(())
+            }
+            _ => c.skip_value(),
+        })?;
+        cur.expect_eof()?;
+        let data = data.ok_or(FastJsonErr::NeedsFallback)?;
+        match (msg_type, seq) {
+            (Some(b"SNAPSHOT"), _) => {
+                let ts_ns = ts.and_then(epoch_ms_to_ns).ok_or(FastJsonErr::NeedsFallback)?;
+                fast_depth1(data, ts_ns, registry, timings, out)
+            }
+            (None, Some(seq)) if seq > CONNECT_REPLAY_SEQ => {
+                self.fast_trades(data, registry, timings, out)
+            }
+            _ => Err(FastJsonErr::NeedsFallback),
+        }
+    }
+
+    fn fast_trades(
+        &self,
+        data: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> Result<ParseOutcome, FastJsonErr> {
+        let start = out.len();
+        let mut cur = JsonCursor::new(data);
+        cur.read_array(|tc| {
+            let mut i: Option<u64> = None;
+            let mut m: Option<&str> = None;
+            let mut side: Option<&[u8]> = None;
+            let mut trade_type: Option<&[u8]> = None;
+            let mut t_ms: Option<i64> = None;
+            let mut p: Option<&[u8]> = None;
+            let mut q: Option<&[u8]> = None;
+            tc.read_object(|k, fc| match k {
+                b"i" => {
+                    i = Some(fc.read_u64()?);
+                    Ok(())
+                }
+                b"m" => {
+                    m = Some(fc.read_str()?);
+                    Ok(())
+                }
+                b"S" => {
+                    side = Some(fc.read_raw_str()?);
+                    Ok(())
+                }
+                b"tT" => {
+                    trade_type = Some(fc.read_raw_str()?);
+                    Ok(())
+                }
+                b"T" => {
+                    t_ms = Some(fc.read_i64()?);
+                    Ok(())
+                }
+                b"p" => {
+                    p = Some(fc.read_raw_str()?);
+                    Ok(())
+                }
+                b"q" => {
+                    q = Some(fc.read_raw_str()?);
+                    Ok(())
+                }
+                _ => fc.skip_value(),
+            })?;
+            let (Some(i), Some(m), Some(side), Some(trade_type), Some(t_ms), Some(p), Some(q)) =
+                (i, m, side, trade_type, t_ms, p, q)
+            else {
+                return Err(FastJsonErr::NeedsFallback);
+            };
+            let is_liquidation = match trade_type {
+                b"TRADE" => false,
+                b"LIQUIDATION" => true,
+                b"DELEVERAGE" => return Ok(()),
+                _ => return Err(FastJsonErr::NeedsFallback),
+            };
+            let aggressor_side = match side {
+                b"BUY" => Side::Bid,
+                b"SELL" => Side::Ask,
+                _ => return Err(FastJsonErr::NeedsFallback),
+            };
+            let symbol =
+                resolve_usd_or_base_symbol(registry, m).ok_or(FastJsonErr::NeedsFallback)?;
+            let (Some(price), Some(qty)) = (parse_fixed_e8(p), parse_fixed_e8(q)) else {
+                return Err(FastJsonErr::NeedsFallback);
+            };
+            let exchange_ts_ns = epoch_ms_to_ns(t_ms).ok_or(FastJsonErr::NeedsFallback)?;
+            if i == 0 || price <= 0 || qty <= 0 {
+                return Err(FastJsonErr::NeedsFallback);
+            }
+            let mut e_timings = timings;
+            e_timings.exchange_ts_ns = exchange_ts_ns;
+            out.push(NormalizedEvent {
+                venue: VenueId::Extended,
+                symbol,
+                seq: 0,
+                timings: e_timings,
+                payload: MarketEvent::Trade {
+                    price,
+                    qty,
+                    aggressor_side,
+                    trade_id: i,
+                },
+            });
+            if is_liquidation && self.extra.liquidations {
+                out.push(NormalizedEvent {
+                    venue: VenueId::Extended,
+                    symbol,
+                    seq: 0,
+                    timings: e_timings,
+                    payload: MarketEvent::Liquidation {
+                        side: aggressor_side,
+                        price,
+                        price_kind: LiquidationPriceKind::Fill,
+                        qty,
+                        trade_id: Some(i),
+                    },
+                });
+            }
+            Ok(())
+        })?;
+        cur.expect_eof()?;
+        match out.len() - start {
+            // Empty array, or only off-book DELEVERAGE fills: let the typed path decide.
+            0 => Err(FastJsonErr::NeedsFallback),
+            n => Ok(ParseOutcome::Events(n)),
+        }
+    }
+}
+
+/// Valid `?depth=1` snapshot: exactly one positive level per side.
+fn fast_depth1(
+    data: &[u8],
+    exchange_ts_ns: i64,
+    registry: &SymbolRegistry,
+    mut timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> Result<ParseOutcome, FastJsonErr> {
+    let mut cur = JsonCursor::new(data);
+    let mut m: Option<&str> = None;
+    let mut d: Option<&[u8]> = None;
+    let mut bid: Option<(&[u8], &[u8])> = None;
+    let mut ask: Option<(&[u8], &[u8])> = None;
+    cur.read_object(|k, c| match k {
+        b"m" => {
+            m = Some(c.read_str()?);
+            Ok(())
+        }
+        b"d" => {
+            d = Some(c.read_raw_str()?);
+            Ok(())
+        }
+        b"b" | b"a" => {
+            let mut level: Option<(&[u8], &[u8])> = None;
+            let mut count = 0usize;
+            c.read_array(|lc| {
+                count += 1;
+                let mut p: Option<&[u8]> = None;
+                let mut q: Option<&[u8]> = None;
+                lc.read_object(|lk, vc| match lk {
+                    b"p" => {
+                        p = Some(vc.read_raw_str()?);
+                        Ok(())
+                    }
+                    b"q" => {
+                        q = Some(vc.read_raw_str()?);
+                        Ok(())
+                    }
+                    _ => vc.skip_value(),
+                })?;
+                level = p.zip(q);
+                Ok(())
+            })?;
+            if count != 1 {
+                return Err(FastJsonErr::NeedsFallback);
+            }
+            if k == b"b" {
+                bid = level;
+            } else {
+                ask = level;
+            }
+            Ok(())
+        }
+        _ => c.skip_value(),
+    })?;
+    cur.expect_eof()?;
+    let (Some(m), Some(b"1"), Some((bp, bq)), Some((ap, aq))) = (m, d, bid, ask) else {
+        return Err(FastJsonErr::NeedsFallback);
+    };
+    let symbol = resolve_usd_or_base_symbol(registry, m).ok_or(FastJsonErr::NeedsFallback)?;
+    let (Some(bid_px), Some(bid_qty), Some(ask_px), Some(ask_qty)) = (
+        parse_fixed_e8(bp),
+        parse_fixed_e8(bq),
+        parse_fixed_e8(ap),
+        parse_fixed_e8(aq),
+    ) else {
+        return Err(FastJsonErr::NeedsFallback);
+    };
+    if bid_px <= 0 || bid_qty <= 0 || ask_px <= 0 || ask_qty <= 0 {
+        return Err(FastJsonErr::NeedsFallback);
+    }
+    timings.exchange_ts_ns = exchange_ts_ns;
+    out.push(NormalizedEvent {
+        venue: VenueId::Extended,
+        symbol,
+        seq: 0,
+        timings,
+        payload: MarketEvent::Bbo {
+            bid_px,
+            bid_qty,
+            ask_px,
+            ask_qty,
+        },
+    });
+    Ok(ParseOutcome::Events(1))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::epoch_ms_to_ns;
+    use crate::venues::epoch_ms_to_ns;
 
     #[test]
     fn epoch_ms_to_ns_rejects_values_that_overflow_nanoseconds() {

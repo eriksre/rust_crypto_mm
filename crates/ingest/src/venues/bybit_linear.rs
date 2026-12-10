@@ -1,19 +1,24 @@
-use std::collections::HashMap;
 use std::time::Duration;
 
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, Side, SymbolId, SymbolRegistry, VenueId,
-    parse_fixed_e8,
+    EventTimings, LiquidationPriceKind, MarketEvent, NormalizedEvent, Side, SymbolId,
+    SymbolRegistry, VenueId, parse_fixed_e8,
 };
-use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::conn_state::{ConnSymbolTable, conn_out_of_range};
+use crate::venues::deriv::{
+    MarkFundingState, MarkFundingUpdate, funding_fraction_e8, non_negative_qty, positive_px,
+    positive_qty,
+};
 use crate::venues::json_fast::{FastJsonErr, JsonCursor};
-use crate::venues::parse_or_hash_id;
+use crate::venues::{epoch_ms_to_ns, parse_or_hash_id};
 
 const BYBIT_LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
+/// `req_id` prefix of the per-symbol extra-topic subscribe messages.
+const EXTRA_REQ_ID_PREFIX: &str = "extra-";
 
 /// Bybit v5 USDT Linear Perpetuals adapter (`orderbook.1` + `publicTrade`).
 ///
@@ -23,15 +28,40 @@ const BYBIT_LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
 /// mention from the same connection's last top of book; a BBO that would be one-sided or crossed
 /// is withheld and reported as a parse error instead.
 ///
-/// The top of book is kept per `(conn_id, symbol)`: each racing socket is an independent replica
-/// of the feed, and sharing state would let a lagging socket's older update overwrite a newer one.
-/// A connection's entries are dropped when its socket closes ([`VenueAdapter::on_disconnect`]) and
-/// when a subscription is acknowledged on it, so a reconnected socket never completes a delta with
-/// a level from the previous session. Entries exist only for registry symbols, so the map is
-/// bounded by `256 × registry size`.
+/// The top of book is kept per `(conn_id, symbol)` in a [`ConnSymbolTable`]: each racing socket is
+/// an independent replica of the feed, and sharing state would let a lagging socket's older update
+/// overwrite a newer one. Each connection only ever locks its own slot (an index by `SymbolId`,
+/// no hashing), so racing sockets never contend on the parse path. A connection's entries are
+/// dropped when its socket closes ([`VenueAdapter::on_disconnect`]) and when a subscription is
+/// acknowledged on it, so a reconnected socket never completes a delta with a level from the
+/// previous session.
+///
+/// Opt-in [`ExtraStreams`] (each symbol's extra topics go in their own subscribe message: Bybit
+/// rejects a whole subscribe batch if any topic in it is invalid, so a bad symbol can only lose
+/// its own extra topics, never the BBO/trade subscription):
+/// - `funding`: `tickers.<SYM>` -> [`MarketEvent::MarkFunding`] + [`MarketEvent::OpenInterest`].
+///   The first frame is a snapshot; deltas list only changed fields (~10 Hz). Mark/index/funding
+///   are merged per connection from that snapshot, and an event is emitted only when one of them
+///   changes and all are known; open interest (`openInterest`, base asset) is emitted whenever a
+///   frame carries it.
+/// - `liquidations`: `allLiquidation.<SYM>` -> [`MarketEvent::Liquidation`] (500 ms batches).
+///   Bybit documents `S` as the **position** side: `Buy` = a long was liquidated, i.e. a forced
+///   sell (`Side::Ask`). `p` is the bankruptcy price, `v` the executed size. (The legacy
+///   `liquidation.<SYM>` topic answers `handler not found`.)
 #[derive(Default)]
 pub struct BybitLinearAdapter {
-    tops: Mutex<HashMap<(u8, SymbolId), TopOfBook>>,
+    extra: ExtraStreams,
+    tops: ConnSymbolTable<TopOfBook>,
+    tickers: ConnSymbolTable<MarkFundingState>,
+}
+
+impl BybitLinearAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self {
+            extra,
+            ..Self::default()
+        }
+    }
 }
 
 /// Last known best level of each side, `(price, qty)` in fixed-point `1e-8`.
@@ -136,6 +166,9 @@ struct BookFrame<'a> {
 struct BybitEnvelope<'a> {
     #[serde(borrow)]
     op: Option<&'a str>,
+    /// Echo of the subscribe message's `req_id` on acks.
+    #[serde(borrow)]
+    req_id: Option<&'a str>,
     success: Option<bool>,
     #[serde(borrow)]
     ret_msg: Option<&'a str>,
@@ -160,6 +193,41 @@ struct BybitOrderbookData<'a> {
     seq: u64,
     #[serde(default)]
     u: u64,
+}
+
+/// `tickers.<SYM>` data: a snapshot lists every field, a delta only the changed ones.
+#[derive(Deserialize)]
+struct BybitTicker<'a> {
+    #[serde(borrow)]
+    symbol: &'a str,
+    #[serde(borrow, rename = "markPrice")]
+    mark_price: Option<&'a str>,
+    #[serde(borrow, rename = "indexPrice")]
+    index_price: Option<&'a str>,
+    #[serde(borrow, rename = "fundingRate")]
+    funding_rate: Option<&'a str>,
+    #[serde(borrow, rename = "nextFundingTime")]
+    next_funding_time: Option<&'a str>,
+    #[serde(borrow, rename = "openInterest")]
+    open_interest: Option<&'a str>,
+}
+
+/// One `allLiquidation.<SYM>` entry.
+#[derive(Deserialize)]
+struct BybitLiquidation<'a> {
+    #[serde(rename = "T")]
+    ts_ms: i64,
+    #[serde(borrow)]
+    s: &'a str,
+    /// Position side that was liquidated (`Buy` = long).
+    #[serde(borrow, rename = "S")]
+    position_side: &'a str,
+    /// Executed size.
+    #[serde(borrow)]
+    v: &'a str,
+    /// Bankruptcy price.
+    #[serde(borrow)]
+    p: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -201,10 +269,28 @@ impl VenueAdapter for BybitLinearAdapter {
             args.push(format!("\"orderbook.1.{compact}\""));
             args.push(format!("\"publicTrade.{compact}\""));
         }
-        vec![format!(
+        let mut msgs = vec![format!(
             r#"{{"op":"subscribe","args":[{}]}}"#,
             args.join(",")
-        )]
+        )];
+        if self.extra.funding || self.extra.liquidations {
+            for sym in symbols {
+                let compact = sym.replace('-', "").to_ascii_uppercase();
+                let mut extra = Vec::with_capacity(2);
+                if self.extra.funding {
+                    extra.push(format!("\"tickers.{compact}\""));
+                }
+                if self.extra.liquidations {
+                    extra.push(format!("\"allLiquidation.{compact}\""));
+                }
+                // Tagged so its ack is told apart from the BBO/trade subscription's.
+                msgs.push(format!(
+                    r#"{{"req_id":"{EXTRA_REQ_ID_PREFIX}{compact}","op":"subscribe","args":[{}]}}"#,
+                    extra.join(",")
+                ));
+            }
+        }
+        msgs
     }
 
     fn heartbeat_interval(&self) -> Option<Duration> {
@@ -238,9 +324,22 @@ impl VenueAdapter for BybitLinearAdapter {
 }
 
 impl BybitLinearAdapter {
-    /// Drops every top of book `conn_id` carries: its next session starts from a snapshot.
+    /// Drops every top of book and ticker `conn_id` carries: its next session starts from
+    /// snapshots.
     fn forget_conn(&self, conn_id: u8) {
-        self.tops.lock().retain(|&(cid, _), _| cid != conn_id);
+        self.tops.forget_conn(conn_id);
+        self.tickers.forget_conn(conn_id);
+    }
+
+    /// A subscribe ack on `conn_id`. The BBO/trade subscription's ack opens a new book session
+    /// (its tops are dropped); an extra-topic ack (`req_id` tagged) drops nothing: it can arrive
+    /// after another symbol's ticker snapshot on the same socket, and wiping that would leave
+    /// the symbol's deltas unable to complete until a reconnect. Ticker state is replaced by
+    /// its own snapshot and dropped on disconnect.
+    fn on_subscribe_ack(&self, conn_id: u8, req_id: Option<&str>) {
+        if !req_id.is_some_and(|id| id.starts_with(EXTRA_REQ_ID_PREFIX)) {
+            self.tops.forget_conn(conn_id);
+        }
     }
 
     /// Applies one `orderbook.1` frame to this connection's top of book and emits a complete BBO.
@@ -251,8 +350,20 @@ impl BybitLinearAdapter {
         out: &mut Vec<NormalizedEvent>,
     ) -> ParseOutcome {
         let conn_id = timings.winner_conn_id;
-        let mut tops = self.tops.lock();
-        let top = tops.entry((conn_id, frame.symbol)).or_default();
+        self.tops
+            .with(conn_id, frame.symbol, |top| {
+                Self::apply_top_of_book(top, frame, conn_id, timings, out)
+            })
+            .unwrap_or_else(|| ParseOutcome::Error(conn_out_of_range("bybit", conn_id)))
+    }
+
+    fn apply_top_of_book(
+        top: &mut TopOfBook,
+        frame: &BookFrame<'_>,
+        conn_id: u8,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
         match frame.kind {
             BookFrameKind::Snapshot => {
                 top.bid = frame.bid.best;
@@ -473,8 +584,7 @@ fn parse_bybit_serde(
 
     if let Some(op) = env.op {
         if op == "subscribe" {
-            // A subscription acknowledged on this connection opens a new session on it.
-            adapter.forget_conn(timings.winner_conn_id);
+            adapter.on_subscribe_ack(timings.winner_conn_id, env.req_id);
         }
         if env.success == Some(false) {
             return ParseOutcome::Error(format!(
@@ -576,7 +686,203 @@ fn parse_bybit_serde(
             emitted += 1;
         }
         ParseOutcome::Events(emitted)
+    } else if topic.starts_with("tickers.") {
+        adapter.parse_ticker(raw_data, env.frame_type, env.ts, registry, timings, out)
+    } else if topic.starts_with("allLiquidation.") {
+        parse_all_liquidation(raw_data, registry, timings, out)
     } else {
         ParseOutcome::Error(format!("unexpected bybit topic '{topic}'"))
     }
+}
+
+impl BybitLinearAdapter {
+    /// `tickers.<SYM>`: merges mark/index/funding into this connection's state and emits open
+    /// interest whenever the frame carries it.
+    fn parse_ticker(
+        &self,
+        raw: &RawValue,
+        frame_type: Option<&str>,
+        ts_ms: Option<i64>,
+        registry: &SymbolRegistry,
+        mut timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        let t: BybitTicker<'_> = match serde_json::from_str(raw.get()) {
+            Ok(v) => v,
+            Err(err) => return ParseOutcome::Error(format!("bybit tickers: {err}")),
+        };
+        let Some(symbol) = registry.resolve_venue_symbol(t.symbol) else {
+            return ParseOutcome::Error(format!("unknown bybit symbol '{}'", t.symbol));
+        };
+        let is_snapshot = match frame_type {
+            Some("snapshot") => true,
+            Some("delta") => false,
+            other => {
+                return ParseOutcome::Error(format!(
+                    "bybit tickers frame for '{}' has missing or unknown type {other:?}",
+                    t.symbol
+                ));
+            }
+        };
+        let Some(ts_ns) = ts_ms.and_then(epoch_ms_to_ns) else {
+            return ParseOutcome::Error(format!(
+                "bybit tickers frame for '{}' has ts {ts_ms:?}, not 13-digit epoch ms",
+                t.symbol
+            ));
+        };
+        timings.exchange_ts_ns = ts_ns;
+
+        // Every field present must be valid; an empty string is how Bybit blanks a field it
+        // does not have (e.g. pre-listing), which is not a value.
+        let px = |label: &str, raw: Option<&str>| -> Result<Option<i64>, String> {
+            raw.map(|v| {
+                positive_px(v.as_bytes())
+                    .ok_or_else(|| format!("bybit tickers {} {label}='{v}' is not a price > 0", t.symbol))
+            })
+            .transpose()
+        };
+        let update = (|| -> Result<(MarkFundingUpdate, Option<i64>), String> {
+            let funding_rate_e8 = t
+                .funding_rate
+                .map(|v| {
+                    funding_fraction_e8(v.as_bytes()).ok_or_else(|| {
+                        format!("bybit tickers {} fundingRate='{v}' is not a number", t.symbol)
+                    })
+                })
+                .transpose()?;
+            let next_funding_ts_ns = t
+                .next_funding_time
+                .map(|v| {
+                    v.parse::<i64>().ok().and_then(epoch_ms_to_ns).ok_or_else(|| {
+                        format!(
+                            "bybit tickers {} nextFundingTime='{v}' is not 13-digit epoch ms",
+                            t.symbol
+                        )
+                    })
+                })
+                .transpose()?;
+            let open_interest = t
+                .open_interest
+                .map(|v| {
+                    non_negative_qty(v.as_bytes()).ok_or_else(|| {
+                        format!("bybit tickers {} openInterest='{v}' is not a size >= 0", t.symbol)
+                    })
+                })
+                .transpose()?;
+            Ok((
+                MarkFundingUpdate {
+                    mark_px: px("markPrice", t.mark_price)?,
+                    index_px: px("indexPrice", t.index_price)?,
+                    funding_rate_e8,
+                    next_funding_ts_ns,
+                },
+                open_interest,
+            ))
+        })();
+        let (update, open_interest) = match update {
+            Ok(u) => u,
+            Err(msg) => return ParseOutcome::Error(msg),
+        };
+
+        let conn_id = timings.winner_conn_id;
+        let Some(mark_funding) = self.tickers.with(conn_id, symbol, |state| {
+            if is_snapshot {
+                // A snapshot replaces the state; a field it omits is unknown, not carried over.
+                *state = MarkFundingState::default();
+            }
+            state.apply(update, ts_ns)
+        }) else {
+            return ParseOutcome::Error(conn_out_of_range("bybit", conn_id));
+        };
+
+        let start = out.len();
+        if let Some((payload, as_of_ns)) = mark_funding {
+            let mut e_timings = timings;
+            e_timings.exchange_ts_ns = as_of_ns;
+            out.push(NormalizedEvent {
+                venue: VenueId::BybitLinear,
+                symbol,
+                seq: 0,
+                timings: e_timings,
+                payload,
+            });
+        }
+        if let Some(open_interest) = open_interest {
+            out.push(NormalizedEvent {
+                venue: VenueId::BybitLinear,
+                symbol,
+                seq: 0,
+                timings,
+                payload: MarketEvent::OpenInterest { open_interest },
+            });
+        }
+        match out.len() - start {
+            // A delta that moved only fields this adapter does not track (last price, volume).
+            0 => ParseOutcome::Control,
+            n => ParseOutcome::Events(n),
+        }
+    }
+}
+
+/// `allLiquidation.<SYM>`: a batch of liquidations coalesced over 500 ms.
+fn parse_all_liquidation(
+    raw: &RawValue,
+    registry: &SymbolRegistry,
+    timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> ParseOutcome {
+    let liqs: Vec<BybitLiquidation<'_>> = match serde_json::from_str(raw.get()) {
+        Ok(v) => v,
+        Err(err) => return ParseOutcome::Error(format!("bybit allLiquidation: {err}")),
+    };
+    if liqs.is_empty() {
+        return ParseOutcome::Error("bybit allLiquidation frame with no entries".to_string());
+    }
+    let start = out.len();
+    for l in &liqs {
+        let fail = |out: &mut Vec<NormalizedEvent>, msg: String| {
+            out.truncate(start);
+            ParseOutcome::Error(msg)
+        };
+        let Some(symbol) = registry.resolve_venue_symbol(l.s) else {
+            return fail(out, format!("unknown bybit symbol '{}'", l.s));
+        };
+        // `S` is the liquidated position's side: a long (`Buy`) is closed by a forced sell.
+        let side = match l.position_side {
+            "Buy" => Side::Ask,
+            "Sell" => Side::Bid,
+            other => {
+                return fail(out, format!("bybit allLiquidation {} has side '{other}'", l.s));
+            }
+        };
+        let (Some(price), Some(qty)) = (positive_px(l.p.as_bytes()), positive_qty(l.v.as_bytes()))
+        else {
+            return fail(
+                out,
+                format!("invalid bybit allLiquidation {} p={} v={}", l.s, l.p, l.v),
+            );
+        };
+        let Some(ts_ns) = epoch_ms_to_ns(l.ts_ms) else {
+            return fail(
+                out,
+                format!("bybit allLiquidation {} T={} is not 13-digit epoch ms", l.s, l.ts_ms),
+            );
+        };
+        let mut e_timings = timings;
+        e_timings.exchange_ts_ns = ts_ns;
+        out.push(NormalizedEvent {
+            venue: VenueId::BybitLinear,
+            symbol,
+            seq: 0,
+            timings: e_timings,
+            payload: MarketEvent::Liquidation {
+                side,
+                price,
+                price_kind: LiquidationPriceKind::Bankruptcy,
+                qty,
+                trade_id: None,
+            },
+        });
+    }
+    ParseOutcome::Events(out.len() - start)
 }

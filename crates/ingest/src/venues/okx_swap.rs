@@ -1,18 +1,124 @@
 use std::time::Duration;
 
 use mm_core::{
-    EventTimings, MarketEvent, NormalizedEvent, Side, SymbolRegistry, VenueId, parse_fixed_e8,
+    EventTimings, LiquidationPriceKind, MarketEvent, NormalizedEvent, Side, SymbolRegistry,
+    VenueId, parse_fixed_e8,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::conn_state::{ConnSymbolTable, conn_out_of_range};
+use crate::venues::deriv::{
+    MarkFundingState, MarkFundingUpdate, funding_fraction_e8, non_negative_qty, positive_px,
+    positive_qty,
+};
+use crate::venues::epoch_ms_to_ns;
 use crate::venues::json_fast::{FastJsonErr, JsonCursor, parse_ascii_i64};
 
 const OKX_PUBLIC_WS: &str = "wss://ws.okx.com/ws/v5/public";
 
 /// OKX v5 Perpetual Swap adapter (`bbo-tbt` + `trades`).
-pub struct OkxSwapAdapter;
+///
+/// Opt-in [`ExtraStreams`] on the same socket:
+/// - `funding`: OKX splits perp reference state over three channels: `mark-price`
+///   (`<SYM>-SWAP`, ~5 Hz), `index-tickers` (`<SYM>`, ~6 Hz) and `funding-rate` (`<SYM>-SWAP`,
+///   pushed on change, with the upcoming settlement `fundingTime`). They are merged per
+///   connection and a [`MarketEvent::MarkFunding`] is emitted on every change once all three
+///   have arrived on that socket, stamped with the newest component's `ts`. `open-interest`
+///   (`oi`, contracts) -> [`MarketEvent::OpenInterest`].
+/// - `liquidations`: `liquidation-orders` (`instType: SWAP`, every swap; unregistered
+///   instruments are filtered) -> [`MarketEvent::Liquidation`] with the **bankruptcy** price
+///   `bkPx` and size `sz` in contracts. `side` is the forced order's side (`sell` closes a
+///   long, matching `posSide: long`). Unthrottled, unlike Binance.
+#[derive(Default)]
+pub struct OkxSwapAdapter {
+    extra: ExtraStreams,
+    mark_funding: ConnSymbolTable<MarkFundingState>,
+}
+
+impl OkxSwapAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self {
+            extra,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct OkxMarkPrice<'a> {
+    #[serde(borrow, rename = "instId")]
+    inst_id: &'a str,
+    #[serde(borrow, rename = "markPx")]
+    mark_px: &'a str,
+    #[serde(borrow)]
+    ts: &'a str,
+}
+
+#[derive(Deserialize)]
+struct OkxIndexTicker<'a> {
+    #[serde(borrow, rename = "instId")]
+    inst_id: &'a str,
+    #[serde(borrow, rename = "idxPx")]
+    idx_px: &'a str,
+    #[serde(borrow)]
+    ts: &'a str,
+}
+
+#[derive(Deserialize)]
+struct OkxFundingRate<'a> {
+    #[serde(borrow, rename = "instId")]
+    inst_id: &'a str,
+    /// Rate for the period settling at `fundingTime`.
+    #[serde(borrow, rename = "fundingRate")]
+    funding_rate: &'a str,
+    /// Upcoming settlement time (ms).
+    #[serde(borrow, rename = "fundingTime")]
+    funding_time: &'a str,
+    #[serde(borrow)]
+    ts: &'a str,
+}
+
+#[derive(Deserialize)]
+struct OkxOpenInterest<'a> {
+    #[serde(borrow, rename = "instId")]
+    inst_id: &'a str,
+    /// Open interest in contracts.
+    #[serde(borrow)]
+    oi: &'a str,
+    #[serde(borrow)]
+    ts: &'a str,
+}
+
+#[derive(Deserialize)]
+struct OkxLiquidationEntry<'a> {
+    #[serde(borrow, rename = "instId")]
+    inst_id: &'a str,
+    #[serde(borrow)]
+    details: Vec<OkxLiquidationDetail<'a>>,
+}
+
+#[derive(Deserialize)]
+struct OkxLiquidationDetail<'a> {
+    /// Bankruptcy price.
+    #[serde(borrow, rename = "bkPx")]
+    bk_px: &'a str,
+    /// Forced order side (`sell` closes a long).
+    #[serde(borrow)]
+    side: &'a str,
+    /// Size in contracts.
+    #[serde(borrow)]
+    sz: &'a str,
+    #[serde(borrow)]
+    ts: &'a str,
+}
+
+/// Parses an OKX string millisecond timestamp to nanoseconds.
+#[inline]
+fn okx_ts_ns(raw: &str) -> Option<i64> {
+    raw.parse::<i64>().ok().and_then(epoch_ms_to_ns)
+}
 
 #[derive(Deserialize)]
 struct OkxEnvelope<'a> {
@@ -30,7 +136,8 @@ struct OkxEnvelope<'a> {
 struct OkxArg<'a> {
     #[serde(borrow)]
     channel: &'a str,
-    #[serde(borrow, rename = "instId")]
+    /// Absent on instrument-type subscriptions (`liquidation-orders`, `instType: SWAP`).
+    #[serde(borrow, rename = "instId", default)]
     inst_id: &'a str,
 }
 
@@ -79,11 +186,33 @@ impl VenueAdapter for OkxSwapAdapter {
                 r#"{{"channel":"bbo-tbt","instId":"{inst_id}"}}"#
             ));
             args.push(format!(r#"{{"channel":"trades","instId":"{inst_id}"}}"#));
+            if self.extra.funding {
+                let index_id = sym.to_ascii_uppercase();
+                args.push(format!(
+                    r#"{{"channel":"mark-price","instId":"{inst_id}"}}"#
+                ));
+                args.push(format!(
+                    r#"{{"channel":"index-tickers","instId":"{index_id}"}}"#
+                ));
+                args.push(format!(
+                    r#"{{"channel":"funding-rate","instId":"{inst_id}"}}"#
+                ));
+                args.push(format!(
+                    r#"{{"channel":"open-interest","instId":"{inst_id}"}}"#
+                ));
+            }
+        }
+        if self.extra.liquidations {
+            args.push(r#"{"channel":"liquidation-orders","instType":"SWAP"}"#.to_string());
         }
         vec![format!(
             r#"{{"op":"subscribe","args":[{}]}}"#,
             args.join(",")
         )]
+    }
+
+    fn on_disconnect(&self, conn_id: u8) {
+        self.mark_funding.forget_conn(conn_id);
     }
 
     fn heartbeat_interval(&self) -> Option<Duration> {
@@ -117,7 +246,7 @@ impl VenueAdapter for OkxSwapAdapter {
             Ok(outcome) => outcome,
             Err(FastJsonErr::NeedsFallback | FastJsonErr::Syntax) => {
                 out.truncate(start_len);
-                parse_okx_serde(bytes, registry, timings, out)
+                parse_okx_serde(self, bytes, registry, timings, out)
             }
         }
     }
@@ -292,6 +421,7 @@ fn parse_okx_bbo_fast(
 
 #[cold]
 fn parse_okx_serde(
+    adapter: &OkxSwapAdapter,
     bytes: &[u8],
     registry: &SymbolRegistry,
     timings: EventTimings,
@@ -310,6 +440,9 @@ fn parse_okx_serde(
                 env.msg.unwrap_or("")
             ));
         }
+        // Subscribe acks arrive one per channel and can interleave with the first pushes, so
+        // they never reset merged state (a later ack would wipe an earlier channel's snapshot);
+        // `on_disconnect` drops it whenever the socket closes.
         return ParseOutcome::Control;
     }
 
@@ -436,6 +569,198 @@ fn parse_okx_serde(
             }
             ParseOutcome::Events(emitted)
         }
+        "mark-price" => {
+            let entries: Vec<OkxMarkPrice<'_>> = match serde_json::from_str(raw_data.get()) {
+                Ok(e) => e,
+                Err(err) => return ParseOutcome::Error(format!("okx mark-price: {err}")),
+            };
+            adapter.merge_mark_funding(registry, timings, out, entries.iter().map(|e| {
+                let update = positive_px(e.mark_px.as_bytes()).map(|mark_px| MarkFundingUpdate {
+                    mark_px: Some(mark_px),
+                    ..MarkFundingUpdate::default()
+                });
+                (e.inst_id, e.ts, update.ok_or_else(|| format!("okx mark-price {} markPx='{}' is not a price > 0", e.inst_id, e.mark_px)))
+            }))
+        }
+        "index-tickers" => {
+            let entries: Vec<OkxIndexTicker<'_>> = match serde_json::from_str(raw_data.get()) {
+                Ok(e) => e,
+                Err(err) => return ParseOutcome::Error(format!("okx index-tickers: {err}")),
+            };
+            adapter.merge_mark_funding(registry, timings, out, entries.iter().map(|e| {
+                let update = positive_px(e.idx_px.as_bytes()).map(|index_px| MarkFundingUpdate {
+                    index_px: Some(index_px),
+                    ..MarkFundingUpdate::default()
+                });
+                (e.inst_id, e.ts, update.ok_or_else(|| format!("okx index-tickers {} idxPx='{}' is not a price > 0", e.inst_id, e.idx_px)))
+            }))
+        }
+        "funding-rate" => {
+            let entries: Vec<OkxFundingRate<'_>> = match serde_json::from_str(raw_data.get()) {
+                Ok(e) => e,
+                Err(err) => return ParseOutcome::Error(format!("okx funding-rate: {err}")),
+            };
+            adapter.merge_mark_funding(registry, timings, out, entries.iter().map(|e| {
+                let update = match (
+                    funding_fraction_e8(e.funding_rate.as_bytes()),
+                    okx_ts_ns(e.funding_time),
+                ) {
+                    (Some(rate), Some(next)) => Ok(MarkFundingUpdate {
+                        funding_rate_e8: Some(rate),
+                        next_funding_ts_ns: Some(next),
+                        ..MarkFundingUpdate::default()
+                    }),
+                    _ => Err(format!(
+                        "okx funding-rate {} fundingRate='{}' fundingTime='{}': need a rate and 13-digit epoch ms",
+                        e.inst_id, e.funding_rate, e.funding_time
+                    )),
+                };
+                (e.inst_id, e.ts, update)
+            }))
+        }
+        "open-interest" => {
+            let entries: Vec<OkxOpenInterest<'_>> = match serde_json::from_str(raw_data.get()) {
+                Ok(e) => e,
+                Err(err) => return ParseOutcome::Error(format!("okx open-interest: {err}")),
+            };
+            let start = out.len();
+            for e in &entries {
+                let Some(symbol) = registry.resolve_venue_symbol(e.inst_id) else {
+                    out.truncate(start);
+                    return ParseOutcome::Error(format!("unknown okx instId '{}'", e.inst_id));
+                };
+                let (Some(open_interest), Some(ts_ns)) =
+                    (non_negative_qty(e.oi.as_bytes()), okx_ts_ns(e.ts))
+                else {
+                    out.truncate(start);
+                    return ParseOutcome::Error(format!(
+                        "invalid okx open-interest {} oi='{}' ts='{}'",
+                        e.inst_id, e.oi, e.ts
+                    ));
+                };
+                let mut e_timings = timings;
+                e_timings.exchange_ts_ns = ts_ns;
+                out.push(NormalizedEvent {
+                    venue: VenueId::OkxSwap,
+                    symbol,
+                    seq: 0,
+                    timings: e_timings,
+                    payload: MarketEvent::OpenInterest { open_interest },
+                });
+            }
+            ParseOutcome::Events(out.len() - start)
+        }
+        "liquidation-orders" => {
+            let entries: Vec<OkxLiquidationEntry<'_>> = match serde_json::from_str(raw_data.get())
+            {
+                Ok(e) => e,
+                Err(err) => return ParseOutcome::Error(format!("okx liquidation-orders: {err}")),
+            };
+            let start = out.len();
+            for e in &entries {
+                // The channel carries every swap; only registered instruments are recorded.
+                let Some(symbol) = registry.resolve_venue_symbol(e.inst_id) else {
+                    continue;
+                };
+                for d in &e.details {
+                    let side = match d.side {
+                        "sell" => Side::Ask,
+                        "buy" => Side::Bid,
+                        other => {
+                            out.truncate(start);
+                            return ParseOutcome::Error(format!(
+                                "okx liquidation-orders {} has side '{other}'",
+                                e.inst_id
+                            ));
+                        }
+                    };
+                    let (Some(price), Some(qty), Some(ts_ns)) = (
+                        positive_px(d.bk_px.as_bytes()),
+                        positive_qty(d.sz.as_bytes()),
+                        okx_ts_ns(d.ts),
+                    ) else {
+                        out.truncate(start);
+                        return ParseOutcome::Error(format!(
+                            "invalid okx liquidation-orders {} bkPx='{}' sz='{}' ts='{}'",
+                            e.inst_id, d.bk_px, d.sz, d.ts
+                        ));
+                    };
+                    let mut e_timings = timings;
+                    e_timings.exchange_ts_ns = ts_ns;
+                    out.push(NormalizedEvent {
+                        venue: VenueId::OkxSwap,
+                        symbol,
+                        seq: 0,
+                        timings: e_timings,
+                        payload: MarketEvent::Liquidation {
+                            side,
+                            price,
+                            price_kind: LiquidationPriceKind::Bankruptcy,
+                            qty,
+                            trade_id: None,
+                        },
+                    });
+                }
+            }
+            match out.len() - start {
+                0 => ParseOutcome::Control,
+                n => ParseOutcome::Events(n),
+            }
+        }
         other => ParseOutcome::Error(format!("unexpected okx channel '{other}'")),
+    }
+}
+
+impl OkxSwapAdapter {
+    /// Folds one channel's entries (`(instId, ts, update or error)`) into this connection's
+    /// mark/index/funding state, emitting a [`MarketEvent::MarkFunding`] per completed change.
+    fn merge_mark_funding<'a>(
+        &self,
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+        entries: impl Iterator<Item = (&'a str, &'a str, Result<MarkFundingUpdate, String>)>,
+    ) -> ParseOutcome {
+        let start = out.len();
+        let conn_id = timings.winner_conn_id;
+        for (inst_id, ts, update) in entries {
+            let fail = |out: &mut Vec<NormalizedEvent>, msg: String| {
+                out.truncate(start);
+                ParseOutcome::Error(msg)
+            };
+            // `index-tickers` instIds are `BTC-USDT`, the others `BTC-USDT-SWAP`; both resolve.
+            let Some(symbol) = registry.resolve_venue_symbol(inst_id) else {
+                return fail(out, format!("unknown okx instId '{inst_id}'"));
+            };
+            let update = match update {
+                Ok(u) => u,
+                Err(msg) => return fail(out, msg),
+            };
+            let Some(ts_ns) = okx_ts_ns(ts) else {
+                return fail(out, format!("okx {inst_id} ts '{ts}' is not 13-digit epoch ms"));
+            };
+            let Some(emitted) = self
+                .mark_funding
+                .with(conn_id, symbol, |state| state.apply(update, ts_ns))
+            else {
+                return fail(out, conn_out_of_range("okx", conn_id));
+            };
+            if let Some((payload, as_of_ns)) = emitted {
+                let mut e_timings = timings;
+                e_timings.exchange_ts_ns = as_of_ns;
+                out.push(NormalizedEvent {
+                    venue: VenueId::OkxSwap,
+                    symbol,
+                    seq: 0,
+                    timings: e_timings,
+                    payload,
+                });
+            }
+        }
+        match out.len() - start {
+            // A component arrived before the others on this socket, or repeated the last value.
+            0 => ParseOutcome::Control,
+            n => ParseOutcome::Events(n),
+        }
     }
 }

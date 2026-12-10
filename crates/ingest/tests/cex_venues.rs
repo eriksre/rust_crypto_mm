@@ -38,7 +38,7 @@ fn all_11_cex_venues_are_registered_and_okx_uses_port_443() {
         assert_eq!(adapter.venue_id(), v);
     }
 
-    let okx_urls = OkxSwapAdapter.ws_urls(&["BTC-USDT".to_string()]);
+    let okx_urls = OkxSwapAdapter::default().ws_urls(&["BTC-USDT".to_string()]);
     assert_eq!(okx_urls, vec!["wss://ws.okx.com/ws/v5/public"]);
 }
 
@@ -125,7 +125,7 @@ fn binance_spot_parses_captured_frames_and_preserves_missing_bbo_timestamp() {
 #[test]
 fn gate_futures_parses_captured_frames_and_signed_trade_sizes() {
     let reg = SymbolRegistry::with_defaults();
-    let adapter = GateFuturesAdapter;
+    let adapter = GateFuturesAdapter::default();
     let timings = EventTimings::from_wire(1_000, 2_000, 0);
     let mut out = Vec::new();
 
@@ -728,7 +728,7 @@ async fn live_cex_venues() {
                     MarketEvent::Trade { .. } => {
                         *per_venue_trades.entry(ev.venue).or_default() += 1;
                     }
-                    MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+                    _ => {}
                 }
             }
         }
@@ -742,7 +742,7 @@ async fn live_cex_venues() {
                 *per_venue_book.entry(ev.venue).or_default() += 1;
             }
             MarketEvent::Trade { .. } => *per_venue_trades.entry(ev.venue).or_default() += 1,
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+            _ => {}
         }
     }
 

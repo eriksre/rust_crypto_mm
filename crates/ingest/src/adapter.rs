@@ -13,6 +13,32 @@ pub enum ParseOutcome {
     Error(String),
 }
 
+/// Optional derivatives streams an adapter subscribes on top of its default BBO + trades.
+///
+/// Both default to off so existing BBO/trade recordings keep their size and event mix; a venue
+/// without a public source for a stream ignores its flag (documented per adapter).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExtraStreams {
+    /// Mark/index/funding ([`mm_core::MarketEvent::MarkFunding`]), open interest
+    /// ([`mm_core::MarketEvent::OpenInterest`]) and, on Deribit, the DVOL volatility index.
+    pub funding: bool,
+    /// Forced-order reports ([`mm_core::MarketEvent::Liquidation`]).
+    pub liquidations: bool,
+}
+
+impl ExtraStreams {
+    /// No extra streams: BBO + trades only.
+    pub const NONE: Self = Self {
+        funding: false,
+        liquidations: false,
+    };
+    /// Every extra stream the venue publishes.
+    pub const ALL: Self = Self {
+        funding: true,
+        liquidations: true,
+    };
+}
+
 /// Connection parameters resolved before each WebSocket connect or reconnect attempt.
 #[derive(Debug, Clone)]
 pub struct ConnectionPlan {
@@ -69,6 +95,16 @@ pub trait VenueAdapter: Send + Sync {
         false
     }
 
+    /// `Some(interval)` for a venue that publishes only a REST quote endpoint (e.g. Swissquote).
+    ///
+    /// The racer then polls every URL of the connection plan with plain HTTPS `GET`s instead of
+    /// opening WebSockets: each racing connection polls once per `interval` (connections are
+    /// staggered evenly across it), and every response body goes through
+    /// [`parse_frame`](Self::parse_frame) and deduplication like a WS frame.
+    fn http_poll_interval(&self) -> Option<Duration> {
+        None
+    }
+
     /// Optional application-level heartbeat interval.
     fn heartbeat_interval(&self) -> Option<Duration> {
         None
@@ -111,6 +147,21 @@ pub trait VenueAdapter: Send + Sync {
     /// (for example a carried-forward top of book) must drop it here: the next socket on the same
     /// `conn_id` is a new session, and state from the old one would be emitted as if current.
     fn on_disconnect(&self, _conn_id: u8) {}
+
+    /// Parses one HTTP poll response `body` fetched from `url` (venues with
+    /// [`http_poll_interval`](Self::http_poll_interval) only). The URL identifies what the body
+    /// answers when the body itself does not name the instrument.
+    fn parse_poll_response(
+        &self,
+        url: &str,
+        body: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        let _ = url;
+        self.parse_frame(body, registry, timings, out)
+    }
 
     /// Parses one raw (already decompressed) WS frame into `out`.
     /// Must use typed/zero-copy deserialization — never `serde_json::Value` on the hot path.
