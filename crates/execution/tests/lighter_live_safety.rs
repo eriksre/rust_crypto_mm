@@ -6,6 +6,8 @@
 //! - private subscriptions are renewed with a fresh auth token and the WS reconnects after drops;
 //! - the kill-switch `cancel_all` re-syncs a stale nonce instead of failing, and only reports
 //!   success once the venue shows the market clear;
+//! - a slow stale-nonce re-sync racing that `cancel_all` can never store its older reading over
+//!   the nonce the cancel committed;
 //! - client order ids outside Lighter's positive-i64 range are refused before signing;
 //! - a venue that closes instead of greeting fails the connect;
 //! - a cancel tx that fails on-chain never reports its (still resting) order as terminal;
@@ -491,6 +493,113 @@ async fn accepting_ws_venue(listener: TcpListener) {
             .unwrap();
         }
     }
+}
+
+/// Lighter REST whose FIRST `nextNonce` reply is held back by `first_nonce_delay` (a slow read
+/// taken before the kill-switch cancels land); every reading is `500`. Active orders: order 1001
+/// on the first listing, the market clear afterwards.
+async fn serve_slow_first_nonce_rest(
+    listener: TcpListener,
+    nonce_hits: Arc<AtomicUsize>,
+    first_nonce_delay: Duration,
+) {
+    let listings = Arc::new(AtomicUsize::new(0));
+    loop {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let hits = Arc::clone(&nonce_hits);
+        let listings = Arc::clone(&listings);
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 8192];
+            loop {
+                let n = match sock.read(&mut buf).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => n,
+                };
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = if req.contains("/api/v1/accountActiveOrders") {
+                    if listings.fetch_add(1, Ordering::SeqCst) == 0 {
+                        r#"{"orders":[{"order_index":1001,"client_order_index":1,"market_index":1,"price":"95000","remaining_base_amount":"0.01","is_ask":false}]}"#
+                    } else {
+                        r#"{"orders":[]}"#
+                    }
+                } else if req.contains("/api/v1/nextNonce") {
+                    if hits.fetch_add(1, Ordering::SeqCst) == 0 {
+                        tokio::time::sleep(first_nonce_delay).await;
+                    }
+                    r#"{"code":200,"nonce":500}"#
+                } else {
+                    "{}"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                if sock.write_all(resp.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+#[tokio::test]
+async fn a_stale_nonce_resync_racing_the_kill_switch_cancel_all_never_regresses_the_nonce() {
+    let rest_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rest_addr = rest_listener.local_addr().unwrap();
+    let nonce_hits = Arc::new(AtomicUsize::new(0));
+    let rest = tokio::spawn(serve_slow_first_nonce_rest(
+        rest_listener,
+        Arc::clone(&nonce_hits),
+        Duration::from_millis(300),
+    ));
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ws_addr = ws_listener.local_addr().unwrap();
+    let ws_server = tokio::spawn(accepting_ws_venue(ws_listener));
+
+    let signer = Arc::new(RecordingSigner::default());
+    let gw = Arc::new(gateway(
+        format!("ws://{ws_addr}"),
+        Arc::clone(&signer),
+        LighterConfig {
+            rest_base_url: format!("http://{rest_addr}"),
+            ..LighterConfig::default()
+        },
+    ));
+    gw.connect().await.unwrap();
+    gw.nonce_manager().mark_needs_refresh();
+
+    // The engine's periodic re-sync reads nextNonce first; its reply is slow.
+    let resync = tokio::spawn({
+        let gw = Arc::clone(&gw);
+        async move { gw.reconcile_stale_nonces().await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while nonce_hits.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the re-sync never reached the venue");
+
+    // A halt's cancel_all runs meanwhile and spends nonce 500 on its cancel.
+    gw.cancel_all(VenueId::Lighter, BTC).await.unwrap();
+    resync.await.unwrap().unwrap();
+
+    let cancels = signer.cancels.lock().clone();
+    assert_eq!(
+        cancels.iter().map(|c| c.nonce).collect::<Vec<_>>(),
+        vec![500]
+    );
+    assert_eq!(
+        gw.nonce_manager().current(),
+        Some(501),
+        "the slow pre-cancel reading (500) must not overwrite the nonce the cancel committed"
+    );
+
+    ws_server.abort();
+    rest.abort();
 }
 
 #[tokio::test]
