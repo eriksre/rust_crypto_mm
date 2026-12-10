@@ -5,11 +5,12 @@ use anyhow::Result;
 use clap::Args;
 use mm_core::{MarketEvent, MonotonicClock, VenueId};
 use mm_ingest::{MultiConnRacer, RacerConfig};
+use mm_telemetry::logging::OPERATOR_TARGET;
 
 use crate::common::{
     PinWsArgs, build_symbol_registry, resolve_venues_and_adapters, shutdown_signal, validate_conns,
 };
-use crate::observability::{self, LiveTelemetry, TelemetryArgs};
+use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct IngestArgs {
@@ -36,7 +37,7 @@ pub struct IngestArgs {
     pub telemetry: TelemetryArgs,
 }
 
-pub async fn run(args: IngestArgs) -> Result<()> {
+pub async fn run(args: IngestArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
@@ -106,20 +107,32 @@ pub async fn run(args: IngestArgs) -> Result<()> {
                 break;
             }
             _ = status_tick.tick() => {
-                let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
+                let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
                 let active_venues = per_venue_bbo.len().max(per_venue_book.len()).max(per_venue_trades.len());
-                println!(
-                    "[ingest {:>5.1}s] events={} ({:.0}/s) active_venues={}/{}",
-                    elapsed,
-                    total_events,
-                    total_events as f64 / elapsed,
-                    active_venues,
-                    venues.len()
-                );
+                let rate_per_s = total_events as f64 / elapsed_s;
+                match status {
+                    StatusOutput::Text => println!(
+                        "[ingest {:>5.1}s] events={} ({:.0}/s) active_venues={}/{}",
+                        elapsed_s,
+                        total_events,
+                        rate_per_s,
+                        active_venues,
+                        venues.len()
+                    ),
+                    StatusOutput::Structured => tracing::info!(
+                        target: OPERATOR_TARGET,
+                        elapsed_s,
+                        events = total_events,
+                        rate_per_s,
+                        active_venues,
+                        venues = venues.len(),
+                        "ingest status"
+                    ),
+                }
             }
             _ = observability::tick(&mut telemetry) => {
                 if let Some(t) = telemetry.as_mut() {
-                    t.publish_venue_stats(observability::wall_ms(&clock), &handle.stats_snapshot());
+                    t.publish_venue_stats(observability::wall_ms(&clock), &handle.take_interval_snapshot());
                 }
             }
             maybe_ev = rx.recv() => {

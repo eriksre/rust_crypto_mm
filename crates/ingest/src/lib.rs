@@ -8,7 +8,8 @@ mod ws_deflate;
 
 pub use adapter::{ConnectionPlan, ParseOutcome, VenueAdapter};
 pub use dedup::{
-    DedupKey, DedupOutcome, MAX_CONNS, PacketDeduplicator, RaceStats, RaceStatsSnapshot,
+    DedupKey, DedupOutcome, IntervalLatency, MAX_CONNS, PacketDeduplicator, RaceStats,
+    RaceStatsSnapshot,
 };
 pub use racer::{MultiConnRacer, RacerConfig, RacerHandle};
 pub use shard_churn::ShardChurnConfig;

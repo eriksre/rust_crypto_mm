@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, error, info, warn};
 
-use crate::ws_util::{
+use crate::net::{
     connect_ws_with_timeout, jittered_backoff, unix_timestamp_ns, unix_timestamp_secs,
 };
 
@@ -401,11 +401,58 @@ pub struct GateWsOrderResult {
     pub message: Option<String>,
 }
 
+/// An order id as Gate echoes it: a JSON string (`"t-123"`, `"58123"`) or a bare number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateWsOrderId {
+    Text(String),
+    Number(u64),
+}
+
+impl fmt::Display for GateWsOrderId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(text) => f.write_str(text),
+            Self::Number(n) => write!(f, "{n}"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for GateWsOrderId {
+    /// Visits the scalar directly: no intermediate `serde_json::Value` or buffered content.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct IdVisitor;
+
+        impl serde::de::Visitor<'_> for IdVisitor {
+            type Value = GateWsOrderId;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a Gate order id string or non-negative integer")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(GateWsOrderId::Number(v))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                u64::try_from(v)
+                    .map(GateWsOrderId::Number)
+                    .map_err(|_| E::custom(format!("negative Gate order id {v}")))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(GateWsOrderId::Text(v.to_string()))
+            }
+        }
+
+        deserializer.deserialize_any(IdVisitor)
+    }
+}
+
 /// One per-order entry of a `futures.order_cancel_ids` reply.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GateWsCancelResult {
     #[serde(default)]
-    pub id: Option<serde_json::Value>,
+    pub id: Option<GateWsOrderId>,
     #[serde(default)]
     pub succeeded: Option<bool>,
     #[serde(default)]
@@ -1629,7 +1676,13 @@ fn check_gate_cancel_results(
         match results.get(idx) {
             Some(item) if item.succeeded == Some(true) => {}
             Some(item) => failures.push(format!(
-                "{id}: {} {}",
+                "{id}{}: {} {}",
+                // The venue's own id for the entry, when it differs from what was sent.
+                item.id
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .filter(|venue_id| venue_id != id)
+                    .map_or_else(String::new, |venue_id| format!(" (venue id {venue_id})")),
                 item.label.as_deref().unwrap_or("NOT_CANCELLED"),
                 item.message.as_deref().unwrap_or("")
             )),
@@ -2261,5 +2314,70 @@ async fn supervise_gate_ws(
                 }
             }
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cancel_reply(result: &str) -> GateWsIncomingFrame {
+        serde_json::from_str(&format!(
+            r#"{{"channel":"futures.order_cancel_ids","data":{{"result":{result}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn cancel_reply_ids_decode_as_text_or_number_and_a_negative_id_fails_closed() {
+        let results: Vec<GateWsCancelResult> = serde_json::from_str(
+            r#"[{"id":"t-80","succeeded":true},{"id":58123,"succeeded":false},{"succeeded":true}]"#,
+        )
+        .unwrap();
+        let ids: Vec<_> = results.iter().map(|r| r.id.clone()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                Some(GateWsOrderId::Text("t-80".into())),
+                Some(GateWsOrderId::Number(58_123)),
+                None,
+            ]
+        );
+
+        let refused = check_gate_cancel_results(
+            &cancel_reply(r#"[{"id":-5,"succeeded":true}]"#),
+            &["t-80".into()],
+        );
+        assert!(
+            matches!(&refused, Err(GatewayError::Internal(msg)) if msg.contains("negative Gate order id")),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn an_unconfirmed_cancel_names_the_venue_id_when_it_differs_from_the_request() {
+        let ids = ["t-80".to_string(), "t-81".to_string()];
+        let err = check_gate_cancel_results(
+            &cancel_reply(
+                r#"[{"id":"t-80","succeeded":true},{"id":58123,"succeeded":false,"label":"ORDER_NOT_FOUND"}]"#,
+            ),
+            &ids,
+        )
+        .unwrap_err();
+        let GatewayError::Rejected(msg) = err else {
+            panic!("expected Rejected, got {err:?}");
+        };
+        assert!(
+            msg.contains("t-81 (venue id 58123): ORDER_NOT_FOUND"),
+            "{msg}"
+        );
+        assert!(
+            !msg.contains("t-80"),
+            "the confirmed cancel is not a failure: {msg}"
+        );
+
+        let all_ok =
+            cancel_reply(r#"[{"id":"t-80","succeeded":true},{"id":"t-81","succeeded":true}]"#);
+        assert!(check_gate_cancel_results(&all_ok, &ids).is_ok());
     }
 }

@@ -2,11 +2,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
-use mm_metrics::{LeadLagAnalyzer, LeadLagConfig, StageProfiler};
+use mm_core::VenueId;
+use mm_metrics::{LeadLagAnalyzer, LeadLagConfig, LeadLagMatrix, StageProfiler};
 use mm_recorder::{
     ArchiveHeader, PARQUET_ZSTD_LEVEL, SegmentDirReader, TickReader, export_to_csv,
     export_to_ndjson, export_to_parquet, inspect_path,
 };
+use serde::Serialize;
 
 use crate::common::{
     canonicalize_symbol_arg, find_symbol_in_header, fmt_bytes, resolve_symbol_id_from_path,
@@ -79,9 +81,35 @@ pub struct LeadLagArgs {
     #[arg(long, default_value_t = 5_000)]
     pub max_staleness_ms: u64,
 
+    /// Mid-price samples kept per venue; later ones are dropped and reported as
+    /// `dropped_samples` / `truncated` (the matrix then covers only the start of the recording).
+    #[arg(long, default_value_t = 500_000, value_parser = clap::value_parser!(u64).range(1..))]
+    pub max_samples: u64,
+
     /// Emit machine-readable JSON instead of formatted tables.
     #[arg(long)]
     pub json: bool,
+}
+
+/// `mm lead-lag --json`: the matrix plus how much of the input it saw, so a script cannot
+/// silently consume stats computed from a truncated series.
+#[derive(Serialize)]
+struct LeadLagOutput<'a> {
+    #[serde(flatten)]
+    matrix: &'a LeadLagMatrix,
+    max_samples_per_venue: usize,
+    /// Mid samples dropped because a venue's series reached `max_samples_per_venue`.
+    dropped_samples: u64,
+    /// `true` when any venue dropped samples.
+    truncated: bool,
+    /// Venues that dropped samples, with how many.
+    truncated_venues: Vec<TruncatedVenue>,
+}
+
+#[derive(Serialize)]
+struct TruncatedVenue {
+    venue: VenueId,
+    dropped_samples: u64,
 }
 
 pub fn run_inspect(args: InspectArgs) -> Result<()> {
@@ -292,6 +320,8 @@ pub fn run_lead_lag(args: LeadLagArgs) -> Result<()> {
     let mut cfg = LeadLagConfig::new(target_sym_id);
     cfg.step_ms = args.step_ms;
     cfg.max_staleness_ms = args.max_staleness_ms;
+    cfg.max_samples_per_venue = usize::try_from(args.max_samples)
+        .context("--max-samples does not fit this platform's usize")?;
 
     let mut analyzer = LeadLagAnalyzer::new(cfg).context("invalid lead-lag configuration")?;
 
@@ -326,12 +356,41 @@ pub fn run_lead_lag(args: LeadLagArgs) -> Result<()> {
         )
     })?;
 
+    let dropped_samples = analyzer.dropped_samples();
+    let truncated_venues: Vec<TruncatedVenue> = analyzer
+        .dropped_samples_by_venue()
+        .iter()
+        .map(|(&venue, &dropped_samples)| TruncatedVenue {
+            venue,
+            dropped_samples,
+        })
+        .collect();
+    if !truncated_venues.is_empty() {
+        tracing::warn!(
+            dropped_samples,
+            max_samples_per_venue = analyzer.config().max_samples_per_venue,
+            venues = %truncated_venues
+                .iter()
+                .map(|v| format!("{}={}", v.venue, v.dropped_samples))
+                .collect::<Vec<_>>()
+                .join(","),
+            "lead-lag input truncated: the matrix covers only the start of these venues' recordings; raise --max-samples or slice the input"
+        );
+    }
+
     if args.json {
-        println!("{}", matrix.to_json_pretty()?);
+        let output = LeadLagOutput {
+            matrix: &matrix,
+            max_samples_per_venue: analyzer.config().max_samples_per_venue,
+            dropped_samples,
+            truncated: !truncated_venues.is_empty(),
+            truncated_venues,
+        };
+        println!("{}", serde_json::to_string_pretty(&output)?);
         return Ok(());
     }
 
-    println!("Symbol: {canonical_symbol} (dropped_samples={})", analyzer.dropped_samples());
+    println!("Symbol: {canonical_symbol} (dropped_samples={dropped_samples})");
     print!("{matrix}");
     Ok(())
 }

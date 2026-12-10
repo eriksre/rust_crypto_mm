@@ -24,7 +24,7 @@ Designed around a strict **2-plane architecture**:
 | [`crates/cli`](crates/cli) | Unified `mm` operator binary wiring all workspace crates. |
 
 Supporting directories:
-- [`config/`](config/) — Clean YAML config templates (`risk.example.yaml`, `ingest.example.yaml`, `engine.example.yaml`; zero secrets).
+- [`config/`](config/) — Clean YAML config templates (`risk.example.yaml`, `risk.canary.example.yaml`, `probe_candidates.example.yaml`, DeFi strategy and risk examples; zero secrets).
 - [`infra/aws/`](infra/aws/) — Terraform IaC, `tune_linux.sh`, systemd units, and zero-SSH SSM deployment scripts.
 - [`infra/cloudflare/`](infra/cloudflare/) — Cloudflare Worker + D1 + R2 telemetry/knowledge/probe/experiment control plane and dark-mode operator UI.
 - [`scripts/`](scripts/) — Repeatable research-loop scripts: `sync_from_r2.sh`, `run_tokyo_probe.sh`, `run_research_cycle.sh` (tests: `scripts/tests/run_tests.sh`).

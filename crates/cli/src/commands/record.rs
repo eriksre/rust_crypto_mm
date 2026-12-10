@@ -6,12 +6,13 @@ use clap::Args;
 use mm_core::MonotonicClock;
 use mm_ingest::{MultiConnRacer, RacerConfig};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
+use mm_telemetry::logging::OPERATOR_TARGET;
 
 use crate::common::{
     PinWsArgs, build_symbol_registry, fmt_bytes, resolve_venues_and_adapters, shutdown_signal,
     validate_conns,
 };
-use crate::observability::{self, LiveTelemetry, TelemetryArgs};
+use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct RecordArgs {
@@ -58,7 +59,7 @@ pub struct RecordArgs {
     pub telemetry: TelemetryArgs,
 }
 
-pub async fn run(args: RecordArgs) -> Result<()> {
+pub async fn run(args: RecordArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     if args.segment_mb == 0 {
         bail!("--segment-mb must be >= 1");
@@ -158,21 +159,34 @@ pub async fn run(args: RecordArgs) -> Result<()> {
                 break;
             }
             _ = status_tick.tick() => {
-                let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
+                let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
                 let written = recorder.events_written();
-                println!(
-                    "[record {:>5.1}s] written={} ({:.0}/s) drops={} segments={} queue={}",
-                    elapsed,
-                    written,
-                    written as f64 / elapsed,
-                    recorder.dropped_events(),
-                    recorder.segments_finalized(),
-                    recorder.queue_len(),
-                );
+                let rate_per_s = written as f64 / elapsed_s;
+                match status {
+                    StatusOutput::Text => println!(
+                        "[record {:>5.1}s] written={} ({:.0}/s) drops={} segments={} queue={}",
+                        elapsed_s,
+                        written,
+                        rate_per_s,
+                        recorder.dropped_events(),
+                        recorder.segments_finalized(),
+                        recorder.queue_len(),
+                    ),
+                    StatusOutput::Structured => tracing::info!(
+                        target: OPERATOR_TARGET,
+                        elapsed_s,
+                        written,
+                        rate_per_s,
+                        dropped = recorder.dropped_events(),
+                        segments = recorder.segments_finalized(),
+                        queue = recorder.queue_len(),
+                        "record status"
+                    ),
+                }
             }
             _ = observability::tick(&mut telemetry) => {
                 if let Some(t) = telemetry.as_mut() {
-                    t.publish_venue_stats(observability::wall_ms(&clock), &racer_handle.stats_snapshot());
+                    t.publish_venue_stats(observability::wall_ms(&clock), &racer_handle.take_interval_snapshot());
                 }
             }
             maybe_ev = rx.recv() => {

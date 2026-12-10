@@ -52,6 +52,25 @@ impl LogArgs {
     }
 }
 
+/// How a live command prints its periodic status heartbeat and summary lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusOutput {
+    /// A human-readable line on stdout (`--log-format text`).
+    Text,
+    /// One structured `info` event on [`mm_telemetry::logging::OPERATOR_TARGET`]
+    /// (`--log-format json`), which the default filter shows without `RUST_LOG`.
+    Structured,
+}
+
+impl StatusOutput {
+    pub fn for_format(format: LogFormat) -> Self {
+        match format {
+            LogFormat::Text => Self::Text,
+            LogFormat::Json => Self::Structured,
+        }
+    }
+}
+
 /// Installs the global subscriber; keep the guard alive until exit so queued lines flush.
 pub fn init_logging(cfg: &LogConfig) -> Result<LogGuard> {
     mm_telemetry::logging::init(cfg).context("failed to initialise logging")
@@ -254,30 +273,54 @@ impl LiveTelemetry {
     }
 
     /// Queues one snapshot per venue that produced exchange-timestamped events this interval.
+    ///
+    /// `stats` must come from [`mm_ingest::RacerHandle::take_interval_snapshot`] (or the final
+    /// [`mm_ingest::RacerHandle::shutdown`]): `parse_p50_us` and `saved_p95_us` are taken from
+    /// the snapshot's `interval`, so they describe this telemetry interval rather than a lifetime
+    /// average that hides a spike after hours of uptime. Counters stay cumulative.
     pub fn publish_venue_stats(&mut self, ts_ms: i64, stats: &HashMap<VenueId, RaceStatsSnapshot>) {
         let mut venues: Vec<VenueId> = stats.keys().copied().collect();
         venues.sort_by_key(|v| v.as_u8());
         for venue in venues {
-            let s = &stats[&venue];
-            let Some(exchange_lag_p50_ms) = self.lag.take_p50_ms(venue) else {
-                self.withheld_snapshots += 1;
-                tracing::debug!(venue = %venue, "venue snapshot withheld: no exchange-timestamped events this interval");
-                continue;
-            };
-            self.publish(VenueSnapshot {
-                ts_ms,
-                host: self.host.clone(),
-                venue: venue.as_str().to_string(),
-                accepted: s.accepted,
-                dups: s.duplicates_dropped,
-                dedup_pct: s.dedup_ratio * 100.0,
-                parse_errors: s.parse_errors,
-                parse_p50_us: s.parse_p50_us,
-                // Zero when no duplicate pairs were raced yet: no latency was saved.
-                saved_p95_us: s.saved_p95_us,
-                exchange_lag_p50_ms,
-            });
+            if let Some(snapshot) = self.venue_snapshot(ts_ms, venue, &stats[&venue]) {
+                self.publish(snapshot);
+            }
         }
+    }
+
+    /// The Worker row for `venue`, or `None` (counted) when a required value is unknown this
+    /// interval: no exchange-timestamped event (lag) or no parsed event (parse latency).
+    fn venue_snapshot(
+        &mut self,
+        ts_ms: i64,
+        venue: VenueId,
+        s: &RaceStatsSnapshot,
+    ) -> Option<VenueSnapshot> {
+        // Taken first so the lag window restarts every interval, published or not.
+        let lag = self.lag.take_p50_ms(venue);
+        let (Some(exchange_lag_p50_ms), Some(parse_p50_us)) = (lag, s.interval.parse_p50_us) else {
+            self.withheld_snapshots += 1;
+            tracing::debug!(
+                venue = %venue,
+                has_lag = lag.is_some(),
+                parse_samples = s.interval.parse_samples,
+                "venue snapshot withheld: no exchange-timestamped or parsed events this interval"
+            );
+            return None;
+        };
+        Some(VenueSnapshot {
+            ts_ms,
+            host: self.host.clone(),
+            venue: venue.as_str().to_string(),
+            accepted: s.accepted,
+            dups: s.duplicates_dropped,
+            dedup_pct: s.dedup_ratio * 100.0,
+            parse_errors: s.parse_errors,
+            parse_p50_us,
+            // Zero when no duplicate pair was raced this interval: no latency was saved.
+            saved_p95_us: s.interval.saved_p95_us.unwrap_or(0.0),
+            exchange_lag_p50_ms,
+        })
     }
 
     /// Queues the guard's halt / notional / daily-PnL state. Call with the guard lock held only
@@ -442,6 +485,98 @@ mod tests {
 
     fn px(v: f64) -> Price {
         Price::from_f64_checked(v).unwrap()
+    }
+
+    fn race_snapshot(interval: mm_ingest::IntervalLatency) -> RaceStatsSnapshot {
+        RaceStatsSnapshot {
+            accepted: 1_000,
+            duplicates_dropped: 900,
+            seq_gaps: 0,
+            parse_errors: 0,
+            control_frames: 0,
+            channel_dropped: 0,
+            shard_churns: 0,
+            stream_cap_bypassed: 0,
+            dedup_ratio: 0.47,
+            conn_wins: vec![600, 400],
+            saved_samples: 900,
+            saved_p50_us: 250.0,
+            saved_p95_us: 300.0,
+            saved_p99_us: 310.0,
+            saved_max_us: 320.0,
+            // Lifetime: hours of calm parsing.
+            parse_p50_us: 2.0,
+            parse_p99_us: 3.0,
+            interval,
+        }
+    }
+
+    #[tokio::test]
+    async fn venue_rows_carry_this_intervals_latency_and_an_interval_without_parses_is_withheld() {
+        let mut telemetry = LiveTelemetry::launch(TelemetryPlan {
+            endpoint: ControlPlaneEndpoint::parse("http://127.0.0.1:9").unwrap(),
+            token: ApiToken::new("test-token-0123456789abcdef").unwrap(),
+            host: "mm-test".into(),
+            period: Duration::from_secs(10),
+        })
+        .unwrap();
+        let venue = VenueId::BinanceFutures;
+        let observe = |t: &mut LiveTelemetry| {
+            let mut timings = mm_core::EventTimings::from_wire(1, 1_796_800_000_005_000_000, 0);
+            timings.exchange_ts_ns = 1_796_800_000_000_000_000;
+            t.observe(&NormalizedEvent {
+                venue,
+                symbol: SymbolId(0),
+                seq: 1,
+                timings,
+                payload: mm_core::MarketEvent::Bbo {
+                    bid_px: SCALE,
+                    bid_qty: SCALE,
+                    ask_px: 2 * SCALE,
+                    ask_qty: SCALE,
+                },
+            });
+        };
+
+        // A spike interval: the row reports it, not the calm lifetime median.
+        observe(&mut telemetry);
+        let spike = mm_ingest::IntervalLatency {
+            parse_samples: 20,
+            parse_p50_us: Some(5_000.0),
+            parse_p99_us: Some(5_100.0),
+            saved_samples: 10,
+            saved_p50_us: Some(39_000.0),
+            saved_p95_us: Some(40_000.0),
+        };
+        let row = telemetry
+            .venue_snapshot(1, venue, &race_snapshot(spike))
+            .expect("lag and parse latency are known");
+        assert_eq!((row.parse_p50_us, row.saved_p95_us), (5_000.0, 40_000.0));
+        assert_eq!(
+            (row.accepted, row.dups),
+            (1_000, 900),
+            "counters stay cumulative"
+        );
+
+        // No duplicate raced this interval: nothing was saved.
+        observe(&mut telemetry);
+        let no_dups = mm_ingest::IntervalLatency {
+            saved_samples: 0,
+            saved_p50_us: None,
+            saved_p95_us: None,
+            ..spike
+        };
+        let row = telemetry
+            .venue_snapshot(2, venue, &race_snapshot(no_dups))
+            .unwrap();
+        assert_eq!(row.saved_p95_us, 0.0);
+
+        // No parsed event this interval: unknown, withheld rather than sent as 0 or as the
+        // lifetime value.
+        observe(&mut telemetry);
+        let row = telemetry.venue_snapshot(3, venue, &race_snapshot(Default::default()));
+        assert!(row.is_none(), "{row:?}");
+        assert_eq!(telemetry.withheld_snapshots, 1);
     }
 
     #[test]

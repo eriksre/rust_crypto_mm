@@ -61,7 +61,9 @@ pub struct LogConfig {
 #[derive(Debug, thiserror::Error)]
 pub enum LoggingError {
     #[error("invalid RUST_LOG filter: {0}")]
-    Filter(#[from] tracing_subscriber::filter::FromEnvError),
+    Filter(#[from] tracing_subscriber::filter::ParseError),
+    #[error("RUST_LOG is not valid UTF-8")]
+    NonUnicodeFilter,
     #[error("cannot open log file {path}: {source}")]
     File { path: PathBuf, source: io::Error },
     #[error("global tracing subscriber already installed: {0}")]
@@ -179,11 +181,34 @@ pub fn open_log_file(path: &Path) -> io::Result<File> {
     OpenOptions::new().create(true).append(true).open(path)
 }
 
-/// `RUST_LOG` filter, defaulting to `warn` when unset. A set-but-invalid `RUST_LOG` is an error.
+/// `tracing` target for operator-facing lines that must be visible without `RUST_LOG`: live
+/// status heartbeats, fills, startup and shutdown summaries. Use it as
+/// `tracing::info!(target: OPERATOR_TARGET, ...)`.
+pub const OPERATOR_TARGET: &str = "mm_operator";
+
+/// Filter used when `RUST_LOG` is unset or empty: warnings and errors from everything, plus
+/// [`OPERATOR_TARGET`] lines at `info`.
+pub const DEFAULT_LOG_DIRECTIVES: &str = "warn,mm_operator=info";
+
+/// `RUST_LOG` filter, [`DEFAULT_LOG_DIRECTIVES`] when unset or empty. A set-but-invalid (or
+/// non-UTF-8) `RUST_LOG` is an error.
 pub fn env_filter_from_env() -> Result<EnvFilter, LoggingError> {
+    match std::env::var(EnvFilter::DEFAULT_ENV) {
+        Ok(value) => env_filter(Some(&value)),
+        Err(std::env::VarError::NotPresent) => env_filter(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(LoggingError::NonUnicodeFilter),
+    }
+}
+
+/// The filter for a `RUST_LOG` value: its directives as given, [`DEFAULT_LOG_DIRECTIVES`] when
+/// `None` or blank. Anything the directives do not mention logs at `warn`.
+pub fn env_filter(rust_log: Option<&str>) -> Result<EnvFilter, LoggingError> {
+    let directives = rust_log
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or(DEFAULT_LOG_DIRECTIVES);
     Ok(EnvFilter::builder()
         .with_default_directive(LevelFilter::WARN.into())
-        .from_env()?)
+        .parse(directives)?)
 }
 
 /// Builds (but does not install) a subscriber writing `format` lines to `writer`.
