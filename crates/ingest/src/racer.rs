@@ -91,6 +91,19 @@ impl RacerHandle {
         out
     }
 
+    /// [`Self::stats_snapshot`], then starts a new latency interval per venue: each snapshot's
+    /// `interval` covers exactly the time since the previous call. For the ONE periodic
+    /// telemetry consumer; the snapshot [`Self::shutdown`] returns covers the last interval.
+    pub fn take_interval_snapshot(&self) -> HashMap<VenueId, RaceStatsSnapshot> {
+        let mut out = HashMap::with_capacity(self.venue_dedups.len());
+        for (&venue, dedup) in &self.venue_dedups {
+            if let Some(snap) = dedup.lock().take_interval(venue, self.conns_per_venue) {
+                out.insert(venue, snap);
+            }
+        }
+        out
+    }
+
     /// Signals all connection loops to shut down and awaits task completion.
     pub async fn shutdown(mut self) -> HashMap<VenueId, RaceStatsSnapshot> {
         let _ = self.shutdown_tx.send(true);

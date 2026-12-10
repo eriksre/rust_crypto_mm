@@ -480,3 +480,66 @@ fn ship_r2_fails_loudly_without_env_credentials() {
         "expected missing env var guidance in stderr, got: {stderr}"
     );
 }
+
+/// Runs `mm lead-lag --json` on `archive` with `extra` flags; fails the test unless it succeeds.
+fn lead_lag_json(archive: &Path, extra: &[&str]) -> serde_json::Value {
+    let out = Command::new(mm_bin())
+        .args(["lead-lag", "--input"])
+        .arg(archive)
+        .args(["--symbol", "BTC-USDT", "--step-ms", "100", "--json"])
+        .args(extra)
+        .output()
+        .expect("run mm lead-lag");
+    assert!(
+        out.status.success(),
+        "mm lead-lag {extra:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("lead-lag --json is JSON")
+}
+
+#[test]
+fn lead_lag_json_says_when_and_where_max_samples_truncated_the_input() {
+    let dir = TempDir::new("lead_lag_truncation");
+    let archive = dir.path().join("ticks.mmtick.zst");
+    generate_synthetic_recording(&archive);
+
+    let full = lead_lag_json(&archive, &[]);
+    assert_eq!(full["truncated"], false, "{full}");
+    assert_eq!(full["dropped_samples"], 0);
+    assert_eq!(full["max_samples_per_venue"], 500_000);
+    assert_eq!(full["truncated_venues"], serde_json::json!([]));
+    // The matrix fields stay at the top level for existing readers.
+    let matrix: LeadLagMatrix = serde_json::from_value(full).expect("still a LeadLagMatrix");
+    assert_eq!(matrix.leader().unwrap().venue, VenueId::BinanceFutures);
+
+    // Binance publishes 120 BBO mids; a 50-sample cap keeps the first 50.
+    let capped = lead_lag_json(&archive, &["--max-samples", "50"]);
+    assert_eq!(capped["truncated"], true, "{capped}");
+    assert_eq!(capped["max_samples_per_venue"], 50);
+    let venues = capped["truncated_venues"].as_array().unwrap();
+    let dropped_for = |venue: &str| {
+        venues
+            .iter()
+            .find(|v| v["venue"] == venue)
+            .and_then(|v| v["dropped_samples"].as_u64())
+    };
+    assert_eq!(dropped_for("BinanceFutures"), Some(70), "{capped}");
+    assert!(
+        dropped_for("GateFutures").is_some_and(|d| d > 0),
+        "{capped}"
+    );
+    let per_venue_total: u64 = venues
+        .iter()
+        .map(|v| v["dropped_samples"].as_u64().unwrap())
+        .sum();
+    assert_eq!(capped["dropped_samples"].as_u64(), Some(per_venue_total));
+
+    let zero = Command::new(mm_bin())
+        .args(["lead-lag", "--input"])
+        .arg(&archive)
+        .args(["--symbol", "BTC-USDT", "--max-samples", "0"])
+        .output()
+        .expect("run mm lead-lag");
+    assert!(!zero.status.success(), "--max-samples 0 must be refused");
+}

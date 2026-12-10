@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use mm_telemetry::logging::{
-    LineAppendFile, LogFormat, build_subscriber, non_blocking_writer, open_log_file,
+    LineAppendFile, LogFormat, OPERATOR_TARGET, build_subscriber, env_filter, non_blocking_writer,
+    open_log_file,
 };
 use serde_json::Value;
 use tracing_subscriber::EnvFilter;
@@ -40,12 +41,60 @@ impl Drop for TempDir {
 
 /// Logs through the real file + non-blocking writer path, then flushes by dropping the guard.
 fn log_to_file(path: &Path, format: LogFormat, emit: impl FnOnce()) -> String {
+    log_to_file_filtered(path, format, EnvFilter::new("info"), emit)
+}
+
+fn log_to_file_filtered(
+    path: &Path,
+    format: LogFormat,
+    filter: EnvFilter,
+    emit: impl FnOnce(),
+) -> String {
     let file = open_log_file(path).unwrap();
     let (writer, guard) = non_blocking_writer(file, 1024);
-    let subscriber = build_subscriber(format, EnvFilter::new("info"), writer, false);
+    let subscriber = build_subscriber(format, filter, writer, false);
     tracing::subscriber::with_default(subscriber, emit);
     drop(guard);
     std::fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn without_rust_log_operator_lines_and_warnings_show_but_other_info_does_not() {
+    let emit = || {
+        tracing::info!(target: OPERATOR_TARGET, fills = 3_u64, "canary status");
+        tracing::info!("internal detail");
+        tracing::warn!("venue resync failed");
+    };
+    let messages = |out: &str| -> Vec<String> {
+        out.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["message"].to_string())
+            .collect()
+    };
+
+    let dir = TempDir::new("default_filter");
+    for (i, unset) in [None, Some(""), Some("  ")].into_iter().enumerate() {
+        let path = dir.path().join(format!("unset_{i}.jsonl"));
+        let out = log_to_file_filtered(&path, LogFormat::Json, env_filter(unset).unwrap(), emit);
+        assert_eq!(
+            messages(&out),
+            [r#""canary status""#, r#""venue resync failed""#],
+            "RUST_LOG={unset:?}:\n{out}"
+        );
+    }
+
+    // An explicit RUST_LOG is the operator's choice and replaces the default entirely.
+    let path = dir.path().join("explicit.jsonl");
+    let out = log_to_file_filtered(
+        &path,
+        LogFormat::Json,
+        env_filter(Some("error")).unwrap(),
+        emit,
+    );
+    assert!(
+        out.is_empty(),
+        "RUST_LOG=error must hide warn and operator info:\n{out}"
+    );
+    assert!(env_filter(Some("mm_operator=notalevel")).is_err());
 }
 
 #[test]

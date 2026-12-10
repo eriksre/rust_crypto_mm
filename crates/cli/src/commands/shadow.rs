@@ -18,6 +18,7 @@ use mm_replay::{
     ShadowSessionManifest, build_strategy, is_cancel_intent, write_shadow_capture,
 };
 use mm_risk::{HardRiskGuard, RiskLimits};
+use mm_telemetry::logging::OPERATOR_TARGET;
 use parking_lot::Mutex;
 
 use crate::commands::replay::{InstrumentArgs, StrategyArg};
@@ -25,7 +26,7 @@ use crate::common::{
     PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
 };
-use crate::observability::{self, LiveTelemetry, TelemetryArgs};
+use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct ShadowArgs {
@@ -172,7 +173,7 @@ impl ExecutionGateway for SharedPaperGateway {
     }
 }
 
-pub async fn run(args: ShadowArgs) -> Result<()> {
+pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let target_venue: VenueId = args.target_venue.parse().with_context(|| {
         format!(
@@ -327,7 +328,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                 }
             }
             _ = status_tick.tick() => {
-                let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
+                let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
                 let (pos_e8, total_pnl_e8, halted) = {
                     let g = risk_guard.lock();
                     let pos = g
@@ -336,25 +337,40 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                         .map_or(0, |p| p.qty().raw() as i128);
                     (pos, g.ledger().total_net_pnl_e8(), g.is_halted())
                 };
-                println!(
-                    "[shadow {:>5.1}s] ev={} intents={} fills={} risk_rej={} open={} pos={} pnl={} halted={}",
-                    elapsed,
-                    events_processed,
-                    intents_submitted,
-                    maker_fills + taker_fills,
-                    risk_rejects,
-                    paper.open_order_count(),
-                    fmt_e8(pos_e8),
-                    fmt_e8(total_pnl_e8),
-                    halted,
-                );
+                match status {
+                    StatusOutput::Text => println!(
+                        "[shadow {:>5.1}s] ev={} intents={} fills={} risk_rej={} open={} pos={} pnl={} halted={}",
+                        elapsed_s,
+                        events_processed,
+                        intents_submitted,
+                        maker_fills + taker_fills,
+                        risk_rejects,
+                        paper.open_order_count(),
+                        fmt_e8(pos_e8),
+                        fmt_e8(total_pnl_e8),
+                        halted,
+                    ),
+                    StatusOutput::Structured => tracing::info!(
+                        target: OPERATOR_TARGET,
+                        elapsed_s,
+                        events = events_processed,
+                        intents = intents_submitted,
+                        fills = maker_fills + taker_fills,
+                        risk_rejects,
+                        open_orders = paper.open_order_count(),
+                        position = %fmt_e8(pos_e8),
+                        pnl = %fmt_e8(total_pnl_e8),
+                        halted,
+                        "shadow status"
+                    ),
+                }
             }
             _ = observability::tick(&mut telemetry) => {
                 if let Some(t) = telemetry.as_mut() {
                     publish_shadow_telemetry(
                         t,
                         &clock,
-                        &racer_handle.stats_snapshot(),
+                        &racer_handle.take_interval_snapshot(),
                         &risk_guard,
                         &markout.report(),
                         (target_venue, symbol_id, &canonical_symbol),

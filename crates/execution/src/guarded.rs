@@ -19,6 +19,9 @@ use tracing::{error, info, warn};
 const CANCEL_ALL_RETRY_INTERVAL_NS: u64 = 1_000_000_000;
 /// Maximum orders whose cumulative fill state is remembered (open orders are never evicted).
 const MAX_TRACKED_ORDERS: usize = 16_384;
+/// Booked fills kept for [`RiskGuardedGateway::take_booked_fills`] between drains; the oldest
+/// is dropped (and counted) once full.
+const MAX_BOOKED_FILLS: usize = 4_096;
 
 /// Structural risk-enforcing decorator wrapping ANY [`ExecutionGateway`].
 ///
@@ -73,6 +76,29 @@ struct GuardedState {
     /// Ledger changed since the experiment latch last persisted it (cleared when a sync takes
     /// its snapshot, restored if that sync fails).
     latch_dirty: bool,
+    /// Every fill applied to the guard's ledger, in booking order, once `booked_fill_tap` is on.
+    booked_fills: VecDeque<Fill>,
+    booked_fill_tap: bool,
+    dropped_booked_fills: u64,
+}
+
+impl GuardedState {
+    /// Books `fill` into the guard and, with the tap on, queues it for `take_booked_fills`.
+    fn book_fill(&mut self, g: &mut HardRiskGuard, fill: Fill) {
+        g.on_fill(&fill);
+        if !self.booked_fill_tap {
+            return;
+        }
+        if self.booked_fills.len() >= MAX_BOOKED_FILLS {
+            self.booked_fills.pop_front();
+            self.dropped_booked_fills = self.dropped_booked_fills.saturating_add(1);
+            warn!(
+                dropped_booked_fills = self.dropped_booked_fills,
+                "booked-fill queue full; dropped the oldest (take_booked_fills is not keeping up)"
+            );
+        }
+        self.booked_fills.push_back(fill);
+    }
 }
 
 /// Cumulative fill state of one order from one source (`qty * price` kept unscaled at `1e-16`).
@@ -178,6 +204,24 @@ where
     /// Execution reports that carried fills for orders this gateway never submitted (for example
     /// orders left over from a previous process). They cannot be attributed a side, so they are
     /// logged loudly and counted instead of being applied.
+    /// Starts queueing every fill booked into the guard's ledger (explicit venue fills and
+    /// report-derived deltas alike, each exactly once) for [`Self::take_booked_fills`]. Off by
+    /// default; a caller that turns it on must drain it.
+    pub fn enable_booked_fill_tap(&self) {
+        self.state.lock().booked_fill_tap = true;
+    }
+
+    /// Fills booked since the previous call, oldest first. Report-derived fills carry the
+    /// delta's VWAP and `is_maker = false` (reports do not say); explicit fills keep theirs.
+    pub fn take_booked_fills(&self) -> Vec<Fill> {
+        self.state.lock().booked_fills.drain(..).collect()
+    }
+
+    /// Booked fills dropped because the queue was full.
+    pub fn dropped_booked_fills(&self) -> u64 {
+        self.state.lock().dropped_booked_fills
+    }
+
     pub fn untracked_fill_reports(&self) -> u64 {
         self.state.lock().untracked_fill_reports
     }
@@ -526,7 +570,7 @@ where
         fill: &Fill,
     ) -> bool {
         let Some(order) = st.orders.get_mut(&fill.client_order_id) else {
-            g.on_fill(fill);
+            st.book_fill(g, fill.clone());
             return true;
         };
         if order.venue != fill.venue || order.symbol != fill.symbol || order.side != fill.side {
@@ -540,7 +584,7 @@ where
                 fill_side = ?fill.side,
                 "venue fill disagrees with the submitted order; applying the venue fill as-is"
             );
-            g.on_fill(fill);
+            st.book_fill(g, fill.clone());
             return true;
         }
         let qty = fill.qty.raw() as i128;
@@ -565,7 +609,8 @@ where
             fill.fill_wall_ns,
         ) {
             Ok(f) => {
-                g.on_fill(&f);
+                let is_maker = fill.is_maker;
+                st.book_fill(g, Fill { is_maker, ..f });
                 true
             }
             Err(FillDeltaError::Unpriced { cid, qty_e8 }) => {
@@ -806,7 +851,7 @@ where
             if let Some(delta) = order.take_unapplied_fill() {
                 match delta_to_fill(cid, venue, symbol, side, delta, report.ts_wall_ns) {
                     Ok(fill) => {
-                        g.on_fill(&fill);
+                        st.book_fill(g, fill);
                         applied_any = true;
                     }
                     Err(FillDeltaError::Unpriced { cid, qty_e8 }) => {

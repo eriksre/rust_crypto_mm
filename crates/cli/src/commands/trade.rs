@@ -17,16 +17,25 @@
 //!    down exits 42), and an open venue position refuses the start: the strategy cannot inherit
 //!    inventory, so the operator flattens it first. All of this happens before market data starts.
 //! 6. **Loop.** Market data drives the guard and the strategy, and every order goes through
-//!    [`RiskGuardedGateway`] under a client order id unique to this run ([`CidMap`]). Every
-//!    second: dead-man's switch and execution reports. Every 5s: the exchange-authoritative
-//!    equity check against the persistent latch, and a venue resync, both off the loop. Any halt
-//!    cancels all orders, flushes the ledger to the latch, logs a halt summary and exits 42 so
-//!    `RestartPreventExitStatus=42` keeps the engine down.
+//!    [`RiskGuardedGateway`] under a client order id unique to this run ([`CidMap`]). Orders go
+//!    out beside the loop, in emission order, so venue round trips never stall market data
+//!    ([`Canary::run`]). Every second: dead-man's switch and execution reports. Every 5s: the
+//!    exchange-authoritative equity check against the persistent latch, and a venue resync, both
+//!    off the loop. Any halt waits for the order in flight, cancels all orders, flushes the
+//!    ledger to the latch, logs a halt summary and exits 42 so `RestartPreventExitStatus=42`
+//!    keeps the engine down.
+//!
+//! Beside trading, and unable to stop, slow or reorder it: optional control-plane telemetry
+//! (venue stats, risk state, live 1s/10s/60s markouts), an optional tick tape
+//! (`--record-out`), per-order submit / cancel / first-fill latency histograms, and operator
+//! status lines (structured with `--log-format json`; fills and startup log without `RUST_LOG`).
 
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -44,17 +53,20 @@ use mm_execution::{
     LighterSigner, PaperGateway, RiskGuardedGateway, resolve_signer_library_path,
     symbol_to_gate_contract,
 };
-use mm_ingest::{MultiConnRacer, RacerConfig};
+use mm_ingest::{MultiConnRacer, RaceStatsSnapshot, RacerConfig, RacerHandle};
+use mm_metrics::{LatencySnapshot, LatencySummary, MarkoutConfig, MarkoutEngine};
+use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use mm_replay::{build_strategy, is_cancel_intent};
 use mm_risk::{
     ExperimentLatchConfig, ExperimentLatchError, ExperimentLatchStatus, ExperimentRiskLatch,
     ExperimentRiskState, HardRiskGuard, MAX_EXPERIMENT_LOSS_CAP_E8, MIN_EXPERIMENT_LOSS_CAP_E8,
     PositionLedger, RISK_HALT_EXIT_CODE, RiskLimits,
 };
+use mm_telemetry::logging::OPERATOR_TARGET;
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::RiskHaltExit;
 use crate::commands::replay::{InstrumentArgs, StrategyArg};
@@ -62,6 +74,7 @@ use crate::common::{
     PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
 };
+use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs, TelemetryPlan};
 
 /// Environment variable the operator sets to exactly `1` on the host after signing off live
 /// trading. Required together with `--i-accept-live-trading`.
@@ -153,6 +166,14 @@ pub struct TradeArgs {
 
     #[command(flatten)]
     pub pin_ws: PinWsArgs,
+
+    /// Record the tick stream the strategy saw into rotated `.mmtick.zst` segments in this
+    /// directory (for `mm replay`, `mm zoom`, `mm lead-lag`).
+    #[arg(long)]
+    pub record_out: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub telemetry: TelemetryArgs,
 }
 
 /// Lighter account settings for live `--venue lighter`. Private keys come only from the
@@ -817,6 +838,7 @@ async fn connect_lighter(
     gw.reconcile_stale_nonces().await?;
     gw.connect().await?;
     info!(
+        target: OPERATOR_TARGET,
         venue = "lighter",
         account_index,
         api_key_index,
@@ -844,7 +866,7 @@ async fn connect_gate(
     let meta = gw.fetch_contract_meta(&contract).await?;
     gw.register_contract_meta(symbol, meta.quanto_multiplier_e8);
     gw.connect().await?;
-    info!(venue = "gate", contract = %contract, "Gate live gateway connected");
+    info!(target: OPERATOR_TARGET, venue = "gate", contract = %contract, "Gate live gateway connected");
     Ok(GateVenue {
         gw,
         contract,
@@ -896,6 +918,8 @@ struct Canary<V: CanaryVenue> {
     state_path: PathBuf,
     clock: MonotonicClock,
     started: Instant,
+    /// Order round trips; only touched between awaits (never locked across one).
+    latency: Mutex<OrderLatency>,
 }
 
 /// Opens (locks) the experiment latch off the Tokio workers. Another engine holding the lock
@@ -954,6 +978,8 @@ async fn start_canary<V: CanaryVenue>(
         Err(err) => return Err(anyhow!(err).context("failed to attach the experiment latch")),
     };
     guarded.register_instrument(plan.venue, symbol);
+    // Every fill the guard books (also Lighter's report-only fills) feeds markouts and logs.
+    guarded.enable_booked_fill_tap();
     let canary = Canary {
         venue,
         guarded,
@@ -966,6 +992,7 @@ async fn start_canary<V: CanaryVenue>(
         state_path: plan.state_path.clone(),
         clock,
         started: Instant::now(),
+        latency: Mutex::new(OrderLatency::default()),
     };
 
     let resting = canary
@@ -1026,6 +1053,7 @@ async fn start_canary<V: CanaryVenue>(
         );
     }
     info!(
+        target: OPERATOR_TARGET,
         experiment_id = %plan.experiment_id,
         venue = %plan.venue,
         mode = ?plan.mode,
@@ -1056,6 +1084,21 @@ struct CanaryStats {
     /// Execution reports for ids this run never sent (e.g. an earlier run's orders); they are
     /// not handed to the strategy.
     foreign_reports: u64,
+    /// Strategy intents never sent: the guard halted first, or trading stopped while they were
+    /// queued behind the order in flight.
+    intents_not_sent: u64,
+}
+
+impl CanaryStats {
+    /// Adds one dispatch's counts.
+    fn absorb(&mut self, report: &DispatchReport) {
+        self.submits += report.submits;
+        self.cancels += report.cancels;
+        self.rejects += report.rejects;
+        self.unknown_submits += report.unknown_submits;
+        self.gateway_errors += report.gateway_errors;
+        self.intents_not_sent += report.skipped_after_halt;
+    }
 }
 
 /// How the loop ended.
@@ -1065,11 +1108,257 @@ enum LoopEnd {
     Halted(String),
 }
 
-/// What routing one strategy intent left to do.
-enum Routed {
-    Done,
-    /// A submit with an unknown outcome: the market needs a confirmed `cancel_all`.
+/// What routing one strategy intent did.
+enum RouteOutcome {
+    /// The venue acked the order.
+    Submitted,
+    /// The venue confirmed the cancel (or `cancel_all`).
+    Cancelled,
+    /// The cancel was not confirmed (logged); the order may still rest.
+    CancelFailed,
+    /// The guard or the venue definitively refused the order: the strategy gets this report.
+    Rejected(ExecutionReport),
+    /// A submit whose outcome is unknown: the market needs a confirmed `cancel_all`.
     OutcomeUnknown,
+}
+
+/// What one dispatch of queued intents did, for the loop to apply.
+#[derive(Debug, Default)]
+struct DispatchReport {
+    submits: u64,
+    cancels: u64,
+    rejects: u64,
+    unknown_submits: u64,
+    gateway_errors: u64,
+    /// Intents not sent because the guard had halted (the halt cancels everything anyway).
+    skipped_after_halt: u64,
+    /// Rejected reports for the strategy, in routing order.
+    rejected: Vec<ExecutionReport>,
+    /// An order with an unknown submit outcome may still rest unmanaged: the market-wide cancel
+    /// that settles it was not confirmed (or not tried because the guard halted).
+    unknown_outstanding: bool,
+}
+
+/// A dispatch in flight beside the loop. It borrows the canary, never the strategy.
+type DispatchFuture<'a> = Pin<Box<dyn Future<Output = DispatchReport> + 'a>>;
+
+/// Resolves when the dispatch in flight finishes; never resolves when none is.
+async fn next_dispatch(in_flight: &mut Option<DispatchFuture<'_>>) -> DispatchReport {
+    match in_flight.as_mut() {
+        Some(dispatch) => dispatch.await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Strategy intents waiting behind the dispatch in flight. Once this many are queued the loop
+/// stops reading market data (backpressure; the racer's bounded channel counts what it then
+/// drops) instead of letting the strategy run ever further ahead of the venue.
+const MAX_QUEUED_INTENTS: usize = 256;
+
+/// Most orders whose submit time is kept for time-to-first-fill; the oldest is evicted (and
+/// counted) once full.
+const MAX_FILL_CLOCKS: usize = 4_096;
+
+/// Order round trips of this run, in monotonic time.
+#[derive(Default)]
+struct OrderLatency {
+    /// Submit through the guard until the venue acked it.
+    submit: LatencySummary,
+    /// Cancel (or `cancel_all`) through the guard until the venue confirmed it.
+    cancel: LatencySummary,
+    /// Submit sent until the first fill the guard booked for it was observed (maker queue time
+    /// included).
+    first_fill: LatencySummary,
+    /// `(wire id, submit sent)` of orders with no fill or terminal report yet, oldest first.
+    awaiting_fill: VecDeque<(ClientOrderId, u64)>,
+    evicted: u64,
+}
+
+impl OrderLatency {
+    fn on_submit_sent(&mut self, wire: ClientOrderId, sent_mono_ns: u64) {
+        if self.awaiting_fill.len() >= MAX_FILL_CLOCKS {
+            self.awaiting_fill.pop_front();
+            self.evicted += 1;
+        }
+        self.awaiting_fill.push_back((wire, sent_mono_ns));
+    }
+
+    /// Removes `wire`'s clock, returning its submit time.
+    fn take_clock(&mut self, wire: ClientOrderId) -> Option<u64> {
+        let pos = self.awaiting_fill.iter().rposition(|(id, _)| *id == wire)?;
+        self.awaiting_fill.remove(pos).map(|(_, sent)| sent)
+    }
+
+    fn on_fill(&mut self, wire: ClientOrderId, observed_mono_ns: u64) {
+        if let Some(sent) = self.take_clock(wire) {
+            self.first_fill
+                .record_ns(observed_mono_ns.saturating_sub(sent));
+        }
+    }
+
+    fn snapshot(&self) -> OrderLatencySnapshot {
+        OrderLatencySnapshot {
+            submit: self.submit.snapshot(),
+            cancel: self.cancel.snapshot(),
+            first_fill: self.first_fill.snapshot(),
+            fill_clocks_evicted: self.evicted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OrderLatencySnapshot {
+    submit: LatencySnapshot,
+    cancel: LatencySnapshot,
+    first_fill: LatencySnapshot,
+    fill_clocks_evicted: u64,
+}
+
+/// A quantile in microseconds, `None` (not 0) before the first sample.
+fn known_us(snapshot: &LatencySnapshot, quantile_us: f64) -> Option<f64> {
+    (snapshot.count > 0).then_some(quantile_us)
+}
+
+/// `p50/p99 us (n)` for status lines, `-` before the first sample.
+fn fmt_latency(snapshot: &LatencySnapshot) -> String {
+    if snapshot.count == 0 {
+        return "-".to_string();
+    }
+    format!(
+        "{:.0}/{:.0}us(n={})",
+        snapshot.p50_us, snapshot.p99_us, snapshot.count
+    )
+}
+
+/// The tick tape behind `--record-out`: exactly the market events the strategy saw.
+struct TickTape {
+    dir: PathBuf,
+    recorder: AsyncTickRecorder,
+    /// Events offered to the recorder; a full queue is counted in its `dropped_events`.
+    offered: u64,
+}
+
+impl TickTape {
+    fn start(dir: &Path, registry: &SymbolRegistry) -> Result<Self> {
+        let cfg = RecorderConfig {
+            // The tape must hold exactly the events the strategy saw: no synthesized checkpoints.
+            write_checkpoints: false,
+            ..RecorderConfig::new(dir)
+        };
+        let recorder = AsyncTickRecorder::from_registry(cfg, registry).with_context(|| {
+            format!(
+                "failed to start --record-out tick tape in {}",
+                dir.display()
+            )
+        })?;
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            recorder,
+            offered: 0,
+        })
+    }
+
+    /// Finalizes the segments; an incomplete tape is reported loudly.
+    async fn finish(self) -> Result<()> {
+        let stats = self.recorder.finish().await.with_context(|| {
+            format!("failed to finalize the tick tape in {}", self.dir.display())
+        })?;
+        if stats.dropped_events > 0 {
+            warn!(
+                dir = %self.dir.display(),
+                dropped_events = stats.dropped_events,
+                offered = self.offered,
+                "tick tape is incomplete: the recorder queue was full"
+            );
+        }
+        info!(
+            target: OPERATOR_TARGET,
+            dir = %self.dir.display(),
+            events_written = stats.events_written,
+            offered = self.offered,
+            dropped_events = stats.dropped_events,
+            segments = stats.segments.len(),
+            "tick tape finalized"
+        );
+        Ok(())
+    }
+}
+
+/// What the loop reports beside trading: telemetry, live markouts and the tick tape. Every call
+/// is synchronous and non-blocking, so none of it can stop, slow or reorder trading.
+struct CanaryObservers {
+    telemetry: Option<LiveTelemetry>,
+    markouts: MarkoutEngine,
+    tape: Option<TickTape>,
+    status: StatusOutput,
+    /// Canonical traded symbol (telemetry rows name it).
+    symbol_name: String,
+}
+
+impl CanaryObservers {
+    fn new(
+        telemetry: Option<LiveTelemetry>,
+        tape: Option<TickTape>,
+        status: StatusOutput,
+        symbol_name: String,
+    ) -> Self {
+        // The Worker's markout rows need the 1s/10s/60s horizons.
+        let mut markout_cfg = MarkoutConfig::default();
+        markout_cfg
+            .horizons_ms
+            .extend(observability::TELEMETRY_MARKOUT_HORIZONS_MS);
+        Self {
+            telemetry,
+            markouts: MarkoutEngine::new(markout_cfg),
+            tape,
+            status,
+            symbol_name,
+        }
+    }
+
+    fn on_market_event(&mut self, event: &NormalizedEvent) {
+        if let Some(t) = self.telemetry.as_mut() {
+            t.observe(event);
+        }
+        self.markouts.on_event(event);
+    }
+
+    /// Records an event the strategy has just processed.
+    fn record_tape(&mut self, event: NormalizedEvent) {
+        if let Some(tape) = self.tape.as_mut() {
+            tape.offered += 1;
+            // A full queue is counted in the recorder's `dropped_events`.
+            let _ = tape.recorder.try_record(event);
+        }
+    }
+
+    /// Queues venue stats (when racing), the guard's risk state and the markouts.
+    fn publish_telemetry<V: CanaryVenue>(
+        &mut self,
+        canary: &Canary<V>,
+        race_stats: Option<&HashMap<VenueId, RaceStatsSnapshot>>,
+    ) {
+        let Some(t) = self.telemetry.as_mut() else {
+            return;
+        };
+        let ts_ms = observability::wall_ms(&canary.clock);
+        if let Some(race_stats) = race_stats {
+            t.publish_venue_stats(ts_ms, race_stats);
+        }
+        t.publish_risk(
+            ts_ms,
+            &canary.guard.lock(),
+            canary.venue_id,
+            canary.symbol,
+            canary.clock.now_mono_ns(),
+        );
+        t.publish_markouts(
+            ts_ms,
+            canary.venue_id,
+            &self.symbol_name,
+            &self.markouts.report(),
+        );
+    }
 }
 
 /// `true` when a submit error proves the venue never took the order (the same split the guard
@@ -1091,12 +1380,22 @@ impl<V: CanaryVenue> Canary<V> {
     }
 
     /// Runs until stopped (`Ok`) or halted (`Err(RiskHaltExit)`).
+    ///
+    /// Orders go out beside the loop: the strategy's intents queue in emission order and one
+    /// dispatch at a time routes them through the guard (each intent checked and reserved
+    /// exactly as before), while market data, the dead-man's switch, reports and equity checks
+    /// keep running. Every other order action (the strategy's cancels, the cancel that settles
+    /// an unknown submit) rides the same queue, so nothing overtakes an order in flight. A halt
+    /// or stop waits for the dispatch in flight before its `cancel_all`, so that cancel always
+    /// comes after the last order sent; intents still queued are dropped (and counted).
     async fn run(
         &self,
         strategy: &mut dyn Strategy,
         events: &mut mpsc::Receiver<NormalizedEvent>,
         stop: impl Future<Output = String>,
         timings: &CanaryTimings,
+        obs: &mut CanaryObservers,
+        racer: Option<&RacerHandle>,
     ) -> Result<CanaryStats> {
         let mut stats = CanaryStats::default();
         self.guarded.arm_dead_mans_switch(self.clock.now_mono_ns());
@@ -1113,8 +1412,12 @@ impl<V: CanaryVenue> Canary<V> {
         let mut equity_read_in_flight = false;
         // So does the venue resync (REST reads under a nonce lock on Lighter). At most one.
         let mut resync_task: Option<JoinHandle<()>> = None;
-        // Set by a submit with an unknown outcome until a market-wide cancel_all is confirmed.
+        let mut queued: Vec<OrderIntent> = Vec::with_capacity(16);
+        let mut in_flight: Option<DispatchFuture<'_>> = None;
+        // Set by a submit with an unknown outcome until a market-wide cancel_all is confirmed;
+        // retried with the next dispatch, or once per risk tick when idle.
         let mut unknown_submit_cancel_pending = false;
+        let mut settle_retry_due = false;
         let mut intents: Vec<OrderIntent> = Vec::with_capacity(16);
         tokio::pin!(stop);
 
@@ -1122,8 +1425,20 @@ impl<V: CanaryVenue> Canary<V> {
             if let Some(reason) = self.halt_reason() {
                 break LoopEnd::Halted(reason);
             }
+            let settle_due = unknown_submit_cancel_pending && settle_retry_due;
+            if in_flight.is_none() && (!queued.is_empty() || settle_due) {
+                settle_retry_due = false;
+                in_flight = Some(Box::pin(
+                    self.dispatch(std::mem::take(&mut queued), unknown_submit_cancel_pending),
+                ));
+            }
             tokio::select! {
                 reason = &mut stop => break LoopEnd::Stopped(reason),
+                report = next_dispatch(&mut in_flight) => {
+                    in_flight = None;
+                    unknown_submit_cancel_pending = self.absorb_dispatch(strategy, report, &mut stats);
+                    self.drain(strategy, &mut stats, obs).await;
+                }
                 _ = equity_tick.tick() => {
                     if resync_task.as_ref().is_none_or(JoinHandle::is_finished) {
                         resync_task = Some(self.spawn_resync());
@@ -1143,7 +1458,8 @@ impl<V: CanaryVenue> Canary<V> {
                 }
                 Some(read) = equity_rx.recv() => {
                     equity_read_in_flight = false;
-                    self.on_equity_read(read, &mut last_equity_ok, timings, &stats).await;
+                    self.on_equity_read(read, &mut last_equity_ok, timings, &stats, obs.status)
+                        .await;
                 }
                 _ = risk_tick.tick() => {
                     let now_mono_ns = self.clock.now_mono_ns();
@@ -1151,38 +1467,46 @@ impl<V: CanaryVenue> Canary<V> {
                         stats.gateway_errors += 1;
                         error!(error = %err, "kill-switch cancel_all failed; retried every risk tick");
                     }
-                    if unknown_submit_cancel_pending {
-                        unknown_submit_cancel_pending =
-                            !self.cancel_market_after_unknown_submit(&mut stats).await;
-                    }
-                    self.drain(strategy, &mut stats).await;
+                    settle_retry_due = true;
+                    self.drain(strategy, &mut stats, obs).await;
                 }
-                maybe_event = events.recv() => {
+                _ = observability::tick(&mut obs.telemetry) => {
+                    let race_stats = racer.map(RacerHandle::take_interval_snapshot);
+                    obs.publish_telemetry(self, race_stats.as_ref());
+                }
+                maybe_event = events.recv(), if queued.len() < MAX_QUEUED_INTENTS => {
                     let Some(event) = maybe_event else {
                         break LoopEnd::FeedEnded;
                     };
                     stats.events += 1;
                     self.guarded.on_market_event(&event);
                     self.venue.on_market_event(&event);
-                    self.drain(strategy, &mut stats).await;
+                    obs.on_market_event(&event);
+                    self.drain(strategy, &mut stats, obs).await;
                     if self.halt_reason().is_some() {
                         continue;
                     }
                     intents.clear();
                     strategy.on_event(&event, &mut intents);
-                    for intent in intents.drain(..) {
-                        if let Routed::OutcomeUnknown = self.route(strategy, intent, &mut stats).await {
-                            unknown_submit_cancel_pending = true;
-                        }
-                    }
-                    if unknown_submit_cancel_pending {
-                        unknown_submit_cancel_pending =
-                            !self.cancel_market_after_unknown_submit(&mut stats).await;
-                    }
-                    self.drain(strategy, &mut stats).await;
+                    queued.append(&mut intents);
+                    // The strategy saw this event: it belongs to the tape.
+                    obs.record_tape(event);
                 }
             }
         };
+        // The dispatch in flight finishes first: the stop's or the halt's cancel_all must come
+        // after the last order it may have sent. Its remaining intents are skipped once halted.
+        if let Some(dispatch) = in_flight.take() {
+            let report = dispatch.await;
+            self.absorb_dispatch(strategy, report, &mut stats);
+        }
+        if !queued.is_empty() {
+            stats.intents_not_sent += queued.len() as u64;
+            warn!(
+                intents = queued.len(),
+                "strategy intents queued behind the last dispatch were not sent: trading stopped"
+            );
+        }
         // An aborted resync leaves a stale nonce stale; the shutdown or halt cancel_all re-syncs
         // it itself instead of queueing behind a slow REST read.
         if let Some(task) = resync_task {
@@ -1196,7 +1520,7 @@ impl<V: CanaryVenue> Canary<V> {
             LoopEnd::Stopped(reason) => (reason, false),
             LoopEnd::FeedEnded => ("market data stream ended".to_string(), true),
         };
-        let stopped = self.stop(strategy, &mut stats, &reason, timings).await;
+        let stopped = self.stop(strategy, &mut stats, &reason, timings, obs).await;
         // A halt raised while stopping (e.g. the final equity reading breaches the cap) wins over
         // a failed stop: it must still retry its cancels and exit 42, never 1.
         if let Some(halt) = self.halt_reason() {
@@ -1210,6 +1534,68 @@ impl<V: CanaryVenue> Canary<V> {
             bail!("market data stream ended; all orders cancelled");
         }
         Ok(stats)
+    }
+
+    /// Routes `intents` in order through the guard, then, if a submit's outcome is unknown (or
+    /// `settle_unknown` carries one from an earlier dispatch), cancels the market so that order
+    /// cannot rest unmanaged. Stops sending once the guard halts: the halt cancels everything.
+    async fn dispatch(&self, intents: Vec<OrderIntent>, settle_unknown: bool) -> DispatchReport {
+        let mut report = DispatchReport::default();
+        let mut needs_settle = settle_unknown;
+        for intent in intents {
+            if self.halt_reason().is_some() {
+                report.skipped_after_halt += 1;
+                continue;
+            }
+            match self.route(intent).await {
+                RouteOutcome::Submitted => report.submits += 1,
+                RouteOutcome::Cancelled => report.cancels += 1,
+                RouteOutcome::CancelFailed => {
+                    report.cancels += 1;
+                    report.gateway_errors += 1;
+                }
+                RouteOutcome::Rejected(rejected) => {
+                    report.submits += 1;
+                    report.rejects += 1;
+                    report.rejected.push(rejected);
+                }
+                RouteOutcome::OutcomeUnknown => {
+                    report.submits += 1;
+                    report.unknown_submits += 1;
+                    needs_settle = true;
+                }
+            }
+        }
+        report.unknown_outstanding = needs_settle;
+        if needs_settle && self.halt_reason().is_none() {
+            if self.cancel_market_after_unknown_submit().await {
+                report.unknown_outstanding = false;
+            } else {
+                report.gateway_errors += 1;
+            }
+        }
+        report
+    }
+
+    /// Applies a finished dispatch to the stats and the strategy; returns whether an unknown
+    /// submit still needs its market-wide cancel.
+    fn absorb_dispatch(
+        &self,
+        strategy: &mut dyn Strategy,
+        report: DispatchReport,
+        stats: &mut CanaryStats,
+    ) -> bool {
+        stats.absorb(&report);
+        if report.skipped_after_halt > 0 {
+            warn!(
+                intents = report.skipped_after_halt,
+                "strategy intents not sent: the risk guard halted"
+            );
+        }
+        for rejected in &report.rejected {
+            strategy.on_execution_report(rejected);
+        }
+        report.unknown_outstanding
     }
 
     /// Starts a venue resync beside the loop: it may wait on REST reads (and on Lighter hold a
@@ -1235,6 +1621,7 @@ impl<V: CanaryVenue> Canary<V> {
         last_ok: &mut Instant,
         timings: &CanaryTimings,
         stats: &CanaryStats,
+        status: StatusOutput,
     ) {
         let equity = match read {
             Ok(equity) => equity,
@@ -1247,27 +1634,7 @@ impl<V: CanaryVenue> Canary<V> {
         *last_ok = Instant::now();
         match self.guarded.check_exchange_equity(equity).await {
             Ok(ExperimentLatchStatus::Trading { effective_loss_e8 }) => {
-                let position = self
-                    .guard
-                    .lock()
-                    .ledger()
-                    .position(self.venue_id, self.symbol)
-                    .map_or(Qty::ZERO, |p| p.qty());
-                // Operator status line (stdout) on every equity check.
-                println!(
-                    "[canary {:>7.1}s] equity={} loss={}/{} pos={} events={} submits={} fills={} rejects={} unknown_submits={} gateway_errors={}",
-                    self.started.elapsed().as_secs_f64(),
-                    fmt_e8(equity),
-                    fmt_e8(effective_loss_e8),
-                    fmt_e8(self.max_loss_e8.into()),
-                    position,
-                    stats.events,
-                    stats.submits,
-                    stats.fills,
-                    stats.rejects,
-                    stats.unknown_submits,
-                    stats.gateway_errors,
-                );
+                self.log_status(status, equity, effective_loss_e8, stats);
             }
             Ok(ExperimentLatchStatus::Halted { reason }) => {
                 error!(equity = %fmt_e8(equity), reason = %reason, "experiment loss cap breached");
@@ -1275,6 +1642,69 @@ impl<V: CanaryVenue> Canary<V> {
             Err(err) => {
                 error!(error = %err, "experiment latch failed; the guard failed closed");
             }
+        }
+    }
+
+    /// Operator status heartbeat on every equity check: a stdout line in text mode, one
+    /// structured `info` event on [`OPERATOR_TARGET`] with `--log-format json`.
+    fn log_status(
+        &self,
+        status: StatusOutput,
+        equity_e8: i128,
+        effective_loss_e8: i128,
+        stats: &CanaryStats,
+    ) {
+        let position = self
+            .guard
+            .lock()
+            .ledger()
+            .position(self.venue_id, self.symbol)
+            .map_or(Qty::ZERO, |p| p.qty());
+        let latency = self.latency.lock().snapshot();
+        let elapsed_s = self.started.elapsed().as_secs_f64();
+        match status {
+            StatusOutput::Text => println!(
+                "[canary {:>7.1}s] equity={} loss={}/{} pos={} events={} submits={} fills={} rejects={} unknown_submits={} gateway_errors={} submit_rtt={} cancel_rtt={} first_fill={}",
+                elapsed_s,
+                fmt_e8(equity_e8),
+                fmt_e8(effective_loss_e8),
+                fmt_e8(self.max_loss_e8.into()),
+                position,
+                stats.events,
+                stats.submits,
+                stats.fills,
+                stats.rejects,
+                stats.unknown_submits,
+                stats.gateway_errors,
+                fmt_latency(&latency.submit),
+                fmt_latency(&latency.cancel),
+                fmt_latency(&latency.first_fill),
+            ),
+            StatusOutput::Structured => info!(
+                target: OPERATOR_TARGET,
+                experiment_id = %self.experiment_id,
+                elapsed_s,
+                equity = %fmt_e8(equity_e8),
+                effective_loss = %fmt_e8(effective_loss_e8),
+                max_loss = %fmt_e8(self.max_loss_e8.into()),
+                position = %position,
+                events = stats.events,
+                submits = stats.submits,
+                cancels = stats.cancels,
+                fills = stats.fills,
+                rejects = stats.rejects,
+                unknown_submits = stats.unknown_submits,
+                gateway_errors = stats.gateway_errors,
+                submit_rtt_count = latency.submit.count,
+                submit_rtt_p50_us = known_us(&latency.submit, latency.submit.p50_us),
+                submit_rtt_p99_us = known_us(&latency.submit, latency.submit.p99_us),
+                cancel_rtt_count = latency.cancel.count,
+                cancel_rtt_p50_us = known_us(&latency.cancel, latency.cancel.p50_us),
+                cancel_rtt_p99_us = known_us(&latency.cancel, latency.cancel.p99_us),
+                first_fill_count = latency.first_fill.count,
+                first_fill_p50_us = known_us(&latency.first_fill, latency.first_fill.p50_us),
+                "canary status"
+            ),
         }
     }
 
@@ -1290,13 +1720,22 @@ impl<V: CanaryVenue> Canary<V> {
         }
     }
 
-    /// Applies venue fills and reports to the guard and hands reports for this run's orders to
-    /// the strategy under its own ids.
-    async fn drain(&self, strategy: &mut dyn Strategy, stats: &mut CanaryStats) {
-        self.apply_venue_fills(stats);
+    /// Applies venue fills and reports to the guard, hands reports for this run's orders to the
+    /// strategy under its own ids, and passes every fill the guard booked to the markouts.
+    async fn drain(
+        &self,
+        strategy: &mut dyn Strategy,
+        stats: &mut CanaryStats,
+        obs: &mut CanaryObservers,
+    ) {
+        self.apply_venue_fills();
+        let mut finished: Vec<ClientOrderId> = Vec::new();
         match self.guarded.poll_reports().await {
             Ok(reports) => {
                 for mut report in reports {
+                    if report.status.is_terminal() {
+                        finished.push(report.client_order_id);
+                    }
                     let Some(local) = self.cids.to_local(report.client_order_id) else {
                         stats.foreign_reports += 1;
                         warn!(
@@ -1316,14 +1755,44 @@ impl<V: CanaryVenue> Canary<V> {
                 error!(error = %err, "execution report poll failed");
             }
         }
+        // Booked fills first: a terminal report's fill still times its order.
+        for fill in self.take_booked_fills(stats) {
+            obs.markouts.record_fill(fill);
+        }
+        if !finished.is_empty() {
+            let mut latency = self.latency.lock();
+            for wire in finished {
+                latency.take_clock(wire);
+            }
+        }
     }
 
-    /// Applies the fills the venue delivers outside its execution reports to the guard.
-    fn apply_venue_fills(&self, stats: &mut CanaryStats) {
+    /// Applies the fills the venue delivers outside its execution reports to the guard, which
+    /// books each exactly once (see [`Self::take_booked_fills`]).
+    fn apply_venue_fills(&self) {
         for fill in self.venue.drain_fills() {
+            debug!(client_order_id = %fill.client_order_id, qty = %fill.qty, "venue fill");
+            self.guarded.on_fill(&fill);
+        }
+    }
+
+    /// Takes the fills the guard booked since the last call (venue fills and report-derived
+    /// fills alike), logs each on [`OPERATOR_TARGET`] and times the order's first fill.
+    fn take_booked_fills(&self, stats: &mut CanaryStats) -> Vec<Fill> {
+        let fills = self.guarded.take_booked_fills();
+        if fills.is_empty() {
+            return fills;
+        }
+        let observed_mono_ns = self.clock.now_mono_ns();
+        let mut latency = self.latency.lock();
+        for fill in &fills {
             stats.fills += 1;
+            latency.on_fill(fill.client_order_id, observed_mono_ns);
             info!(
+                target: OPERATOR_TARGET,
                 client_order_id = %fill.client_order_id,
+                strategy_order_id = ?self.cids.to_local(fill.client_order_id).map(|c| c.0),
+                venue = %fill.venue,
                 side = ?fill.side,
                 px = %fill.price,
                 qty = %fill.qty,
@@ -1331,25 +1800,20 @@ impl<V: CanaryVenue> Canary<V> {
                 fee_e8 = fill.fee_e8,
                 "fill"
             );
-            self.guarded.on_fill(&fill);
         }
+        fills
     }
 
     /// Sends one strategy intent through the risk-guarded gateway under its wire id.
-    async fn route(
-        &self,
-        strategy: &mut dyn Strategy,
-        intent: OrderIntent,
-        stats: &mut CanaryStats,
-    ) -> Routed {
+    async fn route(&self, intent: OrderIntent) -> RouteOutcome {
         let local = intent.client_order_id;
         let out_of_range = || {
             GatewayError::InvalidRequest(format!(
                 "strategy client_order_id {local} is outside this run's id range 1..{CID_LOCAL_SPAN}; restart the canary for a fresh range"
             ))
         };
+        let started_mono_ns = self.clock.now_mono_ns();
         if is_cancel_intent(&intent) {
-            stats.cancels += 1;
             let res = if local.0 == 0 {
                 self.guarded.cancel_all(intent.venue, intent.symbol).await
             } else {
@@ -1366,41 +1830,56 @@ impl<V: CanaryVenue> Canary<V> {
                     None => Err(out_of_range()),
                 }
             };
-            if let Err(err) = res {
-                stats.gateway_errors += 1;
-                warn!(client_order_id = %local, error = %err, "cancel failed");
-            }
-            return Routed::Done;
+            return match res {
+                Ok(()) => {
+                    let rtt_ns = self.clock.now_mono_ns().saturating_sub(started_mono_ns);
+                    self.latency.lock().cancel.record_ns(rtt_ns);
+                    RouteOutcome::Cancelled
+                }
+                Err(err) => {
+                    warn!(client_order_id = %local, error = %err, "cancel failed");
+                    RouteOutcome::CancelFailed
+                }
+            };
         }
-        stats.submits += 1;
         let result = match self.cids.to_wire(local) {
-            Some(wire) => self
-                .guarded
-                .submit(&[OrderIntent {
-                    client_order_id: wire,
-                    ..intent
-                }])
-                .await
-                .map(|_| ()),
+            Some(wire) => {
+                // Clocked before the send: a fill can be booked before the ack returns.
+                self.latency.lock().on_submit_sent(wire, started_mono_ns);
+                let result = self
+                    .guarded
+                    .submit(&[OrderIntent {
+                        client_order_id: wire,
+                        ..intent
+                    }])
+                    .await;
+                if matches!(&result, Err(err) if is_definitive_rejection(err)) {
+                    self.latency.lock().take_clock(wire);
+                }
+                result.map(|_| ())
+            }
             None => Err(out_of_range()),
         };
-        let Err(err) = result else {
-            return Routed::Done;
+        let err = match result {
+            Ok(()) => {
+                let rtt_ns = self.clock.now_mono_ns().saturating_sub(started_mono_ns);
+                self.latency.lock().submit.record_ns(rtt_ns);
+                return RouteOutcome::Submitted;
+            }
+            Err(err) => err,
         };
         if !is_definitive_rejection(&err) {
-            stats.unknown_submits += 1;
             error!(
                 client_order_id = %local,
                 error = %err,
                 "submit outcome unknown: the strategy keeps tracking the order and the market is cancelled so it cannot rest unmanaged"
             );
-            return Routed::OutcomeUnknown;
+            return RouteOutcome::OutcomeUnknown;
         }
-        stats.rejects += 1;
         warn!(client_order_id = %local, error = %err, "order rejected");
         // The venue never took the order (and the guard released its reservation): free the
         // strategy's slot.
-        strategy.on_execution_report(&ExecutionReport {
+        RouteOutcome::Rejected(ExecutionReport {
             client_order_id: local,
             exchange_order_id: None,
             venue: intent.venue,
@@ -1411,27 +1890,26 @@ impl<V: CanaryVenue> Canary<V> {
             fee_e8: 0,
             reject_reason: Some(err.to_string()),
             ts_wall_ns: self.clock.now_pair().1,
-        });
-        Routed::Done
+        })
     }
 
     /// Cancels every order on the traded market after a submit with an unknown outcome: if the
     /// order did reach the venue it cannot rest unmanaged (its terminal report reaches the
     /// strategy), and the guard releases the reservation it kept once the venue shows the market
-    /// clear. Returns `true` once confirmed; the loop retries it every risk tick until then.
-    async fn cancel_market_after_unknown_submit(&self, stats: &mut CanaryStats) -> bool {
+    /// clear. Returns `true` once confirmed; it is retried until then.
+    async fn cancel_market_after_unknown_submit(&self) -> bool {
         match self.guarded.cancel_all(self.venue_id, self.symbol).await {
             Ok(()) => {
                 info!(
+                    target: OPERATOR_TARGET,
                     "market cancelled after a submit with an unknown outcome; the venue shows no resting orders"
                 );
                 true
             }
             Err(err) => {
-                stats.gateway_errors += 1;
                 error!(
                     error = %err,
-                    "cancel_all after a submit with an unknown outcome failed; retrying every risk tick"
+                    "cancel_all after a submit with an unknown outcome failed; retrying"
                 );
                 false
             }
@@ -1463,10 +1941,11 @@ impl<V: CanaryVenue> Canary<V> {
         stats: &mut CanaryStats,
         reason: &str,
         timings: &CanaryTimings,
+        obs: &mut CanaryObservers,
     ) -> Result<()> {
-        info!(reason, "stopping canary: cancelling all orders");
+        info!(target: OPERATOR_TARGET, reason, "stopping canary: cancelling all orders");
         let cancelled = self.cancel_all_confirmed(timings).await;
-        self.drain(strategy, stats).await;
+        self.drain(strategy, stats, obs).await;
         match self.venue.fetch_equity_e8().await {
             Ok(equity) => {
                 if let Err(err) = self.guarded.check_exchange_equity(equity).await {
@@ -1527,11 +2006,13 @@ impl<V: CanaryVenue> Canary<V> {
     /// the guard; `poll_reports` then persists the dirty ledger to the latch. The reports are not
     /// handed to the strategy: trading is over.
     async fn flush_ledger_to_latch(&self, stats: &mut CanaryStats) {
-        self.apply_venue_fills(stats);
+        self.apply_venue_fills();
         if let Err(err) = self.guarded.poll_reports().await {
             stats.gateway_errors += 1;
             error!(error = %err, "final execution report poll failed; the latch keeps the ledger it last persisted");
         }
+        // Logged and counted; markouts no longer matter once trading is over.
+        self.take_booked_fills(stats);
     }
 
     fn log_halt_summary(
@@ -1611,7 +2092,7 @@ struct FeedPlan {
     racer_cfg: RacerConfig,
 }
 
-pub async fn run(args: TradeArgs) -> Result<()> {
+pub async fn run(args: TradeArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let approval = std::env::var(LIVE_APPROVAL_ENV).ok();
     let plan = CanaryPlan::from_args(&args, approval.as_deref())?;
@@ -1619,6 +2100,8 @@ pub async fn run(args: TradeArgs) -> Result<()> {
     if plan.state_path != plan.live_state_path {
         ensure_not_already_halted(&plan.state_path)?;
     }
+    // Fail closed on telemetry misconfiguration before any credential or connection.
+    let telemetry = args.telemetry.plan()?;
 
     let instrument = args.instrument.to_spec()?;
     let (registry, canonical_symbols) = build_symbol_registry(std::slice::from_ref(&args.symbol))?;
@@ -1626,6 +2109,10 @@ pub async fn run(args: TradeArgs) -> Result<()> {
         .all_ids()
         .into_iter()
         .next()
+        .context("symbol registry unexpectedly empty")?;
+    let symbol_name = canonical_symbols
+        .first()
+        .cloned()
         .context("symbol registry unexpectedly empty")?;
     let mut venues = resolve_venues(&args.feeds)?;
     if !venues.contains(&plan.venue) {
@@ -1644,6 +2131,12 @@ pub async fn run(args: TradeArgs) -> Result<()> {
         },
     };
     let clock = MonotonicClock::new();
+    let reporting = Reporting {
+        telemetry,
+        record_out: args.record_out.clone(),
+        status,
+        symbol_name,
+    };
 
     match (plan.mode, args.venue) {
         (RunMode::DryRun, _) => {
@@ -1667,6 +2160,7 @@ pub async fn run(args: TradeArgs) -> Result<()> {
                 symbol,
                 strategy,
                 feeds,
+                reporting,
                 args.seconds,
                 clock,
             )
@@ -1680,6 +2174,7 @@ pub async fn run(args: TradeArgs) -> Result<()> {
                 symbol,
                 strategy,
                 feeds,
+                reporting,
                 args.seconds,
                 clock,
             )
@@ -1693,6 +2188,7 @@ pub async fn run(args: TradeArgs) -> Result<()> {
                 symbol,
                 strategy,
                 feeds,
+                reporting,
                 args.seconds,
                 clock,
             )
@@ -1701,16 +2197,32 @@ pub async fn run(args: TradeArgs) -> Result<()> {
     }
 }
 
+/// Reporting settings for [`trade`], validated before any credential or connection.
+struct Reporting {
+    telemetry: Option<TelemetryPlan>,
+    record_out: Option<PathBuf>,
+    status: StatusOutput,
+    symbol_name: String,
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn trade<V: CanaryVenue>(
     venue: Arc<V>,
     plan: &CanaryPlan,
     symbol: SymbolId,
     mut strategy: Box<dyn Strategy>,
     feeds: FeedPlan,
+    reporting: Reporting,
     seconds: u64,
     clock: MonotonicClock,
 ) -> Result<()> {
     let timings = PRODUCTION_TIMINGS;
+    // Before the venue is touched, so a bad --record-out fails before any order action.
+    let tape = reporting
+        .record_out
+        .as_deref()
+        .map(|dir| TickTape::start(dir, &feeds.registry))
+        .transpose()?;
     let canary = start_canary(venue, plan, symbol, clock, &timings).await?;
     let adapters = adapters_for_venues(&feeds.venues)?;
     let racer = MultiConnRacer::new(
@@ -1721,16 +2233,32 @@ async fn trade<V: CanaryVenue>(
         adapters,
     )
     .map_err(|e| anyhow!(e))?;
+    // Started after every fallible setup step, so an early error never strands its sender task.
+    let telemetry = reporting.telemetry.map(LiveTelemetry::launch).transpose()?;
+    let status = reporting.status;
+    let mut obs = CanaryObservers::new(telemetry, tape, status, reporting.symbol_name);
     let (mut events, racer_handle) = racer.start();
-    println!(
-        "Canary trading ({:?}): experiment={} venue={} strategy={} cap=${} state={}",
-        plan.mode,
-        plan.experiment_id,
-        plan.venue,
-        strategy.name(),
-        fmt_e8(plan.max_loss_e8.into()),
-        plan.state_path.display()
-    );
+    match status {
+        StatusOutput::Text => println!(
+            "Canary trading ({:?}): experiment={} venue={} strategy={} cap=${} state={}",
+            plan.mode,
+            plan.experiment_id,
+            plan.venue,
+            strategy.name(),
+            fmt_e8(plan.max_loss_e8.into()),
+            plan.state_path.display()
+        ),
+        StatusOutput::Structured => info!(
+            target: OPERATOR_TARGET,
+            mode = ?plan.mode,
+            experiment_id = %plan.experiment_id,
+            venue = %plan.venue,
+            strategy = strategy.name(),
+            max_loss = %fmt_e8(plan.max_loss_e8.into()),
+            state_path = %plan.state_path.display(),
+            "canary trading"
+        ),
+    }
 
     let result = canary
         .run(
@@ -1738,40 +2266,105 @@ async fn trade<V: CanaryVenue>(
             &mut events,
             stop_signal(seconds),
             &timings,
+            &mut obs,
+            Some(&racer_handle),
         )
         .await;
-    racer_handle.shutdown().await;
+    let race_stats = racer_handle.shutdown().await;
+    // The last telemetry interval, then everything queued is flushed (bounded wait).
+    obs.publish_telemetry(&canary, Some(&race_stats));
+    if let Some(t) = obs.telemetry.take() {
+        t.finish().await;
+    }
+    let tape = match obs.tape.take() {
+        Some(tape) => tape.finish().await,
+        None => Ok(()),
+    };
 
+    log_summary(&canary, plan, status, &result);
+    result?;
+    // Trading ended cleanly; a tape that failed to finalize still fails the command.
+    tape
+}
+
+/// Final operator summary: outcome, PnL, counters and order latency.
+fn log_summary<V: CanaryVenue>(
+    canary: &Canary<V>,
+    plan: &CanaryPlan,
+    status: StatusOutput,
+    result: &Result<CanaryStats>,
+) {
     let (pnl, position) = {
         let g = canary.guard.lock();
         let position = g
             .ledger()
-            .position(plan.venue, symbol)
+            .position(plan.venue, canary.symbol)
             .map_or(Qty::ZERO, |p| p.qty());
         (g.ledger().total_net_pnl_e8(), position)
     };
-    println!(
-        "Canary stopped: experiment={} net_pnl={} position={} untracked_fill_reports={} outcome={}",
-        plan.experiment_id,
-        fmt_e8(pnl),
-        position,
-        canary.guarded.untracked_fill_reports(),
-        match &result {
-            Ok(stats) => format!(
-                "stopped (events={} submits={} cancels={} fills={} rejects={} unknown_submits={} gateway_errors={} foreign_reports={})",
-                stats.events,
-                stats.submits,
-                stats.cancels,
-                stats.fills,
-                stats.rejects,
-                stats.unknown_submits,
-                stats.gateway_errors,
-                stats.foreign_reports
-            ),
-            Err(err) => format!("{err:#}"),
+    let latency = canary.latency.lock().snapshot();
+    let untracked = canary.guarded.untracked_fill_reports();
+    let dropped_fills = canary.guarded.dropped_booked_fills();
+    // A halt returns no counters (its halt summary logs them); a clean stop does.
+    let (outcome, stats) = match result {
+        Ok(stats) => ("stopped".to_string(), Some(stats)),
+        Err(err) => (format!("{err:#}"), None),
+    };
+    match status {
+        StatusOutput::Text => {
+            let counters = stats.map_or_else(String::new, |s| {
+                format!(
+                    " (events={} submits={} cancels={} fills={} rejects={} unknown_submits={} gateway_errors={} foreign_reports={} intents_not_sent={})",
+                    s.events,
+                    s.submits,
+                    s.cancels,
+                    s.fills,
+                    s.rejects,
+                    s.unknown_submits,
+                    s.gateway_errors,
+                    s.foreign_reports,
+                    s.intents_not_sent
+                )
+            });
+            println!(
+                "Canary stopped: experiment={} net_pnl={} position={} untracked_fill_reports={untracked} dropped_booked_fills={dropped_fills} outcome={outcome}{counters} submit_rtt={} cancel_rtt={} first_fill={}",
+                plan.experiment_id,
+                fmt_e8(pnl),
+                position,
+                fmt_latency(&latency.submit),
+                fmt_latency(&latency.cancel),
+                fmt_latency(&latency.first_fill),
+            );
         }
-    );
-    result.map(|_| ())
+        StatusOutput::Structured => info!(
+            target: OPERATOR_TARGET,
+            experiment_id = %plan.experiment_id,
+            net_pnl = %fmt_e8(pnl),
+            position = %position,
+            untracked_fill_reports = untracked,
+            dropped_booked_fills = dropped_fills,
+            outcome = %outcome,
+            events = stats.map(|s| s.events),
+            submits = stats.map(|s| s.submits),
+            cancels = stats.map(|s| s.cancels),
+            fills = stats.map(|s| s.fills),
+            rejects = stats.map(|s| s.rejects),
+            unknown_submits = stats.map(|s| s.unknown_submits),
+            gateway_errors = stats.map(|s| s.gateway_errors),
+            foreign_reports = stats.map(|s| s.foreign_reports),
+            intents_not_sent = stats.map(|s| s.intents_not_sent),
+            submit_rtt_count = latency.submit.count,
+            submit_rtt_p50_us = known_us(&latency.submit, latency.submit.p50_us),
+            submit_rtt_p99_us = known_us(&latency.submit, latency.submit.p99_us),
+            cancel_rtt_count = latency.cancel.count,
+            cancel_rtt_p50_us = known_us(&latency.cancel, latency.cancel.p50_us),
+            cancel_rtt_p99_us = known_us(&latency.cancel, latency.cancel.p99_us),
+            first_fill_count = latency.first_fill.count,
+            first_fill_p50_us = known_us(&latency.first_fill, latency.first_fill.p50_us),
+            fill_clocks_evicted = latency.fill_clocks_evicted,
+            "canary stopped"
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -1857,6 +2450,13 @@ mod tests {
         reports: Mutex<Vec<ExecutionReport>>,
         submits: Mutex<Vec<OrderIntent>>,
         cancel_alls: AtomicUsize,
+        /// How long each submit takes once recorded as sent (a venue round trip).
+        submit_delay: Duration,
+        /// Every accepted order also fills completely, reported only through a cumulative
+        /// `Filled` execution report (Lighter-style: no separate `Fill`).
+        fill_on_submit: bool,
+        /// Order of venue calls, shared with the test strategy's market-data log.
+        timeline: Arc<Mutex<Vec<String>>>,
     }
 
     impl ScriptedVenue {
@@ -1877,8 +2477,23 @@ mod tests {
                 reports: Mutex::new(Vec::new()),
                 submits: Mutex::new(Vec::new()),
                 cancel_alls: AtomicUsize::new(0),
+                submit_delay: Duration::ZERO,
+                fill_on_submit: false,
+                timeline: Arc::default(),
             }
         }
+
+        fn timeline(&self) -> Vec<String> {
+            self.timeline.lock().clone()
+        }
+    }
+
+    /// Index of the first `entry` in `timeline`.
+    fn at(timeline: &[String], entry: &str) -> usize {
+        timeline
+            .iter()
+            .position(|e| e == entry)
+            .unwrap_or_else(|| panic!("{entry:?} missing from {timeline:?}"))
     }
 
     fn report(cid: ClientOrderId, status: OrderStatus) -> ExecutionReport {
@@ -1903,11 +2518,24 @@ mod tests {
                 return Err(error());
             }
             self.submits.lock().extend_from_slice(intents);
+            self.timeline.lock().push("submit:start".into());
+            if !self.submit_delay.is_zero() {
+                tokio::time::sleep(self.submit_delay).await;
+            }
+            self.timeline.lock().push("submit:end".into());
             let mut reports = self.reports.lock();
             Ok(intents
                 .iter()
                 .map(|i| {
                     reports.push(report(i.client_order_id, OrderStatus::New));
+                    if self.fill_on_submit {
+                        reports.push(ExecutionReport {
+                            filled_qty: i.qty,
+                            avg_fill_price: Some(i.price),
+                            fee_e8: SCALE / 100,
+                            ..report(i.client_order_id, OrderStatus::Filled)
+                        });
+                    }
                     OrderAck {
                         client_order_id: i.client_order_id,
                         exchange_order_id: None,
@@ -1918,10 +2546,12 @@ mod tests {
         }
 
         async fn cancel(&self, _cancels: &[CancelRequest]) -> Result<(), GatewayError> {
+            self.timeline.lock().push("cancel".into());
             Ok(())
         }
 
         async fn cancel_all(&self, _venue: VenueId, _symbol: SymbolId) -> Result<(), GatewayError> {
+            self.timeline.lock().push("cancel_all".into());
             self.cancel_alls.fetch_add(1, Ordering::SeqCst);
             if self.cancel_all_fails {
                 return Err(GatewayError::Timeout("scripted cancel_all failure".into()));
@@ -2044,6 +2674,31 @@ mod tests {
         }
     }
 
+    fn quiet_observers() -> CanaryObservers {
+        CanaryObservers::new(None, None, StatusOutput::Text, "NET-USDC".into())
+    }
+
+    impl<V: CanaryVenue> Canary<V> {
+        /// [`Canary::run`] with no telemetry, tape or racer.
+        async fn run_unobserved(
+            &self,
+            strategy: &mut dyn Strategy,
+            events: &mut mpsc::Receiver<NormalizedEvent>,
+            stop: impl Future<Output = String>,
+            timings: &CanaryTimings,
+        ) -> Result<CanaryStats> {
+            self.run(
+                strategy,
+                events,
+                stop,
+                timings,
+                &mut quiet_observers(),
+                None,
+            )
+            .await
+        }
+    }
+
     /// Fails the test instead of hanging when the canary never halts or stops.
     async fn within_5s<T>(fut: impl Future<Output = T>) -> T {
         tokio::time::timeout(Duration::from_secs(5), fut)
@@ -2076,7 +2731,7 @@ mod tests {
         let (tx, mut events) = mpsc::channel(8);
         tx.send(bbo(&clock)).await.unwrap();
 
-        let err = within_5s(canary.run(
+        let err = within_5s(canary.run_unobserved(
             &mut BidOnce::default(),
             &mut events,
             std::future::pending(),
@@ -2127,7 +2782,7 @@ mod tests {
             .unwrap();
         let (_tx, mut events) = mpsc::channel::<NormalizedEvent>(8);
 
-        let err = within_5s(canary.run(
+        let err = within_5s(canary.run_unobserved(
             &mut BidOnce::default(),
             &mut events,
             std::future::pending(),
@@ -2157,7 +2812,7 @@ mod tests {
         let (tx, mut events) = mpsc::channel(8);
         tx.send(bbo(&clock)).await.unwrap();
 
-        let err = within_5s(canary.run(
+        let err = within_5s(canary.run_unobserved(
             &mut BidOnce::default(),
             &mut events,
             std::future::pending(),
@@ -2339,9 +2994,10 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(30)).await;
             "SIGTERM".to_string()
         };
-        let stats = within_5s(canary.run(&mut BidOnce::default(), &mut events, stop, &FAST))
-            .await
-            .unwrap();
+        let stats =
+            within_5s(canary.run_unobserved(&mut BidOnce::default(), &mut events, stop, &FAST))
+                .await
+                .unwrap();
 
         assert_eq!(stats.submits, 1);
         assert!(
@@ -2369,7 +3025,8 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
             "SIGTERM".to_string()
         };
-        let result = within_5s(canary.run(&mut strategy, &mut events, stop, &FAST)).await;
+        let result =
+            within_5s(canary.run_unobserved(&mut strategy, &mut events, stop, &FAST)).await;
         (result, strategy)
     }
 
@@ -2531,9 +3188,10 @@ mod tests {
             "SIGTERM".to_string()
         };
 
-        let err = within_5s(canary.run(&mut BidOnce::default(), &mut events, stop, &FAST))
-            .await
-            .expect_err("an unconfirmed shutdown with a breached cap must fail");
+        let err =
+            within_5s(canary.run_unobserved(&mut BidOnce::default(), &mut events, stop, &FAST))
+                .await
+                .expect_err("an unconfirmed shutdown with a breached cap must fail");
 
         assert_eq!(crate::exit_status_for(&err), 42, "{err:#}");
         assert!(halt_reason(&err).is_some_and(|r| r.contains("experiment loss")));
@@ -2570,7 +3228,7 @@ mod tests {
             .unwrap();
         let (_tx, mut events) = mpsc::channel::<NormalizedEvent>(8);
 
-        let err = within_5s(canary.run(
+        let err = within_5s(canary.run_unobserved(
             &mut BidOnce::default(),
             &mut events,
             std::future::pending(),
@@ -2763,5 +3421,317 @@ mod tests {
                 "flag={flag} env={env:?} must refuse"
             );
         }
+    }
+
+    /// On the first BBO cancels everything, then quotes both sides (local ids 1 and 2); logs
+    /// every market event it sees into the venue's timeline.
+    struct CancelThenQuote {
+        timeline: Arc<Mutex<Vec<String>>>,
+        quoted: bool,
+        reports: Vec<ExecutionReport>,
+    }
+
+    impl CancelThenQuote {
+        fn new(venue: &ScriptedVenue) -> Self {
+            Self {
+                timeline: Arc::clone(&venue.timeline),
+                quoted: false,
+                reports: Vec::new(),
+            }
+        }
+    }
+
+    impl Strategy for CancelThenQuote {
+        fn name(&self) -> &str {
+            "cancel-then-quote"
+        }
+
+        fn on_event(&mut self, event: &NormalizedEvent, out: &mut Vec<OrderIntent>) {
+            self.timeline.lock().push(format!("event:{}", event.seq));
+            let MarketEvent::Bbo { bid_px, ask_px, .. } = event.payload else {
+                return;
+            };
+            if std::mem::replace(&mut self.quoted, true) {
+                return;
+            }
+            let order = |cid: u64, side, price: i64, qty: i64| OrderIntent {
+                client_order_id: ClientOrderId(cid),
+                venue: VENUE,
+                symbol: SYMBOL,
+                side,
+                price: Price::from_raw(price),
+                qty: Qty::from_raw(qty),
+                tif: TimeInForce::PostOnly,
+                reduce_only: false,
+                created_mono_ns: 1,
+            };
+            out.push(order(0, Side::Bid, 0, 0));
+            out.push(order(1, Side::Bid, bid_px - SCALE / 10, SCALE / 10));
+            out.push(order(2, Side::Ask, ask_px + SCALE / 10, SCALE / 10));
+        }
+
+        fn on_execution_report(&mut self, report: &ExecutionReport) {
+            self.reports.push(report.clone());
+        }
+    }
+
+    fn bbo_seq(clock: &MonotonicClock, seq: u64) -> NormalizedEvent {
+        NormalizedEvent { seq, ..bbo(clock) }
+    }
+
+    #[tokio::test]
+    async fn market_data_keeps_flowing_while_orders_wait_on_the_venue_and_go_out_in_order() {
+        let dir = TempDir::new("nonblocking_dispatch");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue {
+            submit_delay: Duration::from_millis(80),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (tx, mut events) = mpsc::channel(8);
+        for seq in 1..=4 {
+            tx.send(bbo_seq(&clock, seq)).await.unwrap();
+        }
+        let mut strategy = CancelThenQuote::new(&venue);
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            "SIGTERM".to_string()
+        };
+
+        let stats = within_5s(canary.run_unobserved(&mut strategy, &mut events, stop, &FAST))
+            .await
+            .unwrap();
+
+        let timeline = venue.timeline();
+        // The strategy saw every later event while the first quote waited on the venue.
+        assert!(
+            at(&timeline, "event:4") < at(&timeline, "submit:end"),
+            "market data stalled behind a venue round trip: {timeline:?}"
+        );
+        // Emission order is kept: the cancel_all, then the bid, then the ask.
+        assert!(at(&timeline, "cancel_all") < at(&timeline, "submit:start"));
+        let sent: Vec<_> = venue
+            .submits
+            .lock()
+            .iter()
+            .map(|i| canary.cids.to_local(i.client_order_id))
+            .collect();
+        assert_eq!(sent, vec![Some(ClientOrderId(1)), Some(ClientOrderId(2))]);
+        assert_eq!((stats.events, stats.submits, stats.cancels), (4, 2, 1));
+        assert_eq!(stats.intents_not_sent, 0);
+        let latency = canary.latency.lock().snapshot();
+        assert_eq!((latency.submit.count, latency.cancel.count), (2, 1));
+        assert!(
+            latency.submit.p50_us >= 80_000.0,
+            "submit RTT covers the venue round trip: {:?}",
+            latency.submit
+        );
+    }
+
+    #[tokio::test]
+    async fn a_halt_during_an_order_in_flight_waits_for_it_then_cancels_and_sends_nothing_more() {
+        let dir = TempDir::new("halt_in_flight");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue {
+            submit_delay: Duration::from_millis(150),
+            // The bid is live on the venue: equity reads show a $40 loss while it is in flight.
+            equity_after_submit: Some(960 * USD),
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (tx, mut events) = mpsc::channel(8);
+        tx.send(bbo(&clock)).await.unwrap();
+        let mut strategy = CancelThenQuote::new(&venue);
+
+        let err = within_5s(canary.run_unobserved(
+            &mut strategy,
+            &mut events,
+            std::future::pending(),
+            &FAST,
+        ))
+        .await
+        .expect_err("a $40 loss must halt");
+
+        assert_eq!(crate::exit_status_for(&err), 42, "{err:#}");
+        assert_eq!(
+            venue.submits.lock().len(),
+            1,
+            "the ask queued behind the bid must never be sent once halted"
+        );
+        let timeline = venue.timeline();
+        let last_cancel_all = timeline
+            .iter()
+            .rposition(|e| e == "cancel_all")
+            .expect("the halt cancels");
+        assert!(
+            at(&timeline, "submit:end") < last_cancel_all,
+            "the halt's final cancel_all must come after the order in flight landed: {timeline:?}"
+        );
+        assert!(read_state(&plan.state_path).halted);
+    }
+
+    #[tokio::test]
+    async fn report_only_fills_reach_markouts_and_time_the_first_fill() {
+        let dir = TempDir::new("report_fills");
+        let plan = plan(&dir);
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue {
+            fill_on_submit: true,
+            ..ScriptedVenue::with_equity(vec![Some(1000 * USD)])
+        });
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (tx, mut events) = mpsc::channel(8);
+        tx.send(bbo(&clock)).await.unwrap();
+        let mut obs = quiet_observers();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            "SIGTERM".to_string()
+        };
+
+        let stats = within_5s(canary.run(
+            &mut BidOnce::default(),
+            &mut events,
+            stop,
+            &FAST,
+            &mut obs,
+            None,
+        ))
+        .await
+        .unwrap();
+
+        assert_eq!(stats.fills, 1, "the report-derived fill is booked once");
+        let markouts = obs.markouts.report();
+        let fills: u64 = markouts.by_venue.iter().map(|v| v.fill_count).sum();
+        assert_eq!(fills, 1, "{markouts:?}");
+        let latency = canary.latency.lock().snapshot();
+        assert_eq!(latency.first_fill.count, 1);
+        assert!(latency.first_fill.p50_us > 0.0);
+        assert_eq!(canary.guarded.dropped_booked_fills(), 0);
+        let position = canary
+            .guard
+            .lock()
+            .ledger()
+            .position(VENUE, SYMBOL)
+            .map(|p| p.qty());
+        assert_eq!(position, Some(Qty::from_raw(SCALE)));
+    }
+
+    #[tokio::test]
+    async fn the_tick_tape_holds_exactly_the_events_the_strategy_saw() {
+        let dir = TempDir::new("tape");
+        let plan = plan(&dir);
+        let tape_dir = dir.0.join("tape");
+        let (registry, _) = build_symbol_registry(&["NET-USDC".to_string()]).unwrap();
+        let clock = MonotonicClock::new();
+        let venue = Arc::new(ScriptedVenue::with_equity(vec![Some(1000 * USD)]));
+        let canary = start_canary(Arc::clone(&venue), &plan, SYMBOL, clock, &FAST)
+            .await
+            .unwrap();
+        let (tx, mut events) = mpsc::channel(8);
+        for seq in 1..=3 {
+            tx.send(bbo_seq(&clock, seq)).await.unwrap();
+        }
+        let tape = TickTape::start(&tape_dir, &registry).unwrap();
+        let mut obs = CanaryObservers::new(None, Some(tape), StatusOutput::Text, "NET-USDC".into());
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            "SIGTERM".to_string()
+        };
+
+        within_5s(canary.run(
+            &mut BidOnce::default(),
+            &mut events,
+            stop,
+            &FAST,
+            &mut obs,
+            None,
+        ))
+        .await
+        .unwrap();
+        obs.tape.take().unwrap().finish().await.unwrap();
+
+        let summary = mm_recorder::inspect_path(&tape_dir).unwrap();
+        assert_eq!(summary.total_events, 3);
+    }
+
+    /// `io::Write` into a shared buffer, for capturing log lines.
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// JSON log lines `emit` produces under the default filter (no `RUST_LOG`).
+    fn json_lines_without_rust_log(emit: impl FnOnce()) -> Vec<serde_json::Value> {
+        use mm_telemetry::logging::{LogFormat, build_subscriber, env_filter, non_blocking_writer};
+        let buf = SharedBuf::default();
+        let (writer, guard) = non_blocking_writer(buf.clone(), 64);
+        let subscriber =
+            build_subscriber(LogFormat::Json, env_filter(None).unwrap(), writer, false);
+        tracing::subscriber::with_default(subscriber, emit);
+        drop(guard);
+        let out = String::from_utf8(buf.0.lock().clone()).unwrap();
+        out.lines()
+            .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSON ({e}): {l}")))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn json_status_heartbeats_are_structured_and_shown_without_rust_log() {
+        let dir = TempDir::new("status_json");
+        let plan = plan(&dir);
+        let venue = Arc::new(ScriptedVenue::with_equity(vec![Some(1000 * USD)]));
+        let canary = start_canary(venue, &plan, SYMBOL, MonotonicClock::new(), &FAST)
+            .await
+            .unwrap();
+        canary.latency.lock().submit.record_ns(2_000_000);
+        let stats = CanaryStats {
+            events: 7,
+            submits: 1,
+            ..CanaryStats::default()
+        };
+
+        let lines = json_lines_without_rust_log(|| {
+            canary.log_status(StatusOutput::Structured, 990 * USD, 10 * USD, &stats);
+        });
+        let [line] = lines.as_slice() else {
+            panic!("one status line expected: {lines:?}");
+        };
+        assert_eq!(line["message"], "canary status");
+        assert_eq!(line["target"], OPERATOR_TARGET);
+        assert_eq!(line["level"], "INFO");
+        assert_eq!(
+            (line["events"].as_u64(), line["submits"].as_u64()),
+            (Some(7), Some(1))
+        );
+        assert_eq!(line["submit_rtt_count"], 1);
+        let p50 = line["submit_rtt_p50_us"].as_f64().unwrap();
+        assert!((p50 - 2_000.0).abs() < 2.0, "{line}");
+        assert!(
+            line.get("first_fill_p50_us").is_none(),
+            "no fill yet: unknown, not 0: {line}"
+        );
+
+        // Text mode prints to stdout instead and adds nothing to the log stream.
+        let text = json_lines_without_rust_log(|| {
+            canary.log_status(StatusOutput::Text, 990 * USD, 10 * USD, &stats);
+        });
+        assert!(text.is_empty(), "{text:?}");
     }
 }

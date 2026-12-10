@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use mm_core::SCALE;
 use mm_risk::{ExperimentLatchConfig, ExperimentRiskLatch, RISK_HALT_EXIT_CODE};
 
-/// Venue credentials and approvals that must not leak in from the developer's or CI's shell.
-const SCRUBBED_ENV: [&str; 9] = [
+/// Venue credentials, approvals and telemetry settings that must not leak in from the
+/// developer's or CI's shell.
+const SCRUBBED_ENV: [&str; 13] = [
     "MM_LIVE_TRADING_APPROVED",
     "LIGHTER_ACCOUNT_INDEX",
     "LIGHTER_API_KEY_INDEX",
@@ -25,6 +26,10 @@ const SCRUBBED_ENV: [&str; 9] = [
     "GATE_API_KEY",
     "GATE_API_SECRET",
     "MM_LOG_FILE",
+    "MM_API_TOKEN",
+    "MM_TELEMETRY_URL",
+    "MM_CONTROL_PLANE_URL",
+    "MM_HOST",
 ];
 
 const CANARY_RISK_YAML: &str = "\
@@ -243,6 +248,32 @@ fn a_live_lighter_symbol_without_a_usd_stablecoin_quote_is_refused_before_creden
     assert!(
         !err.contains("--lighter-account-index"),
         "the quote check must come before credentials: {err}"
+    );
+    assert!(dir.state_files().is_empty(), "{:?}", dir.state_files());
+}
+
+#[test]
+fn misconfigured_telemetry_is_refused_before_any_credential_or_state() {
+    let dir = TempDir::new("telemetry");
+    // Live sign-off is complete and no Lighter credentials exist: the telemetry check (no
+    // MM_API_TOKEN) must fail first.
+    let out = mm_trade(
+        &dir,
+        &[
+            "--i-accept-live-trading",
+            "--telemetry-url",
+            "https://mm.example.workers.dev",
+            "--host",
+            "mm-test",
+        ],
+        Some("1"),
+    );
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("MM_API_TOKEN"), "{err}");
+    assert!(
+        !err.contains("--lighter-account-index"),
+        "telemetry must be validated before credentials: {err}"
     );
     assert!(dir.state_files().is_empty(), "{:?}", dir.state_files());
 }

@@ -27,7 +27,7 @@ case "$sub" in
   inspect) echo '{"segments":2,"total_events":12345,"compressed_bytes":1000,"uncompressed_bytes":4200,"compression_ratio":4.2}' ;;
   profile) echo '{"stages":[],"stalls":[]}' ;;
   zoom) echo '{"latency_spikes":[],"stalls":[],"crossed_books":[],"moves":[]}' ;;
-  lead-lag) echo '{"leaderboard":[],"pairs":[]}' ;;
+  lead-lag) echo '{"leaderboard":[],"pairs":[],"max_samples_per_venue":500000,"dropped_samples":0,"truncated":false,"truncated_venues":[]}' ;;
   signal-mine)
     echo '{"target_venue":"GateFutures","verdict":{"primary_horizon_ms":1000,"best_single_signal":"obi_l1","best_single_oos_ic":0.021,"best_single_maker_upper_bound_bps":0.1,"best_single_taker_edge_bps":-2.0,"stacked_kind":"ridge","stacked_oos_ic":0.034,"stacked_oos_tstat":2.4,"stacked_gross_edge_bps":0.9,"stacked_gross_pnl_nw_tstat":2.1,"test_mean_spread_bps":1.2,"stacked_maker_upper_bound_bps":0.4,"stacked_taker_edge_bps":-1.1,"stacked_taker_net_nw_tstat":-0.8,"stacking_lift_ic":0.013,"stacking_helps":true,"taker_viable":false,"summary":"stacking helps"}}'
     ;;

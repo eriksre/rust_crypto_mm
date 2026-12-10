@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 
 use hdrhistogram::Histogram;
 use mm_core::{NormalizedEvent, StreamKind, SymbolId, VenueId};
+use tracing::warn;
 
 /// Fast non-cryptographic FxHasher for internal integer-keyed stream dedup table.
 #[derive(Debug, Clone, Copy, Default)]
@@ -75,6 +77,9 @@ const SEEN_RING_MASK: usize = SEEN_RING_CAP - 1;
 
 /// Maximum recorded race latency savings in nanoseconds (60s cap for HdrHistogram).
 const MAX_SAVED_NS: u64 = 60_000_000_000;
+
+/// Minimum spacing of the "stream table full" warning (monotonic wire time).
+const STREAM_CAP_WARN_INTERVAL_NS: u64 = 10_000_000_000;
 
 /// Unique key partitioning deduplication state per `(venue, symbol, stream)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -309,6 +314,11 @@ impl StreamDedupState {
 }
 
 /// Live race telemetry accumulated per venue.
+///
+/// Latency samples are recorded into the current interval's histograms only (one record per
+/// event, the same hot-path cost as a single lifetime histogram). [`RaceStats::reset_interval`]
+/// folds the interval into the lifetime histograms and starts a new one; a snapshot merges the
+/// open interval in, so lifetime quantiles always cover every sample.
 pub struct RaceStats {
     pub accepted: u64,
     pub duplicates_dropped: u64,
@@ -318,15 +328,33 @@ pub struct RaceStats {
     pub channel_dropped: u64,
     /// Slow load-balancer shard reconnects triggered by adaptive shard churn.
     pub shard_churns: u64,
+    /// Events forwarded WITHOUT deduplication because the stream table was full
+    /// ([`PacketDeduplicator::new`]'s `max_streams`): racing duplicates of those streams reach
+    /// consumers. Non-zero means the cap is too small for the subscribed symbols.
+    pub stream_cap_bypassed: u64,
     pub conn_wins: [u64; MAX_CONNS],
-    pub latency_saved_ns: Histogram<u64>,
-    pub parse_latency_ns: Histogram<u64>,
+    /// Lifetime samples up to the last interval reset.
+    folded_saved_ns: Histogram<u64>,
+    folded_parse_ns: Histogram<u64>,
+    /// Samples since the last interval reset: what telemetry publishes, so a latency spike after
+    /// hours of uptime is not averaged away by the lifetime histogram.
+    interval_saved_ns: Histogram<u64>,
+    interval_parse_ns: Histogram<u64>,
 }
 
 impl Default for RaceStats {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn latency_histogram() -> Histogram<u64> {
+    Histogram::new_with_bounds(1, MAX_SAVED_NS, 3).expect("valid hdrhistogram bounds")
+}
+
+/// `value_at_quantile(q)` in microseconds, `None` for an empty histogram.
+fn quantile_us(h: &Histogram<u64>, q: f64) -> Option<f64> {
+    (!h.is_empty()).then(|| h.value_at_quantile(q) as f64 / 1_000.0)
 }
 
 impl RaceStats {
@@ -339,12 +367,57 @@ impl RaceStats {
             control_frames: 0,
             channel_dropped: 0,
             shard_churns: 0,
+            stream_cap_bypassed: 0,
             conn_wins: [0; MAX_CONNS],
-            latency_saved_ns: Histogram::new_with_bounds(1, MAX_SAVED_NS, 3)
-                .expect("valid hdrhistogram bounds"),
-            parse_latency_ns: Histogram::new_with_bounds(1, MAX_SAVED_NS, 3)
-                .expect("valid hdrhistogram bounds"),
+            folded_saved_ns: latency_histogram(),
+            folded_parse_ns: latency_histogram(),
+            interval_saved_ns: latency_histogram(),
+            interval_parse_ns: latency_histogram(),
         }
+    }
+
+    #[inline(always)]
+    fn record_parse_ns(&mut self, parse_ns: u64) {
+        let _ = self.interval_parse_ns.record(parse_ns.min(MAX_SAVED_NS));
+    }
+
+    #[inline(always)]
+    fn record_saved_ns(&mut self, saved_ns: u64) {
+        let _ = self.interval_saved_ns.record(saved_ns.min(MAX_SAVED_NS));
+    }
+
+    /// Folds the current interval into the lifetime histograms and starts a new interval.
+    pub fn reset_interval(&mut self) {
+        // Same bounds and precision on both sides: `add` cannot fail.
+        let _ = self.folded_parse_ns.add(&self.interval_parse_ns);
+        let _ = self.folded_saved_ns.add(&self.interval_saved_ns);
+        self.interval_parse_ns.reset();
+        self.interval_saved_ns.reset();
+    }
+
+    fn interval_latency(&self) -> IntervalLatency {
+        IntervalLatency {
+            parse_samples: self.interval_parse_ns.len(),
+            parse_p50_us: quantile_us(&self.interval_parse_ns, 0.50),
+            parse_p99_us: quantile_us(&self.interval_parse_ns, 0.99),
+            saved_samples: self.interval_saved_ns.len(),
+            saved_p50_us: quantile_us(&self.interval_saved_ns, 0.50),
+            saved_p95_us: quantile_us(&self.interval_saved_ns, 0.95),
+        }
+    }
+
+    /// Lifetime histogram: the folded samples plus the open interval (copied only when the
+    /// interval holds samples).
+    fn lifetime<'a>(
+        folded: &'a Histogram<u64>,
+        interval: &Histogram<u64>,
+    ) -> Cow<'a, Histogram<u64>> {
+        if interval.is_empty() {
+            return Cow::Borrowed(folded);
+        }
+        let mut merged = folded.clone();
+        let _ = merged.add(interval);
+        Cow::Owned(merged)
     }
 
     pub fn snapshot(&self, num_conns: u8) -> RaceStatsSnapshot {
@@ -355,8 +428,11 @@ impl RaceStats {
             0.0
         };
         let n = (num_conns as usize).min(MAX_CONNS);
-        let saved = &self.latency_saved_ns;
-        let parse = &self.parse_latency_ns;
+        let saved = Self::lifetime(&self.folded_saved_ns, &self.interval_saved_ns);
+        let parse = Self::lifetime(&self.folded_parse_ns, &self.interval_parse_ns);
+        // Lifetime quantiles keep their established meaning: 0.0 when nothing was recorded
+        // (`saved_samples` / no events tell the reader there is no sample).
+        let us = |h: &Histogram<u64>, q: f64| quantile_us(h, q).unwrap_or(0.0);
 
         RaceStatsSnapshot {
             accepted: self.accepted,
@@ -366,41 +442,36 @@ impl RaceStats {
             control_frames: self.control_frames,
             channel_dropped: self.channel_dropped,
             shard_churns: self.shard_churns,
+            stream_cap_bypassed: self.stream_cap_bypassed,
             dedup_ratio,
             conn_wins: self.conn_wins[..n].to_vec(),
             saved_samples: saved.len(),
-            saved_p50_us: if saved.is_empty() {
-                0.0
-            } else {
-                saved.value_at_quantile(0.50) as f64 / 1_000.0
-            },
-            saved_p95_us: if saved.is_empty() {
-                0.0
-            } else {
-                saved.value_at_quantile(0.95) as f64 / 1_000.0
-            },
-            saved_p99_us: if saved.is_empty() {
-                0.0
-            } else {
-                saved.value_at_quantile(0.99) as f64 / 1_000.0
-            },
+            saved_p50_us: us(&saved, 0.50),
+            saved_p95_us: us(&saved, 0.95),
+            saved_p99_us: us(&saved, 0.99),
             saved_max_us: if saved.is_empty() {
                 0.0
             } else {
                 saved.max() as f64 / 1_000.0
             },
-            parse_p50_us: if parse.is_empty() {
-                0.0
-            } else {
-                parse.value_at_quantile(0.50) as f64 / 1_000.0
-            },
-            parse_p99_us: if parse.is_empty() {
-                0.0
-            } else {
-                parse.value_at_quantile(0.99) as f64 / 1_000.0
-            },
+            parse_p50_us: us(&parse, 0.50),
+            parse_p99_us: us(&parse, 0.99),
+            interval: self.interval_latency(),
         }
     }
+}
+
+/// Latency quantiles of one interval (since the last [`PacketDeduplicator::take_interval`]).
+/// `None` when the interval recorded no sample: unknown, never zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct IntervalLatency {
+    pub parse_samples: u64,
+    pub parse_p50_us: Option<f64>,
+    pub parse_p99_us: Option<f64>,
+    /// Duplicate pairs raced this interval whose winner arrival was measured.
+    pub saved_samples: u64,
+    pub saved_p50_us: Option<f64>,
+    pub saved_p95_us: Option<f64>,
 }
 
 /// Immutable point-in-time summary of a venue's multi-connection race statistics.
@@ -414,6 +485,8 @@ pub struct RaceStatsSnapshot {
     pub channel_dropped: u64,
     /// Slow load-balancer shard reconnects triggered by adaptive shard churn.
     pub shard_churns: u64,
+    /// Events forwarded undeduplicated because the stream table was full.
+    pub stream_cap_bypassed: u64,
     pub dedup_ratio: f64,
     pub conn_wins: Vec<u64>,
     pub saved_samples: u64,
@@ -423,6 +496,9 @@ pub struct RaceStatsSnapshot {
     pub saved_max_us: f64,
     pub parse_p50_us: f64,
     pub parse_p99_us: f64,
+    /// Latency since the last [`PacketDeduplicator::take_interval`] (the cumulative quantiles
+    /// above cover the whole run). Taking a snapshot does not reset it.
+    pub interval: IntervalLatency,
 }
 
 /// O(1) multi-connection packet deduplicator with per-venue race telemetry.
@@ -434,6 +510,9 @@ pub struct PacketDeduplicator {
     streams: HashMap<u32, Box<StreamDedupState>, FxBuildHasher>,
     stats: [Option<Box<RaceStats>>; VenueId::COUNT],
     max_streams: usize,
+    /// Wire time of the last "stream table full" warning; bypasses in between are counted.
+    last_cap_warn_mono_ns: Option<u64>,
+    suppressed_cap_warns: u64,
 }
 
 impl Default for PacketDeduplicator {
@@ -448,6 +527,8 @@ impl PacketDeduplicator {
             streams: HashMap::with_capacity_and_hasher(max_streams.min(256), FxBuildHasher),
             stats: std::array::from_fn(|_| None),
             max_streams,
+            last_cap_warn_mono_ns: None,
+            suppressed_cap_warns: 0,
         }
     }
 
@@ -477,7 +558,7 @@ impl PacketDeduplicator {
 
         let parse_ns = event.timings.parse_latency_ns();
         if parse_ns > 0 {
-            let _ = stats.parse_latency_ns.record(parse_ns.min(MAX_SAVED_NS));
+            stats.record_parse_ns(parse_ns);
         }
 
         let packed_key = pack_dedup_key(event.venue, event.symbol, stream_kind);
@@ -485,12 +566,16 @@ impl PacketDeduplicator {
             existing.as_mut()
         } else {
             if self.streams.len() >= self.max_streams {
-                // Bounded stream table: do not grow unbounded on malicious/garbage symbols.
+                // Bounded stream table: do not grow unbounded on malicious/garbage symbols. The
+                // event is forwarded undeduplicated, which is counted and warned about.
                 stats.accepted += 1;
+                stats.stream_cap_bypassed += 1;
                 let cid = event.timings.winner_conn_id as usize;
                 if cid < MAX_CONNS {
                     stats.conn_wins[cid] += 1;
                 }
+                let bypassed_total = stats.stream_cap_bypassed;
+                self.warn_stream_cap_bypass(event, stream_kind, bypassed_total);
                 return DedupOutcome::Accept { seq_gap: None };
             }
             self.streams
@@ -537,14 +622,42 @@ impl PacketDeduplicator {
                 stats.duplicates_dropped += 1;
                 // Record exact latency saved when a slower connection delivers the same packet later.
                 if conn_id != winner_conn_id && latency_saved_ns > 0 {
-                    let _ = stats
-                        .latency_saved_ns
-                        .record(latency_saved_ns.min(MAX_SAVED_NS));
+                    stats.record_saved_ns(latency_saved_ns);
                 }
             }
         }
 
         outcome
+    }
+
+    /// At most one warning per [`STREAM_CAP_WARN_INTERVAL_NS`] of wire time; the ones in
+    /// between are counted and reported by the next warning.
+    #[cold]
+    fn warn_stream_cap_bypass(
+        &mut self,
+        event: &NormalizedEvent,
+        stream: StreamKind,
+        bypassed_total: u64,
+    ) {
+        let now = event.timings.wire_recv_mono_ns;
+        let due = self
+            .last_cap_warn_mono_ns
+            .is_none_or(|last| now.saturating_sub(last) >= STREAM_CAP_WARN_INTERVAL_NS);
+        if !due {
+            self.suppressed_cap_warns += 1;
+            return;
+        }
+        warn!(
+            venue = %event.venue,
+            symbol = %event.symbol,
+            stream = ?stream,
+            max_streams = self.max_streams,
+            stream_cap_bypassed = bypassed_total,
+            suppressed = self.suppressed_cap_warns,
+            "dedup stream table full: forwarding events WITHOUT deduplication (racing duplicates reach consumers); raise max_streams or subscribe fewer symbols"
+        );
+        self.last_cap_warn_mono_ns = Some(now);
+        self.suppressed_cap_warns = 0;
     }
 
     pub fn record_parse_error(&mut self, venue: VenueId) {
@@ -569,6 +682,16 @@ impl PacketDeduplicator {
             .map(|s| s.snapshot(num_conns))
     }
 
+    /// [`Self::stats_for`], then starts a new latency interval for `venue`: the snapshot's
+    /// `interval` covers exactly the time since the previous call. Meant for ONE periodic
+    /// consumer (the telemetry tick); a second caller would split the intervals between them.
+    pub fn take_interval(&mut self, venue: VenueId, num_conns: u8) -> Option<RaceStatsSnapshot> {
+        let stats = self.stats[venue.as_u8() as usize].as_deref_mut()?;
+        let snapshot = stats.snapshot(num_conns);
+        stats.reset_interval();
+        Some(snapshot)
+    }
+
     pub fn all_stats(&self, num_conns: u8) -> HashMap<VenueId, RaceStatsSnapshot> {
         let mut out = HashMap::new();
         for &venue in VenueId::all() {
@@ -577,5 +700,179 @@ impl PacketDeduplicator {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use mm_core::{EventTimings, MarketEvent, SCALE};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Level, Metadata, Subscriber};
+
+    use super::*;
+
+    const US: u64 = 1_000;
+    const SEC: u64 = 1_000_000_000;
+
+    /// Sequenced BBO for `symbol` read by `conn_id` at `wire_mono_ns`, parsed `parse_ns` later.
+    fn bbo(
+        symbol: u16,
+        seq: u64,
+        conn_id: u8,
+        wire_mono_ns: u64,
+        parse_ns: u64,
+    ) -> NormalizedEvent {
+        let mut timings = EventTimings::from_wire(wire_mono_ns, 1_796_800_000_000_000_000, conn_id);
+        timings.parsed_mono_ns = wire_mono_ns + parse_ns;
+        NormalizedEvent {
+            venue: VenueId::BinanceFutures,
+            symbol: SymbolId(symbol),
+            seq,
+            timings,
+            payload: MarketEvent::Bbo {
+                bid_px: 100 * SCALE,
+                bid_qty: SCALE,
+                ask_px: 101 * SCALE,
+                ask_qty: SCALE,
+            },
+        }
+    }
+
+    fn stats(dedup: &PacketDeduplicator) -> RaceStatsSnapshot {
+        dedup.stats_for(VenueId::BinanceFutures, 2).unwrap()
+    }
+
+    /// Counts WARN events; everything else is ignored.
+    struct WarnCounter(Arc<AtomicUsize>);
+
+    impl Subscriber for WarnCounter {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            if *event.metadata().level() == Level::WARN {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    #[test]
+    fn a_full_stream_table_forwards_undeduplicated_events_counted_and_warned_at_most_every_10s() {
+        let warns = Arc::new(AtomicUsize::new(0));
+        let mut dedup = PacketDeduplicator::new(1);
+        tracing::subscriber::with_default(WarnCounter(Arc::clone(&warns)), || {
+            // Symbol 0 takes the only slot and is deduplicated as usual.
+            assert!(matches!(
+                dedup.check_and_record(&bbo(0, 1, 0, SEC, US)),
+                DedupOutcome::Accept { .. }
+            ));
+            assert!(matches!(
+                dedup.check_and_record(&bbo(0, 1, 1, SEC + US, US)),
+                DedupOutcome::Duplicate { .. }
+            ));
+            // Symbol 1 has no slot: both racing copies pass, and both are counted.
+            for conn_id in [0, 1] {
+                assert_eq!(
+                    dedup.check_and_record(&bbo(1, 7, conn_id, 2 * SEC, US)),
+                    DedupOutcome::Accept { seq_gap: None }
+                );
+            }
+        });
+        assert_eq!(stats(&dedup).stream_cap_bypassed, 2);
+        assert_eq!(
+            warns.load(Ordering::SeqCst),
+            1,
+            "the second bypass is rate-limited"
+        );
+
+        tracing::subscriber::with_default(WarnCounter(Arc::clone(&warns)), || {
+            dedup.check_and_record(&bbo(1, 8, 0, 11 * SEC, US));
+            dedup.check_and_record(&bbo(1, 9, 0, 12 * SEC + 1, US));
+        });
+        assert_eq!(stats(&dedup).stream_cap_bypassed, 4);
+        assert_eq!(
+            warns.load(Ordering::SeqCst),
+            2,
+            "warns again once 10s of wire time passed, then is rate-limited again"
+        );
+    }
+
+    #[test]
+    fn interval_latency_covers_only_the_time_since_the_last_take_and_lifetime_keeps_everything() {
+        let mut dedup = PacketDeduplicator::default();
+        // A calm interval: 100 frames parsed in 2us, each raced by conn 1 arriving 300us later.
+        for seq in 1..=100 {
+            let t = seq * SEC / 100;
+            dedup.check_and_record(&bbo(0, seq, 0, t, 2 * US));
+            dedup.check_and_record(&bbo(0, seq, 1, t + 300 * US, 2 * US));
+        }
+        let calm = dedup.take_interval(VenueId::BinanceFutures, 2).unwrap();
+        let close =
+            |got: Option<f64>, want: f64| got.is_some_and(|v| (v - want).abs() <= want * 0.01);
+        assert!(
+            close(calm.interval.parse_p50_us, 2.0),
+            "{:?}",
+            calm.interval
+        );
+        assert!(
+            close(calm.interval.saved_p95_us, 300.0),
+            "{:?}",
+            calm.interval
+        );
+
+        // A spike interval: 10 frames take 5ms to parse and conn 1 trails by 40ms.
+        for seq in 101..=110 {
+            let t = seq * SEC / 100;
+            dedup.check_and_record(&bbo(0, seq, 0, t, 5_000 * US));
+            dedup.check_and_record(&bbo(0, seq, 1, t + 40_000 * US, 5_000 * US));
+        }
+        let spike = stats(&dedup);
+        assert!(
+            close(spike.interval.parse_p50_us, 5_000.0),
+            "{:?}",
+            spike.interval
+        );
+        assert!(
+            close(spike.interval.saved_p95_us, 40_000.0),
+            "{:?}",
+            spike.interval
+        );
+        assert_eq!(spike.interval.parse_samples, 20);
+        // The lifetime view still holds the calm samples, which hide the spike at p50.
+        assert!(
+            (spike.parse_p50_us - 2.0).abs() <= 0.02,
+            "{}",
+            spike.parse_p50_us
+        );
+        assert_eq!(spike.saved_samples, 110);
+
+        // A plain snapshot does not start a new interval; a take does.
+        assert_eq!(stats(&dedup).interval, spike.interval);
+        dedup.take_interval(VenueId::BinanceFutures, 2);
+        let quiet = stats(&dedup);
+        assert_eq!(
+            quiet.interval,
+            IntervalLatency::default(),
+            "no sample is unknown, not 0"
+        );
+        assert_eq!(
+            quiet.saved_samples, 110,
+            "lifetime keeps the folded intervals"
+        );
+        assert!(
+            (quiet.parse_p50_us - 2.0).abs() <= 0.02,
+            "{}",
+            quiet.parse_p50_us
+        );
     }
 }

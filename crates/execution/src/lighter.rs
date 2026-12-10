@@ -25,7 +25,7 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, error, info, warn};
 
-use crate::ws_util::{
+use crate::net::{
     connect_ws_with_timeout, jittered_backoff, unix_timestamp_ns, unix_timestamp_secs,
 };
 
