@@ -4866,16 +4866,44 @@ impl DiscoveryTargets {
 /// `true` for an `eth_getLogs` error saying the block range or the result set is too large
 /// (e.g. "query exceeds max block range 1000", "query returned more than 10000 results",
 /// "Log response size exceeded"). Retrying the same range cannot succeed; a smaller one can.
-/// Rate limiting is excluded: it needs a backoff, not more requests.
+///
+/// Rate limiting is excluded: it needs a backoff, not more requests. So are errors about the
+/// blocks themselves ("pruned block range", "requested block range is not available",
+/// "invalid block range", "out of range", "missing trie node", "historical state"): a smaller
+/// range of the same blocks fails the same way, so splitting would only multiply requests.
 fn is_log_range_limit_error(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
-    if e.contains("rate limit") || e.contains("too many requests") || e.contains("http 429") {
-        return false;
-    }
-    ["range", "more than", "results", "response size", "too large"]
-        .iter()
-        .any(|k| e.contains(k))
+    const NOT_A_SIZE_LIMIT: &[&str] = &[
+        "rate limit",
+        "too many requests",
+        "http 429",
+        "pruned",
+        "not available",
+        "invalid block range",
+        "out of range",
+        "missing trie",
+        "history", // also "historical"
+    ];
+    const SIZE_LIMIT: &[&str] = &[
+        "max block range",
+        "block range",
+        "blocks range", // QuickNode: "limited to a 10,000 blocks range"
+        "exceeds",
+        "more than",
+        "too many results",
+        "response size",
+        "too large",
+        "query returned more than",
+    ];
+    !NOT_A_SIZE_LIMIT.iter().any(|k| e.contains(k)) && SIZE_LIMIT.iter().any(|k| e.contains(k))
 }
+
+/// Most range splits one [`scan_borrow_logs`] call makes. A provider that keeps refusing on
+/// size at every span costs at most `chunks + 2 * MAX_LOG_BISECTIONS` requests and leaves at
+/// most `chunks + MAX_LOG_BISECTIONS` failed ranges, instead of splitting down to single blocks.
+const MAX_LOG_BISECTIONS: usize = 256;
+/// A range spanning fewer blocks than this is never split; a size refusal there marks it failed.
+const MIN_LOG_SPLIT_SPAN: u64 = 64;
 
 /// Why one `eth_getLogs` chunk produced no logs.
 enum LogChunkError {
@@ -4886,7 +4914,8 @@ enum LogChunkError {
 }
 
 /// Fetches the `Borrow` logs of `[lo, hi]` with bounded retries and backoff. A range or
-/// result-limit refusal of a multi-block range returns at once so the caller splits it.
+/// result-limit refusal returns at once: `TooLarge` (the caller splits it) when the range spans
+/// at least [`MIN_LOG_SPLIT_SPAN`] blocks, else `Failed`, since the same range cannot succeed.
 async fn scan_log_chunk(
     chain: ChainId,
     targets: &DiscoveryTargets,
@@ -4912,15 +4941,26 @@ async fn scan_log_chunk(
             // Keep the provider's error text; only URL secrets are scrubbed.
             Err(err) => last_err = scrub_url_secrets(&err, ""),
         }
-        if lo < hi && is_log_range_limit_error(&last_err) {
+        if is_log_range_limit_error(&last_err) {
+            if hi - lo + 1 >= MIN_LOG_SPLIT_SPAN {
+                warn!(
+                    chain = %chain,
+                    from_block = lo,
+                    to_block = hi,
+                    error = %last_err,
+                    "eth_getLogs range refused as too large; asking to split it in half"
+                );
+                return Err(LogChunkError::TooLarge);
+            }
             warn!(
                 chain = %chain,
                 from_block = lo,
                 to_block = hi,
+                min_split_span = MIN_LOG_SPLIT_SPAN,
                 error = %last_err,
-                "eth_getLogs range refused as too large; splitting it in half"
+                "eth_getLogs range refused as too large but is below the minimum split span; borrowers in this range may be missing"
             );
-            return Err(LogChunkError::TooLarge);
+            return Err(LogChunkError::Failed);
         }
         if attempt + 1 < DISCOVERY_MAX_ATTEMPTS {
             let sleep = discovery_backoff(attempt, lo);
@@ -4948,8 +4988,10 @@ async fn scan_log_chunk(
 
 /// Scans `[from, to]` in `max_log_block_range` chunks with at most
 /// `max_concurrent_log_requests` in flight. A chunk the provider refuses as too large (a block
-/// range or result-count limit) is split in half and rescanned rather than retried as is.
-/// Returns the candidates found (in block order) plus every range that failed all attempts.
+/// range or result-count limit) is split in half and rescanned rather than retried as is, at
+/// most [`MAX_LOG_BISECTIONS`] times per scan; past that a refused range is marked failed.
+/// Returns the candidates found (in block order) plus every range that failed, which together
+/// tile `[from, to]`.
 async fn scan_borrow_logs(
     chain: ChainId,
     targets: &DiscoveryTargets,
@@ -4974,6 +5016,7 @@ async fn scan_borrow_logs(
     let mut in_flight = FuturesUnordered::new();
     let mut found: Vec<(u64, Vec<DiscoveryKey>)> = Vec::new();
     let mut failed = Vec::new();
+    let mut bisections = 0usize;
     loop {
         while in_flight.len() < dcfg.max_concurrent_log_requests
             && let Some((lo, hi)) = queue.pop_front()
@@ -4985,8 +5028,20 @@ async fn scan_borrow_logs(
         };
         match result {
             Ok(keys) => found.push((lo, keys)),
+            Err(LogChunkError::TooLarge) if bisections >= MAX_LOG_BISECTIONS => {
+                warn!(
+                    chain = %chain,
+                    from_block = lo,
+                    to_block = hi,
+                    max_bisections = MAX_LOG_BISECTIONS,
+                    "eth_getLogs split budget exhausted; range marked failed, borrowers in it may be missing"
+                );
+                failed.push((lo, hi));
+            }
             Err(LogChunkError::TooLarge) => {
-                // `lo < hi` here, so both halves are non-empty and strictly smaller.
+                // The range spans at least `MIN_LOG_SPLIT_SPAN` blocks, so both halves are
+                // non-empty and strictly smaller.
+                bisections += 1;
                 let mid = lo + (hi - lo) / 2;
                 queue.push_front((mid + 1, hi));
                 queue.push_front((lo, mid));
@@ -5608,4 +5663,39 @@ pub async fn discover_hyperevm_borrowers(
     }
     report.borrowers = verified;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_log_range_limit_error;
+
+    /// Only a refusal on range or result size may be split into smaller requests. Errors about
+    /// the blocks themselves, rate limits and transport failures fail the same way on any span.
+    #[test]
+    fn only_range_or_result_size_refusals_ask_for_a_split() {
+        for size_refusal in [
+            "query exceeds max block range 1000",
+            "query returned more than 10000 results",
+            "Log response size exceeded. You can make eth_getLogs requests with up to a 2K block range",
+            "block range is too wide",
+            "eth_getLogs and eth_newFilter are limited to a 10,000 blocks range",
+            "response too large",
+        ] {
+            assert!(is_log_range_limit_error(size_refusal), "{size_refusal}");
+        }
+        for other in [
+            "pruned block range",
+            "requested block range is not available",
+            "invalid block range params",
+            "block number out of range",
+            "missing trie node 0xabc",
+            "historical state not available",
+            "-32005 rate limited",
+            "HTTP 429 Too Many Requests",
+            "HTTP 500",
+            "error sending request: connection reset by peer",
+        ] {
+            assert!(!is_log_range_limit_error(other), "{other}");
+        }
+    }
 }

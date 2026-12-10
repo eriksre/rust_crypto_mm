@@ -594,6 +594,9 @@ pub struct Hip3StrategyStats {
     pub partial_entry_fills: u64,
     /// Pairs whose entry legs filled unequal non-zero sizes and were flattened on both legs.
     pub unequal_entry_fill_flattens: u64,
+    /// Close or mismatch-flatten orders that executed only part of their size; the rest is
+    /// retried without counting toward `max_flatten_retries`.
+    pub partial_close_fills: u64,
 }
 
 struct SnapshotInput<'a> {
@@ -2530,6 +2533,29 @@ impl Hip3CrossDexStrategy {
     }
 }
 
+/// Takes a reduce-only close's partial fill off `leg.qty_e8` and returns what is still open.
+/// A reduce-only order cannot fill past the position, so a fill larger than the tracked size
+/// means the tracked size was wrong: logged loudly and treated as closed (never negative).
+fn reduce_leg_by_close_fill(
+    leg: &mut IsolatedLegPosition,
+    filled_e8: i64,
+    strategy: &str,
+    pair_key: &str,
+) -> i64 {
+    if filled_e8 > leg.qty_e8 {
+        error!(
+            strategy,
+            pair_key,
+            coin = %leg.coin,
+            tracked_qty_e8 = leg.qty_e8,
+            filled_size_e8 = filled_e8,
+            "reduce-only close filled more than the tracked leg size; treating the leg as closed"
+        );
+    }
+    leg.qty_e8 = leg.qty_e8.saturating_sub(filled_e8).max(0);
+    leg.qty_e8
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FlattenReason {
     BasisBlowout,
@@ -2904,6 +2930,34 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 {
                     if confirmed {
                         remove_exposed_long = Some(exposed_is_long);
+                    } else if let Some(filled) = partial_fill_e8 {
+                        // The reduce-only IOC closed part of the exposure: only the rest is
+                        // still open. Progress, not a failed flatten, so `retry_count` stays.
+                        let leg = if exposed_is_long {
+                            &mut pos.long_leg
+                        } else {
+                            &mut pos.short_leg
+                        };
+                        let remaining = reduce_leg_by_close_fill(leg, filled, strat_id, &pair_key);
+                        self.stats.partial_close_fills += 1;
+                        if remaining == 0 {
+                            remove_exposed_long = Some(exposed_is_long);
+                        } else {
+                            pos.state = PairState::LegMismatch {
+                                exposed_is_long,
+                                flatten_intent_id: None,
+                                retry_count,
+                            };
+                            warn!(
+                                strategy = strat_id,
+                                pair_key = %pair_key,
+                                intent_id = outcome.intent_id,
+                                filled_size_e8 = filled,
+                                remaining_qty_e8 = remaining,
+                                retry_count,
+                                "LegMismatch flatten partially filled -> flattening the remaining size on next tick"
+                            );
+                        }
                     } else {
                         let next_retry = retry_count.saturating_add(1);
                         pos.state = PairState::LegMismatch {
@@ -2953,6 +3007,32 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                     if *target == (LegOrderStatus::Pending { intent_id: outcome.intent_id }) {
                         if confirmed {
                             *target = LegOrderStatus::Confirmed;
+                        } else if let Some(filled) = partial_fill_e8 {
+                            // The reduce-only IOC closed part of the leg: only the rest is still
+                            // open. Progress, not a failed close, so `retry_count` stays.
+                            let leg = if is_long_leg {
+                                &mut pos.long_leg
+                            } else {
+                                &mut pos.short_leg
+                            };
+                            let remaining =
+                                reduce_leg_by_close_fill(leg, filled, strat_id, &pair_key);
+                            self.stats.partial_close_fills += 1;
+                            if remaining == 0 {
+                                *target = LegOrderStatus::Confirmed;
+                            } else {
+                                *target = LegOrderStatus::NeedsSubmit;
+                                warn!(
+                                    strategy = strat_id,
+                                    pair_key = %pair_key,
+                                    intent_id = outcome.intent_id,
+                                    is_long_leg,
+                                    filled_size_e8 = filled,
+                                    remaining_qty_e8 = remaining,
+                                    retry_count,
+                                    "Flattening close leg partially filled -> closing the remaining size on next tick"
+                                );
+                            }
                         } else {
                             *target = LegOrderStatus::NeedsSubmit;
                             retry_count = retry_count.saturating_add(1);

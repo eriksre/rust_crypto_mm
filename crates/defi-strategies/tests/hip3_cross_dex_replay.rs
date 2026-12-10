@@ -1374,6 +1374,115 @@ fn a_partially_filled_first_leg_is_never_dropped_and_flattens_exactly_its_filled
     );
 }
 
+/// A reduce-only flatten that fills only part of the exposed leg made progress: the next
+/// flatten sells only what is left, and partial fills never count toward the HALT budget.
+#[test]
+fn a_partially_filled_mismatch_flatten_retries_only_the_rest_and_never_requests_a_halt() {
+    let cfg = Hip3CrossDexConfig {
+        // One counted failure would already request a HALT.
+        max_flatten_retries: 1,
+        ..growth_mode_test_config()
+    };
+    let mut strat = Hip3CrossDexStrategy::new(cfg).unwrap();
+    let (long_leg, short_leg) = open_nvda_pair(&mut strat);
+    let (_, full_size, _) = order_size(&long_leg);
+    strat.on_tx_outcome(&mk_outcome(&long_leg, TxStatus::Confirmed));
+    strat.on_tx_outcome(&mk_outcome(&short_leg, TxStatus::Rejected { reason: "IOC unfilled".into() }));
+    assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
+
+    let mut out = Vec::new();
+    let mut remaining = full_size;
+    let mut mono_ns = 1_100_000_000;
+    for fraction in [3, 2] {
+        strat.on_event(&nvda_tick(mono_ns, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
+        assert_eq!(out.len(), 1);
+        let flatten = out.pop().unwrap();
+        assert_eq!(order_size(&flatten), (false, remaining, true), "a reduce-only sell of what is still open");
+        let filled = remaining / fraction;
+        strat.on_tx_outcome(&partial_outcome(&flatten, filled));
+        remaining -= filled;
+        assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
+        assert!(strat.requested_halt().is_none(), "a partial fill is progress, not a failed flatten");
+        mono_ns += 100_000_000;
+    }
+    assert_eq!(strat.stats().partial_close_fills, 2);
+
+    strat.on_event(&nvda_tick(mono_ns, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
+    assert_eq!(out.len(), 1);
+    let last = out.pop().unwrap();
+    assert_eq!(order_size(&last), (false, remaining, true));
+    strat.on_tx_outcome(&mk_outcome(&last, TxStatus::Confirmed));
+
+    assert_eq!(strat.open_pair_count(), 0);
+    assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
+    assert_eq!(strat.pending_intent_count(), 0);
+    assert!(strat.requested_halt().is_none());
+    assert_eq!(strat.stats().flatten_retries_exhausted, 0);
+}
+
+/// A reduce-only close leg that fills only part of its size made progress: only that leg is
+/// re-sent, for what is left, and a fill that covers the rest closes the pair.
+#[test]
+fn a_partially_filled_close_leg_closes_the_rest_and_never_requests_a_halt() {
+    let cfg = Hip3CrossDexConfig {
+        // One counted failure would already request a HALT.
+        max_flatten_retries: 1,
+        ..growth_mode_test_config()
+    };
+    let mut strat = Hip3CrossDexStrategy::new(cfg).unwrap();
+    let (long_leg, short_leg) = open_nvda_pair(&mut strat);
+    confirm_all(&mut strat, &[long_leg, short_leg.clone()]);
+    assert_eq!(strat.hedged_pair_count(), 1);
+    let (_, short_size, _) = order_size(&short_leg);
+
+    let mut out = Vec::new();
+    strat.on_event(
+        &mk_meta_event(
+            2_000_000_000,
+            Hip3DexMetaUpdate {
+                dex: "io".into(),
+                coin: Some("io:NVDA".into()),
+                deployer_fee_scale_bps: None,
+                is_delisted: Some(true),
+                near_earnings_halt: None,
+                max_leverage: None,
+                sz_decimals: None,
+            },
+        ),
+        &mut out,
+    );
+    assert_eq!(out.len(), 2);
+    let (close_long, close_short) = if order_size(&out[0]).0 {
+        (out[1].clone(), out[0].clone())
+    } else {
+        (out[0].clone(), out[1].clone())
+    };
+    out.clear();
+    assert_eq!(order_size(&close_short), (true, short_size, true));
+
+    let first_fill = short_size / 3;
+    strat.on_tx_outcome(&mk_outcome(&close_long, TxStatus::Confirmed));
+    strat.on_tx_outcome(&partial_outcome(&close_short, first_fill));
+    assert!(strat.is_pair_flattening("NVDA:io|xyz"));
+    assert!(strat.requested_halt().is_none(), "a partial fill is progress, not a failed close");
+    assert_eq!(strat.stats().partial_close_fills, 1);
+    assert_eq!(strat.stats().close_retries, 0);
+
+    strat.on_event(&nvda_tick(2_500_000_000, "io", 128_77000000, 128_80000000, 128_67000000, 6_531), &mut out);
+    assert_eq!(out.len(), 1, "only the short is still open: {out:?}");
+    let retry_short = out.pop().unwrap();
+    let rest = short_size - first_fill;
+    assert_eq!(order_size(&retry_short), (true, rest, true), "a reduce-only buy of what is still open");
+
+    // The reply reports a fill of the whole remainder: the leg is closed.
+    strat.on_tx_outcome(&partial_outcome(&retry_short, rest));
+    assert_eq!(strat.open_pair_count(), 0);
+    assert_eq!(strat.allocated_margin_usd_e8(), UsdE8::ZERO);
+    assert_eq!(strat.pending_intent_count(), 0);
+    assert!(strat.requested_halt().is_none());
+    assert_eq!(strat.stats().flatten_retries_exhausted, 0);
+}
+
 #[test]
 fn entry_legs_that_filled_unequal_sizes_close_both_legs_at_their_filled_sizes() {
     let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();

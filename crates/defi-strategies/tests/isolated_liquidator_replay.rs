@@ -1498,6 +1498,8 @@ struct FakeHyperEvmNode {
     head: u64,
     max_log_range: u64,
     failing_from_block: Option<u64>,
+    /// When set, every `eth_getLogs` request gets a JSON-RPC error with this message.
+    log_error: Option<&'static str>,
     logs: Vec<(u64, Address, Vec<B256>)>,
     morpho_markets: Vec<(B256, u128, u128)>,
     morpho_oracles: Vec<(Address, U256)>,
@@ -1625,6 +1627,12 @@ impl Respond for FakeHyperEvmNode {
                 let f = &body["params"][0];
                 let (from, to) = (parse_hex_u64(&f["fromBlock"]), parse_hex_u64(&f["toBlock"]));
                 self.log_requests.lock().push((from, to));
+                if let Some(message) = self.log_error {
+                    return ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                        "jsonrpc": "2.0", "id": id,
+                        "error": {"code": -32000, "message": message}
+                    }));
+                }
                 if to - from + 1 > self.max_log_range {
                     return ResponseTemplate::new(200).set_body_json(serde_json::json!({
                         "jsonrpc": "2.0", "id": id,
@@ -1748,6 +1756,7 @@ fn discovery_scenario() -> DiscoveryScenario {
         head: 10_000,
         max_log_range: 1_000,
         failing_from_block: Some(8_501),
+        log_error: None,
         logs: vec![
             (
                 7_600,
@@ -2122,6 +2131,75 @@ async fn borrower_discovery_bisects_a_log_range_the_provider_refuses_as_too_larg
     let borrowers: Vec<Address> = report.borrowers.iter().map(|b| b.watched.borrower).collect();
     assert_eq!(borrowers.len(), 4, "{borrowers:?}");
     assert!(borrowers.contains(&sc.warm_morpho) && borrowers.contains(&sc.hl_borrower));
+}
+
+/// A provider that has pruned the window answers every range with an error that names a
+/// "block range" but is not a size limit. Smaller ranges of the same blocks fail the same way,
+/// so each chunk is retried with backoff (bounded) and marked failed, never split.
+#[tokio::test]
+async fn borrower_discovery_does_not_split_a_pruned_log_range_and_bounds_its_retries() {
+    let mut sc = discovery_scenario();
+    sc.node.failing_from_block = None;
+    sc.node.log_error = Some("pruned block range");
+    let node_server = mount_fake_node(&sc.node).await;
+    let mut cfg = discovery_config(None, node_server.uri());
+    cfg.max_watched_borrowers = 10;
+    cfg.validate().unwrap();
+    let client = mock_hyperevm_client(&node_server, MonotonicClock::new());
+
+    let report = discover_hyperevm_borrowers(&client, &cfg).await.unwrap();
+
+    let chunks = vec![(7_501, 8_500), (8_501, 9_500), (9_501, 10_000)];
+    assert_eq!(report.failed_log_ranges, chunks);
+    assert!(!report.is_complete());
+    assert_eq!(report.log_candidates, 0);
+    let mut requests = sc.node.log_requests.lock().clone();
+    requests.sort();
+    let expected: Vec<(u64, u64)> = chunks.iter().flat_map(|c| [*c; 3]).collect();
+    assert_eq!(
+        requests, expected,
+        "each chunk is tried 3 times (first try + 2 retries) and never split"
+    );
+}
+
+/// A provider that refuses on result size at every span (here, every range at all) costs a
+/// bounded number of requests: splits stop at the bisection budget, and the ranges given up on
+/// still cover the whole window so the report says exactly which blocks are missing.
+#[tokio::test]
+async fn borrower_discovery_caps_splits_when_every_log_range_is_refused_as_too_large() {
+    let mut sc = discovery_scenario();
+    sc.node.failing_from_block = None;
+    sc.node.head = 1_000_000;
+    sc.node.log_error = Some("query returned more than 10000 results");
+    let node_server = mount_fake_node(&sc.node).await;
+    let mut cfg = discovery_config(None, node_server.uri());
+    cfg.max_watched_borrowers = 10;
+    // The shipped defaults: 8 chunks of 50,000 blocks.
+    cfg.borrower_discovery.log_lookback_blocks = 400_000;
+    cfg.borrower_discovery.max_log_block_range = 50_000;
+    cfg.validate().unwrap();
+    let client = mock_hyperevm_client(&node_server, MonotonicClock::new());
+
+    let report = discover_hyperevm_borrowers(&client, &cfg).await.unwrap();
+
+    // Splitting every chunk down to single blocks would be ~800,000 requests. The cap is 256
+    // splits per scan: 8 chunks + 2 requests per split.
+    let requests = sc.node.log_requests.lock().clone();
+    assert!(requests.len() <= 8 + 2 * 256, "{} eth_getLogs requests", requests.len());
+    let mut unique = requests.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), requests.len(), "a range refused on size is never retried as is");
+
+    let failed = &report.failed_log_ranges;
+    assert!(failed.len() <= 8 + 256, "{} failed ranges", failed.len());
+    assert!(!report.is_complete());
+    // The failed ranges tile [600_001, 1_000_000]: no block is silently dropped.
+    assert_eq!(failed.first().unwrap().0, 600_001);
+    assert_eq!(failed.last().unwrap().1, 1_000_000);
+    for pair in failed.windows(2) {
+        assert_eq!(pair[1].0, pair[0].1 + 1, "gap or overlap between {:?} and {:?}", pair[0], pair[1]);
+    }
 }
 
 /// One-shot live check against real HyperEVM and the Morpho API (read-only):

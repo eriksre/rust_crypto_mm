@@ -1158,11 +1158,10 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     // 5. Hyperliquid startup reconcile (H-A, H-B, H-K): read the account, cancel resting orders,
     //    flatten positions nothing in this process owns, and set isolated leverage, all before
     //    the strategy can trade. A halted restart skips straight to the exit cancel + flatten.
-    if let Some(h) = hip3.as_mut()
-        && !guard.lock().is_halted()
-        && let Err(err) = h.startup(&guarded, &guard, &poller).await
+    if let Err(err) =
+        reconcile_hip3_and_persist(hip3.as_mut(), &guarded, &guard, &poller, &mut persister).await
     {
-        step_error = Some(err.context("hip3_cross_dex startup reconcile failed"));
+        step_error = Some(err);
     }
 
     info!(
@@ -1288,6 +1287,32 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         state_path.display(),
     );
     live_run_result(halt_reason, step_error)
+}
+
+/// Runs the Hyperliquid startup reconcile (skipped on a halted restart), then persists the risk
+/// state, so the equity baseline the reconcile sets (`start_equity_usd_e8`) is on disk before
+/// the loop's first tick can submit an order. Without it, a crash in tick 0 restarts with no
+/// baseline and re-baselines at the post-loss equity. A failed persist latches HALT; either
+/// error is returned for the caller's exit sequence (cancel, flatten, final persist).
+async fn reconcile_hip3_and_persist<E: DefiExecutor>(
+    hip3: Option<&mut Hip3Live>,
+    guarded: &GuardedDefiExecutor<E>,
+    guard: &Mutex<DefiRiskGuard>,
+    poller: &StrategyPoller,
+    persister: &mut RiskStatePersister,
+) -> Result<()> {
+    if let Some(h) = hip3
+        && !guard.lock().is_halted()
+    {
+        h.startup(guarded, guard, poller)
+            .await
+            .context("hip3_cross_dex startup reconcile failed")?;
+    }
+    if let Err(err) = persister.persist(guard).await {
+        guard.lock().halt(format!("risk state persist failed: {err:#}"));
+        return Err(err.context("persisting the risk state after startup failed"));
+    }
+    Ok(())
 }
 
 /// Latches the guard's HALT when the strategy asked for one (first reason kept).
@@ -3641,7 +3666,23 @@ mod tests {
             clock: MonotonicClock::new(),
         };
 
-        h.startup(&guarded, &guard, &poller).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("mm-cli-startup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("hip3_cross_dex.risk.json");
+        let (mut persister, saved) = RiskStatePersister::open(&path, StrategyId::Hip3CrossDex, "testnet")
+            .await
+            .unwrap();
+        assert_eq!(saved.start_equity_usd_e8, None, "a fresh state has no baseline yet");
+
+        reconcile_hip3_and_persist(Some(&mut h), &guarded, &guard, &poller, &mut persister)
+            .await
+            .unwrap();
+
+        // The baseline is on disk before the loop's first tick could submit an order.
+        drop(persister);
+        let (_store, on_disk) = DefiRiskStateStore::open(&path, "hip3_cross_dex", "testnet").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(on_disk.start_equity_usd_e8, Some(UsdE8::from_dollars(2_000).0));
 
         let actions = sent_exchange_actions(&server).await;
         assert!(
