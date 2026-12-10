@@ -6,14 +6,51 @@ use mm_core::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::deriv::{funding_fraction_e8, non_negative_qty, positive_px};
 use crate::venues::json_fast::{FastJsonErr, JsonCursor};
-use crate::venues::parse_raw_fixed_e8;
+use crate::venues::{epoch_ms_to_ns, epoch_s_to_ns, parse_raw_fixed_e8};
 
 const GATE_FUTURES_WS: &str = "wss://fx-ws.gateio.ws/v4/ws/usdt";
 
 /// Gate.io USDT Perpetual Futures adapter (`futures.book_ticker` + `futures.trades`).
-pub struct GateFuturesAdapter;
+///
+/// Opt-in [`ExtraStreams`]:
+/// - `funding`: `futures.tickers` (~0.8 Hz per contract) -> [`MarketEvent::MarkFunding`]
+///   (`mark_price`, `index_price`, `funding_rate`, `funding_next_apply` in epoch seconds) and
+///   [`MarketEvent::OpenInterest`] (`total_size`, contracts). Every ticker frame carries all of
+///   them, so no state is merged across frames.
+/// - `liquidations`: ignored. `futures.public_liquidates` accepts unauthenticated subscribes
+///   but no frame has been captured yet, so its schema is unverified and it is not wired.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GateFuturesAdapter {
+    extra: ExtraStreams,
+}
+
+impl GateFuturesAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self { extra }
+    }
+}
+
+#[derive(Deserialize)]
+struct GateTicker<'a> {
+    #[serde(borrow)]
+    contract: &'a str,
+    #[serde(borrow)]
+    mark_price: &'a str,
+    #[serde(borrow)]
+    index_price: &'a str,
+    #[serde(borrow)]
+    funding_rate: &'a str,
+    /// Next funding settlement, epoch seconds.
+    funding_next_apply: i64,
+    /// Open interest in contracts.
+    #[serde(borrow)]
+    total_size: &'a str,
+    /// Ticker time, epoch ms (falls back to the envelope's `time_ms`).
+    t: Option<i64>,
+}
 
 #[derive(Deserialize)]
 struct GateEnvelope<'a> {
@@ -78,14 +115,20 @@ impl VenueAdapter for GateFuturesAdapter {
             .collect();
         let payload = contracts.join(",");
         let ts = epoch_secs();
-        vec![
+        let mut msgs = vec![
             format!(
                 r#"{{"time":{ts},"channel":"futures.book_ticker","event":"subscribe","payload":[{payload}]}}"#
             ),
             format!(
                 r#"{{"time":{ts},"channel":"futures.trades","event":"subscribe","payload":[{payload}]}}"#
             ),
-        ]
+        ];
+        if self.extra.funding {
+            msgs.push(format!(
+                r#"{{"time":{ts},"channel":"futures.tickers","event":"subscribe","payload":[{payload}]}}"#
+            ));
+        }
+        msgs
     }
 
     fn heartbeat_interval(&self) -> Option<Duration> {
@@ -369,6 +412,76 @@ fn parse_gate_serde(
                 emitted += 1;
             }
             ParseOutcome::Events(emitted)
+        }
+        "futures.tickers" => {
+            let tickers: Vec<GateTicker<'_>> = match serde_json::from_str(raw_result.get()) {
+                Ok(t) => t,
+                Err(err) => return ParseOutcome::Error(format!("gate tickers: {err}")),
+            };
+            let start = out.len();
+            for t in &tickers {
+                let fail = |out: &mut Vec<NormalizedEvent>, msg: String| {
+                    out.truncate(start);
+                    ParseOutcome::Error(msg)
+                };
+                let Some(symbol) = registry.resolve_venue_symbol(t.contract) else {
+                    return fail(out, format!("unknown gate contract '{}'", t.contract));
+                };
+                let (Some(mark_px), Some(index_px), Some(funding_rate_e8), Some(open_interest)) = (
+                    positive_px(t.mark_price.as_bytes()),
+                    positive_px(t.index_price.as_bytes()),
+                    funding_fraction_e8(t.funding_rate.as_bytes()),
+                    non_negative_qty(t.total_size.as_bytes()),
+                ) else {
+                    return fail(
+                        out,
+                        format!(
+                            "invalid gate tickers {} mark_price='{}' index_price='{}' funding_rate='{}' total_size='{}'",
+                            t.contract, t.mark_price, t.index_price, t.funding_rate, t.total_size
+                        ),
+                    );
+                };
+                let Some(next_funding_ts_ns) = epoch_s_to_ns(t.funding_next_apply) else {
+                    return fail(
+                        out,
+                        format!(
+                            "gate tickers {} funding_next_apply={} is not 10-digit epoch seconds",
+                            t.contract, t.funding_next_apply
+                        ),
+                    );
+                };
+                let Some(ts_ns) = t.t.or(env.time_ms).and_then(epoch_ms_to_ns) else {
+                    return fail(
+                        out,
+                        format!(
+                            "gate tickers {} has no 13-digit epoch-ms time (t={:?}, time_ms={:?})",
+                            t.contract, t.t, env.time_ms
+                        ),
+                    );
+                };
+                let mut e_timings = timings;
+                e_timings.exchange_ts_ns = ts_ns;
+                out.push(NormalizedEvent {
+                    venue: VenueId::GateFutures,
+                    symbol,
+                    seq: 0,
+                    timings: e_timings,
+                    payload: MarketEvent::MarkFunding {
+                        mark_px,
+                        index_px,
+                        funding_rate_e8,
+                        next_funding_ts_ns,
+                    },
+                });
+                out.push(NormalizedEvent {
+                    venue: VenueId::GateFutures,
+                    symbol,
+                    seq: 0,
+                    timings: e_timings,
+                    payload: MarketEvent::OpenInterest { open_interest },
+                });
+            }
+            ParseOutcome::Events(out.len() - start)
         }
         other => ParseOutcome::Error(format!("unexpected gate channel '{other}'")),
     }

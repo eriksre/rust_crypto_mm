@@ -504,7 +504,7 @@ fn export_csv_ndjson_and_record_summary() {
     assert_eq!(csv_lines.len(), events.len() + 1);
     assert_eq!(csv_lines[0], CSV_HEADER);
     let expected_cols = parse_csv_line(CSV_HEADER).len();
-    assert_eq!(expected_cols, 26);
+    assert_eq!(expected_cols, 29);
 
     for (idx, line) in csv_lines.iter().skip(1).enumerate() {
         let cols = parse_csv_line(line);

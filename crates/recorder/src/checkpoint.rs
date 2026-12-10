@@ -167,7 +167,10 @@ impl BookCheckpoints {
             }
             MarketEvent::Bbo { .. }
             | MarketEvent::Trade { .. }
-            | MarketEvent::MarkFunding { .. } => {}
+            | MarketEvent::MarkFunding { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => {}
         }
     }
 

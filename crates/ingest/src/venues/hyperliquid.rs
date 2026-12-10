@@ -7,7 +7,10 @@ use mm_core::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ParseOutcome, VenueAdapter};
+use crate::adapter::{ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::conn_state::{ConnSymbolTable, conn_out_of_range};
+use crate::venues::deriv::{funding_fraction_e8, non_negative_qty, positive_px};
+use crate::venues::json_fast::{FastJsonErr, JsonCursor};
 use crate::venues::{canonical_base, resolve_usd_or_base_symbol};
 
 /// `api-ui.hyperliquid.xyz` won 70.1% vs 29.9% of contested ticks against `api.hyperliquid.xyz` in a
@@ -27,7 +30,60 @@ const HYPERLIQUID_WS: &str = "wss://api-ui.hyperliquid.xyz/ws";
 ///   connections via `(exchange_ts_ns, payload_hash(price, qty, side, trade_id))` without dropping
 ///   valid trades whose `tid` is numerically lower than a prior trade's `tid`.
 /// - Client MUST send `{"method":"ping"}` every <50s (server drops idle sockets at 60s).
-pub struct HyperliquidAdapter;
+/// - `bbo` and `trades` frames are parsed in one zero-allocation pass ([`JsonCursor`]); any other
+///   channel, an escaped string or an unexpected shape falls back to typed `serde_json`.
+///
+/// Opt-in [`ExtraStreams`]:
+/// - `funding`: `activeAssetCtx` (1 Hz per coin, HyperCore and HIP-3) ->
+///   [`MarketEvent::MarkFunding`] (`markPx`, `oraclePx` as the index, `funding` = the current
+///   hourly rate) and [`MarketEvent::OpenInterest`] (`openInterest`, base asset). The frame has
+///   no timestamp and no next funding time, so `exchange_ts_ns` and `next_funding_ts_ns` are 0
+///   (unknown). Without a timestamp, dedup matches payloads alone, so each connection only
+///   emits a value that changed since its previous frame (an unchanged 1 Hz repeat would also
+///   look like a duplicate of itself).
+/// - `liquidations`: ignored; Hyperliquid has no public liquidation channel.
+#[derive(Default)]
+pub struct HyperliquidAdapter {
+    extra: ExtraStreams,
+    ctx: ConnSymbolTable<LastCtx>,
+}
+
+impl HyperliquidAdapter {
+    pub fn new(extra: ExtraStreams) -> Self {
+        Self {
+            extra,
+            ..Self::default()
+        }
+    }
+}
+
+/// Last `activeAssetCtx` values emitted on one connection for one coin.
+#[derive(Debug, Default, Clone)]
+struct LastCtx {
+    mark_funding: Option<MarketEvent>,
+    open_interest: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct HlActiveAssetCtx<'a> {
+    #[serde(borrow)]
+    coin: &'a str,
+    #[serde(borrow)]
+    ctx: HlPerpCtx<'a>,
+}
+
+#[derive(Deserialize)]
+struct HlPerpCtx<'a> {
+    /// Current hourly funding rate (fraction).
+    #[serde(borrow)]
+    funding: &'a str,
+    #[serde(borrow, rename = "openInterest")]
+    open_interest: &'a str,
+    #[serde(borrow, rename = "oraclePx")]
+    oracle_px: &'a str,
+    #[serde(borrow, rename = "markPx")]
+    mark_px: &'a str,
+}
 
 #[derive(Deserialize)]
 struct HlEnvelope<'a> {
@@ -107,8 +163,17 @@ impl VenueAdapter for HyperliquidAdapter {
             msgs.push(format!(
                 r#"{{"method":"subscribe","subscription":{{"type":"trades","coin":"{coin}"}}}}"#
             ));
+            if self.extra.funding {
+                msgs.push(format!(
+                    r#"{{"method":"subscribe","subscription":{{"type":"activeAssetCtx","coin":"{coin}"}}}}"#
+                ));
+            }
         }
         msgs
+    }
+
+    fn on_disconnect(&self, conn_id: u8) {
+        self.ctx.forget_conn(conn_id);
     }
 
     fn heartbeat_interval(&self) -> Option<Duration> {
@@ -126,13 +191,43 @@ impl VenueAdapter for HyperliquidAdapter {
         timings: EventTimings,
         out: &mut Vec<NormalizedEvent>,
     ) -> ParseOutcome {
+        let start_len = out.len();
+        match parse_hl_fast(bytes, registry, timings, out) {
+            Ok(outcome) => outcome,
+            Err(FastJsonErr::NeedsFallback | FastJsonErr::Syntax) => {
+                out.truncate(start_len);
+                self.parse_serde(bytes, registry, timings, out)
+            }
+        }
+    }
+}
+
+impl HyperliquidAdapter {
+    #[cold]
+    fn parse_serde(
+        &self,
+        bytes: &[u8],
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
         let env: HlEnvelope<'_> = match serde_json::from_slice(bytes) {
             Ok(e) => e,
             Err(err) => return ParseOutcome::Error(format!("hyperliquid envelope: {err}")),
         };
 
         match env.channel {
+            // One response per subscription, interleaved with the first pushes: never a reset
+            // point (`on_disconnect` drops per-socket state).
             "subscriptionResponse" | "pong" => ParseOutcome::Control,
+            "activeAssetCtx" => {
+                let Some(raw_data) = env.data else {
+                    return ParseOutcome::Error(
+                        "hyperliquid activeAssetCtx missing data".to_string(),
+                    );
+                };
+                self.parse_active_asset_ctx(raw_data, registry, timings, out)
+            }
             "error" => {
                 let detail = env.data.map(|d| d.get()).unwrap_or("unknown");
                 ParseOutcome::Error(format!("hyperliquid error: {detail}"))
@@ -311,4 +406,315 @@ impl VenueAdapter for HyperliquidAdapter {
             other => ParseOutcome::Error(format!("unexpected hyperliquid channel '{other}'")),
         }
     }
+
+    fn parse_active_asset_ctx(
+        &self,
+        raw: &RawValue,
+        registry: &SymbolRegistry,
+        timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        let ctx: HlActiveAssetCtx<'_> = match serde_json::from_str(raw.get()) {
+            Ok(v) => v,
+            Err(err) => return ParseOutcome::Error(format!("hyperliquid activeAssetCtx: {err}")),
+        };
+        let Some(symbol) = resolve_usd_or_base_symbol(registry, ctx.coin) else {
+            return ParseOutcome::Error(format!("unknown hyperliquid coin '{}'", ctx.coin));
+        };
+        let c = &ctx.ctx;
+        let (Some(mark_px), Some(index_px), Some(funding_rate_e8), Some(open_interest)) = (
+            positive_px(c.mark_px.as_bytes()),
+            positive_px(c.oracle_px.as_bytes()),
+            funding_fraction_e8(c.funding.as_bytes()),
+            non_negative_qty(c.open_interest.as_bytes()),
+        ) else {
+            return ParseOutcome::Error(format!(
+                "invalid hyperliquid activeAssetCtx {} markPx={} oraclePx={} funding={} openInterest={}",
+                ctx.coin, c.mark_px, c.oracle_px, c.funding, c.open_interest
+            ));
+        };
+        let mark_funding = MarketEvent::MarkFunding {
+            mark_px,
+            index_px,
+            funding_rate_e8,
+            // Hourly funding; the frame does not say when the next settlement is.
+            next_funding_ts_ns: 0,
+        };
+        let conn_id = timings.winner_conn_id;
+        let Some((emit_mf, emit_oi)) = self.ctx.with(conn_id, symbol, |last| {
+            let emit_mf = last.mark_funding.as_ref() != Some(&mark_funding);
+            let emit_oi = last.open_interest != Some(open_interest);
+            last.mark_funding = Some(mark_funding.clone());
+            last.open_interest = Some(open_interest);
+            (emit_mf, emit_oi)
+        }) else {
+            return ParseOutcome::Error(conn_out_of_range("hyperliquid", conn_id));
+        };
+        let mut e_timings = timings;
+        // No exchange timestamp on activeAssetCtx.
+        e_timings.exchange_ts_ns = 0;
+        let start = out.len();
+        if emit_mf {
+            out.push(NormalizedEvent {
+                venue: VenueId::Hyperliquid,
+                symbol,
+                seq: 0,
+                timings: e_timings,
+                payload: mark_funding,
+            });
+        }
+        if emit_oi {
+            out.push(NormalizedEvent {
+                venue: VenueId::Hyperliquid,
+                symbol,
+                seq: 0,
+                timings: e_timings,
+                payload: MarketEvent::OpenInterest { open_interest },
+            });
+        }
+        match out.len() - start {
+            0 => ParseOutcome::Control,
+            n => ParseOutcome::Events(n),
+        }
+    }
+}
+
+/// Zero-allocation single pass over `bbo` and `trades` frames (the per-tick hot path).
+///
+/// Mirrors the `serde` path's outcomes exactly; any other channel, an escaped string, a field
+/// missing, or an unexpected shape returns `NeedsFallback` so the typed parser reports it.
+#[inline]
+fn parse_hl_fast(
+    bytes: &[u8],
+    registry: &SymbolRegistry,
+    timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> Result<ParseOutcome, FastJsonErr> {
+    let mut cur = JsonCursor::new(bytes);
+    let mut channel: Option<&[u8]> = None;
+    let mut outcome: Option<ParseOutcome> = None;
+    cur.read_object(|key, c| match key {
+        b"channel" => {
+            let ch = c.read_raw_str()?;
+            if ch != b"bbo" && ch != b"trades" {
+                return Err(FastJsonErr::NeedsFallback);
+            }
+            channel = Some(ch);
+            Ok(())
+        }
+        b"data" => {
+            outcome = Some(match channel {
+                Some(b"bbo") => hl_fast_bbo(c, registry, timings, out)?,
+                Some(b"trades") => hl_fast_trades(c, registry, timings, out)?,
+                _ => return Err(FastJsonErr::NeedsFallback),
+            });
+            Ok(())
+        }
+        _ => c.skip_value(),
+    })?;
+    cur.expect_eof()?;
+    outcome.ok_or(FastJsonErr::NeedsFallback)
+}
+
+/// One `{"px","sz"}` level: raw price and size bytes.
+type RawLevel<'a> = (&'a [u8], &'a [u8]);
+
+fn hl_fast_level<'a>(c: &mut JsonCursor<'a>) -> Result<RawLevel<'a>, FastJsonErr> {
+    let mut px: Option<&[u8]> = None;
+    let mut sz: Option<&[u8]> = None;
+    c.read_object(|k, lc| match k {
+        b"px" => {
+            px = Some(lc.read_raw_str()?);
+            Ok(())
+        }
+        b"sz" => {
+            sz = Some(lc.read_raw_str()?);
+            Ok(())
+        }
+        _ => lc.skip_value(),
+    })?;
+    match (px, sz) {
+        (Some(px), Some(sz)) => Ok((px, sz)),
+        _ => Err(FastJsonErr::NeedsFallback),
+    }
+}
+
+fn hl_fast_bbo(
+    c: &mut JsonCursor<'_>,
+    registry: &SymbolRegistry,
+    mut timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> Result<ParseOutcome, FastJsonErr> {
+    let mut coin: Option<&str> = None;
+    let mut time: Option<i64> = None;
+    let mut levels: [Option<RawLevel<'_>>; 2] = [None, None];
+    let mut level_count = 0usize;
+    c.read_object(|k, dc| match k {
+        b"coin" => {
+            coin = Some(dc.read_str()?);
+            Ok(())
+        }
+        b"time" => {
+            time = Some(dc.read_i64()?);
+            Ok(())
+        }
+        b"bbo" => dc.read_array(|lc| {
+            if level_count >= 2 {
+                return Err(FastJsonErr::NeedsFallback);
+            }
+            if !lc.try_read_null() {
+                levels[level_count] = Some(hl_fast_level(lc)?);
+            }
+            level_count += 1;
+            Ok(())
+        }),
+        _ => dc.skip_value(),
+    })?;
+    let (Some(coin), Some(time)) = (coin, time) else {
+        return Err(FastJsonErr::NeedsFallback);
+    };
+    if level_count != 2 {
+        return Err(FastJsonErr::NeedsFallback);
+    }
+    let Some(symbol) = resolve_usd_or_base_symbol(registry, coin) else {
+        return Ok(ParseOutcome::Error(format!("unknown hyperliquid coin '{coin}'")));
+    };
+    let [bid, ask] = levels;
+    if bid.is_none() && ask.is_none() {
+        return Ok(ParseOutcome::Control);
+    }
+    // A missing side keeps the `serde` path's convention: (0, 0), which every consumer reads as
+    // "no two-sided quote".
+    let side = |lvl: Option<RawLevel<'_>>, label: &str| -> Result<(i64, i64), ParseOutcome> {
+        match lvl {
+            None => Ok((0, 0)),
+            Some((px, sz)) => match (parse_fixed_e8(px), parse_fixed_e8(sz)) {
+                (Some(px), Some(sz)) => Ok((px, sz)),
+                _ => Err(ParseOutcome::Error(format!(
+                    "invalid hyperliquid bbo {label} px={} sz={}",
+                    String::from_utf8_lossy(px),
+                    String::from_utf8_lossy(sz)
+                ))),
+            },
+        }
+    };
+    let (bid_px, bid_qty) = match side(bid, "bid") {
+        Ok(v) => v,
+        Err(e) => return Ok(e),
+    };
+    let (ask_px, ask_qty) = match side(ask, "ask") {
+        Ok(v) => v,
+        Err(e) => return Ok(e),
+    };
+    timings.exchange_ts_ns = time.saturating_mul(1_000_000);
+    out.push(NormalizedEvent {
+        venue: VenueId::Hyperliquid,
+        symbol,
+        seq: 0,
+        timings,
+        payload: MarketEvent::Bbo {
+            bid_px,
+            bid_qty,
+            ask_px,
+            ask_qty,
+        },
+    });
+    Ok(ParseOutcome::Events(1))
+}
+
+fn hl_fast_trades(
+    c: &mut JsonCursor<'_>,
+    registry: &SymbolRegistry,
+    timings: EventTimings,
+    out: &mut Vec<NormalizedEvent>,
+) -> Result<ParseOutcome, FastJsonErr> {
+    let start = out.len();
+    let mut error: Option<ParseOutcome> = None;
+    c.read_array(|tc| {
+        let mut coin: Option<&str> = None;
+        let mut side: Option<&[u8]> = None;
+        let mut px: Option<&[u8]> = None;
+        let mut sz: Option<&[u8]> = None;
+        let mut time: Option<i64> = None;
+        let mut tid: Option<u64> = None;
+        tc.read_object(|k, fc| match k {
+            b"coin" => {
+                coin = Some(fc.read_str()?);
+                Ok(())
+            }
+            b"side" => {
+                side = Some(fc.read_raw_str()?);
+                Ok(())
+            }
+            b"px" => {
+                px = Some(fc.read_raw_str()?);
+                Ok(())
+            }
+            b"sz" => {
+                sz = Some(fc.read_raw_str()?);
+                Ok(())
+            }
+            b"time" => {
+                time = Some(fc.read_i64()?);
+                Ok(())
+            }
+            b"tid" => {
+                tid = Some(fc.read_u64()?);
+                Ok(())
+            }
+            _ => fc.skip_value(),
+        })?;
+        let (Some(coin), Some(side), Some(px), Some(sz), Some(time), Some(tid)) =
+            (coin, side, px, sz, time, tid)
+        else {
+            return Err(FastJsonErr::NeedsFallback);
+        };
+        if error.is_some() {
+            return Ok(());
+        }
+        let Some(symbol) = resolve_usd_or_base_symbol(registry, coin) else {
+            error = Some(ParseOutcome::Error(format!("unknown hyperliquid coin '{coin}'")));
+            return Ok(());
+        };
+        let (Some(price), Some(qty)) = (parse_fixed_e8(px), parse_fixed_e8(sz)) else {
+            error = Some(ParseOutcome::Error(format!(
+                "invalid hyperliquid trade px={} sz={}",
+                String::from_utf8_lossy(px),
+                String::from_utf8_lossy(sz)
+            )));
+            return Ok(());
+        };
+        let aggressor_side = match side {
+            b"B" => Side::Bid,
+            b"A" => Side::Ask,
+            other => {
+                error = Some(ParseOutcome::Error(format!(
+                    "unknown hyperliquid trade side '{}'",
+                    String::from_utf8_lossy(other)
+                )));
+                return Ok(());
+            }
+        };
+        let mut e_timings = timings;
+        e_timings.exchange_ts_ns = time.saturating_mul(1_000_000);
+        out.push(NormalizedEvent {
+            venue: VenueId::Hyperliquid,
+            symbol,
+            // `tid` is a non-monotonic hash: dedup on (time, payload incl. trade_id).
+            seq: 0,
+            timings: e_timings,
+            payload: MarketEvent::Trade {
+                price,
+                qty,
+                aggressor_side,
+                trade_id: tid,
+            },
+        });
+        Ok(())
+    })?;
+    if let Some(err) = error {
+        out.truncate(start);
+        return Ok(err);
+    }
+    Ok(ParseOutcome::Events(out.len() - start))
 }

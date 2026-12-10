@@ -656,7 +656,11 @@ impl VenueSymbolFeatures {
                 self.last_mono_ns = now_ns;
                 true
             }
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => false,
+            MarketEvent::MarkFunding { .. }
+            | MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => false,
         }
     }
 
@@ -776,7 +780,11 @@ impl FeatureExtractor {
         if !applied {
             if !matches!(
                 event.payload,
-                MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. }
+                MarketEvent::MarkFunding { .. }
+                    | MarketEvent::FeedStatus { .. }
+                    | MarketEvent::Liquidation { .. }
+                    | MarketEvent::OpenInterest { .. }
+                    | MarketEvent::VolatilityIndex { .. }
             ) {
                 self.rejected_events += 1;
             }

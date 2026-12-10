@@ -931,7 +931,11 @@ impl FairValueEstimator {
                     moved_leader = self.is_registered_leader_move(event.venue, step_ret);
                 }
             }
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+            MarketEvent::MarkFunding { .. }
+            | MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => {}
         }
 
         let Some(cons) = self.compute_consensus(now_ns) else {

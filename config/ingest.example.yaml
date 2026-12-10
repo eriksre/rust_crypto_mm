@@ -16,8 +16,15 @@ symbols:
 # Leaders (7):   binance-futures, binance-spot, bybit-linear, okx-swap, coinbase-spot, hyperliquid, deribit
 # Long-tail (13): gate-futures, mexc-futures, bitget-futures, kucoin-futures, htx-linear,
 #                 kraken-futures, bingx-swap, lighter, dydx-v4, paradex, backpack, aevo, extended
+# Signal-only (3, never in a preset, quote other markets): upbit-spot, bithumb-spot (BTC-KRW, ...),
+#                 swissquote-ecn (XAU-USD, XAG-USD, EUR-USD, USD-JPY)
+#   mm ingest --venues upbit-spot,bithumb-spot --symbols BTC-KRW,ETH-KRW --seconds 30
 venues:
   - all
+
+# Opt-in derivatives streams (CLI flags, off by default; see docs/venue_ws_specs.md section 3.5):
+#   --funding       mark/index/funding, open interest, Deribit DVOL
+#   --liquidations  forced-order (liquidation) reports
 
 racer:
   # Independent WS connections raced per venue (1..=4)

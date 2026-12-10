@@ -7,7 +7,8 @@ use mm_core::{MarketEvent, MonotonicClock, VenueId};
 use mm_ingest::{MultiConnRacer, RacerConfig};
 
 use crate::common::{
-    PinWsArgs, build_symbol_registry, resolve_venues_and_adapters, shutdown_signal, validate_conns,
+    ExtraStreamArgs, PinWsArgs, build_symbol_registry, resolve_venues_and_adapters,
+    shutdown_signal, validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
@@ -30,6 +31,9 @@ pub struct IngestArgs {
     pub seconds: u64,
 
     #[command(flatten)]
+    pub extra: ExtraStreamArgs,
+
+    #[command(flatten)]
     pub pin_ws: PinWsArgs,
 
     #[command(flatten)]
@@ -38,7 +42,7 @@ pub struct IngestArgs {
 
 pub async fn run(args: IngestArgs) -> Result<()> {
     validate_conns(args.conns)?;
-    let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
+    let (venues, adapters) = resolve_venues_and_adapters(&args.venues, args.extra.streams())?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
     let mut telemetry = LiveTelemetry::start(&args.telemetry)?;
 
@@ -73,6 +77,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
     let mut per_venue_bbo: HashMap<VenueId, u64> = HashMap::new();
     let mut per_venue_book: HashMap<VenueId, u64> = HashMap::new();
     let mut per_venue_trades: HashMap<VenueId, u64> = HashMap::new();
+    let mut per_venue_extra: HashMap<VenueId, u64> = HashMap::new();
     let mut total_events: u64 = 0;
     let started_at = Instant::now();
 
@@ -130,7 +135,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
                 if let Some(t) = telemetry.as_mut() {
                     t.observe(&ev);
                 }
-                count_event(&ev.venue, &ev.payload, &mut per_venue_bbo, &mut per_venue_book, &mut per_venue_trades);
+                count_event(&ev.venue, &ev.payload, &mut per_venue_bbo, &mut per_venue_book, &mut per_venue_trades, &mut per_venue_extra);
             }
         }
     }
@@ -147,6 +152,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
             &mut per_venue_bbo,
             &mut per_venue_book,
             &mut per_venue_trades,
+            &mut per_venue_extra,
         );
     }
 
@@ -159,11 +165,12 @@ pub async fn run(args: IngestArgs) -> Result<()> {
         total_events as f64 / elapsed_s
     );
     println!(
-        "{:<16} {:>8} {:>8} {:>8} {:>8} {:>7} {:>6} {:>16} {:>6} {:>26} {:>10}",
+        "{:<16} {:>8} {:>8} {:>8} {:>8} {:>8} {:>7} {:>6} {:>16} {:>6} {:>26} {:>10}",
         "VENUE",
         "ACCEPTED",
         "BBO/BK",
         "TRADES",
+        "FUND/LIQ",
         "DUPS",
         "DEDUP%",
         "P_ERR",
@@ -172,7 +179,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
         "SAVED p50/p95/p99 (us)",
         "PARSE p50"
     );
-    println!("{}", "-".repeat(133));
+    println!("{}", "-".repeat(142));
 
     for venue in &venues {
         let Some(s) = final_stats.get(venue) else {
@@ -181,6 +188,7 @@ pub async fn run(args: IngestArgs) -> Result<()> {
         let bbo_bk = per_venue_bbo.get(venue).copied().unwrap_or(0)
             + per_venue_book.get(venue).copied().unwrap_or(0);
         let trades = per_venue_trades.get(venue).copied().unwrap_or(0);
+        let extra = per_venue_extra.get(venue).copied().unwrap_or(0);
         let wins_str = s
             .conn_wins
             .iter()
@@ -197,11 +205,12 @@ pub async fn run(args: IngestArgs) -> Result<()> {
             "-".to_string()
         };
         println!(
-            "{:<16} {:>8} {:>8} {:>8} {:>8} {:>6.1}% {:>6} {:>16} {:>6} {:>26} {:>8.1}us",
+            "{:<16} {:>8} {:>8} {:>8} {:>8} {:>8} {:>6.1}% {:>6} {:>16} {:>6} {:>26} {:>8.1}us",
             venue.as_str(),
             s.accepted,
             bbo_bk,
             trades,
+            extra,
             s.duplicates_dropped,
             s.dedup_ratio * 100.0,
             s.parse_errors,
@@ -226,6 +235,7 @@ fn count_event(
     bbo: &mut HashMap<VenueId, u64>,
     book: &mut HashMap<VenueId, u64>,
     trades: &mut HashMap<VenueId, u64>,
+    extra: &mut HashMap<VenueId, u64>,
 ) {
     match payload {
         MarketEvent::Bbo { .. } => *bbo.entry(*venue).or_default() += 1,
@@ -233,6 +243,10 @@ fn count_event(
             *book.entry(*venue).or_default() += 1;
         }
         MarketEvent::Trade { .. } => *trades.entry(*venue).or_default() += 1,
-        MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+        MarketEvent::MarkFunding { .. }
+        | MarketEvent::Liquidation { .. }
+        | MarketEvent::OpenInterest { .. }
+        | MarketEvent::VolatilityIndex { .. } => *extra.entry(*venue).or_default() += 1,
+        MarketEvent::FeedStatus { .. } => {}
     }
 }

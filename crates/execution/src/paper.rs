@@ -247,7 +247,14 @@ impl PaperGateway {
                     );
                 }
             }
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+            // Forced-order reports and reference state never fill paper orders: a liquidation's
+            // price may be a bankruptcy price rather than a print, and the fill itself (where the
+            // venue shows it) arrives on the trade stream.
+            MarketEvent::MarkFunding { .. }
+            | MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => {}
         }
 
         drop(guard);

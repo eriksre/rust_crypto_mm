@@ -577,7 +577,10 @@ impl MarkoutEngine {
             }
             MarketEvent::Trade { .. }
             | MarketEvent::MarkFunding { .. }
-            | MarketEvent::FeedStatus { .. } => None,
+            | MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => None,
         };
 
         if let Some(m) = mid {

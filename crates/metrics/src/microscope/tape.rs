@@ -2,7 +2,7 @@
 
 use std::ops::ControlFlow;
 
-use mm_core::{FeedStatusKind, MarketEvent, Side, VenueId};
+use mm_core::{FeedStatusKind, LiquidationPriceKind, MarketEvent, Side, VenueId};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -107,6 +107,20 @@ pub enum TapePayload {
         status_conn_id: u8,
         status: FeedStatusKind,
     },
+    Liquidation {
+        /// Side of the forced order (`sell` closes a long).
+        side: TradeSide,
+        px_e8: i64,
+        price_kind: LiquidationPriceKind,
+        qty_e8: i64,
+        trade_id: Option<u64>,
+    },
+    OpenInterest {
+        open_interest_e8: i64,
+    },
+    VolatilityIndex {
+        value_e8: i64,
+    },
 }
 
 /// One event on the tape. All timestamps and durations are exact integer nanoseconds;
@@ -142,6 +156,9 @@ impl TapeRow {
             TapePayload::Trade { .. } => EventKind::Trade,
             TapePayload::Funding { .. } => EventKind::Funding,
             TapePayload::Status { .. } => EventKind::Status,
+            TapePayload::Liquidation { .. } => EventKind::Liquidation,
+            TapePayload::OpenInterest { .. } => EventKind::OpenInterest,
+            TapePayload::VolatilityIndex { .. } => EventKind::VolatilityIndex,
         }
     }
 
@@ -205,6 +222,25 @@ impl TapeRow {
             MarketEvent::FeedStatus { conn_id, status } => TapePayload::Status {
                 status_conn_id: *conn_id,
                 status: *status,
+            },
+            MarketEvent::Liquidation {
+                side,
+                price,
+                price_kind,
+                qty,
+                trade_id,
+            } => TapePayload::Liquidation {
+                side: TradeSide::from(*side),
+                px_e8: *price,
+                price_kind: *price_kind,
+                qty_e8: *qty,
+                trade_id: *trade_id,
+            },
+            MarketEvent::OpenInterest { open_interest } => TapePayload::OpenInterest {
+                open_interest_e8: *open_interest,
+            },
+            MarketEvent::VolatilityIndex { value } => TapePayload::VolatilityIndex {
+                value_e8: *value,
             },
         };
         Self {

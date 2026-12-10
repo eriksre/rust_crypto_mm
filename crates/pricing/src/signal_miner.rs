@@ -1088,7 +1088,11 @@ impl VenueTrackState {
                 self.has_trade = true;
                 (true, false)
             }
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => (true, false),
+            MarketEvent::MarkFunding { .. }
+            | MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => (true, false),
         }
     }
 

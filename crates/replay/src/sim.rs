@@ -1003,7 +1003,12 @@ impl SimExchange {
                     );
                 }
             }
-            MarketEvent::FeedStatus { .. } => {}
+            // A liquidation report is not a print (its price may be a bankruptcy price), and
+            // open interest / volatility index carry no executable price: none fill orders.
+            MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => {}
         }
 
         out

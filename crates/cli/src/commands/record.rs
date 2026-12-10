@@ -8,8 +8,8 @@ use mm_ingest::{MultiConnRacer, RacerConfig};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 
 use crate::common::{
-    PinWsArgs, build_symbol_registry, fmt_bytes, resolve_venues_and_adapters, shutdown_signal,
-    validate_conns,
+    ExtraStreamArgs, PinWsArgs, build_symbol_registry, fmt_bytes, resolve_venues_and_adapters,
+    shutdown_signal, validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, TelemetryArgs};
 
@@ -52,6 +52,9 @@ pub struct RecordArgs {
     pub prefix: String,
 
     #[command(flatten)]
+    pub extra: ExtraStreamArgs,
+
+    #[command(flatten)]
     pub pin_ws: PinWsArgs,
 
     #[command(flatten)]
@@ -70,7 +73,7 @@ pub async fn run(args: RecordArgs) -> Result<()> {
         bail!("--zstd-level must be in 1..=22, got {}", args.zstd_level);
     }
 
-    let (venues, adapters) = resolve_venues_and_adapters(&args.venues)?;
+    let (venues, adapters) = resolve_venues_and_adapters(&args.venues, args.extra.streams())?;
     let (registry, canonical_symbols) = build_symbol_registry(&args.symbols)?;
     // Fail closed on telemetry and racer misconfiguration before creating any segment files.
     let telemetry_plan = args.telemetry.plan()?;
