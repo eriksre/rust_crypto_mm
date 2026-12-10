@@ -8,6 +8,8 @@
 #            FAKE_R2_DROP_METADATA=1 stores them without it (an endpoint that strips x-amz-meta-*).
 #   SSM:     send-command stores the command; get-command-invocation "executes" it against
 #            $FAKE_PROBE_ARTIFACT (main probe script) or the stored gzip (dd chunk commands).
+#   Secrets Manager: put-secret-value copies its `--secret-string file://...` JSON to
+#            $FAKE_STATE_DIR/secretsmanager-put.json (scripts/secrets/mmkeys.py push-aws).
 # Every call's argv and relevant env are appended to $FAKE_AWS_LOG.
 set -euo pipefail
 
@@ -122,6 +124,12 @@ case "$service $op" in
       echo "fake aws: unexpected SSM command: $cmd" >&2
       exit 2
     fi
+    ;;
+  "secretsmanager put-secret-value")
+    src="$(opt --secret-string "$@")"
+    [[ "$src" == file://* ]] || { echo "fake aws: --secret-string must be file://" >&2; exit 2; }
+    cp "${src#file://}" "$state/secretsmanager-put.json"
+    printf '{"ARN": "%s", "VersionId": "fake-version-1"}\n' "$(opt --secret-id "$@")"
     ;;
   *)
     echo "fake aws: unsupported call: $service $op" >&2

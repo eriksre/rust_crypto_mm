@@ -367,6 +367,57 @@ check "probe: URL query strings and [IPv6] arguments reach the remote script unc
   test "$rc:$(remote_args)" = "0:$(printf '%s\n' --urls "$url_arg" --resolve 'ws.example.com=[2600:9000::1]:443')"
 
 # ================================================================================================
+# secrets/mmkeys.py write-env / push-aws / status against a fake Keychain (fakes/security)
+# ================================================================================================
+if command -v python3 >/dev/null 2>&1; then
+  export FAKE_KEYCHAIN_DIR="$T/keychain"
+  KC="$FAKE_KEYCHAIN_DIR/rust_crypto_mm"
+  mkdir -p "$KC"
+  kc_put() { printf '%s\n' "$2" > "$KC/$1"; }
+  mmkeys() { python3 -I "$SCRIPTS/secrets/mmkeys.py" "$@"; }
+  env_names() { sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$1" | sort | tr '\n' ' '; }
+  # Host-scoped trading entries, one Keychain-only token, and every (optional) R2 entry.
+  kc_put AGENT_EVM_ADDRESS 0xa11ce
+  kc_put AGENT_EVM_PRIVATE_KEY 0xkey-NEVER-PRINTED-1
+  kc_put LIGHTER_L1_ADDRESS 0xb0b
+  kc_put BYBIT_OAUTH_REFRESH_TOKEN oauth-NEVER-EXPORTED
+  kc_put R2_BUCKET mm-ticks
+  kc_put R2_ACCOUNT_ID acct-NEVER-PRINTED-2
+  kc_put R2_ENDPOINT_URL https://acct-NEVER-PRINTED-2.r2.cloudflarestorage.com
+  kc_put R2_ACCESS_KEY_ID r2id-NEVER-PRINTED-3
+  kc_put R2_SECRET_ACCESS_KEY r2secret-NEVER-PRINTED-4
+  HOST_NAMES='AGENT_EVM_ADDRESS AGENT_EVM_PRIVATE_KEY LIGHTER_L1_ADDRESS '
+  R2_NAMES='R2_ACCESS_KEY_ID R2_ACCOUNT_ID R2_BUCKET R2_ENDPOINT_URL R2_SECRET_ACCESS_KEY '
+
+  mmkeys write-env "$T/env.local" > "$T/mmkeys.out" 2>&1 && rc=0 || rc=$?
+  check "mmkeys write-env: .env.local gets the host entries plus every R2 entry (0600)" \
+    test "$rc:$(env_names "$T/env.local"):$(ls -l "$T/env.local" | cut -c1-10)" = "0:$HOST_NAMES$R2_NAMES:-rw-------"
+  check "mmkeys write-env: R2 values are written intact" \
+    grep -qx 'R2_ENDPOINT_URL=https://acct-NEVER-PRINTED-2.r2.cloudflarestorage.com' "$T/env.local"
+
+  : > "$FAKE_AWS_LOG"
+  mmkeys push-aws --secret-id arn:aws:secretsmanager:ap-northeast-1:000000000000:secret:mm/trading-keys \
+    --profile personal --region ap-northeast-1 >> "$T/mmkeys.out" 2>&1 && rc=0 || rc=$?
+  check "mmkeys push-aws: trading-keys (-> /etc/mm/trading.env) gets the host entries and no R2 entry" \
+    test "$rc:$(jq -r 'keys | join(" ")' "$FAKE_STATE_DIR/secretsmanager-put.json") " = "0:$HOST_NAMES"
+  check "mmkeys push-aws: secret values never reach aws argv" bash -c "! grep -q 'NEVER-PRINTED' '$FAKE_AWS_LOG'"
+
+  mmkeys status >> "$T/mmkeys.out" 2>&1 && rc=0 || rc=$?
+  check "mmkeys status: R2 entries are listed as .env.local-only, secrets by length" \
+    bash -c "[[ $rc -eq 0 ]] && grep -Eq '^R2_BUCKET +mm-ticks +\[keychain\+\.env\.local\]$' '$T/mmkeys.out' \
+      && grep -Eq '^R2_SECRET_ACCESS_KEY +set \(24 chars\) +\[keychain\+\.env\.local\]$' '$T/mmkeys.out'"
+  check "mmkeys: no secret value is ever printed (write-env, push-aws, status)" \
+    bash -c "! grep -qE 'NEVER-(PRINTED|EXPORTED)' '$T/mmkeys.out'"
+
+  rm -f "$KC"/R2_*
+  mmkeys write-env "$T/env-no-r2.local" > "$T/mmkeys.out" 2>&1 && rc=0 || rc=$?
+  check "mmkeys write-env: R2 entries are optional (absent ones are skipped, not an error)" \
+    test "$rc:$(env_names "$T/env-no-r2.local")" = "0:$HOST_NAMES"
+else
+  printf 'SKIP   mmkeys.py checks (python3 not found)\n'
+fi
+
+# ================================================================================================
 # --post against a local control-plane double (real curl, real HTTP)
 # ================================================================================================
 if command -v python3 >/dev/null 2>&1; then

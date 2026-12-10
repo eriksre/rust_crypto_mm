@@ -2,10 +2,11 @@
 """Trading credentials for rust_crypto_mm agents: create, store, verify and distribute.
 
 Source of truth is the macOS Keychain (service "rust_crypto_mm", account = env var name).
-Everything else is a derived copy written by this tool:
-  * <repo>/.env.local                      (0600, gitignored)  via `write-env`
-  * AWS Secrets Manager <host>/trading-keys (per host)          via `push-aws`
+Everything else is a derived copy written by this tool, per entry scope (see `Scope`):
+  * <repo>/.env.local                      (0600, gitignored)  via `write-env`   (LOCAL + HOST)
+  * AWS Secrets Manager <host>/trading-keys (per host)          via `push-aws`    (HOST only)
   * /etc/mm/trading.env on the host        (0600 root:root)    via infra/aws/sync_trading_secrets.sh
+R2 storage keys are LOCAL: a host gets them only in /etc/mm/r2-shipper.env (infra/aws/README.md).
 
 Rules this file keeps:
   * Never print, log or pass a secret value in argv. Secrets reach `security` on stdin and the
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import enum
 import hashlib
 import hmac
 import http.server
@@ -61,29 +63,45 @@ ARBITRUM_RPC = "https://arb1.arbitrum.io/rpc"
 ARBITRUM_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
 
 
+class Scope(enum.Enum):
+    """Where an entry is copied from the Keychain. The value is the `status` label."""
+
+    KEYCHAIN = "keychain only"
+    LOCAL = "keychain+.env.local"  # write-env only; never in a host's trading.env
+    HOST = "keychain+.env.local+host"  # write-env and push-aws (-> /etc/mm/trading.env)
+
+
 @dataclass(frozen=True)
 class Entry:
     name: str
-    secret: bool
-    export: bool  # copied to .env.local / AWS; False = stays in Keychain only
+    secret: bool  # output shows only the value's length
+    scope: Scope
     doc: str
 
 
 ENTRIES: tuple[Entry, ...] = (
-    Entry("AGENT_EVM_ADDRESS", False, True, "Agent hot wallet address (EVM). Also its own Hyperliquid account."),
-    Entry("AGENT_EVM_PRIVATE_KEY", True, True, "Agent hot wallet key. Can move everything the hot wallet holds, on every chain."),
-    Entry("HL_ACCOUNT_ADDRESS", False, True, "Hyperliquid account the API wallet trades for (= AGENT_EVM_ADDRESS)."),
-    Entry("HL_API_WALLET_ADDRESS", False, True, "Hyperliquid API wallet address (agent)."),
-    Entry("HL_API_WALLET_PRIVATE_KEY", True, True, "Hyperliquid API wallet key: signs orders for HL_ACCOUNT_ADDRESS, cannot withdraw."),
-    Entry("BYBIT_SUB_UID", False, True, "Bybit AI sub-account UID the API key belongs to."),
-    Entry("BYBIT_API_KEY", True, True, "Bybit AI sub-account API key (HMAC)."),
-    Entry("BYBIT_API_SECRET", True, True, "Bybit AI sub-account API secret (HMAC)."),
-    Entry("LIGHTER_L1_ADDRESS", False, True, "Owner wallet of the Lighter account. Lighter withdrawals can only go here."),
-    Entry("LIGHTER_ACCOUNT_INDEX", False, True, "Lighter sub-account index the API key belongs to."),
-    Entry("LIGHTER_API_KEY_INDEX", False, True, "Lighter API key slot (5-254) on LIGHTER_ACCOUNT_INDEX."),
-    Entry("LIGHTER_API_PRIVATE_KEY", True, True, "Lighter API key: trades LIGHTER_ACCOUNT_INDEX; can withdraw only to LIGHTER_L1_ADDRESS."),
-    Entry("BYBIT_OAUTH_REFRESH_TOKEN", True, False, "Local only. Bybit OAuth refresh token (~30d) to re-fetch AI sub-account keys."),
-    Entry("BYBIT_OAUTH_ACCESS_TOKEN", True, False, "Local only. Short-lived Bybit OAuth access token."),
+    Entry("AGENT_EVM_ADDRESS", False, Scope.HOST, "Agent hot wallet address (EVM). Also its own Hyperliquid account."),
+    Entry("AGENT_EVM_PRIVATE_KEY", True, Scope.HOST, "Agent hot wallet key. Can move everything the hot wallet holds, on every chain."),
+    Entry("HL_ACCOUNT_ADDRESS", False, Scope.HOST, "Hyperliquid account the API wallet trades for (= AGENT_EVM_ADDRESS)."),
+    Entry("HL_API_WALLET_ADDRESS", False, Scope.HOST, "Hyperliquid API wallet address (agent)."),
+    Entry("HL_API_WALLET_PRIVATE_KEY", True, Scope.HOST, "Hyperliquid API wallet key: signs orders for HL_ACCOUNT_ADDRESS, cannot withdraw."),
+    Entry("BYBIT_SUB_UID", False, Scope.HOST, "Bybit AI sub-account UID the API key belongs to."),
+    Entry("BYBIT_API_KEY", True, Scope.HOST, "Bybit AI sub-account API key (HMAC)."),
+    Entry("BYBIT_API_SECRET", True, Scope.HOST, "Bybit AI sub-account API secret (HMAC)."),
+    Entry("LIGHTER_L1_ADDRESS", False, Scope.HOST, "Owner wallet of the Lighter account. Lighter withdrawals can only go here."),
+    Entry("LIGHTER_ACCOUNT_INDEX", False, Scope.HOST, "Lighter sub-account index the API key belongs to."),
+    Entry("LIGHTER_API_KEY_INDEX", False, Scope.HOST, "Lighter API key slot (5-254) on LIGHTER_ACCOUNT_INDEX."),
+    Entry("LIGHTER_API_PRIVATE_KEY", True, Scope.HOST, "Lighter API key: trades LIGHTER_ACCOUNT_INDEX; can withdraw only to LIGHTER_L1_ADDRESS."),
+    Entry("BYBIT_OAUTH_REFRESH_TOKEN", True, Scope.KEYCHAIN, "Local only. Bybit OAuth refresh token (~30d) to re-fetch AI sub-account keys."),
+    Entry("BYBIT_OAUTH_ACCESS_TOKEN", True, Scope.KEYCHAIN, "Local only. Short-lived Bybit OAuth access token."),
+    # Cloudflare R2 tick archive (scripts/sync_from_r2.sh, mm ship-r2). Optional: unset entries are
+    # skipped. LOCAL so mm-engine never holds storage credentials; hosts read them from
+    # /etc/mm/r2-shipper.env instead.
+    Entry("R2_BUCKET", False, Scope.LOCAL, "R2 bucket holding tick segments (e.g. mm-ticks)."),
+    Entry("R2_ACCOUNT_ID", True, Scope.LOCAL, "Cloudflare account id that owns the R2 bucket."),
+    Entry("R2_ENDPOINT_URL", True, Scope.LOCAL, "R2 S3 endpoint, https://<account-id>.r2.cloudflarestorage.com."),
+    Entry("R2_ACCESS_KEY_ID", True, Scope.LOCAL, "R2 API token access key id."),
+    Entry("R2_SECRET_ACCESS_KEY", True, Scope.LOCAL, "R2 API token secret: read/write on the bucket."),
 )
 BY_NAME = {e.name: e for e in ENTRIES}
 
@@ -236,8 +254,7 @@ def rpc_call(url: str, method: str, params: list) -> str:
 def cmd_status(_: argparse.Namespace) -> int:
     width = max(len(e.name) for e in ENTRIES)
     for e in ENTRIES:
-        scope = "keychain+exported" if e.export else "keychain only"
-        print(f"{e.name:<{width}}  {describe(e.name, kc_get(e.name)):<46}  [{scope}]")
+        print(f"{e.name:<{width}}  {describe(e.name, kc_get(e.name)):<46}  [{e.scope.value}]")
     return 0
 
 
@@ -634,10 +651,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
-def _exportable() -> dict[str, str]:
+def _exportable(*scopes: Scope) -> dict[str, str]:
+    """Keychain values of the set entries in `scopes`; unset entries are skipped."""
     out = {}
     for e in ENTRIES:
-        if e.export:
+        if e.scope in scopes:
             v = kc_get(e.name)
             if v:
                 out[e.name] = v
@@ -646,7 +664,7 @@ def _exportable() -> dict[str, str]:
 
 def cmd_write_env(args: argparse.Namespace) -> int:
     target = Path(args.path).resolve()
-    vals = _exportable()
+    vals = _exportable(Scope.LOCAL, Scope.HOST)
     if not vals:
         raise Fail("nothing to write: no exportable entries in the Keychain")
     lines = ["# Generated by scripts/secrets/mmkeys.py write-env from the macOS Keychain.",
@@ -666,7 +684,7 @@ def cmd_write_env(args: argparse.Namespace) -> int:
 
 
 def cmd_push_aws(args: argparse.Namespace) -> int:
-    vals = _exportable()
+    vals = _exportable(Scope.HOST)
     if not vals:
         raise Fail("nothing to push: no exportable entries in the Keychain")
     for k in vals:
@@ -728,10 +746,10 @@ def main(argv: list[str]) -> int:
     v = sub.add_parser("verify", help="check every stored credential against its venue (read-only)")
     v.add_argument("--env-file", help="read values from a dotenv file instead of the Keychain (hosts)")
 
-    w = sub.add_parser("write-env", help="write exportable entries to a 0600 dotenv file")
+    w = sub.add_parser("write-env", help="write .env.local and host-scoped entries to a 0600 dotenv file")
     w.add_argument("path", nargs="?", default=str(REPO_ROOT / ".env.local"))
 
-    a = sub.add_parser("push-aws", help="put exportable entries into an AWS Secrets Manager secret")
+    a = sub.add_parser("push-aws", help="put host-scoped entries into an AWS Secrets Manager secret")
     a.add_argument("--secret-id", required=True)
     a.add_argument("--profile", required=True)
     a.add_argument("--region", required=True)

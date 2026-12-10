@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Test double for macOS `security`, covering only the Keychain read scripts/secrets/mmkeys.py makes:
+#   security find-generic-password -s <service> -a <name> -w
+# Items are files $FAKE_KEYCHAIN_DIR/<service>/<name> holding the value; a missing item exits 44
+# (errSecItemNotFound), as the real tool does. Anything else fails loudly.
+set -euo pipefail
+
+dir="${FAKE_KEYCHAIN_DIR:?FAKE_KEYCHAIN_DIR must be set}"
+[[ "${1:-}" == find-generic-password ]] || { echo "fake security: unsupported call: ${1:-}" >&2; exit 2; }
+shift
+service="" account="" print_value=false
+while (( $# > 0 )); do
+  case "$1" in
+    -s) service="$2"; shift 2 ;;
+    -a) account="$2"; shift 2 ;;
+    -w) print_value=true; shift ;;
+    *) echo "fake security: unsupported flag $1" >&2; exit 2 ;;
+  esac
+done
+item="$dir/$service/$account"
+if [[ ! -f "$item" ]]; then
+  echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." >&2
+  exit 44
+fi
+if $print_value; then
+  printf '%s\n' "$(cat "$item")"
+fi
