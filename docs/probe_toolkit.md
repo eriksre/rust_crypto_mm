@@ -10,7 +10,7 @@ aggregators in between. Every command prints tables, `--json` prints the full re
 | `mm probe endpoints` | Which host, which **IP** behind it, and which port is fastest from here? Which hidden / MM / regional hosts exist and what do they answer? |
 | `mm probe ws-race` | Live: which endpoint or IP delivers each market-data event first, and by how many µs? |
 | `mm probe markets` | Which long-tail perp markets have spread, volume, and a leader reference worth making or taking? |
-| `mm probe exec-model` | How does each venue's order entry behave: REST vs WS-API round trip, single vs batch paths, rate-limit headers, server clock? |
+| `mm probe exec-model` | How does each venue's order entry behave: REST vs WS-API round trip, single vs batch paths, rate-limit headers, server clock? With `--auth-probe`: real far-from-mid post-only orders on keyed venues, timed end to end. |
 
 ## Tokyo runbook
 
@@ -30,6 +30,11 @@ mm probe markets --venues long-tail --book-limit 200 --out ~/probe-runs/
 
 # 5. Execution surfaces, read-only. Add --reject-probes to also hit order paths unsigned.
 mm probe exec-model --venues gate,binance-futures,bybit,okx,hyperliquid,lighter --out ~/probe-runs/
+
+# 6. Authenticated order entry (REAL post-only orders >= 15% from the touch, all cancelled).
+#    Keys come from the environment; pin Gate's same-AZ gateway.
+mm probe exec-model --venues gate-futures,bybit-linear,hyperliquid --auth-probe --confirm-far-from-mid \
+  --auth-symbol DOGE-USDT --resolve fx-api.gateio.ws=52.69.217.12 --out experiments/probes/
 ```
 
 ## `endpoints`
@@ -117,3 +122,59 @@ show whether single and batch placement share a budget. A venue stops at the fir
 
 The surface catalog (single / batch / cancel / amend / dead-man, documented batch maxima) comes
 from public docs and is tagged `evidence: docs` until a probe or an authenticated run observes it.
+
+The read-only model also times every alternate REST host that has a server-time endpoint next to
+the primary (`rest_time_alternates`), e.g. `fx-api.gateio.ws` (pin its same-AZ gateway with
+`--resolve fx-api.gateio.ws=52.69.217.12`, which `exec-model` now accepts) and `api.bytick.com`.
+Hyperliquid's default host is `api-ui.hyperliquid.xyz` (`api.hyperliquid.xyz` and `api2` stay
+in the catalog as alternates); Aevo, Extended and dYdX v4 surfaces are catalogued from their
+2026-12 docs.
+
+### `--auth-probe`: authenticated execution asymmetries
+
+Places and cancels **real** orders on a keyed account to measure what the docs and reject
+probes cannot: authenticated ack latency, single vs batch, REST vs WS order API, native amend vs
+cancel + replace, rate-limit cost per order, and the account's actual fee tier (`A-003`).
+Drivers: `gate-futures` (REST v4 + `fx-ws` WS API), `bybit-linear` (v5 REST + `/v5/trade`),
+`hyperliquid` (`/exchange` + WS `post`). Lighter is refused for now (sendTx acks are tx hashes;
+order ids need nonce leasing and account-index lookups through the signer FFI).
+
+| Env vars (never flags) | Venue |
+|---|---|
+| `GATE_API_KEY`, `GATE_API_SECRET` | gate-futures |
+| `BYBIT_API_KEY`, `BYBIT_API_SECRET` | bybit-linear |
+| `HL_AGENT_KEY` (API wallet key), `HL_ACCOUNT_ADDRESS` (trading account) | hyperliquid |
+
+Safety, all enforced in code (`crates/probe/src/auth/`):
+- Needs `--auth-probe --confirm-far-from-mid --auth-symbol BASE-QUOTE`; venues without a driver,
+  missing keys, or a bad flag fail before any network call.
+- Before every placement step a fresh BBO is read. One-sided, crossed/locked, non-positive, or
+  older than `--max-bbo-age-ms` (venue stamp vs local clock, and local fetch age) refuses the
+  step and ends the run. Prices sit `--distance-pct` (default 20, hard floor 15) beyond the
+  same-side touch, rounded away from the market and re-verified after rounding. Every order is
+  post-only (`poc` / `PostOnly` / `Alo`), minimum size (raised to clear venue min notional) and
+  at most `--max-order-notional` quote units (default 25, max 100).
+- The probe symbol must have no open orders at start; cleanup cancels everything on it.
+- Every client id is recorded before its request is sent. Cleanup runs on completion, refusal,
+  error and Ctrl-C/SIGTERM: per-order cancels, venue cancel-all (Hyperliquid: list + cancel), then
+  an open-orders read that must be empty. Anything still open is listed under
+  `cleanup.unconfirmed_client_ids` / `still_open`, logged as an error, and the command exits
+  non-zero. A fill, or an order that vanished before its own cancel (possible fill), also fails
+  the exit code.
+- Every venue reply is scrubbed of the key/secret before it is parsed, so neither reaches the
+  report or the logs.
+
+Report (`venues[].auth_probe` in the `exec-model` JSON): `single_vs_batch[]` (place/cancel RTT
+p50/p95/p99, gateway in->out time from Gate's `X-In-Time`/`X-Out-Time`, ingress/egress vs the
+matching-engine order stamp, intra-batch stamp spread with its unit), `amend[]` (RTT, order id
+and creation time kept or changed), `cancel_replace[]`, `rate_limit_cost[]` (quota consumed per
+request and per order; Gate/Bybit from response headers, Hyperliquid from `userRateLimit`),
+`account` (observed vs catalog maker/taker bps), `cleanup`, `status`. The `exec-model` artifact
+has no `/api/probes` mapping (`scripts/lib/probe_to_api.jq` maps `endpoints` and `ws_race`); keep
+it under `experiments/probes/` with `--out`.
+
+Limits: queue priority after an amend is not directly observable without a fill, so the report
+gives the venue's own markers (id, creation time). Hyperliquid native `modify` is not measured
+(the shared signing codec has no modify action). A SIGKILL or power loss skips cleanup: the next
+run refuses to start while orders rest on the symbol.
+

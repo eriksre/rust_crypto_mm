@@ -58,6 +58,8 @@ pub enum SurfaceKind {
 pub enum Transport {
     Rest,
     WsApi,
+    /// gRPC over HTTP/2 (Cosmos `BroadcastTx`); never reject-probed.
+    Grpc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -126,7 +128,7 @@ impl VenueExecSpec {
 }
 
 use SurfaceKind as K;
-use Transport::{Rest, WsApi};
+use Transport::{Grpc, Rest, WsApi};
 
 #[rustfmt::skip]
 const BINANCE_FUTURES: &[StaticSurface] = &[
@@ -162,7 +164,12 @@ const BYBIT: &[StaticSurface] = &[
     StaticSurface(K::Amend, Rest, "POST", "https://api.bybit.com/v5/order/amend", None, ""),
     StaticSurface(K::AmendBatch, Rest, "POST", "https://api.bybit.com/v5/order/amend-batch", Some(20), ""),
     StaticSurface(K::PlaceSingle, WsApi, "order.create", "wss://stream.bybit.com/v5/trade", None, ""),
-    StaticSurface(K::PlaceBatch, WsApi, "order.create-batch", "wss://stream.bybit.com/v5/trade", None, ""),
+    StaticSurface(K::PlaceBatch, WsApi, "order.create-batch", "wss://stream.bybit.com/v5/trade", Some(20), ""),
+    StaticSurface(K::CancelBatch, WsApi, "order.cancel-batch", "wss://stream.bybit.com/v5/trade", Some(20), ""),
+    StaticSurface(K::Amend, WsApi, "order.amend", "wss://stream.bybit.com/v5/trade", None, ""),
+    StaticSurface(K::PlaceSingle, WsApi, "order.create", "wss://stream.bytick.com/v5/trade", None, "alternate domain: 91.5% race wins, 2.8 vs 5.4 ms ping (Squad 2)"),
+    StaticSurface(K::PlaceSingle, Rest, "POST", "https://api.bytick.com/v5/order/create", None, "alternate REST domain; keyed requests still reach the Singapore backend (Squad 2)"),
+    StaticSurface(K::PlaceBatch, Rest, "POST", "https://api.bytick.com/v5/order/create-batch", Some(20), "alternate REST domain"),
 ];
 
 #[rustfmt::skip]
@@ -182,16 +189,18 @@ const OKX: &[StaticSurface] = &[
 
 #[rustfmt::skip]
 const GATE: &[StaticSurface] = &[
-    StaticSurface(K::PlaceSingle, Rest, "POST", "https://api.gateio.ws/api/v4/futures/usdt/orders", None, ""),
-    StaticSurface(K::PlaceBatch, Rest, "POST", "https://api.gateio.ws/api/v4/futures/usdt/batch_orders", None, ""),
-    StaticSurface(K::Cancel, Rest, "DELETE", "https://api.gateio.ws/api/v4/futures/usdt/orders/{id}", None, ""),
-    StaticSurface(K::CancelBatch, Rest, "POST", "https://api.gateio.ws/api/v4/futures/usdt/batch_cancel_orders", None, ""),
-    StaticSurface(K::CancelAll, Rest, "DELETE", "https://api.gateio.ws/api/v4/futures/usdt/orders", None, ""),
-    StaticSurface(K::Amend, Rest, "PUT", "https://api.gateio.ws/api/v4/futures/usdt/orders/{id}", None, ""),
-    StaticSurface(K::DeadMan, Rest, "POST", "https://api.gateio.ws/api/v4/futures/usdt/countdown_cancel_all", None, ""),
-    StaticSurface(K::PlaceSingle, WsApi, "futures.order_place", "wss://fx-ws.gateio.ws/v4/ws/usdt", None, ""),
-    StaticSurface(K::PlaceBatch, WsApi, "futures.order_batch_place", "wss://fx-ws.gateio.ws/v4/ws/usdt", None, "used by our Gate gateway"),
+    StaticSurface(K::PlaceSingle, Rest, "POST", "https://fx-api.gateio.ws/api/v4/futures/usdt/orders", None, "futures-dedicated host (0.67 ms on the same-AZ IP vs 3.9-14 ms elsewhere, Squad 2)"),
+    StaticSurface(K::PlaceBatch, Rest, "POST", "https://fx-api.gateio.ws/api/v4/futures/usdt/batch_orders", Some(10), "shares the 100 r/s place/amend budget"),
+    StaticSurface(K::Cancel, Rest, "DELETE", "https://fx-api.gateio.ws/api/v4/futures/usdt/orders/{id}", None, "cancels: separate 200 r/s budget"),
+    StaticSurface(K::CancelBatch, Rest, "POST", "https://fx-api.gateio.ws/api/v4/futures/usdt/batch_cancel_orders", Some(20), "body is a JSON array of id strings"),
+    StaticSurface(K::CancelAll, Rest, "DELETE", "https://fx-api.gateio.ws/api/v4/futures/usdt/orders", None, "per contract"),
+    StaticSurface(K::Amend, Rest, "PUT", "https://fx-api.gateio.ws/api/v4/futures/usdt/orders/{id}", None, "size (incl. filled) / price"),
+    StaticSurface(K::DeadMan, Rest, "POST", "https://fx-api.gateio.ws/api/v4/futures/usdt/countdown_cancel_all", None, ""),
+    StaticSurface(K::PlaceSingle, Rest, "POST", "https://api.gateio.ws/api/v4/futures/usdt/orders", None, "general host; same 100 r/s UID bucket as fx-api"),
+    StaticSurface(K::PlaceSingle, WsApi, "futures.order_place", "wss://fx-ws.gateio.ws/v4/ws/usdt", None, "ack:true frame precedes the result"),
+    StaticSurface(K::PlaceBatch, WsApi, "futures.order_batch_place", "wss://fx-ws.gateio.ws/v4/ws/usdt", Some(10), "used by our Gate gateway"),
     StaticSurface(K::Cancel, WsApi, "futures.order_cancel", "wss://fx-ws.gateio.ws/v4/ws/usdt", None, ""),
+    StaticSurface(K::CancelBatch, WsApi, "futures.order_cancel_ids", "wss://fx-ws.gateio.ws/v4/ws/usdt", Some(20), ""),
     StaticSurface(K::Amend, WsApi, "futures.order_amend", "wss://fx-ws.gateio.ws/v4/ws/usdt", None, ""),
 ];
 
@@ -259,10 +268,12 @@ const COINBASE: &[StaticSurface] = &[
 
 #[rustfmt::skip]
 const HYPERLIQUID: &[StaticSurface] = &[
-    StaticSurface(K::PlaceBatch, Rest, "POST", "https://api.hyperliquid.xyz/exchange", None, "one signed endpoint; `order` action takes an orders array (single = batch of 1)"),
-    StaticSurface(K::AmendBatch, Rest, "POST", "https://api.hyperliquid.xyz/exchange", None, "`batchModify` action"),
-    StaticSurface(K::DeadMan, Rest, "POST", "https://api.hyperliquid.xyz/exchange", None, "`scheduleCancel` action"),
-    StaticSurface(K::PlaceBatch, WsApi, "post", "wss://api.hyperliquid.xyz/ws", None, "same signed actions over WS `post`"),
+    StaticSurface(K::PlaceBatch, Rest, "POST", "https://api-ui.hyperliquid.xyz/exchange", None, "one signed endpoint; `order` takes an orders array (single = batch of 1); IP weight 1 + floor(n/40) of 1200/min, address limit counts n"),
+    StaticSurface(K::CancelBatch, Rest, "POST", "https://api-ui.hyperliquid.xyz/exchange", None, "`cancel` / `cancelByCloid` actions; no symbol-scoped cancel-all (list openOrders, cancel)"),
+    StaticSurface(K::AmendBatch, Rest, "POST", "https://api-ui.hyperliquid.xyz/exchange", None, "`batchModify` action"),
+    StaticSurface(K::DeadMan, Rest, "POST", "https://api-ui.hyperliquid.xyz/exchange", None, "`scheduleCancel` action (cancels every open order on the account)"),
+    StaticSurface(K::PlaceBatch, Rest, "POST", "https://api.hyperliquid.xyz/exchange", None, "documented host; tail spikes to 118 ms from Tokyo (Squad 2)"),
+    StaticSurface(K::PlaceBatch, WsApi, "post", "wss://api-ui.hyperliquid.xyz/ws", None, "same signed actions over WS `post`; at most 100 in flight"),
 ];
 
 #[rustfmt::skip]
@@ -300,6 +311,39 @@ const DERIBIT: &[StaticSurface] = &[
     StaticSurface(K::DeadMan, WsApi, "private/enable_cancel_on_disconnect", "wss://www.deribit.com/ws/api/v2", None, ""),
 ];
 
+#[rustfmt::skip]
+const AEVO: &[StaticSurface] = &[
+    StaticSurface(K::PlaceSingle, Rest, "POST", "https://api.aevo.xyz/orders", None, "EIP-712 signed order; order id = payload hash"),
+    StaticSurface(K::PlaceBatch, Rest, "POST", "https://api.aevo.xyz/batch-orders", None, "GTC limit only, one instrument/side/post_only/reduce_only per batch; reply is {success} only; no documented max"),
+    StaticSurface(K::Amend, Rest, "POST", "https://api.aevo.xyz/orders/{id}", None, "edit creates a new order id"),
+    StaticSurface(K::Cancel, Rest, "DELETE", "https://api.aevo.xyz/orders/{id}", None, ""),
+    StaticSurface(K::CancelAll, Rest, "DELETE", "https://api.aevo.xyz/orders-all", None, "optional asset / instrument_type"),
+    StaticSurface(K::DeadMan, Rest, "POST", "https://api.aevo.xyz/account/cancel-on-disconnect", None, "cancels only orders placed on the WS connection that closed"),
+    StaticSurface(K::PlaceSingle, WsApi, "create_order", "wss://ws.aevo.xyz", None, "after the `auth` op"),
+    StaticSurface(K::Amend, WsApi, "edit_order", "wss://ws.aevo.xyz", None, ""),
+    StaticSurface(K::Cancel, WsApi, "cancel_order", "wss://ws.aevo.xyz", None, ""),
+    StaticSurface(K::CancelAll, WsApi, "cancel_all_orders", "wss://ws.aevo.xyz", None, ""),
+];
+
+#[rustfmt::skip]
+const EXTENDED: &[StaticSurface] = &[
+    StaticSurface(K::PlaceSingle, Rest, "POST", "https://api.starknet.extended.exchange/api/v1/user/order", None, "Stark-signed order; rejects requests without a User-Agent (M-014)"),
+    StaticSurface(K::Amend, Rest, "POST", "https://api.starknet.extended.exchange/api/v1/user/order", None, "edit = replace via cancelId: new id (prevOrderId kept); both orders cancelled if the replace fails in matching"),
+    StaticSurface(K::Cancel, Rest, "DELETE", "https://api.starknet.extended.exchange/api/v1/user/order/{id}", None, "asynchronous; ?externalId= cancels by client id"),
+    StaticSurface(K::CancelBatch, Rest, "POST", "https://api.starknet.extended.exchange/api/v1/user/order/massCancel", None, "orderIds / externalOrderIds / markets / cancelAll"),
+    StaticSurface(K::CancelAll, Rest, "POST", "https://api.starknet.extended.exchange/api/v1/user/order/massCancel", None, "cancelAll=true or per market"),
+    StaticSurface(K::DeadMan, Rest, "POST", "https://api.starknet.extended.exchange/api/v1/user/deadmanswitch?countdownTime=60", None, "countdownTime=0 disarms"),
+];
+
+#[rustfmt::skip]
+const DYDX_V4: &[StaticSurface] = &[
+    StaticSurface(K::PlaceSingle, Rest, "POST", "https://dydx-rest.publicnode.com/cosmos/tx/v1beta1/txs", None, "MsgPlaceOrder in a Cosmos tx (BROADCAST_MODE_SYNC); short-term orders are gossiped, stored only if filled"),
+    StaticSurface(K::Cancel, Rest, "POST", "https://dydx-rest.publicnode.com/cosmos/tx/v1beta1/txs", None, "MsgCancelOrder"),
+    StaticSurface(K::CancelBatch, Rest, "POST", "https://dydx-rest.publicnode.com/cosmos/tx/v1beta1/txs", Some(100), "MsgBatchCancel: short-term only, not atomic, rate-limit weight 2"),
+    StaticSurface(K::Amend, Rest, "POST", "https://dydx-rest.publicnode.com/cosmos/tx/v1beta1/txs", None, "no native amend: resend the same short-term order id with a higher GoodTilBlock"),
+    StaticSurface(K::PlaceSingle, Grpc, "cosmos.tx.v1beta1.Service/BroadcastTx", "https://oegs.dydx.trade:443", None, "official Order Entry Gateway Service"),
+];
+
 /// Documented execution surfaces for `venue`.
 pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
     let (ws_ping, surfaces, notes): (Option<WsPing>, &'static [StaticSurface], &'static str) =
@@ -329,7 +373,7 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                     expect: r#""mmprobe-{n}""#,
                 }),
                 BYBIT,
-                "",
+                "keyed REST orders reach the Singapore backend (~80 ms from Tokyo) even via api.bytick.com (Squad 2); linear limits 10 r/s per endpoint per UID, batches cost one unit per order",
             ),
             VenueId::OkxSwap => (
                 Some(WsPing {
@@ -347,7 +391,7 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                     expect: "futures.pong",
                 }),
                 GATE,
-                "",
+                "place/batch/amend share 100 r/s per UID, cancels 200 r/s; pin fx-api.gateio.ws to the same-AZ gateway with --resolve fx-api.gateio.ws=52.69.217.12 (0.67 ms single and batch, Squad 2)",
             ),
             VenueId::BitgetFutures => (
                 Some(WsPing {
@@ -374,7 +418,7 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
             VenueId::CoinbaseSpot => (None, COINBASE, "FIX order entry exists but is not probed"),
             VenueId::Hyperliquid => (
                 Some(WsPing {
-                    url: "wss://api.hyperliquid.xyz/ws",
+                    url: "wss://api-ui.hyperliquid.xyz/ws",
                     request: r#"{"method":"ping"}"#,
                     expect: "pong",
                 }),
@@ -388,8 +432,8 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
             ),
             VenueId::DydxV4 => (
                 None,
-                &[],
-                "orders are Cosmos transactions broadcast to a validator full node (gRPC/REST), not an exchange gateway; choose a node near the proposers",
+                DYDX_V4,
+                "orders are Cosmos transactions broadcast to a full node (gRPC/REST), not an exchange gateway; choose a node near the proposers. Per-account block limits: GET /dydxprotocol/clob/block_rate (publicnode 2026-12: 4000 short-term places+cancels per 5 blocks, 50 stateful per 100 blocks)",
             ),
             VenueId::Paradex => (None, PARADEX, ""),
             VenueId::Backpack => (None, BACKPACK, ""),
@@ -402,10 +446,19 @@ pub fn exec_spec(venue: VenueId) -> VenueExecSpec {
                 DERIBIT,
                 "",
             ),
-            VenueId::Aevo | VenueId::Extended => (
+            VenueId::Aevo => (
+                Some(WsPing {
+                    url: "wss://ws.aevo.xyz",
+                    request: r#"{"op":"ping"}"#,
+                    expect: r#""success":true"#,
+                }),
+                AEVO,
+                "rate limits are per account (per IP unauthenticated) with unpublished numbers; 429 carries X-RETRY-AFTER in ns; every WS op except ping is limited",
+            ),
+            VenueId::Extended => (
                 None,
-                &[],
-                "execution surfaces not catalogued yet; only public market data is wired (crates/ingest)",
+                EXTENDED,
+                "no batch place and no WS order entry (WS is streams only); REST limit 1,000 req/min per IP (tiers 4k/8k/12k by request/volume); settlement moved Starknet -> Arc on 2026-10-22, API host unchanged",
             ),
             VenueId::UpbitSpot | VenueId::BithumbSpot | VenueId::SwissquoteEcn => (
                 None,
@@ -742,12 +795,17 @@ pub struct VenueExecReport {
     pub venue: VenueId,
     pub notes: String,
     pub rest_time: Option<EndpointReport>,
+    /// Alternate REST hosts with a server-time endpoint (e.g. `fx-api.gateio.ws`,
+    /// `api.bytick.com`), probed alongside `rest_time` so the faster host is visible.
+    pub rest_time_alternates: Vec<EndpointReport>,
     pub ws_api: Option<WsApiReport>,
     /// Best REST warm TTFB p50 minus WS-API app RTT p50 (positive: WS is faster).
     pub rest_minus_ws_us: Option<f64>,
     pub surfaces: Vec<SurfaceReport>,
     pub single_vs_batch: Option<SingleVsBatch>,
     pub throttled: bool,
+    /// Authenticated far-from-mid probe (`--auth-probe`); `None` when not requested.
+    pub auth_probe: Option<crate::auth::AuthProbeReport>,
 }
 
 #[derive(Debug, Clone)]
@@ -821,17 +879,32 @@ async fn model_venue(
         }
     }
 
-    // REST time endpoint on every IP.
-    let time_candidate = builtin_candidates(&[venue])
+    // REST time endpoint on every IP: the primary host plus alternate hosts, concurrently.
+    let timed: Vec<_> = builtin_candidates(&[venue])
         .into_iter()
-        .find(|c| c.role == EndpointRole::Primary && c.time.is_some());
-    let rest_time = match time_candidate {
-        Some(c) => probe_endpoints(ctx.clone(), vec![c])
-            .await
-            .into_iter()
-            .next(),
-        None => None,
-    };
+        .filter(|c| c.time.is_some())
+        .filter(|c| matches!(c.role, EndpointRole::Primary | EndpointRole::Alternate))
+        .collect();
+    let primary_url = timed
+        .iter()
+        .find(|c| c.role == EndpointRole::Primary)
+        .map(|c| c.target.url.clone());
+    let candidates: Vec<_> = timed
+        .into_iter()
+        .filter(|c| {
+            c.role == EndpointRole::Alternate || Some(&c.target.url) == primary_url.as_ref()
+        })
+        .collect();
+    let (mut rest_time, mut rest_time_alternates) = (None, Vec::new());
+    if !candidates.is_empty() {
+        for r in probe_endpoints(ctx.clone(), candidates).await {
+            if Some(&r.url) == primary_url.as_ref() && rest_time.is_none() {
+                rest_time = Some(r);
+            } else {
+                rest_time_alternates.push(r);
+            }
+        }
+    }
 
     let ws_api = match &spec.ws_ping {
         Some(p) => {
@@ -931,11 +1004,13 @@ async fn model_venue(
         venue,
         notes: spec.notes.to_string(),
         rest_time,
+        rest_time_alternates,
         ws_api,
         rest_minus_ws_us,
         surfaces: reports,
         single_vs_batch,
         throttled,
+        auth_probe: None,
     }
 }
 

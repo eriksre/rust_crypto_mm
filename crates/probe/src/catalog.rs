@@ -114,6 +114,7 @@ const BUILTIN: &[Builtin] = &[
     e(V::BybitLinear, "wss://stream.bybit.com/v5/public/linear", R::Primary, "linear public streams", None),
     e(V::BybitLinear, "wss://stream.bytick.com/v5/public/linear", R::Alternate, "alternate stream domain", None),
     e(V::BybitLinear, "wss://stream.bybit.com/v5/trade", R::WsApi, "WS order entry (order.create / order.create-batch)", None),
+    e(V::BybitLinear, "wss://stream.bytick.com/v5/trade", R::WsApi, "alternate WS order entry domain: won 91.5% of Tokyo races, ping 2.8 vs 5.4 ms (Squad 2)", None),
     e(V::BybitLinear, "wss://stream.bybit.com/v5/private", R::Authenticated, "private streams", None),
     // OKX
     e(V::OkxSwap, "https://www.okx.com/api/v5/public/time", R::Primary, "v5 REST", OKX_TIME),
@@ -125,7 +126,7 @@ const BUILTIN: &[Builtin] = &[
     e(V::OkxSwap, "wss://wsaws.okx.com/ws/v5/private", R::Regional, "AWS-hosted private WS", None),
     // Gate
     e(V::GateFutures, "https://api.gateio.ws/api/v4/spot/time", R::Primary, "v4 REST", GATE_TIME),
-    e(V::GateFutures, "https://fx-api.gateio.ws/api/v4/spot/time", R::Alternate, "futures REST domain", GATE_TIME),
+    e(V::GateFutures, "https://fx-api.gateio.ws/api/v4/futures/usdt/order_book?contract=BTC_USDT&limit=1", R::Alternate, "futures-dedicated REST host, 0.65 ms vs 14 ms (M-011); /spot/time 404s here. Same-AZ apne1-az4 gateway: --resolve fx-api.gateio.ws=52.69.217.12", Some(("/current", U::S))),
     e(V::GateFutures, "https://api-pub.gateio.ws/api/v4/spot/time", R::Speculative, "public-only REST domain pattern", GATE_TIME),
     e(V::GateFutures, "wss://fx-ws.gateio.ws/v4/ws/usdt", R::Primary, "USDT futures WS (also futures.order_place WS-API)", None),
     e(V::GateFutures, "wss://ws.gateio.ws/v4/ws/usdt", R::Speculative, "non-fx WS host pattern", None),
@@ -162,15 +163,19 @@ const BUILTIN: &[Builtin] = &[
     e(V::CoinbaseSpot, "wss://ws-direct.exchange.coinbase.com", R::Authenticated, "direct feed (authenticated, lower latency)", None),
     e(V::CoinbaseSpot, "wss://advanced-trade-ws.coinbase.com", R::Alternate, "Advanced Trade WS", None),
     // Hyperliquid
-    e(V::Hyperliquid, "https://api.hyperliquid.xyz/info", R::Primary, "info/exchange REST (POST)", None),
-    e(V::Hyperliquid, "wss://api.hyperliquid.xyz/ws", R::Primary, "WS (also WS post for orders)", None),
-    e(V::Hyperliquid, "https://api-ui.hyperliquid.xyz/info", R::Speculative, "web-UI API host", None),
+    e(V::Hyperliquid, "https://api-ui.hyperliquid.xyz/info", R::Primary, "default info/exchange REST (POST): web-UI host, fastest /exchange from Tokyo (Squad 2)", None),
+    e(V::Hyperliquid, "wss://api-ui.hyperliquid.xyz/ws", R::Primary, "default WS (also WS post for orders): wins 70% of races vs api (M-016)", None),
+    e(V::Hyperliquid, "https://api.hyperliquid.xyz/info", R::Alternate, "documented REST host; /exchange tail spikes to 118 ms from Tokyo (Squad 2)", None),
+    e(V::Hyperliquid, "wss://api.hyperliquid.xyz/ws", R::Alternate, "documented WS host", None),
+    e(V::Hyperliquid, "wss://api2.hyperliquid.xyz/ws", R::Alternate, "WS pings spike to 209 ms (M-016)", None),
     // Lighter
     e(V::Lighter, "https://mainnet.zklighter.elliot.ai/api/v1/orderBooks", R::Primary, "REST", None),
     e(V::Lighter, "wss://mainnet.zklighter.elliot.ai/stream", R::Primary, "WS (market data + jsonapi/sendtx)", None),
     // dYdX v4
     e(V::DydxV4, "https://indexer.dydx.trade/v4/time", R::Primary, "indexer REST", Some(("/iso", U::Iso))),
     e(V::DydxV4, "wss://indexer.dydx.trade/v4/ws", R::Primary, "indexer WS", None),
+    e(V::DydxV4, "https://oegs.dydx.trade/status", R::Alternate, "Order Entry Gateway Service: official RPC/gRPC host orders are broadcast to", None),
+    e(V::DydxV4, "https://dydx-rest.publicnode.com/dydxprotocol/clob/block_rate", R::Alternate, "public full-node REST (Cosmos tx broadcast); this path returns the per-account block rate limits", None),
     // Paradex
     e(V::Paradex, "https://api.prod.paradex.trade/v1/system/time", R::Primary, "REST", Some(("/server_time", U::Ms))),
     e(V::Paradex, "wss://ws.api.prod.paradex.trade/v1?sbeSchemaId=1&sbeSchemaVersion=3", R::Primary, "WS (SBE)", None),

@@ -12,6 +12,15 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use mm_core::{MonotonicClock, VenueId};
 use mm_ingest::adapter_for_venue;
+use mm_probe::auth::bybit::{BYBIT_KEY_ENV, BYBIT_SECRET_ENV, BybitAuthConfig, BybitAuthVenue};
+use mm_probe::auth::gate::{GATE_KEY_ENV, GATE_SECRET_ENV, GateAuthConfig, GateAuthVenue};
+use mm_probe::auth::guard::MIN_DISTANCE_BPS;
+use mm_probe::auth::hyperliquid::{HlAuthConfig, HlAuthVenue, HlCredentials};
+use mm_probe::auth::runner::MAX_ORDER_NOTIONAL_CEILING;
+use mm_probe::auth::secrets::ApiKeyPair;
+use mm_probe::auth::{
+    AuthProbeConfig, AuthProbeReport, AuthVenue, ProbeStatus, Scenario, run_auth_probe,
+};
 use mm_probe::aws::AwsRanges;
 use mm_probe::catalog::{Candidate, EndpointRole, builtin_candidates, parse_candidates};
 use mm_probe::endpoints::{
@@ -212,8 +221,9 @@ pub struct MarketsArgs {
 pub struct ExecModelArgs {
     #[arg(long, value_delimiter = ',', default_value = "all")]
     pub venues: Vec<String>,
-    #[arg(long, default_value_t = 5, value_parser = positive::<u32>)]
-    pub samples: u32,
+    /// Samples per stage (default 5), or per auth-probe scenario with --auth-probe (default 20).
+    #[arg(long, value_parser = positive::<u32>)]
+    pub samples: Option<u32>,
     #[arg(long, default_value_t = 3000, value_parser = positive::<u64>)]
     pub timeout_ms: u64,
     #[arg(long, default_value = "v4")]
@@ -231,8 +241,83 @@ pub struct ExecModelArgs {
     pub paths: Option<PathBuf>,
     #[arg(long)]
     pub aws_ranges: Option<String>,
+    /// Pin hosts to addresses instead of DNS: `host=ip[:port][;ip...]` (repeatable), e.g.
+    /// `fx-api.gateio.ws=52.69.217.12` (same-AZ Gate gateway, M-011).
+    #[arg(long)]
+    pub resolve: Vec<String>,
+    #[command(flatten)]
+    pub auth: AuthProbeArgs,
     #[command(flatten)]
     pub output: OutputArgs,
+}
+
+/// `--auth-probe`: places and cancels REAL post-only orders far from the market.
+#[derive(Args, Debug)]
+pub struct AuthProbeArgs {
+    /// Measure authenticated order entry with real post-only orders >= 15% from the touch on
+    /// keyed venues (gate-futures, bybit-linear, hyperliquid). Needs --confirm-far-from-mid and
+    /// --auth-symbol; keys come from GATE_API_KEY/GATE_API_SECRET, BYBIT_API_KEY/BYBIT_API_SECRET,
+    /// HL_AGENT_KEY/HL_ACCOUNT_ADDRESS. Every probe order is cancelled on exit, including Ctrl-C.
+    #[arg(long)]
+    pub auth_probe: bool,
+    /// Acknowledge that --auth-probe places real orders (post-only, far from the market).
+    #[arg(long)]
+    pub confirm_far_from_mid: bool,
+    /// Canonical `BASE-QUOTE` symbol to probe (e.g. DOGE-USDT). The account must have no other
+    /// open orders on it: cleanup cancels everything on this symbol.
+    #[arg(long)]
+    pub auth_symbol: Option<String>,
+    /// Distance from the same-side touch, percent. Hard floor 15.
+    #[arg(long, default_value_t = 20.0, value_parser = distance_pct)]
+    pub distance_pct: f64,
+    /// Per-order notional cap in quote units (USDT/USDC), at most 100.
+    #[arg(long, default_value_t = 25, value_parser = notional_cap)]
+    pub max_order_notional: i64,
+    /// Refuse a quote older than this (venue stamp vs local clock, and local fetch age).
+    #[arg(long, default_value_t = 3000, value_parser = positive::<u64>)]
+    pub max_bbo_age_ms: u64,
+    /// Pause between probe steps.
+    #[arg(long, default_value_t = 100)]
+    pub pace_ms: u64,
+    /// Scenarios (default all): rest_single, rest_batch, ws_single, ws_batch, amend,
+    /// cancel_replace, rate_limit_cost.
+    #[arg(long, value_delimiter = ',')]
+    pub auth_scenarios: Vec<Scenario>,
+    /// Batch sizes for the batch and rate-limit scenarios.
+    #[arg(long, value_delimiter = ',', default_value = "2,5", value_parser = batch_size)]
+    pub batch_sizes: Vec<usize>,
+    /// REST base override `venue=URL` (e.g. `hyperliquid=https://api.hyperliquid.xyz`,
+    /// `bybit-linear=https://api.bytick.com`), repeatable.
+    #[arg(long)]
+    pub auth_rest_base: Vec<String>,
+    /// WS order-API override `venue=URL` (e.g. `bybit-linear=wss://stream.bytick.com/v5/trade`).
+    #[arg(long)]
+    pub auth_ws_url: Vec<String>,
+}
+
+fn distance_pct(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|e| format!("{e}"))?;
+    let floor = MIN_DISTANCE_BPS as f64 / 100.0;
+    if !v.is_finite() || v < floor || v > 90.0 {
+        return Err(format!("must be between {floor} and 90 percent"));
+    }
+    Ok(v)
+}
+
+fn notional_cap(s: &str) -> Result<i64, String> {
+    let v: i64 = s.parse().map_err(|e| format!("{e}"))?;
+    if !(1..=MAX_ORDER_NOTIONAL_CEILING).contains(&v) {
+        return Err(format!("must be 1..={MAX_ORDER_NOTIONAL_CEILING}"));
+    }
+    Ok(v)
+}
+
+fn batch_size(s: &str) -> Result<usize, String> {
+    let v: usize = s.parse().map_err(|e| format!("{e}"))?;
+    if !(2..=10).contains(&v) {
+        return Err("batch sizes must be 2..=10".into());
+    }
+    Ok(v)
 }
 
 pub async fn run(args: ProbeArgs) -> Result<()> {
@@ -1017,6 +1102,17 @@ fn print_markets(r: &MarketsReport, top: usize) {
 async fn run_exec(args: ExecModelArgs) -> Result<()> {
     let clock = MonotonicClock::new();
     let venues = resolve_venues(&args.venues)?;
+    // Everything an auth probe needs is checked before any network call.
+    let auth_plan = if args.auth.auth_probe {
+        Some(plan_auth_probe(&args, &venues)?)
+    } else {
+        None
+    };
+    let mut pinned: HashMap<String, Vec<PinnedAddr>> = HashMap::new();
+    for spec in &args.resolve {
+        let (host, addrs) = parse_resolve(spec)?;
+        pinned.entry(host).or_default().extend(addrs);
+    }
     let extra_paths = match &args.paths {
         Some(p) => parse_paths_file(&read_text(p).await?)
             .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?,
@@ -1032,11 +1128,12 @@ async fn run_exec(args: ExecModelArgs) -> Result<()> {
     };
     let ctx = Arc::new(ProbeContext::new(
         EndpointProbeConfig {
-            samples: args.samples,
+            samples: args.samples.unwrap_or(5),
             family: args.family,
             concurrency: args.concurrency,
             stage_timeout: Duration::from_millis(args.timeout_ms),
             ws_upgrade: false,
+            pinned,
             ..EndpointProbeConfig::default()
         },
         aws,
@@ -1046,8 +1143,8 @@ async fn run_exec(args: ExecModelArgs) -> Result<()> {
             "--reject-probes: sending unsigned, key-less requests to documented order paths (cannot place orders)"
         );
     }
-    let report = run_exec_model(
-        ctx,
+    let mut report = run_exec_model(
+        ctx.clone(),
         &ExecModelConfig {
             venues,
             reject_probes: args.reject_probes,
@@ -1056,10 +1153,211 @@ async fn run_exec(args: ExecModelArgs) -> Result<()> {
         },
     )
     .await;
+    let mut unclean = Vec::new();
+    if let Some(plan) = auth_plan {
+        run_auth_plan(&ctx, &clock, plan, &mut report, &mut unclean).await;
+    }
     emit("exec-model", &args.output, &clock, &report, || {
         print_exec(&report)
     })
-    .await
+    .await?;
+    if !unclean.is_empty() {
+        bail!("auth probe did not finish cleanly: {}", unclean.join("; "));
+    }
+    Ok(())
+}
+
+/// Credentials loaded and settings validated for an `--auth-probe` run.
+struct AuthPlan {
+    cfg: AuthProbeConfig,
+    venues: Vec<(VenueId, AuthCreds)>,
+    symbol: String,
+    rest_base: HashMap<VenueId, String>,
+    ws_url: HashMap<VenueId, String>,
+}
+
+enum AuthCreds {
+    Keys(ApiKeyPair),
+    Hyperliquid(HlCredentials),
+}
+
+fn venue_url_overrides(specs: &[String], flag: &str) -> Result<HashMap<VenueId, String>> {
+    let mut out = HashMap::new();
+    for spec in specs {
+        let (v, url) = spec
+            .split_once('=')
+            .with_context(|| format!("{flag} '{spec}' must be venue=URL"))?;
+        let venue: VenueId = v
+            .trim()
+            .parse()
+            .map_err(|e| anyhow::anyhow!("{flag} '{spec}': {e}"))?;
+        Target::parse(url.trim()).map_err(|e| anyhow::anyhow!("{flag} '{spec}': {e}"))?;
+        out.insert(venue, url.trim().to_string());
+    }
+    Ok(out)
+}
+
+fn plan_auth_probe(args: &ExecModelArgs, venues: &[VenueId]) -> Result<AuthPlan> {
+    let a = &args.auth;
+    if !a.confirm_far_from_mid {
+        bail!(
+            "--auth-probe places REAL post-only orders on your account; re-run with --confirm-far-from-mid to acknowledge (they rest >= {}% from the touch and are cancelled on exit)",
+            MIN_DISTANCE_BPS / 100
+        );
+    }
+    let Some(symbol) = a.auth_symbol.clone() else {
+        bail!("--auth-probe needs --auth-symbol BASE-QUOTE (a cheap, liquid perp, e.g. DOGE-USDT)");
+    };
+    let mut loaded = Vec::with_capacity(venues.len());
+    for &v in venues {
+        let creds = match v {
+            VenueId::GateFutures => {
+                AuthCreds::Keys(ApiKeyPair::from_env(GATE_KEY_ENV, GATE_SECRET_ENV)?)
+            }
+            VenueId::BybitLinear => {
+                AuthCreds::Keys(ApiKeyPair::from_env(BYBIT_KEY_ENV, BYBIT_SECRET_ENV)?)
+            }
+            VenueId::Hyperliquid => AuthCreds::Hyperliquid(HlCredentials::from_env()?),
+            VenueId::Lighter => bail!(
+                "--auth-probe: lighter is not supported yet (sendTx acks are tx hashes, orders need nonce leasing and account-index lookups through the signer FFI); use gate-futures, bybit-linear, hyperliquid"
+            ),
+            other => bail!(
+                "--auth-probe: no authenticated driver for {other}; supported: gate-futures, bybit-linear, hyperliquid"
+            ),
+        };
+        loaded.push((v, creds));
+    }
+    let scenarios = if a.auth_scenarios.is_empty() {
+        Scenario::ALL.to_vec()
+    } else {
+        a.auth_scenarios.clone()
+    };
+    Ok(AuthPlan {
+        cfg: AuthProbeConfig {
+            samples: args.samples.unwrap_or(20),
+            distance_bps: (a.distance_pct * 100.0).round() as u32,
+            max_bbo_age: Duration::from_millis(a.max_bbo_age_ms),
+            max_order_notional_e8: a.max_order_notional * 100_000_000,
+            pace: Duration::from_millis(a.pace_ms),
+            scenarios,
+            batch_sizes: a.batch_sizes.clone(),
+            ..AuthProbeConfig::default()
+        },
+        venues: loaded,
+        symbol,
+        rest_base: venue_url_overrides(&a.auth_rest_base, "--auth-rest-base")?,
+        ws_url: venue_url_overrides(&a.auth_ws_url, "--auth-ws-url")?,
+    })
+}
+
+async fn build_auth_venue(
+    ctx: &ProbeContext,
+    plan: &AuthPlan,
+    venue: VenueId,
+    creds: AuthCreds,
+) -> Result<Box<dyn AuthVenue>, mm_probe::auth::AuthError> {
+    let rest = plan.rest_base.get(&venue).cloned();
+    let ws = plan.ws_url.get(&venue).cloned();
+    Ok(match (venue, creds) {
+        (VenueId::GateFutures, AuthCreds::Keys(k)) => {
+            let mut c = GateAuthConfig::for_symbol(&plan.symbol)?;
+            c.rest_base = rest.unwrap_or(c.rest_base);
+            c.ws_url = ws.unwrap_or(c.ws_url);
+            Box::new(GateAuthVenue::new(ctx, c, k).await?)
+        }
+        (VenueId::BybitLinear, AuthCreds::Keys(k)) => {
+            let mut c = BybitAuthConfig::for_symbol(&plan.symbol)?;
+            c.rest_base = rest.unwrap_or(c.rest_base);
+            c.ws_url = ws.unwrap_or(c.ws_url);
+            Box::new(BybitAuthVenue::new(ctx, c, k).await?)
+        }
+        (VenueId::Hyperliquid, AuthCreds::Hyperliquid(h)) => {
+            let mut c = HlAuthConfig::for_symbol(&plan.symbol)?;
+            c.rest_base = rest.unwrap_or(c.rest_base);
+            c.ws_url = ws.unwrap_or(c.ws_url);
+            c.mainnet = !c.rest_base.contains("testnet");
+            Box::new(HlAuthVenue::new(ctx, c, h).await?)
+        }
+        (v, _) => unreachable!("plan_auth_probe only admits supported venues, got {v}"),
+    })
+}
+
+/// Runs the auth probe venue by venue. A Ctrl-C/SIGTERM ends the current venue's scenarios
+/// (its cleanup still runs) and skips the remaining venues. Any venue that does not complete
+/// with a verified-empty book is named in `unclean`.
+async fn run_auth_plan(
+    ctx: &ProbeContext,
+    clock: &MonotonicClock,
+    mut plan: AuthPlan,
+    report: &mut [VenueExecReport],
+    unclean: &mut Vec<String>,
+) {
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel::<Option<String>>(None);
+    tokio::spawn(async move {
+        let sig = shutdown_signal().await;
+        let _ = stop_tx.send(Some(sig.to_string()));
+    });
+    let run_tag = (clock.now_pair().1 as u64 ^ ((std::process::id() as u64) << 20)) as u32;
+    eprintln!(
+        "AUTH PROBE: placing REAL post-only orders on {} ({}), {:.1}% beyond the touch (floor {}%), <= {} quote units each, run tag {run_tag:08x}; every order is cancelled on exit",
+        plan.venues
+            .iter()
+            .map(|(v, _)| v.to_string())
+            .collect::<Vec<_>>()
+            .join(","),
+        plan.symbol,
+        plan.cfg.distance_bps as f64 / 100.0,
+        MIN_DISTANCE_BPS / 100,
+        plan.cfg.max_order_notional_e8 / 100_000_000,
+    );
+    for (venue, creds) in std::mem::take(&mut plan.venues) {
+        if stop_rx.borrow().is_some() {
+            unclean.push(format!("{venue}: skipped after interrupt"));
+            continue;
+        }
+        let mut driver = match build_auth_venue(ctx, &plan, venue, creds).await {
+            Ok(d) => d,
+            Err(e) => {
+                unclean.push(format!("{venue}: {e}"));
+                continue;
+            }
+        };
+        let mut rx = stop_rx.clone();
+        let shutdown = async move {
+            loop {
+                if let Some(sig) = rx.borrow_and_update().clone() {
+                    return sig;
+                }
+                if rx.changed().await.is_err() {
+                    return std::future::pending().await;
+                }
+            }
+        };
+        let r = run_auth_probe(driver.as_mut(), &plan.cfg, *clock, run_tag, shutdown).await;
+        if !r.is_clean_success() {
+            unclean.push(format!(
+                "{venue}: status {} cleanup {}",
+                status_text(&r.status),
+                if r.cleanup_confirmed() {
+                    "verified"
+                } else {
+                    "UNCONFIRMED (probe orders may still rest)"
+                }
+            ));
+        }
+        if let Some(slot) = report.iter_mut().find(|x| x.venue == venue) {
+            slot.auth_probe = Some(r);
+        }
+    }
+}
+
+fn status_text(s: &ProbeStatus) -> String {
+    match s {
+        ProbeStatus::Completed => "completed".into(),
+        ProbeStatus::Refused { reason } => format!("REFUSED ({reason})"),
+        ProbeStatus::Aborted { reason } => format!("ABORTED ({reason})"),
+        ProbeStatus::Interrupted { signal } => format!("interrupted by {signal}"),
+    }
 }
 
 fn print_exec(reports: &[VenueExecReport]) {
@@ -1121,6 +1419,20 @@ fn print_exec(reports: &[VenueExecReport]) {
                 ),
                 None => println!("  REST: no time endpoint in catalog"),
             },
+        }
+        for alt in &r.rest_time_alternates {
+            match alt.best_ip() {
+                Some(ip) => println!(
+                    "  REST alt {} best IP {} ({} IPs, {:?}): TCP p50 {} us, warm TTFB p50 {} us",
+                    alt.host,
+                    ip.addr.ip(),
+                    alt.per_ip.len(),
+                    alt.ip_source,
+                    p50(&ip.tcp_connect),
+                    p50(&ip.http_warm),
+                ),
+                None => println!("  REST alt {}: no successful probe", alt.host),
+            }
         }
         if let Some(w) = &r.ws_api {
             println!(
@@ -1201,10 +1513,140 @@ fn print_exec(reports: &[VenueExecReport]) {
         if r.throttled {
             println!("  THROTTLED during reject probes; remaining surfaces skipped");
         }
+        if let Some(a) = &r.auth_probe {
+            print_auth(a);
+        }
     }
     println!(
         "\nSurface catalog is from public docs (evidence=docs) until observed; batch limits are documented maxima."
     );
+}
+
+fn print_auth(a: &AuthProbeReport) {
+    let q = |s: &Option<NsSummary>| match s {
+        Some(s) => format!("{}/{}/{}", us(s.p50_ns), us(s.p95_ns), us(s.p99_ns)),
+        None => "-".into(),
+    };
+    println!(
+        "  AUTH PROBE {} via {} ({}): {}; {} orders sent; cleanup {}",
+        a.instrument
+            .as_ref()
+            .map(|i| i.symbol.as_str())
+            .unwrap_or("?"),
+        a.rest_base,
+        a.addr.map(|x| x.to_string()).unwrap_or_else(|| "-".into()),
+        status_text(&a.status),
+        a.orders_sent,
+        if a.cleanup.nothing_sent {
+            "not needed (nothing sent)".to_string()
+        } else if a.cleanup.verified_empty {
+            "VERIFIED (no open orders on the symbol)".to_string()
+        } else {
+            format!(
+                "UNCONFIRMED: {} still open, client ids {:?}",
+                a.cleanup.still_open.len(),
+                a.cleanup.unconfirmed_client_ids
+            )
+        }
+    );
+    if let Some(acct) = &a.account {
+        match (&acct.snapshot, &acct.error) {
+            (Some(s), _) => println!(
+                "  fees: maker {} / taker {} bps (catalog {} / {}){}{}",
+                fmt_opt(acct.observed_maker_bps, 2),
+                fmt_opt(acct.observed_taker_bps, 2),
+                acct.catalog_maker_bps,
+                acct.catalog_taker_bps,
+                if acct.matches_catalog == Some(false) {
+                    "  <- DIFFERS from catalog (A-003)"
+                } else {
+                    ""
+                },
+                s.tier
+                    .as_ref()
+                    .map(|t| format!("; tier {t}"))
+                    .unwrap_or_default()
+            ),
+            (None, Some(e)) => println!("  fees: read failed: {e}"),
+            (None, None) => {}
+        }
+    }
+    if !a.unexpected_fills.is_empty() {
+        println!(
+            "  UNEXPECTED FILLS (check positions): {:?}",
+            a.unexpected_fills
+        );
+    }
+    println!(
+        "  {:<16} {:>4} {:>26} {:>26} {:>12} {:>12}",
+        "SCENARIO",
+        "OK",
+        "PLACE p50/p95/p99 us",
+        "CANCEL p50/p95/p99 us",
+        "SPREAD us",
+        "GATEWAY us"
+    );
+    for s in &a.single_vs_batch {
+        if let Some(why) = &s.skipped {
+            println!("  {:<16} skipped: {why}", s.scenario);
+            continue;
+        }
+        println!(
+            "  {:<16} {:>4} {:>26} {:>26} {:>12} {:>12}{}",
+            s.scenario,
+            s.samples_ok,
+            q(&s.place_rtt),
+            q(&s.cancel_rtt),
+            p50(&s.intra_batch_spread),
+            p50(&s.server_processing),
+            s.failures
+                .first()
+                .map(|f| format!("  [{}x fail: {f}]", s.failures.len()))
+                .unwrap_or_default()
+        );
+    }
+    for m in &a.amend {
+        match &m.skipped {
+            Some(why) => println!("  amend {:?}/{:?} skipped: {why}", m.via, m.kind),
+            None => println!(
+                "  amend {:?}/{:?}: {} ok, RTT {} us; id kept {}/changed {}; create time kept {}/changed {}/unknown {}",
+                m.via,
+                m.kind,
+                m.samples_ok,
+                q(&m.amend_rtt),
+                m.id_preserved,
+                m.id_changed,
+                m.create_ts_preserved,
+                m.create_ts_changed,
+                m.create_ts_unknown
+            ),
+        }
+    }
+    for c in &a.cancel_replace {
+        match &c.skipped {
+            Some(why) => println!("  cancel+replace {:?} skipped: {why}", c.via),
+            None => println!(
+                "  cancel+replace {:?}: {} ok, cancel+place {} us",
+                c.via,
+                c.samples_ok,
+                q(&c.cancel_plus_place)
+            ),
+        }
+    }
+    for r in &a.rate_limit_cost {
+        if r.skipped.is_some() {
+            continue;
+        }
+        println!(
+            "  rate-limit {:?} k={}: cost/request {:?} -> {} per order ({}; {} window rollovers)",
+            r.via,
+            r.k,
+            r.cost_per_request,
+            fmt_opt(r.cost_per_order, 2),
+            r.bucket.as_deref().unwrap_or("no bucket"),
+            r.window_rollovers
+        );
+    }
 }
 
 fn fmt_resolution(ns: u64) -> String {
@@ -1260,6 +1702,102 @@ mod tests {
             panic!("endpoints");
         };
         assert_eq!((e.samples, e.timeout_ms), (1, 3000));
+    }
+
+    fn exec_args(extra: &[&str]) -> ExecModelArgs {
+        let mut args = vec!["exec-model"];
+        args.extend_from_slice(extra);
+        let ProbeCommand::ExecModel(a) = parse(&args).unwrap() else {
+            panic!("exec-model");
+        };
+        a
+    }
+
+    #[test]
+    fn auth_probe_needs_explicit_confirmation_and_a_symbol_before_any_network() {
+        let a = exec_args(&[
+            "--venues",
+            "gate-futures",
+            "--auth-probe",
+            "--auth-symbol",
+            "DOGE-USDT",
+        ]);
+        let err = plan_auth_probe(&a, &[VenueId::GateFutures])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("--confirm-far-from-mid"), "{err}");
+        let a = exec_args(&[
+            "--venues",
+            "gate-futures",
+            "--auth-probe",
+            "--confirm-far-from-mid",
+        ]);
+        let err = plan_auth_probe(&a, &[VenueId::GateFutures])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("--auth-symbol"), "{err}");
+    }
+
+    #[test]
+    fn auth_probe_refuses_venues_without_a_driver() {
+        let a = exec_args(&[
+            "--venues",
+            "lighter",
+            "--auth-probe",
+            "--confirm-far-from-mid",
+            "--auth-symbol",
+            "ETH-USDC",
+        ]);
+        let err = plan_auth_probe(&a, &[VenueId::Lighter])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("lighter is not supported"), "{err}");
+        let err = plan_auth_probe(&a, &[VenueId::OkxSwap])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("no authenticated driver"), "{err}");
+    }
+
+    #[test]
+    fn auth_probe_limits_are_enforced_by_the_parser() {
+        for bad in [
+            &["--distance-pct", "14.99"][..],
+            &["--distance-pct", "NaN"],
+            &["--distance-pct", "95"],
+            &["--max-order-notional", "101"],
+            &["--max-order-notional", "0"],
+            &["--batch-sizes", "1"],
+            &["--batch-sizes", "11"],
+            &["--auth-scenarios", "yolo"],
+        ] {
+            let mut args = vec!["exec-model"];
+            args.extend_from_slice(bad);
+            assert!(parse(&args).is_err(), "{bad:?} accepted");
+        }
+        let a = exec_args(&["--distance-pct", "15"]);
+        assert_eq!(a.auth.distance_pct, 15.0);
+        assert_eq!(a.samples, None, "samples default depends on the mode");
+        let a = exec_args(&["--auth-scenarios", "rest_single,ws-batch"]);
+        assert_eq!(
+            a.auth.auth_scenarios,
+            vec![Scenario::RestSingle, Scenario::WsBatch]
+        );
+    }
+
+    #[test]
+    fn auth_url_overrides_are_venue_keyed_and_validated() {
+        let m = venue_url_overrides(
+            &["hyperliquid=https://api.hyperliquid.xyz".to_string()],
+            "--auth-rest-base",
+        )
+        .unwrap();
+        assert_eq!(m[&VenueId::Hyperliquid], "https://api.hyperliquid.xyz");
+        assert!(venue_url_overrides(&["nope=https://x".to_string()], "--x").is_err());
+        assert!(venue_url_overrides(&["hyperliquid".to_string()], "--x").is_err());
     }
 
     #[test]
