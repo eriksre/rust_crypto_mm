@@ -3,8 +3,9 @@ use mm_core::{BookLevel, EventTimings, MarketEvent, NormalizedEvent, SCALE, Symb
 use mm_pricing::{
     EnsembleKind, FairValueConfig, FairValueEstimator, FeatureConfig, FeatureExtractor,
     FeatureSnapshot, LeaderFeatureSnapshot, ModelFeatureSpec, ModelProvenance,
-    RankOneForgettingOls, RegimeGateConfig, RollingOls, SIGNAL_MODEL_SCHEMA_VERSION,
-    SignalModelArtifact, StackedSignalEvaluator,
+    OnlineSignalFeatureTracker, RankOneForgettingOls, RegimeGateConfig, RequiredStreams,
+    RollingOls, SIGNAL_MODEL_SCHEMA_VERSION, SignalFeatureConfig, SignalModelArtifact,
+    StackedSignalEvaluator,
 };
 
 const BENCH_VENUES: [VenueId; 8] = [
@@ -336,6 +337,8 @@ fn bench_stacked_signal_evaluator(c: &mut Criterion) {
         intercept: 0.0,
         include_intercept_in_signal: false,
         features,
+        feature_config: SignalFeatureConfig::for_target(VenueId::GateFutures),
+        required_streams: RequiredStreams { funding: true },
         regime_gates: Some(RegimeGateConfig {
             max_spread_bps: Some(20.0),
             max_dispersion_bps: Some(30.0),
@@ -398,6 +401,61 @@ fn bench_stacked_signal_evaluator(c: &mut Criterion) {
 
     group.bench_function("predict_21_features", |b| {
         b.iter(|| black_box(eval.predict(black_box(&snap))))
+    });
+
+    // Warm up full OnlineSignalFeatureTracker (including dedicated feature FV + MidHistory)
+    // across 8 venues so we benchmark realistic per-event tracker + snapshot + predict cost.
+    let build_warm_tracker = || {
+        let mut tracker =
+            OnlineSignalFeatureTracker::from_artifact(&artifact, SymbolId(0)).unwrap();
+        let mut now_ns = 10_000_000_000u64;
+        let base_mid = 97_400 * SCALE;
+        let mut seq = 1u64;
+        for step in 0..80i64 {
+            let drift = ((step % 10) - 5) * 100_000_000;
+            for (vi, &venue) in BENCH_VENUES.iter().enumerate() {
+                let basis_e8 = (vi as i64) * 20_000_000;
+                now_ns += 5_000_000;
+                seq += 1;
+                let ev = make_bbo_event(venue, base_mid + drift + basis_e8, now_ns, seq);
+                tracker.on_event(&ev, now_ns);
+            }
+            now_ns += 10_000_000;
+        }
+        (tracker, now_ns, seq)
+    };
+
+    group.bench_function("tracker_on_event_8_venues", |b| {
+        let (mut tracker, mut now_ns, mut seq) = build_warm_tracker();
+        let base_mid = 97_400 * SCALE;
+        let mut idx = 0usize;
+        b.iter(|| {
+            now_ns += 2_000_000;
+            seq += 1;
+            let venue = BENCH_VENUES[idx % BENCH_VENUES.len()];
+            idx += 1;
+            let jitter = ((seq & 7) as i64 - 3) * 10_000_000;
+            let ev = make_bbo_event(venue, base_mid + jitter, now_ns, seq);
+            tracker.on_event(black_box(&ev), black_box(now_ns));
+            black_box(now_ns)
+        });
+    });
+
+    group.bench_function("tracker_snapshot_and_predict_8_venues", |b| {
+        let (mut tracker, mut now_ns, mut seq) = build_warm_tracker();
+        let base_mid = 97_400 * SCALE;
+        let mut idx = 0usize;
+        b.iter(|| {
+            now_ns += 2_000_000;
+            seq += 1;
+            let venue = BENCH_VENUES[idx % BENCH_VENUES.len()];
+            idx += 1;
+            let jitter = ((seq & 7) as i64 - 3) * 10_000_000;
+            let ev = make_bbo_event(venue, base_mid + jitter, now_ns, seq);
+            tracker.on_event(black_box(&ev), black_box(now_ns));
+            let s = tracker.snapshot(black_box(now_ns)).unwrap();
+            black_box(eval.predict(black_box(&s)))
+        });
     });
 
     group.finish();

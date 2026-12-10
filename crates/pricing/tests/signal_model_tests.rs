@@ -3,9 +3,9 @@ use mm_pricing::{
     EnsembleKind, ExportProvenanceContext, FairValueConfig, FairValueEstimator, FeatureConfig,
     FeatureExtractor, FeatureId, FeatureSnapshot, LeaderFeatureSnapshot, ModelFeatureSpec,
     ModelProvenance, OnlineSignalFeatureTracker, RegimeGateConfig, RegimeGateReason,
-    SIGNAL_MODEL_SCHEMA_VERSION, SignalMiner, SignalMinerConfig, SignalModelArtifact,
-    SignalModelError, SignalPrediction, StackedSignalEvaluator, compute_deflated_sharpe,
-    normal_cdf, normal_inv_cdf,
+    RequiredStreams, SIGNAL_MODEL_SCHEMA_VERSION, SignalFeatureConfig, SignalMiner,
+    SignalMinerConfig, SignalModelArtifact, SignalModelError, SignalPrediction,
+    StackedSignalEvaluator, compute_deflated_sharpe, normal_cdf, normal_inv_cdf,
 };
 
 const MS_NS: u64 = 1_000_000;
@@ -102,6 +102,8 @@ fn valid_sample_artifact() -> SignalModelArtifact {
                 weight: -0.5,
             },
         ],
+        feature_config: SignalFeatureConfig::for_target(VenueId::GateFutures),
+        required_streams: RequiredStreams { funding: true },
         regime_gates: Some(RegimeGateConfig {
             max_spread_bps: Some(10.0),
             max_dispersion_bps: Some(25.0),
@@ -198,6 +200,26 @@ fn evaluator_fails_loudly_on_invalid_schema_weights_std_and_unknown_features() {
     assert!(matches!(
         StackedSignalEvaluator::try_from_artifact(&zero_trials),
         Err(SignalModelError::InvalidLedgerTrials(0))
+    ));
+
+    // 9. RequiredStreams mismatch (active funding feature with funding=false) fails closed.
+    let mut bad_streams = valid_sample_artifact();
+    bad_streams.required_streams.funding = false;
+    assert!(matches!(
+        StackedSignalEvaluator::try_from_artifact(&bad_streams),
+        Err(SignalModelError::RequiredStreamsMismatch {
+            stream: "funding",
+            declared: false,
+            required: true,
+        })
+    ));
+
+    // 10. Feature FV config targeting wrong venue fails closed.
+    let mut bad_fv_venue = valid_sample_artifact();
+    bad_fv_venue.feature_config.feature_fv_config.target_venue = VenueId::BinanceFutures;
+    assert!(matches!(
+        StackedSignalEvaluator::try_from_artifact(&bad_fv_venue),
+        Err(SignalModelError::FeatureFvVenueMismatch { .. })
     ));
 }
 
@@ -297,6 +319,28 @@ fn evaluator_computes_exact_linear_prediction_handles_missing_optionals_and_enfo
         eval.predict(&lag_var),
         SignalPrediction::Gated(RegimeGateReason::MoveLagVarExceeded)
     );
+
+    // Explicitly configured regime gates MUST fail closed when diagnostic is None (Finding 11).
+    let mut missing_disp = snap;
+    missing_disp.fv_dispersion_bps = None;
+    assert_eq!(
+        eval.predict(&missing_disp),
+        SignalPrediction::Gated(RegimeGateReason::DispersionExceeded)
+    );
+
+    let mut missing_lag = snap;
+    missing_lag.fv_excess_wire_lag_ms = None;
+    assert_eq!(
+        eval.predict(&missing_lag),
+        SignalPrediction::Gated(RegimeGateReason::WireLagExceeded)
+    );
+
+    let mut missing_var = snap;
+    missing_var.fv_move_lag_var_bps2 = None;
+    assert_eq!(
+        eval.predict(&missing_var),
+        SignalPrediction::Gated(RegimeGateReason::MoveLagVarExceeded)
+    );
 }
 
 #[test]
@@ -322,13 +366,14 @@ fn deflated_sharpe_ratio_matches_bailey_lopez_de_prado_and_fails_closed_on_degen
         returns.push(wave);
     }
 
-    let d1 = compute_deflated_sharpe(&returns, 1).expect("DSR with N=1");
-    let d10 = compute_deflated_sharpe(&returns, 10).expect("DSR with N=10");
-    let d100 = compute_deflated_sharpe(&returns, 100).expect("DSR with N=100");
-    let d1000 = compute_deflated_sharpe(&returns, 1_000).expect("DSR with N=1000");
+    let d1 = compute_deflated_sharpe(&returns, 1, 0).expect("DSR with N=1");
+    let d10 = compute_deflated_sharpe(&returns, 10, 0).expect("DSR with N=10");
+    let d100 = compute_deflated_sharpe(&returns, 100, 0).expect("DSR with N=100");
+    let d1000 = compute_deflated_sharpe(&returns, 1_000, 0).expect("DSR with N=1000");
 
     // N=1: zero selection-bias penalty -> benchmark_sharpe == 0.0 and DSR == PSR(0)
     assert_eq!(d1.benchmark_sharpe, 0.0);
+    assert!((d1.n_eff - returns.len() as f64).abs() < 1e-12);
     assert!((d1.deflated_sharpe - d1.psr_prob).abs() < 1e-12);
     assert!(d1.psr_prob > 0.95, "positive-drift series should have high PSR, got {}", d1.psr_prob);
 
@@ -343,12 +388,67 @@ fn deflated_sharpe_ratio_matches_bailey_lopez_de_prado_and_fails_closed_on_degen
     assert!(d100.deflated_sharpe > d1000.deflated_sharpe);
 
     // Degenerate / fail-closed cases must return None, never NaN!
-    assert!(compute_deflated_sharpe(&[], 1).is_none());
-    assert!(compute_deflated_sharpe(&[1.0, 2.0], 1).is_none());
-    assert!(compute_deflated_sharpe(&[0.0; 50], 1).is_none());
-    assert!(compute_deflated_sharpe(&[3.5; 50], 5).is_none());
-    assert!(compute_deflated_sharpe(&returns, 0).is_none());
-    assert!(compute_deflated_sharpe(&[1.0, f64::NAN, 2.0, 3.0], 1).is_none());
+    assert!(compute_deflated_sharpe(&[], 1, 0).is_none());
+    assert!(compute_deflated_sharpe(&[1.0, 2.0], 1, 0).is_none());
+    assert!(compute_deflated_sharpe(&[0.0; 50], 1, 0).is_none());
+    assert!(compute_deflated_sharpe(&[3.5; 50], 5, 0).is_none());
+    assert!(compute_deflated_sharpe(&returns, 0, 0).is_none());
+    assert!(compute_deflated_sharpe(&[1.0, f64::NAN, 2.0, 3.0], 1, 0).is_none());
+}
+
+#[test]
+fn overlapping_returns_produce_strictly_lower_dsr_and_n_eff_than_independent_treatment() {
+    // Construct 400 deterministic pseudo-i.i.d. positive-drift increments, then form 20x
+    // overlapping 20-step moving-sum returns (matching 250ms sampling vs 5s horizon).
+    let mut state: u64 = 0x5EED_CAFE_BABE_1234;
+    let mut next_u = || -> f64 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let u = ((state >> 11) as f64) / ((1u64 << 53) as f64);
+        (u - 0.5) * 2.0 // uniform in [-1, 1]
+    };
+
+    let overlap = 20usize;
+    let steps = 420usize;
+    let mut inc = Vec::with_capacity(steps);
+    for _ in 0..steps {
+        inc.push(0.03 + 0.5 * next_u());
+    }
+    let mut overlapping = Vec::with_capacity(steps - overlap + 1);
+    for i in 0..=(steps - overlap) {
+        let sum: f64 = inc[i..i + overlap].iter().sum();
+        overlapping.push(sum);
+    }
+
+    let naive_iid = compute_deflated_sharpe(&overlapping, 10, 0).expect("naive i.i.d. DSR");
+    let nw_adjusted =
+        compute_deflated_sharpe(&overlapping, 10, overlap).expect("Newey-West adjusted DSR");
+
+    assert!(
+        nw_adjusted.n_eff < (overlapping.len() as f64) / 5.0,
+        "20x overlapping labels must collapse n_eff substantially: n_obs={}, n_eff={}",
+        nw_adjusted.n_obs,
+        nw_adjusted.n_eff
+    );
+    assert!(
+        nw_adjusted.psr_prob < naive_iid.psr_prob,
+        "overlapping PSR ({}) must be strictly lower than naive i.i.d. PSR ({})",
+        nw_adjusted.psr_prob,
+        naive_iid.psr_prob
+    );
+    assert!(
+        nw_adjusted.deflated_sharpe < naive_iid.deflated_sharpe,
+        "overlapping DSR ({}) must be strictly lower than naive i.i.d. DSR ({})",
+        nw_adjusted.deflated_sharpe,
+        naive_iid.deflated_sharpe
+    );
+    assert!(
+        nw_adjusted.benchmark_sharpe > naive_iid.benchmark_sharpe,
+        "overlapping SR_0 ({}) must exceed naive i.i.d. SR_0 ({})",
+        nw_adjusted.benchmark_sharpe,
+        naive_iid.benchmark_sharpe
+    );
 }
 
 #[test]
@@ -379,38 +479,36 @@ fn mark_funding_and_fair_value_diagnostics_flow_fail_closed_without_zero_coercio
     // Before any MarkFunding arrives: funding_rate_bps & mark_vs_mid_bps MUST be None (never 0.0!).
     assert!(snap0.funding_rate_bps.is_none());
     assert!(snap0.mark_vs_mid_bps.is_none());
-    assert!(snap0.mark_funding_age_ms.is_none());
-    assert!(fv.venue_mark_funding(VenueId::GateFutures).is_none());
 
-    // Malformed MarkFunding (negative mark price) is rejected & counted, leaving state None.
-    let bad_mf = NormalizedEvent {
-        venue: VenueId::GateFutures,
-        symbol: sym,
-        seq: 2,
-        timings: EventTimings::from_wire((t0 + 100 * MS_NS as i64) as u64, t0 + 100 * MS_NS as i64, 0),
-        payload: MarketEvent::MarkFunding {
-            mark_px: -100,
-            index_px: px(100.0),
-            funding_rate_e8: 10_000,
-            next_funding_ts_ns: 0,
-        },
-    };
-    let rej_ext_before = ext.rejected_events();
-    let rej_fv_before = fv.rejected_events();
-    ext.on_event(&bad_mf);
-    fv.on_event(&bad_mf);
-    assert_eq!(ext.rejected_events(), rej_ext_before + 1);
-    assert_eq!(fv.rejected_events(), rej_fv_before + 1);
-    assert!(fv.venue_mark_funding(VenueId::GateFutures).is_none());
+    // Malformed MarkFunding (negative or zero mark_px / index_px) is rejected & counted, leaving state None.
+    for (bad_mark, bad_idx) in [(-100, px(100.0)), (0, px(100.0)), (px(100.0), 0)] {
+        let bad_mf = NormalizedEvent {
+            venue: VenueId::GateFutures,
+            symbol: sym,
+            seq: 2,
+            timings: EventTimings::from_wire(
+                (t0 + 100 * MS_NS as i64) as u64,
+                t0 + 100 * MS_NS as i64,
+                0,
+            ),
+            payload: MarketEvent::MarkFunding {
+                mark_px: bad_mark,
+                index_px: bad_idx,
+                funding_rate_e8: 10_000,
+                next_funding_ts_ns: 0,
+            },
+        };
+        let rej_ext_before = ext.rejected_events();
+        ext.on_event(&bad_mf);
+        assert_eq!(ext.rejected_events(), rej_ext_before + 1);
+    }
 
     // Valid MarkFunding: mark = 100.05 (+5 bps vs 100.00 mid), funding = +2.5 bps.
     let t_mf = t0 + 200 * MS_NS as i64;
     let good_mf = make_mark_funding(VenueId::GateFutures, sym, 100.05, 100.00, 2.5, t_mf, 3);
     let snap1 = ext.on_event(&good_mf).expect("snap after valid mark funding");
-    fv.on_event(&good_mf);
     assert!((snap1.funding_rate_bps.unwrap() - 2.5).abs() < 1e-6);
     assert!((snap1.mark_vs_mid_bps.unwrap() - 5.0).abs() < 1e-6);
-    assert_eq!(snap1.mark_funding_age_ms, Some(0));
 
     // Directional sweep trade on leader triggers `trade_through_active = true`.
     let t_sweep = t_mf + 50 * MS_NS as i64;
@@ -440,15 +538,6 @@ fn mark_funding_and_fair_value_diagnostics_flow_fail_closed_without_zero_coercio
     assert!(diag.excess_wire_lag_ns.is_some());
     assert!(diag.move_lag_var_bps2.is_some());
     assert!(diag.trade_through_active);
-    assert_eq!(diag.active_trade_through_venues, 1);
-
-    // `snapshot_with_fv` attaches all 4 live diagnostics cleanly.
-    let enriched = ext
-        .snapshot_with_fv(VenueId::GateFutures, sym, t_sweep as u64, Some(&fv))
-        .expect("enriched snap");
-    assert_eq!(enriched.fv_dispersion_bps, diag.dispersion_bps);
-    assert!(enriched.fv_excess_wire_lag_ns.is_some());
-    assert!(enriched.fv_move_lag_var_bps2.is_some());
 
     // After staleness expiry (> 2_000ms), MarkFunding reverts fail-closed to None!
     let t_stale = (t_mf as u64) + 2_500 * MS_NS;
@@ -457,7 +546,6 @@ fn mark_funding_and_fair_value_diagnostics_flow_fail_closed_without_zero_coercio
         .expect("bbo still exists");
     assert!(stale_snap.funding_rate_bps.is_none());
     assert!(stale_snap.mark_vs_mid_bps.is_none());
-    assert_eq!(stale_snap.mark_funding_age_ms, Some(2_500));
 }
 
 #[test]
@@ -549,6 +637,19 @@ fn signal_miner_ingests_mark_funding_exports_valid_artifact_and_preserves_zero_l
         "funding_rate_bps must be active in Train when MarkFunding is present"
     );
 
+    // Missing symbol_name on SignalMineReport must fail closed (Finding 13), never fall back to id.
+    let mut unnamed_report = report.clone();
+    unnamed_report.symbol_name = None;
+    assert_eq!(
+        SignalModelArtifact::from_report(&unnamed_report, ExportProvenanceContext::default()),
+        Err(SignalModelError::EmptySymbol)
+    );
+    unnamed_report.symbol_name = Some("   ".to_string());
+    assert_eq!(
+        SignalModelArtifact::from_report(&unnamed_report, ExportProvenanceContext::default()),
+        Err(SignalModelError::EmptySymbol)
+    );
+
     let artifact = SignalModelArtifact::from_report(
         &report,
         ExportProvenanceContext {
@@ -561,6 +662,16 @@ fn signal_miner_ingests_mark_funding_exports_valid_artifact_and_preserves_zero_l
     assert_eq!(artifact.provenance.ledger_trials, 15);
     assert_eq!(artifact.provenance.deflated_sharpe, report.verdict.deflated_sharpe);
     assert_eq!(artifact.provenance.oos_ic, Some(report.verdict.stacked_oos_ic));
+    assert_eq!(
+        artifact.requires_funding(),
+        artifact
+            .features
+            .iter()
+            .any(|f| FeatureId::from_canonical_name(&f.name)
+                .unwrap()
+                .uses_funding_stream())
+    );
+    assert_eq!(artifact.feature_config, report.feature_config.unwrap());
 
     // Mutate the last 20% of events (strictly in OOS Test) and verify exported artifact
     // weights/means/stds are BIT-IDENTICAL (zero Test leakage!).
@@ -583,16 +694,15 @@ fn signal_miner_ingests_mark_funding_exports_valid_artifact_and_preserves_zero_l
     assert_eq!(artifact.intercept, artifact_mut.intercept);
     assert_eq!(artifact.features, artifact_mut.features);
 
-    // OnlineSignalFeatureTracker + StackedSignalEvaluator execute cleanly on the stream.
+    // OnlineSignalFeatureTracker::from_artifact + StackedSignalEvaluator execute cleanly on the stream.
     let eval = StackedSignalEvaluator::try_from_artifact(&artifact).expect("compile evaluator");
-    let mut tracker = OnlineSignalFeatureTracker::new(VenueId::GateFutures, sym);
-    let mut fv = FairValueEstimator::new(FairValueConfig::for_target(VenueId::GateFutures)).unwrap();
+    let mut tracker =
+        OnlineSignalFeatureTracker::from_artifact(&artifact, sym).expect("init tracker from artifact");
     let mut ready_count = 0usize;
     for ev in &events {
         let now_ns = ev.timings.wire_recv_mono_ns;
         tracker.on_event(ev, now_ns);
-        fv.on_event(ev);
-        if let Some(snap) = tracker.snapshot(now_ns, Some(&fv))
+        if let Some(snap) = tracker.snapshot(now_ns)
             && let SignalPrediction::Ready {
                 predicted_return_bps,
                 ..
@@ -603,6 +713,102 @@ fn signal_miner_ingests_mark_funding_exports_valid_artifact_and_preserves_zero_l
         }
     }
     assert!(ready_count > 100);
+}
+
+#[test]
+fn online_tracker_counts_every_rejected_event_ooo_clamp_and_zero_fill() {
+    let sym = SymbolId(0);
+    let cfg = SignalFeatureConfig::from_params(VenueId::GateFutures, 1_000, 2_000, 15_000.0, 5_000.0);
+    let mut tracker =
+        OnlineSignalFeatureTracker::from_config(VenueId::GateFutures, sym, cfg).unwrap();
+
+    let t0 = 10_000 * MS_NS;
+    // 1. Seed target and leader BBOs.
+    tracker.on_event(
+        &make_bbo(VenueId::GateFutures, sym, 100.0, 1.0, 5.0, 5.0, t0 as i64, 1),
+        t0,
+    );
+    tracker.on_event(
+        &make_bbo(VenueId::BinanceFutures, sym, 100.0, 1.0, 5.0, 5.0, (t0 + 10 * MS_NS) as i64, 2),
+        t0 + 10 * MS_NS,
+    );
+
+    // 2. Invalid BBO (crossed), unseeded BookDelta, invalid Trade (qty=0), invalid MarkFunding (mark_px=0).
+    let mut bad_bbo = make_bbo(VenueId::GateFutures, sym, 100.0, 1.0, 5.0, 5.0, (t0 + 20 * MS_NS) as i64, 3);
+    bad_bbo.payload = MarketEvent::Bbo {
+        bid_px: px(101.0),
+        bid_qty: SCALE,
+        ask_px: px(100.0),
+        ask_qty: SCALE,
+    };
+    tracker.on_event(&bad_bbo, t0 + 20 * MS_NS);
+
+    let unseeded_delta = NormalizedEvent {
+        venue: VenueId::GateFutures,
+        symbol: sym,
+        seq: 4,
+        timings: EventTimings::from_wire(t0 + 25 * MS_NS, (t0 + 25 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Bid,
+            price: px(99.9),
+            qty: SCALE,
+            is_last_in_batch: true,
+        },
+    };
+    tracker.on_event(&unseeded_delta, t0 + 25 * MS_NS);
+
+    let bad_trade = NormalizedEvent {
+        venue: VenueId::GateFutures,
+        symbol: sym,
+        seq: 5,
+        timings: EventTimings::from_wire(t0 + 30 * MS_NS, (t0 + 30 * MS_NS) as i64, 0),
+        payload: MarketEvent::Trade {
+            price: px(100.0),
+            qty: 0,
+            aggressor_side: Side::Bid,
+            trade_id: 1,
+        },
+    };
+    tracker.on_event(&bad_trade, t0 + 30 * MS_NS);
+
+    let bad_mf = NormalizedEvent {
+        venue: VenueId::GateFutures,
+        symbol: sym,
+        seq: 6,
+        timings: EventTimings::from_wire(t0 + 35 * MS_NS, (t0 + 35 * MS_NS) as i64, 0),
+        payload: MarketEvent::MarkFunding {
+            mark_px: 0,
+            index_px: px(100.0),
+            funding_rate_e8: 10_000,
+            next_funding_ts_ns: 0,
+        },
+    };
+    tracker.on_event(&bad_mf, t0 + 35 * MS_NS);
+
+    // 3. Out-of-order event (earlier timestamp than t0 + 35ms) is counted and clamped.
+    tracker.on_event(
+        &make_bbo(VenueId::GateFutures, sym, 100.01, 1.0, 5.0, 5.0, (t0 + 15 * MS_NS) as i64, 7),
+        t0 + 15 * MS_NS,
+    );
+
+    // Snapshot while leader lacks 100ms/500ms/2s history and target lacks MarkFunding -> counted!
+    let _ = tracker.snapshot(t0 + 40 * MS_NS).expect("valid snapshot");
+
+    // Advance past 1_000ms staleness while refreshing only target -> leader goes stale -> counted!
+    let t_stale = t0 + 1_500 * MS_NS;
+    tracker.on_event(
+        &make_bbo(VenueId::GateFutures, sym, 100.02, 1.0, 5.0, 5.0, t_stale as i64, 8),
+        t_stale,
+    );
+    let _ = tracker.snapshot(t_stale).expect("valid snapshot with stale leader");
+
+    let d = tracker.diagnostics();
+    assert_eq!(d.rejected_events, 4, "4 invalid events must be counted: {d:?}");
+    assert_eq!(d.rejected_mark_funding_events, 1);
+    assert_eq!(d.ooo_clamped_events, 1);
+    assert!(d.missing_history_return_fills >= 3, "missing lookbacks must be counted: {d:?}");
+    assert!(d.missing_optional_feature_fills >= 2, "missing MarkFunding must be counted: {d:?}");
+    assert_eq!(d.stale_leader_feature_fills, 1, "stale leader fill must be counted: {d:?}");
 }
 
 #[test]

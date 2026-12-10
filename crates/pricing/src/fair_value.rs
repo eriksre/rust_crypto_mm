@@ -2,7 +2,6 @@ use mm_core::{L2Book, MarketEvent, NormalizedEvent, Price, SCALE_F64, VenueId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::features::{DEFAULT_MARK_FUNDING_MAX_AGE_MS, MarkFundingState};
 use crate::ols::{OlsError, RankOneForgettingOls};
 
 /// Maximum number of leader venues tracked by the online lead-lag regressor.
@@ -257,54 +256,18 @@ pub struct FairValueEstimate {
     pub computed_mono_ns: u64,
 }
 
-/// Per-venue live diagnostics exported by [`FairValueEstimator`].
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct VenueFairValueDiagnostics {
-    pub venue: VenueId,
-    /// Quote-stream excess transit delay above baseline (ns).
-    pub excess_wire_lag_ns: u64,
-    /// Whether the quote stream has supplied at least one plausible `exchange_ts_ns`.
-    pub wire_lag_initialized: bool,
-    /// Move/dislocation-conditioned excess forecast-error variance in bps^2.
-    pub move_lag_var_bps2: f64,
-    /// General cross-sectional excess forecast-error variance in bps^2.
-    pub err_var_bps2: f64,
-    /// Inverse-variance precision weight in `[0.05, 1.0]`.
-    pub precision_weight: f64,
-    /// Rolling static basis offset vs target venue in bps.
-    pub bias_bps: f64,
-    /// True when a fresh directional trade-through print currently supersedes this venue's BBO.
-    pub trade_through_active: bool,
-    /// Latest fresh funding rate in bps (`None` when unobserved or stale).
-    pub funding_rate_bps: Option<f64>,
-    /// Latest fresh `(mark_px - mid_px) / mid_px * 10_000` in bps (`None` when unobserved or stale).
-    pub mark_vs_mid_bps: Option<f64>,
-}
-
 /// Live aggregate + target-venue diagnostics exported by [`FairValueEstimator`] for
-/// [`crate::FeatureExtractor`], [`crate::SignalMiner`], and regime gating.
+/// [`crate::SignalMiner`], [`crate::OnlineSignalFeatureTracker`], and regime gating.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct FairValueDiagnostics {
     /// Cross-venue robust dispersion (`1.4826 * weighted MAD`) in bps (`None` if no fresh estimate).
     pub dispersion_bps: Option<f64>,
-    /// Composite estimation uncertainty in bps (`None` if no fresh estimate).
-    pub uncertainty_bps: Option<f64>,
-    /// Target venue dislocation vs fair mid in bps (`None` if no fresh estimate).
-    pub target_bias_bps: Option<f64>,
-    /// Online lead-lag adjustment in bps (`None` if no fresh estimate).
-    pub lead_signal_bps: Option<f64>,
-    /// Count of fresh venues participating in the latest consensus estimate.
-    pub fresh_venue_count: u8,
     /// Target venue excess quote wire lag (ns), `None` if target omits `exchange_ts_ns` or has no BBO.
     pub excess_wire_lag_ns: Option<u64>,
     /// Target venue move-conditioned lag error variance (bps^2), `None` if target has no valid book.
     pub move_lag_var_bps2: Option<f64>,
-    /// Maximum `move_lag_var_bps2` across fresh non-target leaders (`None` if no fresh leaders).
-    pub max_leader_move_lag_var_bps2: Option<f64>,
     /// True if any fresh non-target leader currently has an active directional trade-through override.
     pub trade_through_active: bool,
-    /// Number of fresh non-target leaders currently in active trade-through override.
-    pub active_trade_through_venues: u8,
 }
 
 /// Per-stream minimum-envelope wire-lag tracker (kept separate for quotes vs trades so feeds
@@ -432,6 +395,9 @@ pub struct VenueBookState {
     pub recent_return_mono_ns: u64,
     /// Stack-allocated top-10 L2 order book for `BookSnapshot` + `BookDelta` feeds (zero heap allocation).
     pub book: L2Book<10>,
+    /// True after a crossed/empty `BookSnapshot` cleared `book`; blocks subsequent `BookDelta`s
+    /// from rebuilding a phantom quote until a valid uncrossed `BookSnapshot` re-seeds the book.
+    pub book_invalidated: bool,
 }
 
 /// Fast inline `2^x` for `x <= 0.0` using exact integer-exponent bit construction + degree-10
@@ -521,7 +487,23 @@ impl VenueBookState {
             recent_return_bps: 0.0,
             recent_return_mono_ns: 0,
             book: L2Book::new(),
+            book_invalidated: false,
         }
+    }
+
+    #[inline]
+    fn clear_quote(&mut self) {
+        self.bid_px_e8 = 0;
+        self.bid_qty_e8 = 0;
+        self.ask_px_e8 = 0;
+        self.ask_qty_e8 = 0;
+        self.mid_px_e8 = 0;
+        self.microprice_f64 = 0.0;
+        self.last_priced_px_f64 = 0.0;
+        self.last_trade_px_e8 = None;
+        self.last_trade_side = None;
+        self.book.clear();
+        self.book_invalidated = true;
     }
 
     #[inline]
@@ -760,9 +742,6 @@ pub struct FairValueEstimator {
     inv_neg_move_lag_active_hl_ns: f64,
     inv_neg_move_lag_calm_hl_ns: f64,
     venues: [Option<VenueBookState>; VenueId::COUNT],
-    /// Cold per-venue mark/index/funding state (separate from `hot_quotes` to keep L1 footprint small).
-    mark_funding: [MarkFundingState; VenueId::COUNT],
-    mark_funding_max_age_ns: u64,
     /// Compact hot-path quote mirror kept in sync with `venues` for L1 cache locality.
     hot_quotes: [HotVenueQuote; VenueId::COUNT],
     /// Bitmask of populated venues (`bit i == 1` iff `venues[i].is_some()`) for O(active) scans.
@@ -827,8 +806,6 @@ impl FairValueEstimator {
             inv_neg_move_lag_active_hl_ns: -1.0 / MOVE_LAG_ACTIVE_HALFLIFE_NS,
             inv_neg_move_lag_calm_hl_ns: -1.0 / MOVE_LAG_CALM_HALFLIFE_NS,
             venues: [None; VenueId::COUNT],
-            mark_funding: [MarkFundingState::new(); VenueId::COUNT],
-            mark_funding_max_age_ns: DEFAULT_MARK_FUNDING_MAX_AGE_MS.saturating_mul(1_000_000),
             hot_quotes: [HotVenueQuote {
                 microprice_f64: 0.0,
                 bias_inv_factor: 1.0,
@@ -920,44 +897,14 @@ impl FairValueEstimator {
         self.venues[venue.as_u8() as usize].as_ref()
     }
 
-    /// Returns the latest observed `MarkFundingState` for `venue`, or `None` if never observed.
     #[inline]
-    pub fn venue_mark_funding(&self, venue: VenueId) -> Option<&MarkFundingState> {
-        let mf = &self.mark_funding[venue.as_u8() as usize];
-        mf.observed.then_some(mf)
-    }
-
-    /// Exports live per-venue diagnostics (`excess_wire_lag_ns`, `move_lag_var_bps2`,
-    /// `trade_through_active`, `funding_rate_bps`, `mark_vs_mid_bps`) at `now_mono_ns`.
-    pub fn venue_diagnostics(
-        &self,
-        venue: VenueId,
-        now_mono_ns: u64,
-    ) -> Option<VenueFairValueDiagnostics> {
-        let idx = venue.as_u8() as usize;
-        let st = self.venues[idx].as_ref()?;
-        let allow_trade_override = venue != self.config.target_venue;
-        let trade_through_active =
-            st.is_trade_through_active(now_mono_ns, self.max_age_ns, allow_trade_override);
-        let mf = &self.mark_funding[idx];
-        let funding_rate_bps = mf.funding_rate_bps(now_mono_ns, self.mark_funding_max_age_ns);
-        let mark_vs_mid_bps = if st.mid_px_e8 > 0 {
-            mf.mark_vs_mid_bps(st.mid_px_e8, now_mono_ns, self.mark_funding_max_age_ns)
-        } else {
-            None
-        };
-        Some(VenueFairValueDiagnostics {
-            venue,
-            excess_wire_lag_ns: st.bbo_wire_lag.excess_ns,
-            wire_lag_initialized: st.bbo_wire_lag.initialized,
-            move_lag_var_bps2: st.move_lag_var_bps2,
-            err_var_bps2: st.err_var_bps2,
-            precision_weight: self.precision_weights[idx],
-            bias_bps: st.bias_bps,
-            trade_through_active,
-            funding_rate_bps,
-            mark_vs_mid_bps,
-        })
+    fn clear_venue_quote(&mut self, idx: usize) {
+        if let Some(st) = self.venues[idx].as_mut() {
+            st.clear_quote();
+        }
+        self.hot_quotes[idx].has_valid_book = false;
+        self.hot_quotes[idx].has_active_sweep_trade = false;
+        self.hot_quotes[idx].microprice_f64 = 0.0;
     }
 
     /// Exports live aggregate + target-venue diagnostics at `now_mono_ns` for feature extraction
@@ -978,8 +925,7 @@ impl FairValueEstimator {
             _ => (None, None),
         };
 
-        let mut max_leader_lag_var: Option<f64> = None;
-        let mut active_tt = 0u8;
+        let mut trade_through_active = false;
         let mut mask = self.active_venue_mask & !(1u32 << target_idx);
         while mask != 0 {
             let idx = mask.trailing_zeros() as usize;
@@ -989,29 +935,18 @@ impl FairValueEstimator {
             {
                 let (_px, eff_age_ns, tt_active) =
                     st.effective_price_age_and_trade_through(now_mono_ns, self.max_age_ns, true);
-                if eff_age_ns <= self.max_age_ns {
-                    max_leader_lag_var = Some(match max_leader_lag_var {
-                        Some(cur) => cur.max(st.move_lag_var_bps2),
-                        None => st.move_lag_var_bps2,
-                    });
-                    if tt_active {
-                        active_tt = active_tt.saturating_add(1);
-                    }
+                if eff_age_ns <= self.max_age_ns && tt_active {
+                    trade_through_active = true;
+                    break;
                 }
             }
         }
 
         FairValueDiagnostics {
             dispersion_bps: fresh_est.map(|e| e.dispersion_bps),
-            uncertainty_bps: fresh_est.map(|e| e.uncertainty_bps),
-            target_bias_bps: fresh_est.map(|e| e.target_bias_bps),
-            lead_signal_bps: fresh_est.map(|e| e.lead_signal_bps),
-            fresh_venue_count: fresh_est.map_or(0, |e| e.fresh_venue_count),
             excess_wire_lag_ns,
             move_lag_var_bps2,
-            max_leader_move_lag_var_bps2: max_leader_lag_var,
-            trade_through_active: active_tt > 0,
-            active_trade_through_venues: active_tt,
+            trade_through_active,
         }
     }
 
@@ -1045,8 +980,14 @@ impl FairValueEstimator {
 
     /// Ingests a normalized market event and computes the updated fair-value estimate at
     /// `event.timings.wire_recv_mono_ns`.
+    #[inline]
     pub fn on_event(&mut self, event: &NormalizedEvent) -> Option<FairValueEstimate> {
-        let now_ns = event.timings.wire_recv_mono_ns;
+        self.on_event_at(event, event.timings.wire_recv_mono_ns)
+    }
+
+    /// Ingests a normalized market event at an explicit monotonic timestamp `now_ns` (avoids
+    /// cloning events when callers re-anchor timestamps, such as [`crate::SignalMiner`]).
+    pub fn on_event_at(&mut self, event: &NormalizedEvent, now_ns: u64) -> Option<FairValueEstimate> {
         let wall_ns = event.timings.wire_recv_wall_ns;
         let exchange_ts_ns = event.timings.exchange_ts_ns;
 
@@ -1074,27 +1015,33 @@ impl FairValueEstimator {
                 moved_leader = self.is_registered_leader_move(event.venue, step_ret);
             }
             MarketEvent::BookSnapshot { bids, asks } => {
-                if bids.is_empty() || asks.is_empty() {
-                    self.rejected_events += 1;
-                    return self.estimate_at(now_ns);
-                }
                 let idx = event.venue.as_u8() as usize;
+                if bids.is_empty() || asks.is_empty() {
+                    self.clear_venue_quote(idx);
+                    self.rejected_events += 1;
+                    let est = self.estimate_at(now_ns);
+                    self.last_estimate = est;
+                    return est;
+                }
                 let bbo = {
                     let st = self.venues[idx]
                         .get_or_insert_with(|| VenueBookState::empty(event.venue));
                     // Single-pass in-place update on existing L2Book (no L2Book::new / memcpy).
                     st.book.apply_snapshot(bids, asks, event.seq);
                     match st.book.bbo() {
-                        Some((b, a)) if b.price <= a.price => Some((b, a)),
-                        _ => {
-                            st.book.clear();
-                            None
+                        Some((b, a)) if b.price <= a.price => {
+                            st.book_invalidated = false;
+                            Some((b, a))
                         }
+                        _ => None,
                     }
                 };
                 let Some((b, a)) = bbo else {
+                    self.clear_venue_quote(idx);
                     self.rejected_events += 1;
-                    return self.estimate_at(now_ns);
+                    let est = self.estimate_at(now_ns);
+                    self.last_estimate = est;
+                    return est;
                 };
                 let Some(step_ret) = self.ingest_bbo(
                     event.venue,
@@ -1123,6 +1070,10 @@ impl FairValueEstimator {
                 let idx = event.venue.as_u8() as usize;
                 let st = self.venues[idx]
                     .get_or_insert_with(|| VenueBookState::empty(event.venue));
+                if st.book_invalidated {
+                    self.rejected_events += 1;
+                    return self.estimate_at(now_ns);
+                }
                 st.book.apply_delta(*side, *price, *qty, event.seq);
                 if *is_last_in_batch {
                     if st.book.is_crossed() {
@@ -1167,27 +1118,10 @@ impl FairValueEstimator {
                     moved_leader = self.is_registered_leader_move(event.venue, step_ret);
                 }
             }
-            MarketEvent::MarkFunding {
-                mark_px,
-                index_px,
-                funding_rate_e8,
-                next_funding_ts_ns,
-            } => {
-                let ok = self.mark_funding[event.venue.as_u8() as usize].update(
-                    *mark_px,
-                    *index_px,
-                    *funding_rate_e8,
-                    *next_funding_ts_ns,
-                    now_ns,
-                );
-                if !ok {
-                    self.rejected_events += 1;
-                }
-                return self.estimate_at(now_ns);
-            }
             // Non-price reference events never move the consensus or train the horizon OLS:
-            // answer with the current estimate, exactly like `MarkFunding`.
-            MarketEvent::Liquidation { .. }
+            // answer with the current estimate.
+            MarketEvent::MarkFunding { .. }
+            | MarketEvent::Liquidation { .. }
             | MarketEvent::OpenInterest { .. }
             | MarketEvent::VolatilityIndex { .. } => return self.estimate_at(now_ns),
             MarketEvent::FeedStatus { .. } => {}
@@ -1526,6 +1460,9 @@ impl FairValueEstimator {
         if !directional_sweep {
             return None;
         }
+        // Keep hot_quotes mirror in sync with `st.last_trade_*` even if the step_ret guard
+        // below skips updating `recent_return_bps`.
+        self.hot_quotes[idx].has_active_sweep_trade = true;
 
         let prev_px = if st.last_priced_px_f64 > 0.0 {
             st.last_priced_px_f64
@@ -1548,7 +1485,6 @@ impl FairValueEstimator {
         st.last_priced_px_f64 = trade_px_f64;
         self.hot_quotes[idx].recent_return_bps = st.recent_return_bps;
         self.hot_quotes[idx].recent_return_mono_ns = now_ns;
-        self.hot_quotes[idx].has_active_sweep_trade = true;
 
         Some(step_ret)
     }

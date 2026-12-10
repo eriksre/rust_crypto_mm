@@ -6,8 +6,6 @@ use mm_core::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::fair_value::FairValueEstimator;
-
 /// Default number of signed trade-flow imbalance EMA windows (`500ms`, `2s`, `10s`).
 pub const TFI_WINDOW_COUNT: usize = 3;
 
@@ -48,8 +46,8 @@ impl MarkFundingState {
     }
 
     /// Validates and records a `MarketEvent::MarkFunding` payload at monotonic timestamp `now_ns`.
-    /// Returns `false` (leaving prior state untouched) on invalid/negative prices, implausible
-    /// funding rates (`|rate| > 100%` per period), or completely empty frames.
+    /// Returns `false` (leaving prior state untouched) on non-positive `mark_px`/`index_px`,
+    /// negative `next_funding_ts_ns`, or implausible funding rates (`|rate| > 100%` per period).
     #[inline]
     pub fn update(
         &mut self,
@@ -59,17 +57,14 @@ impl MarkFundingState {
         next_funding_ts_ns: i64,
         now_ns: u64,
     ) -> bool {
-        if mark_px < 0 || index_px < 0 {
+        if mark_px <= 0 || index_px <= 0 || next_funding_ts_ns < 0 {
             return false;
         }
         if funding_rate_e8.unsigned_abs() > (SCALE as u64) {
             return false;
         }
-        if mark_px == 0 && index_px == 0 && next_funding_ts_ns <= 0 {
-            return false;
-        }
-        self.mark_px_e8 = (mark_px > 0).then_some(mark_px);
-        self.index_px_e8 = (index_px > 0).then_some(index_px);
+        self.mark_px_e8 = Some(mark_px);
+        self.index_px_e8 = Some(index_px);
         self.funding_rate_e8 = Some(funding_rate_e8);
         self.next_funding_ts_ns = (next_funding_ts_ns > 0).then_some(next_funding_ts_ns);
         self.last_mono_ns = now_ns;
@@ -228,21 +223,6 @@ pub struct MicrostructureSnapshot {
     /// Latest fresh `(mark_px - mid_px) / mid_px * 10_000` in bps (`None` when unobserved or stale).
     #[serde(default)]
     pub mark_vs_mid_bps: Option<f64>,
-    /// Age of latest `MarkFunding` update in ms (`None` if unobserved).
-    #[serde(default)]
-    pub mark_funding_age_ms: Option<u64>,
-    /// Optional cross-venue dispersion (bps) attached from [`FairValueEstimator`].
-    #[serde(default)]
-    pub fv_dispersion_bps: Option<f64>,
-    /// Optional per-venue excess quote wire lag (ns) attached from [`FairValueEstimator`].
-    #[serde(default)]
-    pub fv_excess_wire_lag_ns: Option<u64>,
-    /// Optional per-venue move-conditioned lag variance (bps^2) attached from [`FairValueEstimator`].
-    #[serde(default)]
-    pub fv_move_lag_var_bps2: Option<f64>,
-    /// Optional active trade-through override flag attached from [`FairValueEstimator`].
-    #[serde(default)]
-    pub fv_trade_through_active: Option<bool>,
 }
 
 /// Computes L1 orderbook imbalance in `[-1.0, 1.0]` from top-of-book bid/ask quantities.
@@ -858,7 +838,6 @@ impl VenueSymbolFeatures {
             now_mono_ns,
             self.mark_funding_max_age_ns,
         );
-        let mark_funding_age_ms = self.mark_funding.age_ms(now_mono_ns);
 
         Some(MicrostructureSnapshot {
             venue: self.venue,
@@ -875,11 +854,6 @@ impl VenueSymbolFeatures {
             basis_zscore: self.basis.zscore(),
             funding_rate_bps,
             mark_vs_mid_bps,
-            mark_funding_age_ms,
-            fv_dispersion_bps: None,
-            fv_excess_wire_lag_ns: None,
-            fv_move_lag_var_bps2: None,
-            fv_trade_through_active: None,
         })
     }
 }
@@ -968,7 +942,8 @@ impl FeatureExtractor {
             self.dropped_series += 1;
             return None;
         }
-        let entry = VenueSymbolFeatures::new(venue, symbol, &self.config).ok()?;
+        let entry = VenueSymbolFeatures::new(venue, symbol, &self.config)
+            .expect("FeatureConfig validated in FeatureExtractor::new");
         let slot_idx = self.slots.len();
         self.slots.push(entry);
         let sym_idx = symbol.as_u16() as usize;
@@ -1039,32 +1014,6 @@ impl FeatureExtractor {
     ) -> Option<MicrostructureSnapshot> {
         let slot_idx = self.lookup_slot(venue, symbol)?;
         self.slots[slot_idx].snapshot(now_mono_ns)
-    }
-
-    /// Evaluates the microstructure snapshot for `(venue, symbol)` and attaches live
-    /// [`FairValueEstimator`] diagnostics (`dispersion_bps`, `excess_wire_lag_ns`,
-    /// `move_lag_var_bps2`, `trade_through_active`) when `fv` is provided.
-    #[inline]
-    pub fn snapshot_with_fv(
-        &self,
-        venue: VenueId,
-        symbol: SymbolId,
-        now_mono_ns: u64,
-        fv: Option<&FairValueEstimator>,
-    ) -> Option<MicrostructureSnapshot> {
-        let mut snap = self.snapshot(venue, symbol, now_mono_ns)?;
-        if let Some(fv) = fv {
-            let agg = fv.diagnostics(now_mono_ns);
-            snap.fv_dispersion_bps = agg.dispersion_bps;
-            if let Some(vdiag) = fv.venue_diagnostics(venue, now_mono_ns) {
-                snap.fv_excess_wire_lag_ns = Some(vdiag.excess_wire_lag_ns);
-                snap.fv_move_lag_var_bps2 = Some(vdiag.move_lag_var_bps2);
-                snap.fv_trade_through_active = Some(vdiag.trade_through_active);
-            } else {
-                snap.fv_trade_through_active = Some(agg.trade_through_active);
-            }
-        }
-        Some(snap)
     }
 
     #[inline]

@@ -2335,3 +2335,106 @@ fn noisy_long_tail_venue_cannot_collapse_tier1_on_shocks_or_erase_lag_penalty_in
         "noisy Paradex bouncing during calm pause must not erase lagged Hyperliquid's penalty: lagged={w_lagged}, fast={w_fast}"
     );
 }
+
+#[test]
+fn crossed_book_snapshot_clears_prior_quote_and_blocks_subsequent_unseeded_deltas() {
+    let mut cfg = FairValueConfig::for_target(VenueId::Lighter);
+    cfg.min_fresh_venues = 2;
+    cfg.lead_lag_horizon_ms = None;
+    let mut fv = FairValueEstimator::new(cfg).unwrap();
+
+    let t0 = 5_000 * MS_NS;
+    // Seed GateFutures and Lighter with valid BookSnapshots -> 2 fresh venues, estimate exists.
+    fv.on_event(&NormalizedEvent {
+        venue: VenueId::GateFutures,
+        symbol: SymbolId(0),
+        seq: 1,
+        timings: EventTimings::from_wire(t0, t0 as i64, 0),
+        payload: MarketEvent::BookSnapshot {
+            bids: vec![BookLevel::new(px(99.99), SCALE)],
+            asks: vec![BookLevel::new(px(100.01), SCALE)],
+        },
+    });
+    let est_seeded = fv
+        .on_event(&NormalizedEvent {
+            venue: VenueId::Lighter,
+            symbol: SymbolId(0),
+            seq: 1,
+            timings: EventTimings::from_wire(t0 + MS_NS, (t0 + MS_NS) as i64, 0),
+            payload: MarketEvent::BookSnapshot {
+                bids: vec![BookLevel::new(px(99.99), SCALE)],
+                asks: vec![BookLevel::new(px(100.01), SCALE)],
+            },
+        })
+        .expect("two seeded venues produce consensus");
+    assert_eq!(est_seeded.fresh_venue_count, 2);
+
+    // Send a crossed BookSnapshot on Lighter -> must clear Lighter's prior quote & hot_quote
+    // (dropping fresh_venue_count below min_fresh_venues = 2 -> None) and count rejected_events.
+    let rej_before = fv.rejected_events();
+    let est_after_crossed = fv.on_event(&NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: SymbolId(0),
+        seq: 2,
+        timings: EventTimings::from_wire(t0 + 10 * MS_NS, (t0 + 10 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookSnapshot {
+            bids: vec![BookLevel::new(px(101.00), SCALE)],
+            asks: vec![BookLevel::new(px(100.00), SCALE)],
+        },
+    });
+    assert_eq!(fv.rejected_events(), rej_before + 1);
+    assert!(
+        est_after_crossed.is_none(),
+        "crossed BookSnapshot must clear prior quote so Lighter drops out of consensus"
+    );
+    let lighter_st = fv.venue_state(VenueId::Lighter).unwrap();
+    assert_eq!(lighter_st.mid_px_e8, 0);
+    assert!(lighter_st.book_invalidated);
+
+    // Subsequent BookDeltas on the now-unseeded Lighter book MUST be rejected without publishing
+    // a phantom BBO.
+    let rej_before_delta = fv.rejected_events();
+    let est_after_delta_1 = fv.on_event(&NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: SymbolId(0),
+        seq: 3,
+        timings: EventTimings::from_wire(t0 + 20 * MS_NS, (t0 + 20 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Bid,
+            price: px(99.98),
+            qty: SCALE,
+            is_last_in_batch: false,
+        },
+    });
+    let est_after_delta_2 = fv.on_event(&NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: SymbolId(0),
+        seq: 4,
+        timings: EventTimings::from_wire(t0 + 21 * MS_NS, (t0 + 21 * MS_NS) as i64, 0),
+        payload: MarketEvent::BookDelta {
+            side: Side::Ask,
+            price: px(100.02),
+            qty: SCALE,
+            is_last_in_batch: true,
+        },
+    });
+    assert_eq!(fv.rejected_events(), rej_before_delta + 2);
+    assert!(est_after_delta_1.is_none());
+    assert!(est_after_delta_2.is_none());
+    assert_eq!(fv.venue_state(VenueId::Lighter).unwrap().mid_px_e8, 0);
+
+    // A fresh valid BookSnapshot re-seeds Lighter cleanly.
+    let est_reseeded = fv
+        .on_event(&NormalizedEvent {
+            venue: VenueId::Lighter,
+            symbol: SymbolId(0),
+            seq: 5,
+            timings: EventTimings::from_wire(t0 + 30 * MS_NS, (t0 + 30 * MS_NS) as i64, 0),
+            payload: MarketEvent::BookSnapshot {
+                bids: vec![BookLevel::new(px(99.99), SCALE)],
+                asks: vec![BookLevel::new(px(100.01), SCALE)],
+            },
+        })
+        .expect("re-seeded BookSnapshot restores consensus");
+    assert_eq!(est_reseeded.fresh_venue_count, 2);
+}

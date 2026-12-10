@@ -746,4 +746,67 @@ fn cli_signal_mine_exports_model_with_dsr_and_replay_consumes_it_deterministical
         .output()
         .expect("run mm signal-mine --ledger-trials 0");
     assert!(!zero_trials.status.success());
+
+    // 5. Fail-closed CLI check: `mm shadow` with a funding-dependent model targeting a venue
+    //    without live MarkFunding support (`paradex`) must exit non-zero before opening sockets.
+    let funding_model_path = dir.path().join("paradex_funding_model.json");
+    let funding_artifact = mm_pricing::SignalModelArtifact {
+        schema_version: mm_pricing::SIGNAL_MODEL_SCHEMA_VERSION,
+        target_venue: VenueId::Paradex,
+        symbol: "BTC-USDT".to_string(),
+        primary_horizon_ms: 500,
+        sample_ms: 250,
+        ensemble_kind: mm_pricing::EnsembleKind::Ridge,
+        chosen_lambda: 1.0,
+        intercept: 0.0,
+        include_intercept_in_signal: false,
+        features: vec![mm_pricing::ModelFeatureSpec {
+            name: "funding_rate_bps".to_string(),
+            mean: 0.0,
+            std: 1.0,
+            weight: 0.5,
+        }],
+        feature_config: mm_pricing::SignalFeatureConfig::for_target(VenueId::Paradex),
+        required_streams: mm_pricing::RequiredStreams { funding: true },
+        regime_gates: None,
+        provenance: mm_pricing::ModelProvenance {
+            git_sha: None,
+            dataset_index_sha256: None,
+            oos_ic: None,
+            deflated_sharpe: None,
+            psr_prob: None,
+            ledger_trials: 1,
+            train_samples: 100,
+            val_samples: 50,
+            test_samples: 50,
+        },
+    };
+    funding_artifact
+        .write_json_file(&funding_model_path)
+        .expect("write funding model JSON");
+
+    let shadow_reject = Command::new(mm_bin())
+        .args([
+            "shadow",
+            "--venues",
+            "paradex",
+            "--target-venue",
+            "paradex",
+            "--symbol",
+            "BTC-USDT",
+            "--strategy",
+            "stacked-signal-maker",
+            "--model",
+            funding_model_path.to_str().unwrap(),
+            "--seconds",
+            "1",
+        ])
+        .output()
+        .expect("run mm shadow with unsupported funding venue");
+    assert!(!shadow_reject.status.success());
+    let stderr = String::from_utf8_lossy(&shadow_reject.stderr);
+    assert!(
+        stderr.contains("MarkFunding"),
+        "mm shadow must fail closed with MarkFunding error, got stderr={stderr}"
+    );
 }
