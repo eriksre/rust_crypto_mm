@@ -1,8 +1,6 @@
 ---
 name: mm-fail-closed-streaming-and-time
-description: Use when writing or reviewing rust_crypto_mm code that parses venue frames, keeps books or quotes, records or replays ticks, or computes anything from event times, such as latency, lead-lag, markouts, forward returns or zoom anomalies. Also use when a review finds phantom quotes, negative or 1 ns leads, or a missing value read as zero.
-metadata:
-  areas: crates/core crates/ingest crates/recorder crates/replay crates/metrics crates/pricing crates/probe
+description: Use when writing or reviewing rust_crypto_mm code that ingests or parses venue frames, keeps books or quotes, records or replays ticks, or computes metrics from event times, such as latency, lead-lag, markouts, forward returns or zoom anomalies. Also use when a review finds phantom quotes, negative or 1 ns leads, or a missing value read as zero.
 ---
 
 # Fail-closed streaming data and time
@@ -32,8 +30,7 @@ metadata:
 - Racing connections and recorder tasks deliver slightly out of order. Before any time difference,
   reorder in a bounded window (`reorder_window_ms`) or clamp to the previous stamp, reject
   far-future jumps, and count late, clamped and rejected events. Never drop deltas to restore order.
-- Label a forward return with the quote in force at t+h. Drop and count samples whose quote is older
-  than the staleness limit, per horizon.
+- Features and forward-return labels built on these times follow mm-pricing-and-sim-anticheat.
 
 ## Connections and identity
 

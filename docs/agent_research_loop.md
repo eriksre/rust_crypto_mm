@@ -104,6 +104,8 @@ The D1 rows reuse the ledger's `run_id`, so the dashboard, ledger and run direct
 8. **Dual-track hygiene & recursive idea mining:**
    - **Track A (Alpha & Recursive Idea Tree):** Mine ideas by specialized leaf category in `knowledge/idea_tree.yaml`, splitting promising or broad branches into narrower sub-categories for dedicated subagents.
    - **Track B (Code Health, Tooling & 2×/Week Skill Triage):** Continuously remove dead code/slop, simplify architecture, run `cargo bench` + profiling to catch slow code/latency spikes, upgrade logging & microscope tooling, and **twice a week** triage recurring agent mistakes from T3 Code thread logs + failed runs into concise, general-enough project skills under `.claude/skills/<name>/` (symlinked to `.agents/skills/<name>`), pushing mechanical fixes into code/types/tests rather than prose.
+   - **Entry points:** [`scripts/loop/`](../scripts/loop/README.md) implements both tracks: `context_digest.py` (the Explore → Context gate in rule 0, plus pre-registration and leaf gates), `track_a_cycle.sh` (one gated Track A cycle with the post-commit holdout of rule 2), `track_b_hygiene.sh` (clippy, tests, Criterion baselines) and `triage_mistakes.py` (the twice-weekly brief over review-fix commits, the ledger, and Claude Code and Antigravity/T3 transcripts). Tests: `scripts/tests/test_loop_harness.sh`.
+   - **End of every wave:** sync `knowledge/*.md` and `idea_tree.yaml` with what the wave verified or killed (new `M-`/`R-`/`H-` entries, refuted leaves marked with `refuted_by`), then run `mm kb validate` and `python3 scripts/loop/context_digest.py`.
 
 ## 5. The capital gate
 

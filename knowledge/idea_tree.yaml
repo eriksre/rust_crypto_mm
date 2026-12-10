@@ -3,13 +3,15 @@
 # Rules:
 # - Specialized subagents mine individual leaf categories and fork narrower sub-categories when
 #   a branch yields anomalies or grows too broad.
-# - Never delete dead branches; mark status: refuted with a pointer to knowledge/refuted.md.
+# - Never delete dead branches; mark status: refuted with `refuted_by: "R-XXX"` (knowledge/refuted.md).
+# - Leaves under test name their pre-registered hypothesis: `hypotheses: "H-XXX"` (scalar or flow list).
+# - Only `- id:` items may be list entries under categories (scripts/loop/context_digest.py fails loudly).
 # - Every tradable execution branch MUST satisfy AGENTS.md Operator Constraints
 #   (Australian resident / AU passport only, legal under AU law, <= $300/mo zero-lock-in compute,
 #   explicit human sign-off on live trading, $30-$40 hard loss cap per live experiment).
 
 schema_version: 1
-updated_utc: "2026-12-09"
+updated_utc: "2026-12-10"
 
 operator_constraints:
   jurisdiction: "Australia (AU resident, AU passport only)"
@@ -56,6 +58,25 @@ categories:
       - id: venue_discovery.signal_only_regional
         name: "Non-AU regional venues (KRW/JPY/US) evaluated strictly as free direct WS lead signals"
         status: active
+      - id: venue_discovery.wash_vol_and_print_forensics
+        name: "Print-tape forensics before trusting a venue: inter-trade timing, clip-size distributions, obs/reported volume"
+        status: active
+      - id: venue_discovery.bulk_trade
+        name: "Bulk (bulk.trade) 0 bps maker long-tail CLOB"
+        status: refuted
+        refuted_by: "R-012"   # AU is a Prohibited Jurisdiction; 41/44 markets $0 volume
+      - id: venue_discovery.evedex
+        name: "EVEDEX equity/pre-IPO CLOB"
+        status: refuted
+        refuted_by: "R-013"   # wash-bot metronome
+      - id: venue_discovery.ondo_perps
+        name: "Ondo Perps RWA perps"
+        status: refuted
+        refuted_by: "R-014"   # no public market data (404), terms 404
+      - id: venue_discovery.grvt_rebate_maker
+        name: "GRVT as a -1 bps maker-rebate venue"
+        status: refuted
+        refuted_by: "R-016"   # real Tier-1 rebate is -0.01 bps (100x decimal misread)
 
   - id: exec_asymmetries
     name: "Hidden Endpoints, Global Colocation & Execution-Path Asymmetries"
@@ -76,6 +97,21 @@ categories:
       - id: exec_asymmetries.engine_quirks_open_ended
         name: "Open-ended archaeology: matching coalescing ticks, sub-account quota sharding, transfer speed"
         status: active
+      - id: exec_asymmetries.auth_path_vs_edge_origin
+        name: "Authenticated order path vs unauthenticated edge: where orders actually match (M-021)"
+        status: active
+      - id: exec_asymmetries.bybit_tokyo_rest_auth
+        name: "Bybit REST order entry from Tokyo at ~6 ms"
+        status: refuted
+        refuted_by: "R-018"   # authenticated requests route to Singapore (77-87 ms)
+      - id: exec_asymmetries.htx_api_aws_linear
+        name: "HTX api-aws.huobi.pro for linear swaps"
+        status: refuted
+        refuted_by: "R-019"   # spot only; 404 on linear-swap paths
+      - id: exec_asymmetries.hyperliquid_api2_primary
+        name: "Hyperliquid api2 as the spike-free primary host"
+        status: refuted
+        refuted_by: "R-020"   # api2 WS ping p95 143 ms; api-ui is primary (M-016)
 
   - id: lead_lag_microstructure
     name: "Cross-Venue Lead-Lag & Microstructure Impulse"
@@ -104,6 +140,10 @@ categories:
       - id: funding_and_basis.siloed_basis_mean_reversion
         name: "Cross-venue / HIP-3 isolated-margin basis mean reversion (H-003)"
         status: active
+      - id: funding_and_basis.hip3_cross_dex_funding_carry
+        name: "Hyperliquid xyz/io/para cross-DEX funding carry + growth-mode taker basis (M-018)"
+        status: active
+        hypotheses: "H-011"
 
   - id: liquidations_and_cascades
     name: "Liquidations, OI Flushes & Forced-Flow Exhaustion"
@@ -140,6 +180,16 @@ categories:
       - id: weak_signal_stacking.orthogonal_stack_and_regime
         name: "40-60 weak features -> Ridge/regime-gated stack compiling to <1us Rust evaluator"
         status: active
+      - id: weak_signal_stacking.krw_retail_flow
+        name: "Upbit/Bithumb KRW spot flow, kimchi-basis velocity and caution flags as SIGNAL_ONLY leads (M-022)"
+        status: active
+      - id: weak_signal_stacking.tradfi_reference_feeds
+        name: "Binance TradFi perps + Swissquote ECN as references for HIP-3/Lighter RWA perps (M-022)"
+        status: active
+      - id: weak_signal_stacking.pyth_hermes_unauth
+        name: "Unauthenticated Pyth Hermes as a free TradFi reference"
+        status: refuted
+        refuted_by: "R-017"   # 401 on every price endpoint
 
   - id: tooling_and_sim_realism
     name: "Microscope, Profiling, Simulator Calibration & Code Health"
@@ -153,4 +203,108 @@ categories:
         status: active
       - id: tooling_and_sim_realism.slop_perf_and_skill_triage
         name: "Dead-code cleanup, hot-path bench guards, 2x/week mistake triage -> repo skills"
+        status: active
+
+  - id: defi_onchain_mev_and_yield
+    name: "On-Chain Liquidations, Structural Yield & Intent Filling (mm defi)"
+    status: active
+    subcategories:
+      - id: defi_onchain_mev_and_yield.isolated_lending_liquidations
+        name: "HyperEVM Morpho Blue + HyperLend atomic liquidations; Monad Euler v2 after a fork test (M-017)"
+        status: active
+        hypotheses: "H-012"
+      - id: defi_onchain_mev_and_yield.structural_yield
+        name: "ERC-4626 cooldown discounts and fixed-rate PT carry on Ethereum"
+        status: active
+        subcategories:
+          - id: defi_onchain_mev_and_yield.structural_yield.strusd_cooldown_and_pendle_pt
+            name: "strUSD 7-day silo rotation (capped $20k, stress halts) + 1x Pendle PT carry"
+            status: active
+            hypotheses: "H-013"
+          - id: defi_onchain_mev_and_yield.structural_yield.apyusd_apxusd_discount
+            name: "apyUSD/apxUSD cooldown discount"
+            status: refuted
+            refuted_by: "R-010"   # credit/pause risk on off-chain DAT backing, 20-day admin-pausable lock
+      - id: defi_onchain_mev_and_yield.intent_and_bridge_filling
+        name: "Cross-chain intent / bridge filling (deBridge DLN, Across)"
+        status: active   # every known leaf is refuted: open flow is exclusive to incumbent solvers
+        subcategories:
+          - id: defi_onchain_mev_and_yield.intent_and_bridge_filling.dln_evm_filler
+            name: "Permissionless deBridge DLN EVM filler"
+            status: refuted
+            refuted_by: "R-009"   # 99.07% exclusive allowedTakerDst, $0-$15/mo
+          - id: defi_onchain_mev_and_yield.intent_and_bridge_filling.across_megaeth_relayer
+            name: "Across MegaETH -> Base relaying at ~200 bps"
+            status: refuted
+            refuted_by: "R-011"   # exclusiveRelayer set on the route
+
+  - id: ml_and_state_space_models
+    name: "State-Space, Regime & Learned Models (causal, low-DOF, ledger-gated)"
+    status: active
+    subcategories:
+      - id: ml_and_state_space_models.state_space_fair_value
+        name: "Kalman / state-space fair value with per-venue basis and noise states (vs rolling de-meaning, M-007)"
+        status: active
+      - id: ml_and_state_space_models.regime_classification
+        name: "HMM / changepoint regimes (calm, trend, toxic) gating quoting and sizing"
+        status: active
+      - id: ml_and_state_space_models.offline_sequence_models
+        name: "Offline sequence models on L2 tape, kept only if they beat the ridge stack OOS and distil to a cheap evaluator"
+        status: active
+
+  - id: options_vol_and_term_structure
+    name: "Options Implied Vol, Skew & Term Structure"
+    status: active
+    subcategories:
+      - id: options_vol_and_term_structure.deribit_dvol_skew_regime
+        name: "Deribit DVOL, 25d skew, front-vs-30d IV backwardation and perp-quarterly basis as a regime shield (H-009, M-022)"
+        status: active
+      - id: options_vol_and_term_structure.hip3_event_vol
+        name: "Scheduled earnings / macro gaps on HIP-3 equity perps: isolated-leg liquidation risk and pre-event funding"
+        status: active
+
+  - id: inventory_and_portfolio_allocation
+    name: "Inventory, Hedging & Capital Allocation Across Strategies"
+    status: active
+    subcategories:
+      - id: inventory_and_portfolio_allocation.cross_strategy_allocation
+        name: "Split the $500-$5,000 pool across carry, maker and liquidation books by measured net edge and drawdown"
+        status: active
+      - id: inventory_and_portfolio_allocation.inventory_skew_and_rebalance_rails
+        name: "Inventory skew, hedge-venue choice, and rebalance rails (L2 USDC vs slow CEX withdrawals)"
+        status: active
+
+  - id: execution_queue_micro_alpha
+    name: "Order-Path, Queue Priority & Cancel-Latency Micro-Alpha"
+    status: active
+    subcategories:
+      - id: execution_queue_micro_alpha.cancel_priority_venues
+        name: "Venues that sort cancels/post-only ahead of takers or batch-auction (Hyperliquid, Helix): value of that priority to a small maker"
+        status: active
+      - id: execution_queue_micro_alpha.amend_vs_cancel_replace
+        name: "Size-down amend queue preservation vs cancel-replace, per venue"
+        status: active
+      - id: execution_queue_micro_alpha.lighter_premium_tail_maker
+        name: "Lighter Premium 0 ms cancel maker on active equity/RWA tails, taker on a separate key (A-002)"
+        status: active
+        hypotheses: "H-014"
+
+  - id: stablecoin_and_fx_arb
+    name: "Stablecoin Peg, AUD & FX Arbitrage (AU-legal spot)"
+    status: active
+    subcategories:
+      - id: stablecoin_and_fx_arb.au_domestic_aud_clobs
+        name: "AUSTRAC-registered AUD spot order books (CoinJar, Independent Reserve, BTC Markets)"
+        status: active
+        subcategories:
+          - id: stablecoin_and_fx_arb.au_domestic_aud_clobs.coinjar_stable_aud_maker
+            name: "CoinJar 0 bps maker on USDCAUD/USDTAUD around the FX-implied price"
+            status: active
+            hypotheses: "H-015"
+          - id: stablecoin_and_fx_arb.au_domestic_aud_clobs.xrp_aud_cross
+            name: "XRP-AUD cross between BTC Markets/IR and CoinJar"
+            status: refuted
+            refuted_by: "R-015"   # gap is the 60-95 bps Tier-0 fee wall
+      - id: stablecoin_and_fx_arb.peg_basis_across_venues_and_chains
+        name: "USDC/USDT/USDT0 peg basis across CEX books, DEX pools and mint/redeem rails"
         status: active

@@ -156,7 +156,7 @@ The Docker path needs only Docker. It builds on the Docker daemon's own architec
 - **Recordings** are `2770 root:mm-rec` (setgid): new segments stay in group `mm-rec`, and the units' `UMask=0007` keeps them group-readable so the shipper can read and move them. Nothing under `/var/lib/mm` is world-readable.
 - **Binaries and scripts** under `/opt/mm` are `root:root`, writable only by root.
 - **IMDS fence:** `tune_linux.sh` adds one `ip rule … to 169.254.169.254 uidrange <uid> prohibit` (pref 1000; prefs 1000–1099 are reserved for it) for every `mm`/`mm-*` account, so a compromised service cannot fetch the instance role's credentials; root (the SSM agent, deploys, `render_trading_env.sh`) keeps access. The kernel consults policy rules only on a route lookup. Established TCP sockets transmit on their cached route and receive through early demux, so market-data and order sockets never evaluate them. Rules are re-applied at every boot by `mm-nic-tune.service`, after each deploy that carries scripts, and after `--patch`; a networkd drop-in (`ManageForeignRoutingPolicyRules=no`) stops `systemd-networkd` from deleting them when it restarts.
-- **Unit sandboxing:** `mm-engine` and `mm-recorder` add only settings systemd applies once at start: `ProtectSystem=strict`, `ReadWritePaths=` limited to their own directories, `InaccessiblePaths=` for everyone else's, `ProtectProc=invisible`, `ProcSubset=pid`, `ProtectControlGroups`, empty `CapabilityBoundingSet=`/`AmbientCapabilities=`, `RemoveIPC`, `LimitCORE=0`. They deliberately carry **no** `SystemCallFilter=`/`RestrictAddressFamilies=`/`ProtectKernelTunables=` (all attach a seccomp program evaluated on every syscall — non-root + empty `CapabilityBoundingSet=` already denies `/proc/sys` writes), `IPAddressDeny=` (a BPF program on every packet) or `MemoryDenyWriteExecute=` (the Go runtime in the Lighter signer needs W+X mappings). `mm-r2-shipper` (core 0, polls every 15 s) also takes the seccomp-backed `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `ProtectClock`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs` and `PrivateDevices`. `tests/test_remote_install.sh` fails if a per-syscall or per-packet filter appears in the engine or recorder unit.
+- **Unit sandboxing:** `mm-engine` and `mm-recorder` add only settings systemd applies once at start: `ProtectSystem=strict`, `ReadWritePaths=` limited to their own directories, `InaccessiblePaths=` for everyone else's, `ProtectProc=invisible`, `ProcSubset=pid`, `ProtectControlGroups`, empty `CapabilityBoundingSet=`/`AmbientCapabilities=`, `RemoveIPC`, `LimitCORE=0`. They deliberately carry **no** `SystemCallFilter=`/`RestrictAddressFamilies=`/`ProtectKernelTunables=` (all attach a seccomp program evaluated on every syscall — non-root + empty `CapabilityBoundingSet=` already denies `/proc/sys` writes), `IPAddressDeny=` (a BPF program on every packet) or `MemoryDenyWriteExecute=` (the Go runtime in the Lighter signer needs W+X mappings). `mm-r2-shipper` (core 0, polls every 15 s) also takes the seccomp-backed `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `ProtectClock`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs` and `PrivateDevices`. `tests/test_systemd_units.sh` fails if a per-syscall or per-packet filter appears in the engine or recorder unit.
 
 ### Migrating a running pre-split host
 
@@ -240,10 +240,11 @@ Venue trading keys never need typing on the host: `infra/aws/sync_trading_secret
 ## Tests
 
 ```bash
-bash -n infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh
+for f in infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh; do bash -n "$f" || echo "syntax: $f"; done  # bash -n checks only its first file
 terraform -chdir=infra/aws validate
 infra/aws/tests/test_provision_host.sh     # fake terraform/aws; no AWS or Docker needed
 infra/aws/tests/test_ship_r2.sh            # fake aws (R2 as a local directory); no AWS or Docker needed
+infra/aws/tests/test_systemd_units.sh      # static unit-file promises; no AWS, Docker or systemd needed
 infra/aws/tests/test_remote_install.sh     # needs Docker
 ```
 
@@ -257,7 +258,9 @@ infra/aws/tests/test_remote_install.sh     # needs Docker
 - the real IMDS fence (each account refused, root not, stale rules removed, no duplicates);
 - install and rollback copy, unchanged re-deploys, the bash guard when run as `sh`, a binary that cannot execute, a SHA-256 mismatch, a crash-looping service, `--retune`, and a host without R2 credentials;
 - `--patch` (core 0 / nice 19 / idle I/O, list-only needrestart, reboot marker, failure without completion marker);
-- `systemd-analyze verify` with no warnings, and no per-syscall or per-packet filters on the engine or recorder.
+- `systemd-analyze verify` with no warnings.
+
+`tests/test_systemd_units.sh` reads the unit files directly (no Docker or systemd) and checks the promises they make: no per-syscall or per-packet filter and no W^X denial on `mm-engine` or `mm-recorder`, the shipper's address-family filter, `RestartPreventExitStatus=` holding `mm_risk::RISK_HALT_EXIT_CODE`, no `WatchdogSec=` or `Type=notify` while `mm` sends no heartbeats, trading credentials loaded only by `mm-engine`, and every env file under `/etc/mm`. Each check also runs against a copy with that promise broken.
 
 ## Teardown
 

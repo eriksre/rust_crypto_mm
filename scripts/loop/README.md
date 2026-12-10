@@ -17,8 +17,9 @@ scripts/loop/track_a_cycle.sh --leaf lead_lag_microstructure.multi_leader_to_lon
   --hypothesis H-001 --input recordings/r2/ticks/mm-tokyo-1 --venue lighter --symbol ZETA-USDT \
   --require-post-commit
 scripts/loop/track_b_hygiene.sh --bench m009                  # baseline saved with --save-baseline m009
-logs=(); for d in ~/.claude/projects/*rust-crypto-mm*; do logs+=(--logs-dir "$d"); done  # incl. T3 worktrees
-python3 scripts/loop/triage_mistakes.py --since-days 4 "${logs[@]}"
+logs=(); for d in ~/.claude/projects/*rust-crypto-mm*; do [[ -d "$d" ]] && logs+=(--logs-dir "$d"); done  # incl. T3 worktrees
+for d in ~/.t3/userdata/providers/antigravity/*/antigravity-acp/brain; do [[ -d "$d" ]] && logs+=(--logs-dir "$d"); done
+python3 scripts/loop/triage_mistakes.py --since-days 4 --session-filter rust_crypto_mm "${logs[@]}"
 ```
 
 Track A rules the scripts enforce:
@@ -40,7 +41,11 @@ Track A rules the scripts enforce:
 Triage groups evidence by structure (code area of review fixes, failing step, warning text, refuted
 target, normalized tool error) and only reports groups with at least two independent occurrences.
 A review fix is a commit whose subject matches `--commit-pattern`. Each code-area group lists the
-project skills whose frontmatter `metadata.areas` declares that area. Its route is a suggestion:
+project skills whose frontmatter description shares a topic word with the area (its path, crate
+description, `lib.rs` docs and touched file names), with the shared words, so a skill covers code by
+saying so where agents decide to load it. Tool errors come from Claude Code transcripts and from
+Antigravity/T3 `transcript.jsonl` files (pass the `brain/` directory with `--session-filter`); output
+with no words (a bare number, or nothing) is counted but never grouped. Its route is a suggestion:
 read the evidence, then fix mechanically (code, test, lint, script) or add one general rule to a
 project skill in `.claude/skills/<name>/SKILL.md` with a matching `.agents/skills/<name>` symlink.
 

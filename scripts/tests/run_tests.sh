@@ -11,7 +11,10 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HERE/.." && pwd)"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mm-script-tests.XXXXXX")" && pwd)"
+# A failed mktemp must stop the script here: resolving "" would point T (and the EXIT
+# trap's rm -rf) at the current directory.
+T="$(mktemp -d "${TMPDIR:-/tmp}/mm-script-tests.XXXXXX")"
+T="$(cd "$T" && pwd)"
 CP_PID=""
 # `wait` on the killed double returns 143; under `set -e` that would abort the trap (leaking $T)
 # and become the script's exit status.
