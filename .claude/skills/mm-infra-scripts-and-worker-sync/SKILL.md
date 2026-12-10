@@ -1,6 +1,8 @@
 ---
 name: mm-infra-scripts-and-worker-sync
 description: Use when editing rust_crypto_mm shell scripts under scripts/, AWS host tooling or systemd units under infra/aws, the Cloudflare Worker or D1 schema under infra/cloudflare, or any mm CLI JSON that a script, jq mapper or the Worker reads.
+metadata:
+  areas: scripts infra/aws infra/cloudflare
 ---
 
 # Scripts, infra and Worker sync

@@ -4,12 +4,12 @@
 Collects recent failure evidence and groups it by structural keys, then keeps only groups that
 recur in at least --min-occurrences independent units (distinct commits, runs or sessions):
 
-  git      review-fix commits (subject/body matches --commit-pattern, merges excluded), grouped by
+  git      review-fix commits (the subject matches --commit-pattern, merges excluded), grouped by
            the area their files touch (crates/<name>, infra/<name>, scripts, ...)
   ledger   experiments/ledger.jsonl: `invalid` runs by failing steps, report warnings by text,
            `refuted` runs by strategy and by strategy/venue/symbol and hypothesis
-  logs     --logs-dir: Claude Code JSONL transcripts; tool results flagged is_error, grouped by
-           their normalized first output line, counted per distinct session file
+  logs     --logs-dir: Claude Code JSONL transcripts modified inside the window; tool results
+           flagged is_error, grouped by their normalized first output line, counted per session file
 
 Each group gets a suggested route the reviewer confirms by reading the evidence:
   mechanical  fix it in code, a test, a lint or a script (review fixes that landed without a test
@@ -17,6 +17,8 @@ Each group gets a suggested route the reviewer confirms by reading the evidence:
   judgment    candidate rule for a project skill (an area that keeps drawing review fixes although
               each fix came with tests)
   research    not a code mistake: apply the kill rule (R-XXX in knowledge/refuted.md, leaf status)
+Git groups also list the project skills covering their area: each skill declares its areas in its
+frontmatter as `metadata:` / `  areas: crates/ingest crates/recorder ...`.
 
 The output is a reviewable brief (markdown, or --json). It never edits skills or knowledge files;
 --out may not point inside .claude/skills or .agents/skills.
@@ -34,7 +36,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-DEFAULT_COMMIT_PATTERN = r"review|finding|revert"
+DEFAULT_COMMIT_PATTERN = r"\b(review(ed|er|ers)?|findings?|revert(ed|s)?)\b"
 TEST_PATH_RE = re.compile(r"(^|/)tests?/|(^|/)test_[^/]+$|_tests?\.rs$|\.(test|spec)\.[jt]s$")
 # A source file whose diff adds one of these gained a test (Rust keeps many tests inline).
 ADDED_TEST_RE = re.compile(r"^\+.*(#\[(tokio::)?test\b|#\[cfg\(test\)\]|\b(it|test)\(\s*['\"])")
@@ -72,9 +74,11 @@ def area_of(path: str) -> str:
 # --- git ----------------------------------------------------------------------------------------
 
 
-def git_review_commits(repo: Path, since_days: int, pattern: str) -> List[Dict[str, Any]]:
-    cmd = ["git", "-C", str(repo), "log", "--no-merges", f"--since={since_days} days ago", "-i", "-E",
-           f"--grep={pattern}", "--date=short", "--name-only", "--format=%x1e%H%x1f%h%x1f%ad%x1f%s%x1f%b%x1f"]
+def git_review_commits(repo: Path, since_days: int, subject_re: re.Pattern) -> List[Dict[str, Any]]:
+    """Non-merge commits in the window whose subject matches subject_re. The body is not matched: a
+    feature commit can mention review without being a fix for one."""
+    cmd = ["git", "-C", str(repo), "log", "--no-merges", f"--since={since_days} days ago",
+           "--date=short", "--name-only", "--format=%x1e%H%x1f%h%x1f%ad%x1f%s%x1f%b%x1f"]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=True).stdout
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
@@ -87,6 +91,8 @@ def git_review_commits(repo: Path, since_days: int, pattern: str) -> List[Dict[s
         if len(fields) < 6:
             raise InputError(f"unexpected git log record: {short(record, 120)}")
         full, sha, date, subject, body, files_blob = fields[:6]
+        if not subject_re.search(subject):
+            continue
         files = [f for f in files_blob.splitlines() if f.strip()]
         bullets = [m.group(1) for m in (BULLET_RE.match(ln) for ln in body.splitlines()) if m]
         commits.append({"sha": sha, "full_sha": full, "date": date, "subject": subject,
@@ -247,14 +253,18 @@ def error_signature(text: str) -> Optional[str]:
 
 
 def log_clusters(dirs: List[Path], since: dt.datetime) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    stats = {"files": 0, "errors": 0, "errors_without_output": 0, "unparseable_lines": 0}
+    stats = {"files": 0, "files_before_window": 0, "errors": 0, "errors_without_output": 0,
+             "unparseable_lines": 0}
     groups: Dict[str, Dict[str, Any]] = {}
     for root in dirs:
         if not root.is_dir():
             raise InputError(f"--logs-dir {root} is not a directory")
         for path in sorted(root.rglob("*.jsonl")):
-            stats["files"] += 1
             mtime = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc)
+            if mtime < since:  # transcripts only grow, so nothing in this one is newer than its mtime
+                stats["files_before_window"] += 1
+                continue
+            stats["files"] += 1
             with path.open(encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     try:
@@ -290,11 +300,30 @@ def log_clusters(dirs: List[Path], since: dt.datetime) -> Tuple[List[Dict[str, A
 # --- report -------------------------------------------------------------------------------------
 
 
-def skills_mentioning(repo: Path, key: str) -> List[str]:
-    skills_dir = repo / ".claude" / "skills"
-    if not skills_dir.is_dir():
-        return []
-    return sorted(p.parent.name for p in skills_dir.glob("*/SKILL.md") if key in p.read_text(encoding="utf-8"))
+def skill_areas(repo: Path) -> Dict[str, List[str]]:
+    """The code areas (area_of keys) each project skill declares in its frontmatter:
+
+        metadata:
+          areas: crates/ingest crates/recorder
+    """
+    areas: Dict[str, List[str]] = {}
+    for skill_md in sorted((repo / ".claude" / "skills").glob("*/SKILL.md")):
+        front = re.match(r"---\n(.*?)\n---\n", skill_md.read_text(encoding="utf-8"), re.DOTALL)
+        if not front:
+            raise InputError(f"{skill_md}: no YAML frontmatter")
+        declared: List[str] = []
+        in_metadata = False
+        for line in front.group(1).splitlines():
+            if not line[:1].isspace():
+                in_metadata = line.rstrip() == "metadata:"
+            key = re.match(r"\s+areas:\s*(.*)$", line)
+            if key and in_metadata:
+                declared = key.group(1).strip().strip("\"'").split()
+            elif re.match(r"\s*areas:", line):
+                raise InputError(f"{skill_md}: 'areas:' must sit under 'metadata:' as one space-separated "
+                                 f"string, got {short(line, 80)}")
+        areas[skill_md.parent.name] = declared
+    return areas
 
 
 def render(report: Dict[str, Any]) -> str:
@@ -315,7 +344,7 @@ def render(report: Dict[str, Any]) -> str:
             out.append(f"### {route[0].upper()}{i}. [{c['source']}] {c['key']} ({c['occurrences']} {c['unit']})")
             out.append(f"- why: {c['why']}")
             if c.get("skills"):
-                out.append(f"- skills already mentioning it: {', '.join(c['skills'])}")
+                out.append(f"- skills covering this area: {', '.join(c['skills'])}")
             for e in c["evidence"][:EVIDENCE_LINES]:
                 if c["source"] == "git":
                     files = ", ".join(sorted({Path(f).name for f in e["files"]})[:3])
@@ -339,7 +368,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--since-days", type=int, default=7)
     parser.add_argument("--min-occurrences", type=int, default=2)
     parser.add_argument("--commit-pattern", default=DEFAULT_COMMIT_PATTERN,
-                        help=f"case-insensitive ERE for review-fix commits (default: {DEFAULT_COMMIT_PATTERN})")
+                        help="case-insensitive Python regex matched against review-fix commit subjects "
+                             f"(default: {DEFAULT_COMMIT_PATTERN})")
     parser.add_argument("--logs-dir", type=Path, action="append", default=[],
                         help="directory of Claude Code JSONL transcripts (repeatable)")
     parser.add_argument("--json", action="store_true")
@@ -347,6 +377,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.since_days < 1 or args.min_occurrences < 1:
         parser.error("--since-days and --min-occurrences must be >= 1")
+    try:
+        subject_re = re.compile(args.commit_pattern, re.IGNORECASE)
+    except re.error as exc:
+        parser.error(f"--commit-pattern is not a valid regex: {exc}")
 
     repo = args.repo.resolve()
     if args.out is not None:
@@ -358,17 +392,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.since_days)
     experiments = Path(args.experiments_dir or os.environ.get("MM_EXPERIMENTS_DIR") or repo / "experiments")
     try:
-        commits = git_review_commits(repo, args.since_days, args.commit_pattern)
+        commits = git_review_commits(repo, args.since_days, subject_re)
         clusters = cluster_commits(commits)
         led, led_stats = ledger_clusters(experiments / "ledger.jsonl", since)
         logs, log_stats = log_clusters(args.logs_dir, since) if args.logs_dir else ([], None)
+        areas = skill_areas(repo)
     except InputError as exc:
         print(f"triage_mistakes: ERROR {exc}", file=sys.stderr)
         return 1
     clusters += led + logs
     for c in clusters:
         if c["source"] == "git":
-            c["skills"] = skills_mentioning(repo, c["key"])
+            c["skills"] = sorted(name for name, covered in areas.items() if c["key"] in covered)
     recurring = sorted((c for c in clusters if c["occurrences"] >= args.min_occurrences),
                        key=lambda c: (-c["occurrences"], c["source"], c["key"]))
     sources: Dict[str, Dict[str, Any]] = {"git": {"review_fix_commits": len(commits)}, "ledger": led_stats}
