@@ -1,14 +1,122 @@
 use std::collections::HashMap;
 
-use mm_core::{BookLevel, L2Book, MarketEvent, NormalizedEvent, SCALE_F64, Side, SymbolId, VenueId};
+use mm_core::{
+    BookLevel, L2Book, MarketEvent, NormalizedEvent, SCALE, SCALE_F64, Side, SymbolId, VenueId,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::fair_value::FairValueEstimator;
 
 /// Default number of signed trade-flow imbalance EMA windows (`500ms`, `2s`, `10s`).
 pub const TFI_WINDOW_COUNT: usize = 3;
 
+/// Default maximum age (ms) for `MarkFunding` telemetry before it is treated as stale (`60s`).
+pub const DEFAULT_MARK_FUNDING_MAX_AGE_MS: u64 = 60_000;
+
 /// Default L5 depth weights (`1 / (level + 1)`).
 const L5_WEIGHTS: [f64; 5] = [1.0, 0.5, 1.0 / 3.0, 0.25, 0.2];
+
+const fn default_mark_funding_max_age_ms() -> u64 {
+    DEFAULT_MARK_FUNDING_MAX_AGE_MS
+}
+
+/// Fail-closed per-(venue, symbol) mark price, index price, and funding rate state.
+///
+/// Missing or stale fields always return `None` — never coerced to `0.0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MarkFundingState {
+    pub mark_px_e8: Option<i64>,
+    pub index_px_e8: Option<i64>,
+    pub funding_rate_e8: Option<i64>,
+    pub next_funding_ts_ns: Option<i64>,
+    pub last_mono_ns: u64,
+    pub observed: bool,
+}
+
+impl MarkFundingState {
+    #[inline]
+    pub const fn new() -> Self {
+        Self {
+            mark_px_e8: None,
+            index_px_e8: None,
+            funding_rate_e8: None,
+            next_funding_ts_ns: None,
+            last_mono_ns: 0,
+            observed: false,
+        }
+    }
+
+    /// Validates and records a `MarketEvent::MarkFunding` payload at monotonic timestamp `now_ns`.
+    /// Returns `false` (leaving prior state untouched) on invalid/negative prices, implausible
+    /// funding rates (`|rate| > 100%` per period), or completely empty frames.
+    #[inline]
+    pub fn update(
+        &mut self,
+        mark_px: i64,
+        index_px: i64,
+        funding_rate_e8: i64,
+        next_funding_ts_ns: i64,
+        now_ns: u64,
+    ) -> bool {
+        if mark_px < 0 || index_px < 0 {
+            return false;
+        }
+        if funding_rate_e8.unsigned_abs() > (SCALE as u64) {
+            return false;
+        }
+        if mark_px == 0 && index_px == 0 && next_funding_ts_ns <= 0 {
+            return false;
+        }
+        self.mark_px_e8 = (mark_px > 0).then_some(mark_px);
+        self.index_px_e8 = (index_px > 0).then_some(index_px);
+        self.funding_rate_e8 = Some(funding_rate_e8);
+        self.next_funding_ts_ns = (next_funding_ts_ns > 0).then_some(next_funding_ts_ns);
+        self.last_mono_ns = now_ns;
+        self.observed = true;
+        true
+    }
+
+    #[inline]
+    pub const fn is_fresh(&self, now_ns: u64, max_age_ns: u64) -> bool {
+        self.observed && now_ns.saturating_sub(self.last_mono_ns) <= max_age_ns
+    }
+
+    #[inline]
+    pub const fn age_ms(&self, now_ns: u64) -> Option<u64> {
+        if !self.observed {
+            return None;
+        }
+        Some(now_ns.saturating_sub(self.last_mono_ns) / 1_000_000)
+    }
+
+    /// Latest funding rate in basis points (`funding_rate_e8 / 1e8 * 10_000`), or `None` if
+    /// unobserved or stale past `max_age_ns`.
+    #[inline]
+    pub fn funding_rate_bps(&self, now_ns: u64, max_age_ns: u64) -> Option<f64> {
+        if !self.is_fresh(now_ns, max_age_ns) {
+            return None;
+        }
+        let rate_e8 = self.funding_rate_e8?;
+        let bps = ((rate_e8 as f64) / SCALE_F64) * 10_000.0;
+        bps.is_finite().then_some(bps)
+    }
+
+    /// Mark-vs-mid basis in basis points (`(mark_px - mid_px) / mid_px * 10_000`), or `None` if
+    /// unobserved, stale past `max_age_ns`, missing `mark_px`, or `mid_px_e8 <= 0`.
+    #[inline]
+    pub fn mark_vs_mid_bps(&self, mid_px_e8: i64, now_ns: u64, max_age_ns: u64) -> Option<f64> {
+        if mid_px_e8 <= 0 || !self.is_fresh(now_ns, max_age_ns) {
+            return None;
+        }
+        let mark_px = self.mark_px_e8?;
+        if mark_px <= 0 {
+            return None;
+        }
+        let bps = (((mark_px as f64) - (mid_px_e8 as f64)) / (mid_px_e8 as f64)) * 10_000.0;
+        bps.is_finite().then_some(bps)
+    }
+}
 
 /// Errors returned when constructing `FeatureExtractor` or standalone feature calculators.
 #[derive(Debug, Error, Clone, PartialEq)]
@@ -23,6 +131,8 @@ pub enum FeatureError {
     InvalidGkHalflife(f64),
     #[error("basis halflife must be finite and > 0 ms, got {0}")]
     InvalidBasisHalflife(f64),
+    #[error("mark_funding_max_age_ms must be > 0")]
+    InvalidMarkFundingMaxAge,
     #[error("max_series capacity must be at least 1")]
     ZeroMaxSeries,
 }
@@ -40,6 +150,9 @@ pub struct FeatureConfig {
     pub gk_halflife_bars: f64,
     /// Half-life (in ms) for cross-venue basis mean/variance EWMA z-score.
     pub basis_halflife_ms: f64,
+    /// Maximum age (in ms) of a `MarkFunding` reading before it becomes stale (`None`).
+    #[serde(default = "default_mark_funding_max_age_ms")]
+    pub mark_funding_max_age_ms: u64,
     /// Maximum number of `(VenueId, SymbolId)` series tracked (bounded memory).
     pub max_series: usize,
 }
@@ -52,6 +165,7 @@ impl Default for FeatureConfig {
             gk_bar_ms: 1_000,
             gk_halflife_bars: 20.0,
             basis_halflife_ms: 30_000.0,
+            mark_funding_max_age_ms: DEFAULT_MARK_FUNDING_MAX_AGE_MS,
             max_series: 1_024,
         }
     }
@@ -75,6 +189,9 @@ impl FeatureConfig {
         }
         if !self.basis_halflife_ms.is_finite() || self.basis_halflife_ms <= 0.0 {
             return Err(FeatureError::InvalidBasisHalflife(self.basis_halflife_ms));
+        }
+        if self.mark_funding_max_age_ms == 0 {
+            return Err(FeatureError::InvalidMarkFundingMaxAge);
         }
         if self.max_series == 0 {
             return Err(FeatureError::ZeroMaxSeries);
@@ -105,6 +222,27 @@ pub struct MicrostructureSnapshot {
     pub realized_vol_gk_bps: f64,
     /// Cross-venue spread/basis z-score vs configured reference venue (if available).
     pub basis_zscore: Option<f64>,
+    /// Latest fresh funding rate in bps (`None` when unobserved or stale — never coerced to 0).
+    #[serde(default)]
+    pub funding_rate_bps: Option<f64>,
+    /// Latest fresh `(mark_px - mid_px) / mid_px * 10_000` in bps (`None` when unobserved or stale).
+    #[serde(default)]
+    pub mark_vs_mid_bps: Option<f64>,
+    /// Age of latest `MarkFunding` update in ms (`None` if unobserved).
+    #[serde(default)]
+    pub mark_funding_age_ms: Option<u64>,
+    /// Optional cross-venue dispersion (bps) attached from [`FairValueEstimator`].
+    #[serde(default)]
+    pub fv_dispersion_bps: Option<f64>,
+    /// Optional per-venue excess quote wire lag (ns) attached from [`FairValueEstimator`].
+    #[serde(default)]
+    pub fv_excess_wire_lag_ns: Option<u64>,
+    /// Optional per-venue move-conditioned lag variance (bps^2) attached from [`FairValueEstimator`].
+    #[serde(default)]
+    pub fv_move_lag_var_bps2: Option<f64>,
+    /// Optional active trade-through override flag attached from [`FairValueEstimator`].
+    #[serde(default)]
+    pub fv_trade_through_active: Option<bool>,
 }
 
 /// Computes L1 orderbook imbalance in `[-1.0, 1.0]` from top-of-book bid/ask quantities.
@@ -536,6 +674,8 @@ pub struct VenueSymbolFeatures {
     tfi: TradeFlowImbalance,
     vol: VolatilityEstimator,
     basis: BasisZScore,
+    mark_funding: MarkFundingState,
+    mark_funding_max_age_ns: u64,
 }
 
 impl VenueSymbolFeatures {
@@ -559,6 +699,8 @@ impl VenueSymbolFeatures {
                 config.gk_halflife_bars,
             )?,
             basis: BasisZScore::new(config.basis_halflife_ms)?,
+            mark_funding: MarkFundingState::new(),
+            mark_funding_max_age_ns: config.mark_funding_max_age_ms.saturating_mul(1_000_000),
         })
     }
 
@@ -575,6 +717,11 @@ impl VenueSymbolFeatures {
     #[inline]
     pub const fn basis_tracker(&self) -> &BasisZScore {
         &self.basis
+    }
+
+    #[inline]
+    pub const fn mark_funding(&self) -> &MarkFundingState {
+        &self.mark_funding
     }
 
     fn apply_event(&mut self, event: &NormalizedEvent) -> bool {
@@ -656,7 +803,22 @@ impl VenueSymbolFeatures {
                 self.last_mono_ns = now_ns;
                 true
             }
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => false,
+            MarketEvent::MarkFunding {
+                mark_px,
+                index_px,
+                funding_rate_e8,
+                next_funding_ts_ns,
+            } => self.mark_funding.update(
+                *mark_px,
+                *index_px,
+                *funding_rate_e8,
+                *next_funding_ts_ns,
+                now_ns,
+            ),
+            MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => false,
         }
     }
 
@@ -688,6 +850,16 @@ impl VenueSymbolFeatures {
             return None;
         }
 
+        let funding_rate_bps = self
+            .mark_funding
+            .funding_rate_bps(now_mono_ns, self.mark_funding_max_age_ns);
+        let mark_vs_mid_bps = self.mark_funding.mark_vs_mid_bps(
+            mid_px_e8,
+            now_mono_ns,
+            self.mark_funding_max_age_ns,
+        );
+        let mark_funding_age_ms = self.mark_funding.age_ms(now_mono_ns);
+
         Some(MicrostructureSnapshot {
             venue: self.venue,
             symbol: self.symbol,
@@ -701,16 +873,32 @@ impl VenueSymbolFeatures {
             realized_vol_ewma_bps: vol_ewma,
             realized_vol_gk_bps: vol_gk,
             basis_zscore: self.basis.zscore(),
+            funding_rate_bps,
+            mark_vs_mid_bps,
+            mark_funding_age_ms,
+            fv_dispersion_bps: None,
+            fv_excess_wire_lag_ns: None,
+            fv_move_lag_var_bps2: None,
+            fv_trade_through_active: None,
         })
     }
 }
 
-/// Bounded per-(venue, symbol) microstructure feature registry.
+/// Upper bound for direct flat `[symbol][venue]` array indexing in [`FeatureExtractor`].
+/// Symbols with `id < FAST_SYMBOL_LIMIT` use a single L1-cached array load (zero SipHash);
+/// sparser `SymbolId`s seamlessly fall back to `overflow_index`.
+const FAST_SYMBOL_LIMIT: usize = 256;
+const EMPTY_SLOT: u32 = u32::MAX;
+
+/// Bounded per-(venue, symbol) microstructure feature registry with O(1) flat array indexing
+/// (zero SipHash lookups on the hot path for standard dense `SymbolId`s).
 #[derive(Debug, Clone)]
 pub struct FeatureExtractor {
     config: FeatureConfig,
     reference_venue: Option<VenueId>,
-    series: HashMap<(VenueId, SymbolId), VenueSymbolFeatures>,
+    slots: Vec<VenueSymbolFeatures>,
+    fast_index: Vec<[u32; VenueId::COUNT]>,
+    overflow_index: HashMap<(VenueId, SymbolId), usize>,
     dropped_series: u64,
     rejected_events: u64,
 }
@@ -721,7 +909,9 @@ impl FeatureExtractor {
         Ok(Self {
             config,
             reference_venue: None,
-            series: HashMap::new(),
+            slots: Vec::new(),
+            fast_index: Vec::new(),
+            overflow_index: HashMap::new(),
             dropped_series: 0,
             rejected_events: 0,
         })
@@ -751,56 +941,93 @@ impl FeatureExtractor {
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.series.len()
+        self.slots.len()
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.series.is_empty()
+        self.slots.is_empty()
+    }
+
+    #[inline(always)]
+    fn lookup_slot(&self, venue: VenueId, symbol: SymbolId) -> Option<usize> {
+        let sym_idx = symbol.as_u16() as usize;
+        if sym_idx < self.fast_index.len() {
+            let slot = self.fast_index[sym_idx][venue.as_u8() as usize];
+            (slot != EMPTY_SLOT).then_some(slot as usize)
+        } else if sym_idx >= FAST_SYMBOL_LIMIT {
+            self.overflow_index.get(&(venue, symbol)).copied()
+        } else {
+            None
+        }
+    }
+
+    #[cold]
+    fn insert_slot(&mut self, venue: VenueId, symbol: SymbolId) -> Option<usize> {
+        if self.slots.len() >= self.config.max_series {
+            self.dropped_series += 1;
+            return None;
+        }
+        let entry = VenueSymbolFeatures::new(venue, symbol, &self.config).ok()?;
+        let slot_idx = self.slots.len();
+        self.slots.push(entry);
+        let sym_idx = symbol.as_u16() as usize;
+        if sym_idx < FAST_SYMBOL_LIMIT {
+            if sym_idx >= self.fast_index.len() {
+                self.fast_index
+                    .resize(sym_idx + 1, [EMPTY_SLOT; VenueId::COUNT]);
+            }
+            self.fast_index[sym_idx][venue.as_u8() as usize] = slot_idx as u32;
+        } else {
+            self.overflow_index.insert((venue, symbol), slot_idx);
+        }
+        Some(slot_idx)
     }
 
     /// Processes a normalized market event and returns the updated `MicrostructureSnapshot`
     /// when top-of-book state is available for `(event.venue, event.symbol)`.
     pub fn on_event(&mut self, event: &NormalizedEvent) -> Option<MicrostructureSnapshot> {
-        let key = (event.venue, event.symbol);
-        if !self.series.contains_key(&key) {
-            if self.series.len() >= self.config.max_series {
-                self.dropped_series += 1;
-                return None;
-            }
-            let entry = VenueSymbolFeatures::new(event.venue, event.symbol, &self.config).ok()?;
-            self.series.insert(key, entry);
-        }
+        let slot_idx = match self.lookup_slot(event.venue, event.symbol) {
+            Some(idx) => idx,
+            None => self.insert_slot(event.venue, event.symbol)?,
+        };
 
-        let applied = self.series.get_mut(&key)?.apply_event(event);
+        let now_ns = event.timings.wire_recv_mono_ns;
+        let applied = self.slots[slot_idx].apply_event(event);
         if !applied {
+            // Only a rejected price/book/trade/mark update counts; non-price reference
+            // events are ignored by design, not rejected.
             if !matches!(
                 event.payload,
-                MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. }
+                MarketEvent::FeedStatus { .. }
+                    | MarketEvent::Liquidation { .. }
+                    | MarketEvent::OpenInterest { .. }
+                    | MarketEvent::VolatilityIndex { .. }
             ) {
                 self.rejected_events += 1;
             }
-            return self.snapshot(event.venue, event.symbol, event.timings.wire_recv_mono_ns);
+            return self.slots[slot_idx].snapshot(now_ns);
         }
 
         // Update cross-venue basis z-score if a reference venue is configured and has a valid mid.
         if let Some(ref_venue) = self.reference_venue
             && event.venue != ref_venue
-            && let Some(ref_mid) = self
-                .series
-                .get(&(ref_venue, event.symbol))
-                .map(|s| s.mid_px_e8())
-            && ref_mid > 0
-            && let Some(st) = self.series.get_mut(&key)
-            && st.mid_px_e8() > 0
-            && !matches!(event.payload, MarketEvent::Trade { .. })
+            && !matches!(
+                event.payload,
+                MarketEvent::Trade { .. } | MarketEvent::MarkFunding { .. }
+            )
+            && let Some(ref_slot) = self.lookup_slot(ref_venue, event.symbol)
         {
-            let mid = st.mid_px_e8();
-            st.basis
-                .update_prices(mid, ref_mid, event.timings.wire_recv_mono_ns);
+            let ref_mid = self.slots[ref_slot].mid_px_e8();
+            let mid = self.slots[slot_idx].mid_px_e8();
+            if ref_mid > 0 && mid > 0 {
+                self.slots[slot_idx]
+                    .basis
+                    .update_prices(mid, ref_mid, now_ns);
+            }
         }
 
-        self.snapshot(event.venue, event.symbol, event.timings.wire_recv_mono_ns)
+        self.slots[slot_idx].snapshot(now_ns)
     }
 
     #[inline]
@@ -810,11 +1037,39 @@ impl FeatureExtractor {
         symbol: SymbolId,
         now_mono_ns: u64,
     ) -> Option<MicrostructureSnapshot> {
-        self.series.get(&(venue, symbol))?.snapshot(now_mono_ns)
+        let slot_idx = self.lookup_slot(venue, symbol)?;
+        self.slots[slot_idx].snapshot(now_mono_ns)
+    }
+
+    /// Evaluates the microstructure snapshot for `(venue, symbol)` and attaches live
+    /// [`FairValueEstimator`] diagnostics (`dispersion_bps`, `excess_wire_lag_ns`,
+    /// `move_lag_var_bps2`, `trade_through_active`) when `fv` is provided.
+    #[inline]
+    pub fn snapshot_with_fv(
+        &self,
+        venue: VenueId,
+        symbol: SymbolId,
+        now_mono_ns: u64,
+        fv: Option<&FairValueEstimator>,
+    ) -> Option<MicrostructureSnapshot> {
+        let mut snap = self.snapshot(venue, symbol, now_mono_ns)?;
+        if let Some(fv) = fv {
+            let agg = fv.diagnostics(now_mono_ns);
+            snap.fv_dispersion_bps = agg.dispersion_bps;
+            if let Some(vdiag) = fv.venue_diagnostics(venue, now_mono_ns) {
+                snap.fv_excess_wire_lag_ns = Some(vdiag.excess_wire_lag_ns);
+                snap.fv_move_lag_var_bps2 = Some(vdiag.move_lag_var_bps2);
+                snap.fv_trade_through_active = Some(vdiag.trade_through_active);
+            } else {
+                snap.fv_trade_through_active = Some(agg.trade_through_active);
+            }
+        }
+        Some(snap)
     }
 
     #[inline]
     pub fn series(&self, venue: VenueId, symbol: SymbolId) -> Option<&VenueSymbolFeatures> {
-        self.series.get(&(venue, symbol))
+        let slot_idx = self.lookup_slot(venue, symbol)?;
+        Some(&self.slots[slot_idx])
     }
 }

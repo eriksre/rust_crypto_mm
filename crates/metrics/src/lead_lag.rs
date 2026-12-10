@@ -26,6 +26,8 @@ pub enum LeadLagError {
     InvalidStalenessMs,
     #[error("lags_ms must not be empty")]
     EmptyLags,
+    #[error("max_samples_per_venue must be > 0")]
+    InvalidMaxSamples,
     #[error("at least 2 venues with observations are required, got {0}")]
     InsufficientVenues(usize),
     #[error("time span produces {grid_points} grid points, exceeding cap {max_grid_points}")]
@@ -78,6 +80,9 @@ impl LeadLagConfig {
         }
         if self.lags_ms.is_empty() {
             return Err(LeadLagError::EmptyLags);
+        }
+        if self.max_samples_per_venue == 0 {
+            return Err(LeadLagError::InvalidMaxSamples);
         }
         Ok(())
     }
@@ -215,7 +220,8 @@ pub struct LeadLagAnalyzer {
     config: LeadLagConfig,
     books: HashMap<VenueId, L2Book>,
     samples: BTreeMap<VenueId, Vec<MidSample>>,
-    dropped_samples: u64,
+    /// Mid samples refused per venue once its series reached `max_samples_per_venue`.
+    dropped_by_venue: BTreeMap<VenueId, u64>,
 }
 
 impl LeadLagAnalyzer {
@@ -225,7 +231,7 @@ impl LeadLagAnalyzer {
             config,
             books: HashMap::new(),
             samples: BTreeMap::new(),
-            dropped_samples: 0,
+            dropped_by_venue: BTreeMap::new(),
         })
     }
 
@@ -233,8 +239,15 @@ impl LeadLagAnalyzer {
         &self.config
     }
 
+    /// Mid samples refused across all venues because a series was full: the matrix then covers
+    /// only the start of those venues' recordings.
     pub fn dropped_samples(&self) -> u64 {
-        self.dropped_samples
+        self.dropped_by_venue.values().sum()
+    }
+
+    /// Per-venue refused samples, only for venues that refused any.
+    pub fn dropped_samples_by_venue(&self) -> &BTreeMap<VenueId, u64> {
+        &self.dropped_by_venue
     }
 
     /// Consumes a normalized event; ignores events for other symbols or without a valid mid-price.
@@ -278,7 +291,10 @@ impl LeadLagAnalyzer {
             }
             MarketEvent::Trade { .. }
             | MarketEvent::MarkFunding { .. }
-            | MarketEvent::FeedStatus { .. } => None,
+            | MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => None,
         };
 
         if let Some(m) = mid {
@@ -299,7 +315,7 @@ impl LeadLagAnalyzer {
         }
         let series = self.samples.entry(venue).or_default();
         if series.len() >= self.config.max_samples_per_venue {
-            self.dropped_samples += 1;
+            *self.dropped_by_venue.entry(venue).or_default() += 1;
             return;
         }
         series.push(MidSample {

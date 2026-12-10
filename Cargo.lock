@@ -2486,6 +2486,7 @@ dependencies = [
  "async-trait",
  "clap",
  "futures-util",
+ "hex",
  "mm-core",
  "mm-defi-core",
  "mm-defi-evm",
@@ -2506,6 +2507,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2",
  "tokio",
  "tracing",
  "wiremock",
@@ -2628,12 +2630,14 @@ name = "mm-execution"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "criterion",
  "futures-util",
  "hex",
  "hmac",
  "libc",
  "libloading",
  "mm-core",
+ "mm-ingest",
  "mm-risk",
  "parking_lot",
  "reqwest",
@@ -2643,11 +2647,9 @@ dependencies = [
  "sha2",
  "thiserror",
  "tokio",
- "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
  "url",
- "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -2704,24 +2706,31 @@ dependencies = [
 name = "mm-probe"
 version = "0.2.0"
 dependencies = [
+ "alloy-primitives",
  "anyhow",
  "async-trait",
  "flate2",
  "futures-util",
  "hdrhistogram",
+ "hex",
+ "hmac",
  "httparse",
  "mm-core",
+ "mm-defi-evm",
+ "mm-execution",
  "mm-ingest",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2",
  "thiserror",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
@@ -2751,6 +2760,7 @@ dependencies = [
 name = "mm-replay"
 version = "0.2.0"
 dependencies = [
+ "criterion",
  "mm-core",
  "mm-metrics",
  "mm-pricing",
@@ -2766,6 +2776,7 @@ dependencies = [
 name = "mm-risk"
 version = "0.2.0"
 dependencies = [
+ "criterion",
  "mm-core",
  "serde",
  "serde_json",

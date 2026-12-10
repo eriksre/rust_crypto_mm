@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mm_core::{
-    BookLevel, EventTimings, FeedStatusKind, MarketEvent, NormalizedEvent, SymbolId, TickSink,
-    VenueId,
+    BookLevel, EventTimings, FeedStatusKind, LiquidationPriceKind, MarketEvent, NormalizedEvent,
+    SymbolId, TickSink, VenueId,
 };
 use mm_recorder::{ArchiveHeader, SegmentDirReader, TickWriter, export_to_parquet};
 use parquet::basic::Compression;
@@ -168,6 +168,23 @@ fn read_parquet(path: &Path) -> Vec<DecodedRow> {
                     },
                     other => panic!("feed_status {other}"),
                 },
+            },
+            "liquidation" => MarketEvent::Liquidation {
+                side: side(&f),
+                price: long(&f, "price").unwrap(),
+                price_kind: match string(&f, "liq_price_kind").unwrap().as_str() {
+                    "fill" => LiquidationPriceKind::Fill,
+                    "bankruptcy" => LiquidationPriceKind::Bankruptcy,
+                    other => panic!("liq_price_kind {other}"),
+                },
+                qty: long(&f, "qty").unwrap(),
+                trade_id: ulong(&f, "trade_id"),
+            },
+            "open_interest" => MarketEvent::OpenInterest {
+                open_interest: long(&f, "open_interest").unwrap(),
+            },
+            "volatility_index" => MarketEvent::VolatilityIndex {
+                value: long(&f, "vol_index").unwrap(),
             },
             other => panic!("event_type {other}"),
         };
@@ -351,6 +368,51 @@ fn edge_case_segment(segment: i64) -> Vec<NormalizedEvent> {
             },
         });
     }
+    // Liquidation reports (with and without a venue trade id), open interest, volatility index.
+    evs.push(NormalizedEvent {
+        venue: VenueId::OkxSwap,
+        symbol: SymbolId(0),
+        seq: 0,
+        timings: t(15),
+        payload: MarketEvent::Liquidation {
+            side: mm_core::Side::Ask,
+            price: 13_234_000_000,
+            price_kind: LiquidationPriceKind::Bankruptcy,
+            qty: 5_505_000_000,
+            trade_id: None,
+        },
+    });
+    evs.push(NormalizedEvent {
+        venue: VenueId::Lighter,
+        symbol: SymbolId(1),
+        seq: 43_041_947_314,
+        timings: t(16),
+        payload: MarketEvent::Liquidation {
+            side: mm_core::Side::Bid,
+            price: 147_272_000_000,
+            price_kind: LiquidationPriceKind::Fill,
+            qty: 5_410_000,
+            trade_id: Some(43_041_947_314),
+        },
+    });
+    evs.push(NormalizedEvent {
+        venue: VenueId::BybitLinear,
+        symbol: SymbolId(0),
+        seq: 0,
+        timings: t(17),
+        payload: MarketEvent::OpenInterest {
+            open_interest: 7_040_285_600_000,
+        },
+    });
+    evs.push(NormalizedEvent {
+        venue: VenueId::Deribit,
+        symbol: SymbolId(0),
+        seq: 0,
+        timings: t(18),
+        payload: MarketEvent::VolatilityIndex {
+            value: 7_510_000_000,
+        },
+    });
     evs
 }
 

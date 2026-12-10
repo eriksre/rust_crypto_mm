@@ -1,5 +1,7 @@
 # Legacy Execution Protocol Notes (Gate.io & Lighter)
 
+> **Superseded.** The live gateways in `crates/execution/src/gate.rs` and `crates/execution/src/lighter.rs` (and their tests) are the source of truth for signing, endpoints and order lifecycle; current venue facts live in [`knowledge/venues.md`](../knowledge/venues.md) and wire formats in [`venue_ws_specs.md`](venue_ws_specs.md). Some details below are stale (for example Gate futures REST now goes to `fx-api.gateio.ws`, `M-021`). The file stays only because `crates/execution/src/lighter.rs` cites its Lighter `account_tx` section; do not add to it.
+
 Extracted from the v1 monolith (`main` branch) before the v2 workspace overhaul so Wave 3 can cleanly rebuild private execution gateways against `crates/core::ExecutionGateway`.
 
 ---

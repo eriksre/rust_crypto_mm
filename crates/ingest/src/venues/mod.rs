@@ -6,7 +6,9 @@ pub mod bingx_swap;
 pub mod bitget_futures;
 pub mod bybit_linear;
 pub mod coinbase_spot;
+pub(crate) mod conn_state;
 pub mod deribit;
+pub(crate) mod deriv;
 pub mod dydx_v4;
 pub mod extended;
 pub mod gate_futures;
@@ -14,18 +16,20 @@ pub mod htx_linear;
 pub mod hyperliquid;
 pub(crate) mod json_fast;
 pub mod kraken_futures;
+pub mod krw_spot;
 pub mod kucoin_futures;
 pub mod lighter;
 pub mod mexc_futures;
 pub mod okx_swap;
 pub mod paradex;
+pub mod swissquote;
 
 use std::sync::Arc;
 
 use mm_core::{SymbolId, SymbolRegistry, VenueId, parse_fixed_e8};
 use serde_json::value::RawValue;
 
-use crate::adapter::VenueAdapter;
+use crate::adapter::{ExtraStreams, VenueAdapter};
 
 pub use aevo::AevoAdapter;
 pub use backpack::BackpackAdapter;
@@ -42,11 +46,13 @@ pub use gate_futures::GateFuturesAdapter;
 pub use htx_linear::HtxLinearAdapter;
 pub use hyperliquid::HyperliquidAdapter;
 pub use kraken_futures::KrakenFuturesAdapter;
+pub use krw_spot::{BithumbSpotAdapter, UpbitSpotAdapter};
 pub use kucoin_futures::KucoinFuturesAdapter;
 pub use lighter::LighterAdapter;
 pub use mexc_futures::MexcFuturesAdapter;
 pub use okx_swap::OkxSwapAdapter;
 pub use paradex::ParadexAdapter;
+pub use swissquote::SwissquoteEcnAdapter;
 
 /// Zero-allocation fixed-point `1e-8` parser accepting either a JSON number (`46589.7`)
 /// or a JSON string (`"46589.7"`) without converting through `f64`.
@@ -253,14 +259,45 @@ pub fn parse_iso8601_utc_ns(s: &str) -> Option<i64> {
     secs.checked_mul(1_000_000_000)?.checked_add(frac_ns)
 }
 
-/// Returns the registered [`VenueAdapter`] for `venue`, if implemented.
+/// Converts a 13-digit epoch-millisecond timestamp to nanoseconds. Any other magnitude means the
+/// venue changed units, and a 13-digit value past `i64::MAX / 1e6` (year 2262) is malformed;
+/// both return `None` (a parse error at the caller) instead of panicking or wrapping negative.
+#[inline]
+pub(crate) fn epoch_ms_to_ns(ms: i64) -> Option<i64> {
+    if (1_000_000_000_000..10_000_000_000_000).contains(&ms) {
+        ms.checked_mul(1_000_000)
+    } else {
+        None
+    }
+}
+
+/// Converts a 10-digit epoch-second timestamp to nanoseconds (`None` for any other magnitude).
+#[inline]
+pub(crate) fn epoch_s_to_ns(s: i64) -> Option<i64> {
+    if (1_000_000_000..10_000_000_000).contains(&s) {
+        s.checked_mul(1_000_000_000)
+    } else {
+        None
+    }
+}
+
+/// Returns the registered [`VenueAdapter`] for `venue` with its default streams (BBO + trades).
 pub fn adapter_for_venue(venue: VenueId) -> Option<Arc<dyn VenueAdapter>> {
+    adapter_for_venue_with(venue, ExtraStreams::NONE)
+}
+
+/// Returns the registered [`VenueAdapter`] for `venue`, also subscribing the opt-in `extra`
+/// streams it publishes (venues without them ignore the flags; see each adapter's docs).
+pub fn adapter_for_venue_with(
+    venue: VenueId,
+    extra: ExtraStreams,
+) -> Option<Arc<dyn VenueAdapter>> {
     match venue {
-        VenueId::BinanceFutures => Some(Arc::new(BinanceFuturesAdapter)),
+        VenueId::BinanceFutures => Some(Arc::new(BinanceFuturesAdapter::new(extra))),
         VenueId::BinanceSpot => Some(Arc::new(BinanceSpotAdapter)),
-        VenueId::BybitLinear => Some(Arc::new(BybitLinearAdapter::default())),
-        VenueId::OkxSwap => Some(Arc::new(OkxSwapAdapter)),
-        VenueId::GateFutures => Some(Arc::new(GateFuturesAdapter)),
+        VenueId::BybitLinear => Some(Arc::new(BybitLinearAdapter::new(extra))),
+        VenueId::OkxSwap => Some(Arc::new(OkxSwapAdapter::new(extra))),
+        VenueId::GateFutures => Some(Arc::new(GateFuturesAdapter::new(extra))),
         VenueId::MexcFutures => Some(Arc::new(MexcFuturesAdapter)),
         VenueId::BitgetFutures => Some(Arc::new(BitgetFuturesAdapter)),
         VenueId::KucoinFutures => Some(Arc::new(KucoinFuturesAdapter::new())),
@@ -268,14 +305,17 @@ pub fn adapter_for_venue(venue: VenueId) -> Option<Arc<dyn VenueAdapter>> {
         VenueId::KrakenFutures => Some(Arc::new(KrakenFuturesAdapter)),
         VenueId::BingxSwap => Some(Arc::new(BingxSwapAdapter)),
         VenueId::CoinbaseSpot => Some(Arc::new(CoinbaseSpotAdapter)),
-        VenueId::Hyperliquid => Some(Arc::new(HyperliquidAdapter)),
-        VenueId::Lighter => Some(Arc::new(LighterAdapter::new())),
+        VenueId::Hyperliquid => Some(Arc::new(HyperliquidAdapter::new(extra))),
+        VenueId::Lighter => Some(Arc::new(LighterAdapter::with_extra_streams(extra))),
         VenueId::DydxV4 => Some(Arc::new(DydxV4Adapter)),
         VenueId::Paradex => Some(Arc::new(ParadexAdapter)),
         VenueId::Backpack => Some(Arc::new(BackpackAdapter)),
-        VenueId::Deribit => Some(Arc::new(DeribitAdapter)),
+        VenueId::Deribit => Some(Arc::new(DeribitAdapter::new(extra))),
         VenueId::Aevo => Some(Arc::new(AevoAdapter)),
-        VenueId::Extended => Some(Arc::new(ExtendedAdapter)),
+        VenueId::Extended => Some(Arc::new(ExtendedAdapter::new(extra))),
+        VenueId::UpbitSpot => Some(Arc::new(UpbitSpotAdapter)),
+        VenueId::BithumbSpot => Some(Arc::new(BithumbSpotAdapter)),
+        VenueId::SwissquoteEcn => Some(Arc::new(SwissquoteEcnAdapter)),
     }
 }
 

@@ -15,17 +15,19 @@ use mm_metrics::{MarkoutConfig, MarkoutEngine, MarkoutReport};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use mm_replay::{
     InstrumentSpec, MAX_SHADOW_FILLS, SHADOW_CAPTURE_FORMAT_VERSION, ShadowCapture,
-    ShadowSessionManifest, build_strategy, is_cancel_intent, write_shadow_capture,
+    ShadowSessionManifest, StrategyBuildConfig, build_strategy_with_config, is_cancel_intent,
+    write_shadow_capture,
 };
 use mm_risk::{HardRiskGuard, RiskLimits};
+use mm_telemetry::logging::OPERATOR_TARGET;
 use parking_lot::Mutex;
 
-use crate::commands::replay::{InstrumentArgs, StrategyArg};
+use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
 use crate::common::{
     PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
 };
-use crate::observability::{self, LiveTelemetry, TelemetryArgs};
+use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs};
 
 #[derive(Args, Debug)]
 pub struct ShadowArgs {
@@ -44,6 +46,11 @@ pub struct ShadowArgs {
     /// Strategy to drive live shadow orders.
     #[arg(long, value_enum, default_value_t = StrategyArg::LeadLagMaker)]
     pub strategy: StrategyArg,
+
+    /// Path to a `SignalModelArtifact` JSON exported by `mm signal-mine --model-out`
+    /// (required for `stacked-signal-maker` / `stacked-signal-taker`).
+    #[arg(long)]
+    pub model: Option<PathBuf>,
 
     /// Independent WS connections raced per venue (`1..=4`).
     #[arg(long, default_value_t = 2)]
@@ -172,7 +179,7 @@ impl ExecutionGateway for SharedPaperGateway {
     }
 }
 
-pub async fn run(args: ShadowArgs) -> Result<()> {
+pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
     validate_conns(args.conns)?;
     let target_venue: VenueId = args.target_venue.parse().with_context(|| {
         format!(
@@ -220,8 +227,23 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     );
     guarded.register_instrument(target_venue, symbol_id);
 
-    let mut strategy = build_strategy(args.strategy.as_str(), target_venue, symbol_id, instrument)
-        .context("failed to initialize shadow strategy")?;
+    let signal_model = load_validated_signal_model(
+        args.strategy,
+        args.model.as_deref(),
+        target_venue,
+        &canonical_symbol,
+    )?;
+
+    let mut strategy = build_strategy_with_config(
+        args.strategy.as_str(),
+        target_venue,
+        symbol_id,
+        StrategyBuildConfig {
+            instrument,
+            signal_model,
+        },
+    )
+    .context("failed to initialize shadow strategy")?;
     // Engine sorts + dedups horizons; telemetry needs the 1s/10s/60s markouts.
     let mut markout_cfg = MarkoutConfig::default();
     markout_cfg
@@ -327,7 +349,7 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                 }
             }
             _ = status_tick.tick() => {
-                let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
+                let elapsed_s = started_at.elapsed().as_secs_f64().max(0.001);
                 let (pos_e8, total_pnl_e8, halted) = {
                     let g = risk_guard.lock();
                     let pos = g
@@ -336,25 +358,40 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                         .map_or(0, |p| p.qty().raw() as i128);
                     (pos, g.ledger().total_net_pnl_e8(), g.is_halted())
                 };
-                println!(
-                    "[shadow {:>5.1}s] ev={} intents={} fills={} risk_rej={} open={} pos={} pnl={} halted={}",
-                    elapsed,
-                    events_processed,
-                    intents_submitted,
-                    maker_fills + taker_fills,
-                    risk_rejects,
-                    paper.open_order_count(),
-                    fmt_e8(pos_e8),
-                    fmt_e8(total_pnl_e8),
-                    halted,
-                );
+                match status {
+                    StatusOutput::Text => println!(
+                        "[shadow {:>5.1}s] ev={} intents={} fills={} risk_rej={} open={} pos={} pnl={} halted={}",
+                        elapsed_s,
+                        events_processed,
+                        intents_submitted,
+                        maker_fills + taker_fills,
+                        risk_rejects,
+                        paper.open_order_count(),
+                        fmt_e8(pos_e8),
+                        fmt_e8(total_pnl_e8),
+                        halted,
+                    ),
+                    StatusOutput::Structured => tracing::info!(
+                        target: OPERATOR_TARGET,
+                        elapsed_s,
+                        events = events_processed,
+                        intents = intents_submitted,
+                        fills = maker_fills + taker_fills,
+                        risk_rejects,
+                        open_orders = paper.open_order_count(),
+                        position = %fmt_e8(pos_e8),
+                        pnl = %fmt_e8(total_pnl_e8),
+                        halted,
+                        "shadow status"
+                    ),
+                }
             }
             _ = observability::tick(&mut telemetry) => {
                 if let Some(t) = telemetry.as_mut() {
                     publish_shadow_telemetry(
                         t,
                         &clock,
-                        &racer_handle.stats_snapshot(),
+                        &racer_handle.take_interval_snapshot(),
                         &risk_guard,
                         &markout.report(),
                         (target_venue, symbol_id, &canonical_symbol),
@@ -586,12 +623,18 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                 "shadow capture is incomplete and will be rejected by calibration"
             );
         } else {
+            let model_hint = args
+                .model
+                .as_ref()
+                .map(|p| format!(" --model {}", p.display()))
+                .unwrap_or_default();
             println!(
-                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3} --tick-size {4} --lot-size {5} --min-notional {6}",
+                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3}{4} --tick-size {5} --lot-size {6} --min-notional {7}",
                 dir.display(),
                 target_venue.as_str(),
                 canonical_symbol,
                 args.strategy.as_str(),
+                model_hint,
                 args.instrument.tick_size,
                 args.instrument.lot_size,
                 args.instrument.min_notional,

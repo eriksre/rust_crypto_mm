@@ -29,7 +29,9 @@ pub fn run(args: VenuesArgs) -> Result<()> {
             VenueRow {
                 id: v.as_u8(),
                 venue: v.as_str(),
-                category: if v.is_long_tail() {
+                category: if v.is_signal_only() {
+                    "signal-only"
+                } else if v.is_long_tail() {
                     "long-tail"
                 } else {
                     "leader"
@@ -47,13 +49,15 @@ pub fn run(args: VenuesArgs) -> Result<()> {
     }
 
     let leader_count = rows.iter().filter(|r| r.category == "leader").count();
-    let long_tail_count = rows.len() - leader_count;
+    let signal_only_count = rows.iter().filter(|r| r.category == "signal-only").count();
+    let long_tail_count = rows.len() - leader_count - signal_only_count;
 
     println!(
-        "Implemented Venues ({} total: {} leaders, {} long-tail)",
+        "Implemented Venues ({} total: {} leaders, {} long-tail, {} signal-only)",
         rows.len(),
         leader_count,
-        long_tail_count
+        long_tail_count,
+        signal_only_count
     );
     println!(
         "{:<4} {:<18} {:<11} {:>10} {:>10} {:>8}",
@@ -73,6 +77,9 @@ pub fn run(args: VenuesArgs) -> Result<()> {
     }
     println!();
     println!("Presets for --venues: all | leaders | long-tail | <comma-separated-venues>");
+    println!(
+        "signal-only venues (upbit-spot, bithumb-spot, swissquote-ecn) are never in a preset: name them"
+    );
 
     Ok(())
 }

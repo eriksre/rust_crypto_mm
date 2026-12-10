@@ -1,8 +1,8 @@
 pub mod gate;
 pub mod guarded;
 pub mod lighter;
+mod net;
 pub mod paper;
-mod ws_util;
 
 pub use gate::{
     GATE_DEFAULT_REST_BASE, GATE_DEFAULT_SETTLE, GATE_DEFAULT_WS_BASE, GateConfig,

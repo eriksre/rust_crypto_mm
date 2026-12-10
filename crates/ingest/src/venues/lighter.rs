@@ -3,16 +3,20 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use mm_core::{
-    BookLevel, EventTimings, MarketEvent, NormalizedEvent, Side, SymbolId, SymbolRegistry, VenueId,
-    parse_fixed_e8,
+    BookLevel, EventTimings, LiquidationPriceKind, MarketEvent, NormalizedEvent, Side, SymbolId,
+    SymbolRegistry, VenueId, parse_fixed_e8,
 };
 use parking_lot::RwLock;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::adapter::{ConnectionPlan, ParseOutcome, VenueAdapter};
+use crate::adapter::{ConnectionPlan, ExtraStreams, ParseOutcome, VenueAdapter};
+use crate::venues::deriv::positive_px;
 use crate::venues::json_fast::{FastJsonErr, JsonCursor, parse_ascii_u64};
-use crate::venues::{canonical_base, resolve_usd_or_base_symbol};
+use crate::venues::{canonical_base, epoch_ms_to_ns, resolve_usd_or_base_symbol};
+
+/// Lighter settles funding every hour; `market_stats.funding_timestamp` is the last settlement.
+const LIGHTER_FUNDING_INTERVAL_NS: i64 = 3_600 * 1_000_000_000;
 
 const LIGHTER_WS_URL: &str = "wss://mainnet.zklighter.elliot.ai/stream";
 const LIGHTER_ORDER_BOOKS_URL: &str = "https://mainnet.zklighter.elliot.ai/api/v1/orderBooks";
@@ -81,7 +85,23 @@ impl LighterMarkets {
 /// - `order_book` `last_updated_at` is **microseconds** (16 digits); `trade` timestamps may be
 ///   seconds, milliseconds, or microseconds -> normalized to UTC nanoseconds at the boundary.
 /// - Server pushes `{"type":"ping"}`; reply `{"type":"pong"}`.
+///
+/// Opt-in [`ExtraStreams`]:
+/// - `funding`: `market_stats/{id}` (1 Hz) -> [`MarketEvent::MarkFunding`] (`mark_price`,
+///   `index_price`, `current_funding_rate`). Lighter quotes rates in **percent** (`"0.0012"` =
+///   0.0012 %/h, which matches Binance's ~0.01 %/8h baseline; read as a fraction it would be
+///   100x too large), so the rate is divided by 100 (truncating below `1e-8`). The next
+///   settlement is `funding_timestamp` (the last hourly settlement) + 1 h. Open interest is not
+///   emitted: `open_interest` is exactly half of `open_interest_usd` on every market (a USD
+///   figure, not base units), so its unit is unverified.
+/// - `liquidations`: each live `liquidation_trades` entry also emits a
+///   [`MarketEvent::Liquidation`] (fill price, `trade_id`, side = the liquidated taker's side
+///   from `is_maker_ask`; live captures show the taker's position closing). The fill stays on
+///   the trade tape as a `Trade` too, as on every CEX tape. The `subscribed/trade` snapshot
+///   replays the last 50 liquidations, up to hours old: those are history, not new
+///   liquidations, and emit no `Liquidation`.
 pub struct LighterAdapter {
+    extra: ExtraStreams,
     http: reqwest::Client,
     /// Dynamic `market_id -> canonical symbol` mapping populated by `resolve_connection_plan`.
     markets: RwLock<LighterMarkets>,
@@ -95,6 +115,10 @@ impl Default for LighterAdapter {
 
 impl LighterAdapter {
     pub fn new() -> Self {
+        Self::with_extra_streams(ExtraStreams::NONE)
+    }
+
+    pub fn with_extra_streams(extra: ExtraStreams) -> Self {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
@@ -102,6 +126,7 @@ impl LighterAdapter {
             .build()
             .expect("reqwest client build");
         Self {
+            extra,
             http,
             markets: RwLock::new(LighterMarkets::new()),
         }
@@ -163,8 +188,8 @@ impl LighterAdapter {
             .or_else(|| resolve_usd_or_base_symbol(registry, sym))
     }
 
-    fn subscribe_messages_for_ids(resolved: &[(u32, String)]) -> Vec<String> {
-        let mut msgs = Vec::with_capacity(resolved.len() * 2);
+    fn subscribe_messages_for_ids(&self, resolved: &[(u32, String)]) -> Vec<String> {
+        let mut msgs = Vec::with_capacity(resolved.len() * 3);
         for &(market_id, _) in resolved {
             msgs.push(format!(
                 r#"{{"type":"subscribe","channel":"order_book/{market_id}"}}"#
@@ -172,6 +197,11 @@ impl LighterAdapter {
             msgs.push(format!(
                 r#"{{"type":"subscribe","channel":"trade/{market_id}"}}"#
             ));
+            if self.extra.funding {
+                msgs.push(format!(
+                    r#"{{"type":"subscribe","channel":"market_stats/{market_id}"}}"#
+                ));
+            }
         }
         msgs
     }
@@ -210,6 +240,22 @@ struct LighterEnvelope<'a> {
     trades: Vec<LighterTrade<'a>>,
     #[serde(borrow, default)]
     liquidation_trades: Vec<LighterTrade<'a>>,
+    #[serde(borrow)]
+    market_stats: Option<LighterMarketStats<'a>>,
+}
+
+#[derive(Deserialize)]
+struct LighterMarketStats<'a> {
+    market_id: u32,
+    #[serde(borrow)]
+    index_price: &'a str,
+    #[serde(borrow)]
+    mark_price: &'a str,
+    /// Running rate for the current hour, in **percent**.
+    #[serde(borrow)]
+    current_funding_rate: &'a str,
+    /// Last hourly settlement, epoch ms.
+    funding_timestamp: i64,
 }
 
 #[derive(Deserialize)]
@@ -244,6 +290,9 @@ struct LighterTrade<'a> {
     #[serde(borrow)]
     side: Option<&'a str>,
     timestamp: Option<i64>,
+    /// `trade`, `liquidation`, ... (absent on older frames).
+    #[serde(borrow, rename = "type")]
+    trade_type: Option<&'a str>,
 }
 
 /// Normalizes Lighter timestamps (seconds, ms, µs, or ns) to UTC nanoseconds.
@@ -289,7 +338,7 @@ impl VenueAdapter for LighterAdapter {
                 resolved.push((id, sym.clone()));
             }
         }
-        Self::subscribe_messages_for_ids(&resolved)
+        self.subscribe_messages_for_ids(&resolved)
     }
 
     fn pong_response(&self, frame: &[u8]) -> Option<String> {
@@ -327,7 +376,7 @@ impl VenueAdapter for LighterAdapter {
         let resolved = self.apply_order_books_catalog(&body, symbols)?;
         Ok(ConnectionPlan {
             urls: vec![LIGHTER_WS_URL.to_string()],
-            subscribe_messages: Self::subscribe_messages_for_ids(&resolved),
+            subscribe_messages: self.subscribe_messages_for_ids(&resolved),
             heartbeat_interval: None,
             ping_message: None,
         })
@@ -727,8 +776,16 @@ impl LighterAdapter {
 
         if channel.starts_with("trade:") {
             let chan_market_id = parse_channel_market_id(channel);
-            let mut emitted = 0usize;
-            for tr in env.trades.iter().chain(env.liquidation_trades.iter()) {
+            // The subscribe snapshot replays recent history; only live updates are new events.
+            let is_live_update = env.msg_type == Some("update/trade");
+            let start = out.len();
+            let trades = env.trades.iter().map(|tr| (tr, false));
+            let liqs = env.liquidation_trades.iter().map(|tr| (tr, true));
+            for (tr, is_liquidation) in trades.chain(liqs) {
+                let fail = |out: &mut Vec<NormalizedEvent>, msg: String| {
+                    out.truncate(start);
+                    ParseOutcome::Error(msg)
+                };
                 let symbol = tr
                     .market_id
                     .or(chan_market_id)
@@ -738,26 +795,40 @@ impl LighterAdapter {
                             .and_then(|s| resolve_usd_or_base_symbol(registry, s))
                     });
                 let Some(symbol) = symbol else {
-                    return ParseOutcome::Error(format!(
-                        "unmapped lighter trade symbol channel='{channel}' market_id={:?}",
-                        tr.market_id
-                    ));
+                    return fail(
+                        out,
+                        format!(
+                            "unmapped lighter trade symbol channel='{channel}' market_id={:?}",
+                            tr.market_id
+                        ),
+                    );
                 };
                 let (Some(price), Some(qty)) = (
                     parse_fixed_e8(tr.price.as_bytes()),
                     parse_fixed_e8(tr.size.as_bytes()),
                 ) else {
-                    return ParseOutcome::Error(format!(
-                        "invalid lighter trade price={} size={}",
-                        tr.price, tr.size
-                    ));
+                    return fail(
+                        out,
+                        format!(
+                            "invalid lighter trade price={} size={}",
+                            tr.price, tr.size
+                        ),
+                    );
                 };
                 let aggressor_side = match (tr.is_maker_ask, tr.side) {
                     (Some(true), _) => Side::Bid,
                     (Some(false), _) => Side::Ask,
                     (None, Some("buy" | "BUY" | "bid")) => Side::Bid,
                     (None, Some("sell" | "SELL" | "ask")) => Side::Ask,
-                    _ => Side::Bid,
+                    (None, other) => {
+                        return fail(
+                            out,
+                            format!(
+                                "lighter trade {} has no taker side (is_maker_ask missing, side={other:?})",
+                                tr.trade_id
+                            ),
+                        );
+                    }
                 };
                 let mut e_timings = timings;
                 e_timings.exchange_ts_ns = tr
@@ -765,26 +836,128 @@ impl LighterAdapter {
                     .or(env.timestamp)
                     .map(normalize_lighter_ts_ns)
                     .unwrap_or(0);
-                out.push(NormalizedEvent {
-                    venue: VenueId::Lighter,
-                    symbol,
-                    seq: tr.trade_id,
-                    timings: e_timings,
-                    payload: MarketEvent::Trade {
-                        price,
-                        qty,
-                        aggressor_side,
-                        trade_id: tr.trade_id,
-                    },
-                });
-                emitted += 1;
+                // A trade listed in both arrays of one frame prints once.
+                let printed_already = is_liquidation
+                    && env.trades.iter().any(|t| t.trade_id == tr.trade_id);
+                if !printed_already {
+                    out.push(NormalizedEvent {
+                        venue: VenueId::Lighter,
+                        symbol,
+                        seq: tr.trade_id,
+                        timings: e_timings,
+                        payload: MarketEvent::Trade {
+                            price,
+                            qty,
+                            aggressor_side,
+                            trade_id: tr.trade_id,
+                        },
+                    });
+                }
+                if is_liquidation && is_live_update && self.extra.liquidations {
+                    match tr.trade_type {
+                        None | Some("liquidation") => {}
+                        Some(other) => {
+                            return fail(
+                                out,
+                                format!(
+                                    "lighter liquidation_trades entry {} has type '{other}'",
+                                    tr.trade_id
+                                ),
+                            );
+                        }
+                    }
+                    if price <= 0 || qty <= 0 {
+                        return fail(
+                            out,
+                            format!(
+                                "non-positive lighter liquidation {} price={} size={}",
+                                tr.trade_id, tr.price, tr.size
+                            ),
+                        );
+                    }
+                    out.push(NormalizedEvent {
+                        venue: VenueId::Lighter,
+                        symbol,
+                        // Trade ids are global across markets (gaps of ~10^4) and listed newest
+                        // first: not a sequence. Dedup hashes the payload, trade id included.
+                        seq: 0,
+                        timings: e_timings,
+                        payload: MarketEvent::Liquidation {
+                            // The liquidated account is the taker: its forced order's side.
+                            side: aggressor_side,
+                            price,
+                            price_kind: LiquidationPriceKind::Fill,
+                            qty,
+                            trade_id: Some(tr.trade_id),
+                        },
+                    });
+                }
             }
-            if emitted == 0 {
+            if out.len() == start {
                 return ParseOutcome::Control;
             }
-            return ParseOutcome::Events(emitted);
+            return ParseOutcome::Events(out.len() - start);
+        }
+
+        if channel.starts_with("market_stats:") {
+            return self.parse_market_stats(channel, env.market_stats, env.timestamp, registry, timings, out);
         }
 
         ParseOutcome::Error(format!("unexpected lighter channel '{channel}'"))
+    }
+
+    fn parse_market_stats(
+        &self,
+        channel: &str,
+        stats: Option<LighterMarketStats<'_>>,
+        timestamp_ms: Option<i64>,
+        registry: &SymbolRegistry,
+        mut timings: EventTimings,
+        out: &mut Vec<NormalizedEvent>,
+    ) -> ParseOutcome {
+        let Some(st) = stats else {
+            return ParseOutcome::Error(format!("lighter '{channel}' frame missing market_stats"));
+        };
+        let Some(symbol) = self.resolve_market_id(registry, st.market_id) else {
+            return ParseOutcome::Error(format!(
+                "unmapped lighter market_id {} on '{channel}'",
+                st.market_id
+            ));
+        };
+        let (Some(mark_px), Some(index_px), Some(rate_pct_e8)) = (
+            positive_px(st.mark_price.as_bytes()),
+            positive_px(st.index_price.as_bytes()),
+            parse_fixed_e8(st.current_funding_rate.as_bytes()),
+        ) else {
+            return ParseOutcome::Error(format!(
+                "invalid lighter market_stats {} mark_price={} index_price={} current_funding_rate={}",
+                st.market_id, st.mark_price, st.index_price, st.current_funding_rate
+            ));
+        };
+        let next_funding_ts_ns = epoch_ms_to_ns(st.funding_timestamp)
+            .and_then(|last| last.checked_add(LIGHTER_FUNDING_INTERVAL_NS));
+        let (Some(next_funding_ts_ns), Some(ts_ns)) =
+            (next_funding_ts_ns, timestamp_ms.and_then(epoch_ms_to_ns))
+        else {
+            return ParseOutcome::Error(format!(
+                "lighter market_stats {} funding_timestamp={} timestamp={timestamp_ms:?}: need 13-digit epoch ms",
+                st.market_id, st.funding_timestamp
+            ));
+        };
+        timings.exchange_ts_ns = ts_ns;
+        out.push(NormalizedEvent {
+            venue: VenueId::Lighter,
+            symbol,
+            seq: 0,
+            timings,
+            payload: MarketEvent::MarkFunding {
+                mark_px,
+                index_px,
+                // Percent -> fraction.
+                funding_rate_e8: rate_pct_e8 / 100,
+                next_funding_ts_ns,
+            },
+        });
+        ParseOutcome::Events(1)
     }
 }

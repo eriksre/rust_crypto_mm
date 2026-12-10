@@ -75,7 +75,8 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match run(cli.command).await {
+    let status = observability::StatusOutput::for_format(log.format);
+    match run(cli.command, status).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             observability::report_failure(&log, &err);
@@ -120,25 +121,25 @@ fn exit_status_for(err: &anyhow::Error) -> u8 {
     }
 }
 
-async fn run(command: Command) -> Result<()> {
+async fn run(command: Command, status: observability::StatusOutput) -> Result<()> {
     match command {
         Command::Venues(args) => commands::venues::run(args),
-        Command::Ingest(args) => commands::ingest::run(args).await,
-        Command::Record(args) => commands::record::run(args).await,
+        Command::Ingest(args) => commands::ingest::run(args, status).await,
+        Command::Record(args) => commands::record::run(args, status).await,
         Command::ShipR2(args) => commands::ship::run(args).await,
         Command::Inspect(args) => commands::analyze::run_inspect(args),
         Command::Export(args) => commands::analyze::run_export(args),
         Command::Profile(args) => commands::analyze::run_profile(args),
         Command::LeadLag(args) => commands::analyze::run_lead_lag(args),
         Command::Replay(args) => commands::replay::run(args),
-        Command::Shadow(args) => commands::shadow::run(args).await,
+        Command::Shadow(args) => commands::shadow::run(args, status).await,
         Command::SignalMine(args) => commands::signal_mine::run(args),
         Command::Zoom(args) => commands::zoom::run(args).await,
         Command::Kb(args) => commands::kb::run(args).await,
         Command::Ledger(args) => commands::ledger::run(args),
         Command::Probe(args) => commands::probe::run(args).await,
         Command::Defi(args) => commands::defi::run(args).await,
-        Command::Trade(args) => commands::trade::run(args).await,
+        Command::Trade(args) => commands::trade::run(args, status).await,
     }
 }
 

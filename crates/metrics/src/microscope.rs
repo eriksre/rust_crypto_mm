@@ -504,6 +504,9 @@ pub enum EventKind {
     Trade,
     Funding,
     Status,
+    Liquidation,
+    OpenInterest,
+    VolatilityIndex,
 }
 
 impl EventKind {
@@ -515,6 +518,9 @@ impl EventKind {
             MarketEvent::Trade { .. } => Self::Trade,
             MarketEvent::MarkFunding { .. } => Self::Funding,
             MarketEvent::FeedStatus { .. } => Self::Status,
+            MarketEvent::Liquidation { .. } => Self::Liquidation,
+            MarketEvent::OpenInterest { .. } => Self::OpenInterest,
+            MarketEvent::VolatilityIndex { .. } => Self::VolatilityIndex,
         }
     }
 
@@ -526,6 +532,9 @@ impl EventKind {
             Self::Trade => "trade",
             Self::Funding => "funding",
             Self::Status => "status",
+            Self::Liquidation => "liquidation",
+            Self::OpenInterest => "open_interest",
+            Self::VolatilityIndex => "volatility_index",
         }
     }
 }
@@ -697,7 +706,11 @@ impl BookTracker {
                 }
                 BookUpdate::UNTOUCHED
             }
-            MarketEvent::Trade { .. } | MarketEvent::MarkFunding { .. } => BookUpdate::UNTOUCHED,
+            MarketEvent::Trade { .. }
+            | MarketEvent::MarkFunding { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => BookUpdate::UNTOUCHED,
         }
     }
 }

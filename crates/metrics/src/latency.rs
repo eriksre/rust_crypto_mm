@@ -137,6 +137,12 @@ pub struct StreamEventCounts {
     pub trade: u64,
     pub mark_funding: u64,
     pub status: u64,
+    #[serde(default)]
+    pub liquidation: u64,
+    #[serde(default)]
+    pub open_interest: u64,
+    #[serde(default)]
+    pub volatility_index: u64,
 }
 
 /// Full per-venue latency, clock-skew, connection-racer, and feed-stall report.
@@ -299,6 +305,9 @@ impl VenueAccumulator {
             StreamKind::Trade => self.stream_counts.trade += 1,
             StreamKind::MarkFunding => self.stream_counts.mark_funding += 1,
             StreamKind::Status => self.stream_counts.status += 1,
+            StreamKind::Liquidation => self.stream_counts.liquidation += 1,
+            StreamKind::OpenInterest => self.stream_counts.open_interest += 1,
+            StreamKind::VolatilityIndex => self.stream_counts.volatility_index += 1,
         }
 
         let t = &ev.timings;

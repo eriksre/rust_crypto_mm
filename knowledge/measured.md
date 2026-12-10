@@ -320,3 +320,122 @@
   - **HTTP `/info` RTT (p50 / p95 / max):** `api-ui` 26.17 / 72.74 / 125.55 ms; `api` 23.09 / 64.99 / 128.72 ms; `api2` 27.83 / 85.10 / 94.39 ms. All 30 / 30 `200` on each host, so REST alone does not separate the hosts in this sample.
   - This refutes Squad 2's pick of `api2` as the spike-free host, which rested on a handful of `/exchange` timings.
 - **Implication:** The ingest `HyperliquidAdapter` dials `api-ui` with `api` as its raced alternate host, and `LiveHyperliquidConfig` defaults to `https://api-ui.hyperliquid.xyz/{exchange,info}`. `api2` is not raced or used for orders. Both samples are small (one symbol, 15–30 s); re-measure `/exchange` latency per host with live ALO submits before treating the REST choice as settled.
+
+### M-017: HyperEVM Liquidations Are Contested but Cheap to Win; HyperLend Keeps 10% of the Bonus; Pools Are Algebra Integral
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (Wave 2 RPC audit) and 2026-12-10 (Track 3 fork tests)
+- **Git SHA:** `a87e91b` (Wave 2 audit), `337cd53` (fork tests + borrower indexer), `6a613f7` (re-run, runbook)
+- **Command / Probe:**
+  - Read-only `eth_call` / `eth_getLogs` / `eth_getCode` over 350,000 HyperEVM blocks via `rpc.purroofgroup.com` (`research/defi/scripts/wave2/`, raw `research/defi/raw/wave2/verify_01_hyperevm_monad_liqs.json`).
+  - `forge test -vv --fork-url https://rpc.purroofgroup.com` on `contracts/FlashLiquidator.sol` against live HyperEVM state ([`docs/defi_runbook.md`](../docs/defi_runbook.md) §3.5, §5.3).
+- **Dataset / Vantage:** HyperEVM mainnet (chain `999`) and Monad (`143`) public RPCs from Sydney; forked latest HyperEVM block.
+- **Sample Size (N):** 17 HyperLend `LiquidationCall` + 19 Morpho `Liquidate` events (97.2 h); 13 fork tests; 60-day Morpho `>$500` forensics in the runbook (36 bots).
+- **Finding:**
+  - Contested, not empty: 7 HyperLend executor contracts in 4 days; 60d Morpho `>$500` liquidations had 36 unique bots, top-1 share 11.1%, HHI 0.049.
+  - Gas is cheap on real tickets: winners paid 0.44%–6.70% of the bonus on the 6 liquidations `>$500` (16–240 gwei), but 71%–102% of the bonus on two `<$150` dust fills. Every winning HyperLend tx used 512k–1.64M gas (HyperEVM small block caps at 2M).
+  - HyperLend: `FLASHLOAN_PREMIUM_TOTAL = 4 bps`, and the reserve's `getConfiguration` liquidation protocol fee takes 10% of the bonus (fork-matched to Aave math ±1 wei).
+  - Morpho: a flash loan sized to debt + 25 bps reverts once an idle market accrues more (120 idle days ≈ 135 bps); repaying the exact amount inside `onMorphoLiquidate` passes. Collateral-capped positions need seize-by-assets; share mode reverts.
+  - HyperEVM Algebra pools are Algebra Integral: `globalState()` returns 6 words; the 7-word v1 ABI cannot decode them.
+  - `rpc.hyperliquid.xyz/evm` throttles `eth_getLogs` with `-32005` and caps ranges at 1,000 blocks; `rpc.monad.xyz` rejects `eth_getLogs` ranges `>= 500` blocks (`-32602`).
+  - Fork tx gas: Morpho 3-hop 668k–710k, capped 686k, HyperLend 621k (re-run 2026-12-10); startup discovery found 34 hot/warm borrowers.
+- **Implication:** Keep the `>$500` dust floor and the gas cap tied to expected profit; size HyperLend net of the 10% protocol fee; repay Morpho inside its callback; decode Algebra Integral only; scan logs via `rpc.purroofgroup.com` in chunks. Edge is execution speed plus a clean unwind, not an empty field (`H-012`).
+
+### M-018: Hyperliquid HIP-3 Cross-DEX Shadow (27 Pairs): Taker Basis Needs the Growth-Mode Fee, Funding Carry Survives a 5× Higher Fee; AU Access Is HTTP 200 With Zero KYC
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (23:04Z–23:28Z capture; Wave 2A fee census 15:02Z)
+- **Git SHA:** `53c94fb` (Track 1 capture), `86eb1e9` (Wave 2A census)
+- **Command / Probe:** `research/defi/shadow_eval/scripts/capture_hip3_shadow.py` + `analyze_shadow_eval.py` (`metaAndAssetCtxs`, `l2Book`, `fundingHistory`, `userFees`); Wave 2A `research/cex/scripts/wave2/primary_docs_and_fees.py` (fee formula + per-asset `growthMode` census).
+- **Dataset / Vantage:** Sydney AU (`cloudflare trace loc=AU, colo=SYD`); raw `research/defi/shadow_eval/raw/hip3_shadow_snaps.jsonl`, `research/cex/raw/wave2/primary_docs_and_fees.json`.
+- **Sample Size (N):** 85 snapshots over 24.5 min (63 clean), 27 qualifying pairs of 40 overlaps (31–65 snapshots each); 223 assets in the fee census.
+- **Finding:**
+  - Tier-0 core `userFees` is `4.5 bps` taker / `1.5 bps` maker. The shadow eval's "Scenario A" charged these unscaled core rates (`18 bps` taker-taker round trip); that is a stress case, not a HIP-3 rate: by the fee formula below, the 27 growth-mode pairs pay `0.9 / 0.3 bps` and a pair without growth mode `9.0 / 3.0 bps` (`36 bps` round trip).
+  - At `18 bps`, taker-taker basis was profitable on 0% of snapshots on 26/27 pairs (1.6% on `MU`), while funding carry on the 100%-persistence pairs (`ANT/ANTH` 50.5%, `EWY` 25.6%, `NBIS` 24.6%, `NVDA` 22.7%, `MU` 21.7% 24h APR) broke even in 1.3–3.0 days (`CRCL`, 92% persistence, 3.3 days).
+  - At the documented growth-mode rate (`0.9 / 0.3 bps`, unverified, `A-009`), taker-taker crosses clear fees on 25%–59% of snapshots on `MU`, `EWY`, `NBIS`, `NVDA` and `SNDK`, but on 0% of `io:DRAM` and 12.5% of `io:AAPL` snapshots; conditioned edge keeps 50%–61% after +15–60 s. Thin `para` books refresh BBO on only 22%–30% of 13 s snapshots.
+  - Of 40 overlaps, 11 fail a `<= 50 bps` oracle-parity or `growthMode` gate at startup (for example `xyz:ANT` vs `io:ANTH` is a 17.6× price-scale mismatch) and 2 (`RDDT`, `SKHX`) never reached `<= 15 bps` parity, leaving 27.
+  - Fee formula from Hyperliquid's `feeRates()` source: `deployerFeeScale = 1.0` doubles base rates, `growthMode` multiplies by `0.1`. 191/223 assets are `growthMode = "enabled"`; 32 (including `xyz:GOLD`, `xyz:MSTR`, `para:DRV`) are not and pay `3.0 / 9.0 bps`.
+  - `api.hyperliquid.xyz/info`, `app.hyperliquid.xyz` and `trade.xyz` return `HTTP 200` from an AU IP; core and the `xyz`/`io`/`para` DEXs need no KYC and expose no allowlist. Australia is not named in either restricted-territory list (ASIC licensing caveat in `docs/defi_runbook.md` §5.1).
+- **Implication:** Funding carry clears even the `18 bps` stress fee; active taker basis needs the growth-mode rate, so enable it only after a `$10` live fill proves that rate. A pair that loses growth mode pays `36 bps` round trip and roughly doubles carry break-even. Gate every pair on per-asset `growthMode`, `deployerFeeScale <= 1.0` and oracle parity (`H-011`).
+
+### M-019: deBridge DLN EVM Orders Are 99.07% Exclusive (`allowedTakerDst`); Permissionless Flow Is ~1.9 Orders/Day
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (10:11Z–23:28Z)
+- **Git SHA:** `53c94fb`
+- **Command / Probe:** `research/defi/shadow_eval/scripts/capture_dln_shadow.py` (`stats-api.dln.trade` `filteredList` + `/api/Orders/{oid}`), `fetch_dln_onchain_fees.py` (`deBridgeGate.globalFixedNativeFee()`, `maxOrderCountPerBatchEvmUnlock()`), `enrich_dln_baseline_candles.py`; one unsigned `dln/order/create-tx` call.
+- **Dataset / Vantage:** Sydney AU; 6 EVM chains (Arbitrum, Base, BSC, Polygon, Avalanche, HyperEVM); raw `research/defi/shadow_eval/raw/dln_*.json*`.
+- **Sample Size (N):** 107 EVM→EVM orders over 12.81 h, all detail-fetched; 87 canonical-token orders priced at their creation minute.
+- **Finding:**
+  - 106/107 (99.07%) orders set a non-empty top-level `allowedTakerDst` (90.65% to EIP-7702 account `0x555ce236…`); `DlnDestination` reverts `Unauthorized()` for any other filler. Confirmed three ways: the API records, a Base `CreatedOrder` log encoding `0x555ce236…`, and `create-tx` injecting it when no taker is given.
+  - The earlier "permissionless" reading came from `orderStruct.allowedTakerDst`, a path that is always `None`.
+  - Cross-asset margins are real (`+46.5` to `+111.8 bps` gross), but the single permissionless order in 12.81 h was `$312` (`+$2.16` net). Fill latency p50 3.0 s, p95 7.7 s.
+- **Implication:** Permissionless DLN filling is worth `$0–$15/mo` (`R-009`); `mm defi run --strategy dln_evm_filler` stays refused. Read an API field at the nesting the live payload uses, and check it against a receipt.
+
+### M-020: Wave 2A Long-Tail CLOB Live Census: Lighter Tails Split, GRVT Is Tokyo, Extended Tails Dried Up, CoinJar Stable Pairs Have Flow
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (14:55Z–15:08Z)
+- **Git SHA:** `86eb1e9`
+- **Command / Probe:** `research/cex/scripts/wave2/probe_live_pockets_1_to_4.py`, `tokyo_core2_probe.py` (Tokyo core 2), `fetch_primary_tos_and_fees.py`; raw `research/cex/raw/wave2/live_pockets_1_to_4.json`, `tokyo_core2_grvt_hl.json`, `primary_tos_and_fees_exact.json`.
+- **Dataset / Vantage:** Tokyo `apne1-az4` (read-only, `taskset -c 2`) and Sydney AU.
+- **Sample Size (N):** Lighter 4 snapshots / 30 s × 6 symbols; GRVT 7 snapshots / 60 s × 4 symbols + 8 REST and 10 WS pings per host; Extended 4 snapshots / 30 s × 4 symbols; CoinJar / IR / BTC Markets 10 snapshots / 90 s.
+- **Finding:**
+  - Lighter: `NET` (15.5 bps spread, 19.8 prints/min, 12.5 distinct makers) and `SOXS` (18.1 bps, 7.2 prints/min) trade; `AZTEC` printed nothing for 885 s. Both have `market_id > 255` (`NET 14793`, `SOXS 14073`; count in `M-023`).
+  - GRVT: all hosts sit behind Cloudflare `NRT`; warm WS ping p50 5.20 ms and `/full/v1/book` p50 11.85 ms from Tokyo, so the backend is Tokyo, not Singapore. Its fee page lists the Tier-1 maker at `-0.0001%` (`-0.01 bps`; documented, not yet seen on a fill, `A-003`). 0–1 prints per 60 s on `BERA`/`ATOM`/`ASTS`/`BX`.
+  - Extended: Tokyo direct (0.39 ms TCP), `0 bps` maker per its fee page (documented, `A-003`); but `XTENSPOT`, `XTEN`, `STRK` and `FTNT` printed 0–1 times per 30 s (`FTNT` last trade 5.9 h earlier) and `XTEN` is hedgeable only on Gate spot.
+  - CoinJar: fee page lists `0.00% / 0.001%` on `USDCAUD`/`USDTAUD` (documented, `A-003`); measured flow is 11.8 prints/min and `$115k` top-5 depth on `USDCAUD`; `XRPAUD` sat at 114.6 bps spread with 0.17 prints/min.
+- **Implication:** Long-tail means active tails with prints, not quoted spreads: require `>= 5` prints/min and real flow before building (`H-014`, `H-015`). GRVT and Extended stay conditional; `R-015`, `R-016` record the mirages.
+
+### M-021: Squad 2 Unsigned Execution Surfaces from Tokyo: Bybit Auth Routes to Singapore, Gate `fx-api@52.69.217.12` Is Sub-Millisecond, Batch Requests Answer Faster on Paradex/HTX/OKX
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (11:51Z–14:38Z)
+- **Git SHA:** `53ce853`
+- **Command / Probe:** `mm probe exec-model --reject-probes` (11 venues), `mm probe ws-race --fanout-ips` (5 venues), `mm probe endpoints --search`, `research/cex/scripts/squad2/tokyo_smoking_gun_probe.py`; raw `research/cex/raw/squad2/`.
+- **Dataset / Vantage:** Tokyo `c7a.xlarge` `apne1-az4`, unprivileged `mm-probe` on core 2, PTP locked; unsigned or dummy-key requests only.
+- **Sample Size (N):** 55+ order/cancel/amend/batch surfaces; Bybit dummy-key routing N=15; Gate 3-IP N=12; WS races 374–12,925 contested events per venue.
+- **Finding:**
+  - Bybit: `POST /v5/order/create` without a key answers in 5.6–7.9 ms (Tokyo edge); with a dummy `X-BAPI-API-KEY`, create/cancel/amend/DCP take 76.6–85.7 ms (Tokyo→Singapore; `create-batch` `404`s at 87.1 ms), and `fix.bybit.com` resolves to `ap-southeast-1`. `stream.bytick.com` won 91.5% of WS races and pings `/v5/trade` in 2.80 ms vs 5.36 ms.
+  - Gate: `fx-api.gateio.ws` pinned to `52.69.217.12` gives 0.224 ms TCP and 0.671 ms single / 0.675 ms batch warm POST (N=1 each; the cold first POST took 4.28 ms), 4.3–5.7× faster than its cross-AZ IPs (2.87–3.88 ms).
+  - Unsigned batch vs single: Paradex batch 4.24 ms vs single 4.88 ms on a 500 req/s order bucket; HTX batch rejects at auth in 9.34 ms vs single at payload validation in 21.70 ms p50 (different gateway paths, not a proven authenticated speedup); OKX batch 15.07 ms vs single 21.38 ms (min), private WS 7.65 ms p50.
+  - Binance Futures single `POST`/`PUT /fapi/v1/order` report `x-mbx-used-weight-1m: -1` (no IP weight); `batchOrders` +5, `countdownCancelAll` +10. WS-API 0.76 ms vs REST 1.55 ms.
+  - `mm.lighter.xyz` resolves to a Tokyo ALB (`54.250.225.12`, 0.37 ms TCP) and answers `403` (allowlist); `api-aws.huobi.pro` answers `404` on every linear-swap path.
+  - Same-IP WS shard lottery holds on all 5 venues (OKX 400×, Bybit 1,424:0 wins on one IP; Gate sockets stall 2.0–3.1 s p95).
+- **Implication:** Bybit execution needs a Singapore node or a verified Tokyo trade WS (`R-018`); pin Gate futures REST to `52.69.217.12`; prefer batch/WS order paths where measured faster; keep shard churn on. Unsigned timings bound the edge path only; authenticated acks are still unmeasured.
+
+### M-022: Free Direct External Feeds: Upbit/Bithumb KRW at ~40 Hz, Deribit DVOL on the Existing Socket, Swissquote ECN Unauthenticated
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-09 (14:27Z–14:31Z)
+- **Git SHA:** `53ce853` (report; probes ran at `6ab045c`)
+- **Command / Probe:** `research/cex/scripts/squad4/probe_krw_jpy.py`, `probe_deribit_options.py`, `probe_listings_and_tradfi.py`, `probe_followups_4b.py`; raw `research/cex/raw/squad4/track1_krw_jpy.json`, `track3_deribit_options.json`, `track4_listings_and_tradfi.json`, `track4b_followups.json`.
+- **Dataset / Vantage:** Sydney AU (stdlib RFC 6455 client); Tokyo latencies from existing Tokyo probe files.
+- **Sample Size (N):** 1,325 KRW/JPY WS frames over 5 sockets (10–12 s each); 14 Deribit REST calls + 226 WS frames over 9 public channels (15 s); 6 Pyth feeds; 5 Swissquote polls per pair; 156 Yahoo protobuf frames.
+- **Finding:**
+  - Upbit lists 306 KRW markets (258 = 84.3% overlap with our AU-tradable perps) and Bithumb v1 488 (380 = 77.9%); both stream ~40 Hz unauthenticated. Bithumb v1 sends `trade` stamps in ms and `orderbook` stamps in µs on the same socket; Upbit answers `429` to burst WS connects.
+  - Deribit DVOL (`deribit_volatility_index.*`, 1 Hz), option mark prices and `ticker.*.100ms` work unauthenticated on the existing `DeribitAdapter` socket.
+  - Swissquote `forex-data-feed.swissquote.com` serves unauthenticated bank ECN BBO (`XAU/USD` 1.33 bps, `EUR/USD` 0.184 bps) with ~230 ms Sydney freshness.
+  - Pyth Hermes returns `401` on every price endpoint (`R-017`); Cboe delayed JSON `403`; Yahoo WS lags 1.1–2.3 s p50.
+- **Implication:** KRW flow, DVOL/skew and Swissquote are free `SIGNAL_ONLY` inputs (never execution venues for an AU operator). Normalize Bithumb stamps by digit count and keep one Upbit socket per host.
+
+### M-023: Stage 3A/3B Milestones: `mm trade` $35-Capped Canary Runner and the Dual-Track Loop Harness Pass Their Offline Suites
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-10
+- **Git SHA:** `e570583`, `2e9a0b5`, `26322bd` (Stage 3A); `8799817`, `bc6e660`, `cee146c` (Stage 3B)
+- **Command / Probe:** Stage 3A: the behavior described in the commit bodies of `e570583` and `2e9a0b5` (they record no test counts). Stage 3B: `scripts/tests/test_loop_harness.sh` and `scripts/tests/run_tests.sh` as reported in `bc6e660`.
+- **Dataset / Vantage:** Local Mac; offline doubles only. No live order was placed.
+- **Sample Size (N):** Stage 3B: loop harness 89 checks, script suite 74 checks (at `bc6e660`; the harness count grows with later changes). Stage 3A: not recorded.
+- **Finding:**
+  - `mm trade` (Lighter or Gate) refuses live unless both `--i-accept-live-trading` and `MM_LIVE_TRADING_APPROVED=1` are set and `--max-loss-usd` is within `$30..=$40`; a halted experiment exits 42 before any credential loads; startup cancels resting orders, refuses an open venue position and checks venue equity against the latch.
+  - Client order ids are per run (`startup_unix_ms << 20` + local id), so a restart cannot collide with ids a venue still reports; ambiguous submit errors keep the order and retry `cancel_all` until confirmed.
+  - Lighter can sign takers with a separate API key so a 140 ms taker never queues ahead of 0 ms cancels; `market_id` widened to `u16` because the live catalog has 21 perps above 255 (`NET 14793`, `SOXS 14073`).
+  - Loop harness: context gate, Track A post-commit holdout, Track B hygiene and the mistake triage pass all 89 behavioral checks.
+- **Implication:** The canary path exists but has not run live; it still needs Eriks's sign-off and the per-venue fee check (`A-003`).
+
+### M-024: Reference-Stream Wire Facts: Swissquote Answers `[]` for Unknown Instruments, Aevo Parses Clean From Sydney, Lighter `market_stats` Units
+- **Status:** `MEASURED`
+- **Date (UTC):** 2026-12-10 (01:20Z–02:00Z; Swissquote unknown-instrument recheck 02:40Z)
+- **Git SHA:** `bc3a6e2` (adapters and live runs); recheck on `t3/wave-integration-polish`
+- **Command / Probe:** `mm ingest --venues aevo --symbols BTC-USDT,DOGE-USDT,XRP-USDT,SUI-USDT,SOL-USDT,ETH-USDT --conns 2 --seconds 90`; `research/cex/scripts/streamc/aevo_capture.py` (raw `book-ticker` + `trades`, DOGE/XRP/SUI/XMR/SOL perps, 120 s; needs `research/cex/scripts/squad4/ws_http_lib.py`); `mm ingest --venues swissquote-ecn --symbols XAU-USD,XAG-USD,EUR-USD,USD-JPY --conns 2 --seconds 20`; `curl https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/ZZZ/QQQ`. Lighter: the Squad 4 `market_stats` capture (`research/cex/raw/squad4/track2_liq_oi_funding.json`, fixture in `crates/ingest/tests/reference_streams.rs`). Raw: `research/cex/raw/streamc/`.
+- **Dataset / Vantage:** Sydney AU Mac (not Tokyo).
+- **Sample Size (N):** Aevo 1,582 accepted BBO over 90 s (2 conns) plus 1,186 raw `book-ticker` frames over 119.7 s (no trade printed); Swissquote 140 quotes over 20 s plus 1 unknown-instrument request; Lighter one `market_stats` frame per market.
+- **Finding:**
+  - Aevo: `0` parse errors in both captures; the 102 Aevo parse errors reported earlier did not reproduce. An empty `book-ticker` side now parses as a one-sided quote (no two-sided BBO) instead of an error (`bc3a6e2`).
+  - Swissquote answers an unknown instrument with HTTP `200` and body `[]` (2 bytes), not a 4xx; the adapter counts `[]` as a parse error. A quote body lists several platforms (`SwissquoteLtd`, `AT`, …), each with its own spread profiles around one mid. The 20 s run: 140 quotes, `0` parse errors.
+  - Lighter `market_stats` rates are small decimals (`current_funding_rate "0.0012"`, `base_interest_rate "0.0100"`, `funding_clamp_small "0.0500"`). Read as percent per hour, `0.0012` is about Binance's default `0.01%` per 8 h (`0.00125%`/h); read as a fraction it would be about 100× that. The adapter divides by 100; the unit is inferred, not documented (`A-010`). `open_interest` is exactly half of `open_interest_usd` on every market (ETH `52,875,099.866268` vs `105,750,199.732536`), so its unit is unknown and OI is not emitted.
+- **Implication:** A Swissquote HTTP 200 does not prove the symbol exists: check for `[]`. Aevo needs no parser work unless the racer's raw-frame warning shows a new failure. Use Lighter funding only after `A-010` is checked.

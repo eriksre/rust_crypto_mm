@@ -77,3 +77,99 @@
   healthy targets.
 - **What Replaced It:** Meridian (`wss://ws.meridian.xyz/v1/stream`, `https://api.meridian.xyz/v1`), schema verified live
   in `docs/venue_ws_specs.md` §3.4; no adapter yet.
+
+### R-009: Permissionless deBridge DLN EVM Intent Filling (`dln_evm_filler`)
+- **Status:** `REFUTED`
+- **Original Claim:** `DlnDestination.fulfillOrder` is permissionless, so a small filler can take cross-asset DLN orders for `20–40 bps` net and earn `$1.5k–$8k/mo` (Wave 2, `research/defi/wave2_skeptic_and_selection.md` §2.4).
+- **Date Refuted:** `2026-12-09` (`M-019`, `git 53c94fb`)
+- **Evidence:** 106/107 EVM→EVM orders over 12.81 h carried a non-empty top-level `allowedTakerDst` (99.07%); a Base `CreatedOrder` log and deBridge's own `create-tx` API both bind `0x555ce236…`. Wave 2 read `orderStruct.allowedTakerDst`, which is always `None`. One permissionless order (`$312`, `+$2.16`) in 12.81 h.
+- **Why It Failed:** The contract checks the order's exclusive taker; deBridge's order-creation API assigns one by default, so open flow is ~1.9 orders/day across 6 chains (`$0–$15/mo`).
+- **What Replaced It:** Nothing live. `mm defi run --strategy dln_evm_filler` is refused at startup; revisit only through deBridge solver onboarding (exclusive RFQ, `[ASSUMPTION]`).
+
+### R-010: `apyUSD` / `apxUSD` Cooldown Spread as Structural Yield
+- **Status:** `REFUTED`
+- **Original Claim:** The `+164 bps` `apyUSD`/`apxUSD` discount is a harvestable ERC-4626 cooldown spread like `strUSD` (Squad 3).
+- **Date Refuted:** `2026-12-09` (`research/defi/wave2_skeptic_and_selection.md` §2.3, `git a87e91b`)
+- **Evidence:** Live `eth_call`: `apxUSD` at `$0.8903` (-11.0%), `unlockingDelay = 20.0 d` (admin-pausable), `UnlockToken.totalSupply` 188 `apxUSD`, Morpho market at 89.9%–90.0% utilization; backing is off-chain preferred equity of Digital Asset Treasuries (`STRC`).
+- **Why It Failed:** The spread prices real credit and pause risk, not a mechanical cooldown; a 20-day admin-pausable lock at a utilization kink is a steamroller.
+- **What Replaced It:** `strUSD` cooldown rotation capped at `$20k` with stress halts, plus 1× Pendle PT carry (`H-013`).
+
+### R-011: Across MegaETH → Base Relaying at `200 bps`
+- **Status:** `REFUTED`
+- **Original Claim:** Across's MegaETH route pays `~200 bps` to any relayer (Squad 5).
+- **Date Refuted:** `2026-12-09` (`research/defi/wave2_skeptic_and_selection.md` §2.5, `git a87e91b`)
+- **Evidence:** Live re-check: `MegaETH → Base` deposits set `exclusiveRelayer = 0xFD03AbCA…` (Across's largest relayer); average ticket `$286`; LP fee evaluated on the repayment path (`research/defi/raw/wave2/verify_05_b20_kuru_flare_cow.json`).
+- **Why It Failed:** The headline spread goes to an exclusive relayer, and the open remainder is small tickets.
+- **What Replaced It:** Nothing; intent filling is parked with `R-009`.
+
+### R-012: Bulk (`bulk.trade`) as an AU Execution Venue
+- **Status:** `REFUTED`
+- **Original Claim:** Bulk's `0 bps` maker and ~25 ms taker speed bump on 44 markets (equities, `HYPE`) make it a long-tail maker venue.
+- **Date Refuted:** `2026-12-09` (`research/cex/wave2_adversarial_verify.md` §5A, `git 86eb1e9`)
+- **Evidence:** `bulk.trade/terms` lists Australia as a "Prohibited Jurisdiction". Of `$5.09M` 24h volume, 99.2% is `SOL`/`BTC`/`ETH`; all 41 other markets showed `$0` volume and `$0` open interest (`research/cex/raw/wave2/probe_2026_clobs*.json`).
+- **Why It Failed:** Illegal for the operator under the venue's own terms, and the tails are empty.
+- **What Replaced It:** Nothing; not even `SIGNAL_ONLY` (no real flow to read).
+
+### R-013: EVEDEX Order Books as Real Liquidity
+- **Status:** `REFUTED`
+- **Original Claim:** EVEDEX's tight books on majors, equities and `OPENAI` (`0.16–0.84 bps`, `$270M/day` claimed on `ETHUSD`) are a tradable long-tail venue.
+- **Date Refuted:** `2026-12-09` (`research/cex/wave2_adversarial_verify.md` §5B, `git 86eb1e9`)
+- **Evidence:** 36 trades per market: `ETHUSD` prints every 0.40–1.80 s in `Uniform($1,954, $5,068)` clips; `NVDAUSD`, `AAPLUSD` and `OPENAIUSD` share the same inter-trade median (6.12–6.34 s) and spread of intervals in `$1–$78` clips, `TSLAUSD` exactly 2× that rate and majors 6× (`research/cex/raw/wave2/evedex_metronome_audit.json`).
+- **Why It Failed:** Identical timing across unrelated assets and uniform clip sizes are a wash bot, not counterparties.
+- **What Replaced It:** Nothing. Check print timing and size distributions before trusting a new venue's volume.
+
+### R-014: Ondo Perps (`ondoperps.xyz`) as a Data or Execution Venue
+- **Status:** `REFUTED`
+- **Original Claim:** Ondo Perps' 89 perps are a candidate RWA long-tail venue.
+- **Date Refuted:** `2026-12-09` (`research/cex/wave2_adversarial_verify.md` §5C, `git 86eb1e9`)
+- **Evidence:** 14/14 unauthenticated orderbook, trade and ticker routes returned `404`; `wss://api.ondoperps.xyz/v1/ws` `404`; `ws.ondoperps.xyz` `NXDOMAIN`; `ondoperps.xyz/terms` `404`. Only `/v1/markets` answers (spot fees `2.0 / 6.0 bps`).
+- **Why It Failed:** No public market data to verify liquidity and no verifiable terms for an AU resident.
+- **What Replaced It:** Nothing; reopen only with public L2/trade feeds and AU-verified terms.
+
+### R-015: AU Domestic `XRP-AUD` Cross-Exchange Arbitrage (BTC Markets / Independent Reserve vs CoinJar)
+- **Status:** `REFUTED`
+- **Original Claim:** A persistent `+15` to `+28 bps` `XRP-AUD` cross between BTC Markets/Independent Reserve and CoinJar is a legal AUD arbitrage.
+- **Date Refuted:** `2026-12-09` (`M-020`, `research/cex/wave2_adversarial_verify.md` §4B, `git 86eb1e9`)
+- **Evidence:** The cross held on 10/10 snapshots over 90 s precisely because Tier-0 fees are `60 bps` (IR 50 + CoinJar 10) or `95 bps` (BTC Markets 85 + CoinJar 10) round trip; CoinJar `XRPAUD` sat at a frozen 114.6 bps spread with 0.17 prints/min.
+- **Why It Failed:** The gap is the fee wall, not mispricing: every round trip loses `37–72 bps`.
+- **What Replaced It:** CoinJar `0 bps` stablecoin/AUD maker side-pocket (`H-015`).
+
+### R-016: GRVT as a `-1 bps` Maker-Rebate Venue (and Singapore-Hosted)
+- **Status:** `REFUTED`
+- **Original Claim:** GRVT pays a `-1.0 bps` Tier-1 maker rebate (`-3.0 bps` at the top tier) and runs in Singapore, 23 ms from Tokyo (Squad 1).
+- **Date Refuted:** `2026-12-09` (`M-020`, `research/cex/wave2_adversarial_verify.md` §1, `git 86eb1e9`)
+- **Evidence:** GRVT's fee page lists Level 1 maker `-0.0001%` = `-0.01 bps` (Level 9 at `$1B` volume: `-0.30 bps`); Squad 1 misread it by 100×. From Tokyo, warm WS ping p50 is 5.20 ms behind Cloudflare `NRT`; the 23 ms was the cold upgrade handshake.
+- **Why It Failed:** A percent read as basis points (a 100× decimal error) and a handshake read as distance.
+- **What Replaced It:** GRVT stays `CONDITIONAL` (effectively `0 bps` maker, Tokyo-hosted, thin prints). Convert every fee percentage to bps explicitly before modelling.
+
+### R-017: Unauthenticated Pyth Hermes as a Free TradFi Reference Feed
+- **Status:** `REFUTED`
+- **Original Claim:** `hermes.pyth.network` serves free unauthenticated price updates for equities, metals and FX to anchor HIP-3/Lighter RWA perps.
+- **Date Refuted:** `2026-12-09` (`M-022`, `research/cex/squad4_external_feeds_signal_stacking.md` §2, `git 53ce853`)
+- **Evidence:** `/v2/price_feeds` returns `200`, but `latest` and SSE `stream` returned `HTTP 401 unauthorized` for all 6 feeds tested (`BTC/USD`, `XAU/USD`, `XAG/USD`, `EUR/USD`, `NVDA/USD`, `WTI1M/USD`) (`research/cex/raw/squad4/track4_listings_and_tradfi.json`, `track4b_followups.json`).
+- **Why It Failed:** Hermes price data is now auth-gated.
+- **What Replaced It:** Binance TradFi perps (`XAUUSDT`, `NVDAUSDT`, `CLUSDT`) plus Swissquote ECN BBO; Pyth only through an authenticated key or on-chain reads.
+
+### R-018: Bybit REST Order Entry from Tokyo at ~6 ms
+- **Status:** `REFUTED`
+- **Original Claim:** Bybit's API origin is in Tokyo (`M-010`: `api.bybit.com` 5.9 ms warm), so a Tokyo host places and cancels Bybit orders in ~6 ms.
+- **Date Refuted:** `2026-12-09` (`M-021`, `research/cex/squad2_endpoints_exec_asymmetries.md` §2, `git 53ce853`)
+- **Evidence:** Without an API key, `POST /v5/order/create` answers in 5.6–7.9 ms; with a dummy `X-BAPI-API-KEY`, create/cancel/amend/DCP take 76.6–85.7 ms on both `api.bybit.com` and `api.bytick.com` (`create-batch` `404`s at 87.1 ms); `fix.bybit.com` resolves to AWS `ap-southeast-1`.
+- **Why It Failed:** The Tokyo edge answers unauthenticated requests; authenticated ones travel to Singapore.
+- **What Replaced It:** Measure Bybit execution from a temporary Singapore test box (torn down right after), then run live from a Singapore host only with Eriks's sign-off, or verify a fast authenticated trade WS from Tokyo. Tokyo keeps Bybit market data (`stream.bytick.com`).
+
+### R-019: HTX `api-aws.huobi.pro` for Linear Swaps
+- **Status:** `REFUTED`
+- **Original Claim:** `api-aws.huobi.pro` (2.7× faster than `api.hbdm.com`, `M-011`) serves HTX linear-swap market data and orders.
+- **Date Refuted:** `2026-12-09` (`M-021`, `git 53ce853`)
+- **Evidence:** `POST /linear-swap-api/v1/swap_cross_order`, `swap_cross_batchorder` and `GET /linear-swap-ex/market/bbo` on `api-aws.huobi.pro` all returned `HTTP 404` (4.5–6.4 ms).
+- **Why It Failed:** `api-aws.huobi.pro` serves spot only.
+- **What Replaced It:** Linear swaps stay on `api.hbdm.com` (`api.hbdm.vn` resolves to the same EdgeOne IP, so it adds no route diversity).
+
+### R-020: Hyperliquid `api2` as the Spike-Free Primary Host
+- **Status:** `REFUTED`
+- **Original Claim:** `api2.hyperliquid.xyz` has no `/exchange` latency spikes and should be the primary host (Squad 2).
+- **Date Refuted:** `2026-12-09` (`M-016`, `git 86eb1e9`)
+- **Evidence:** 30 s concurrent stability run from Tokyo: `api2` WS ping p95 143.38 ms, max 209.22 ms, vs `api-ui` 5.90 / 7.32 ms; `api-ui` also won 70.1% of contested WS keys against `api`.
+- **Why It Failed:** Squad 2's pick rested on a handful of `/exchange` timings.
+- **What Replaced It:** `api-ui` primary, raced with `api`; `api2` is not used.

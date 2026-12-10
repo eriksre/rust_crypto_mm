@@ -5,21 +5,30 @@ pub mod fair_value;
 pub mod features;
 pub mod ols;
 pub mod signal_miner;
+pub mod signal_model;
 
 pub use fair_value::{
-    FairValueConfig, FairValueError, FairValueEstimate, FairValueEstimator, MAX_LEAD_LAG_VENUES,
-    VenueBookState,
+    FairValueConfig, FairValueDiagnostics, FairValueError, FairValueEstimate, FairValueEstimator,
+    MAX_LEAD_LAG_VENUES, VenueBookState, VenueFairValueDiagnostics,
 };
 pub use features::{
-    BasisZScore, FeatureConfig, FeatureError, FeatureExtractor, MicrostructureSnapshot,
-    TFI_WINDOW_COUNT, TradeFlowImbalance, VenueSymbolFeatures, VolatilityEstimator,
-    microprice_offset_bps, orderbook_imbalance_l1, orderbook_imbalance_l5,
+    BasisZScore, DEFAULT_MARK_FUNDING_MAX_AGE_MS, FeatureConfig, FeatureError, FeatureExtractor,
+    MarkFundingState, MicrostructureSnapshot, TFI_WINDOW_COUNT, TradeFlowImbalance,
+    VenueSymbolFeatures, VolatilityEstimator, microprice_offset_bps, orderbook_imbalance_l1,
+    orderbook_imbalance_l5,
 };
 pub use ols::{IncrementalOls, OlsError, RankOneForgettingOls, RollingOls};
 pub use signal_miner::{
-    CorrelationPair, DEFAULT_HORIZONS_MS, DEFAULT_RIDGE_LAMBDAS, DEFAULT_SAMPLE_MS, EnsembleKind,
-    EnsembleResult, FeatureWeight, GreedyEnsembleResult, GreedyStep, HorizonReport, MiningVerdict,
-    SignalCategory, SignalDecayPoint, SignalDecayRow, SignalHorizonStats, SignalMetadata,
-    SignalMineReport, SignalMiner, SignalMinerConfig, SignalMinerError, SingleSignalBaseline,
-    SplitMetrics, SplitSummary, StreamDiagnostics,
+    CorrelationPair, DEFAULT_HORIZONS_MS, DEFAULT_RIDGE_LAMBDAS, DEFAULT_SAMPLE_MS,
+    DeflatedSharpeStats, EnsembleKind, EnsembleResult, FeatureWeight, GreedyEnsembleResult,
+    GreedyStep, HorizonReport, MiningVerdict, SignalCategory, SignalDecayPoint, SignalDecayRow,
+    SignalHorizonStats, SignalMetadata, SignalMineReport, SignalMiner, SignalMinerConfig,
+    SignalMinerError, SingleSignalBaseline, SplitMetrics, SplitSummary, StreamDiagnostics,
+    compute_deflated_sharpe, normal_cdf, normal_inv_cdf,
+};
+pub use signal_model::{
+    ExportProvenanceContext, FeatureId, FeatureSnapshot, LeaderFeatureSnapshot, MAX_MODEL_FEATURES,
+    ModelFeatureSpec, ModelProvenance, OnlineSignalFeatureTracker, RegimeGateConfig,
+    RegimeGateReason, SIGNAL_MODEL_SCHEMA_VERSION, SignalModelArtifact, SignalModelError,
+    SignalPrediction, StackedSignalEvaluator,
 };

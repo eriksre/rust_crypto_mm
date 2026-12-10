@@ -8,8 +8,13 @@ recur in at least --min-occurrences independent units (distinct commits, runs or
            the area their files touch (crates/<name>, infra/<name>, scripts, ...)
   ledger   experiments/ledger.jsonl: `invalid` runs by failing steps, report warnings by text,
            `refuted` runs by strategy and by strategy/venue/symbol and hypothesis
-  logs     --logs-dir: Claude Code JSONL transcripts modified inside the window; tool results
-           flagged is_error, grouped by their normalized first output line, counted per session file
+  logs     --logs-dir: transcripts modified inside the window (and containing --session-filter),
+           counted per session:
+           - Claude Code JSONL (`<session>.jsonl`): tool results flagged is_error
+           - Antigravity / T3 (`<session>/.system_generated/logs/transcript.jsonl`): steps with
+             status ERROR or INVALID, and commands that exited non-zero
+           grouped by the first output line that names the failure; output with no words (a bare
+           number, or nothing) is counted but never grouped
 
 Each group gets a suggested route the reviewer confirms by reading the evidence:
   mechanical  fix it in code, a test, a lint or a script (review fixes that landed without a test
@@ -17,8 +22,8 @@ Each group gets a suggested route the reviewer confirms by reading the evidence:
   judgment    candidate rule for a project skill (an area that keeps drawing review fixes although
               each fix came with tests)
   research    not a code mistake: apply the kill rule (R-XXX in knowledge/refuted.md, leaf status)
-Git groups also list the project skills covering their area: each skill declares its areas in its
-frontmatter as `metadata:` / `  areas: crates/ingest crates/recorder ...`.
+Git groups also list the project skills whose frontmatter description names the area's topics:
+words from the area's path, its Cargo.toml description and lib.rs docs, and the touched file names.
 
 The output is a reviewable brief (markdown, or --json). It never edits skills or knowledge files;
 --out may not point inside .claude/skills or .agents/skills.
@@ -217,6 +222,21 @@ def ledger_clusters(path: Path, since: dt.datetime) -> Tuple[List[Dict[str, Any]
 
 # --- transcripts --------------------------------------------------------------------------------
 
+# A line names what went wrong only if it holds a word; "0", "42" or "---" are command output.
+WORD_RE = re.compile(r"[A-Za-z]{2,}")
+# Lines that start by naming a failure, preferred over progress output printed before them (cargo's
+# "Compiling ...", a SyntaxError's echoed source line). A strong marker beats a bare "fail...", so a
+# failing cargo test keys on its panic, not on the "failures:" heading above it.
+ERROR_HEAD_RE = re.compile(r"^(?:[\w.]*(?:error|exception)\b|fatal\b|panic|thread '.*' panicked"
+                           r"|\S+: .*(?:command not found|no such file or directory|permission denied))",
+                           re.IGNORECASE)
+WEAK_ERROR_HEAD_RE = re.compile(r"^fail", re.IGNORECASE)
+CC_EXIT_RE = re.compile(r"Exit code (\d+)")
+AGY_EXIT_RE = re.compile(r"Command exited with code (\d+)\.\s*")
+# Lines Antigravity puts above a tool's own result; a command's exit line comes right after them.
+AGY_HEADER_RE = re.compile(r"(?:Created At:|Completed At:|The tool's output was truncated|Here is a preview)")
+AGY_OUTPUT_RE = re.compile(r"^Command output:[ \t]*\n", re.MULTILINE)
+
 
 def _error_results(node: Any) -> Iterable[Dict[str, Any]]:
     if isinstance(node, dict):
@@ -237,59 +257,205 @@ def _text_of(content: Any) -> str:
     return ""
 
 
-def error_signature(text: str) -> Optional[str]:
+def error_signature(text: str, tool: Optional[str] = None) -> Optional[str]:
+    """Normalized key for one failed tool result, or None when the output names nothing.
+
+    The key is the first output line that names a failure (a Python traceback's last line), else the
+    first line holding a word, with paths, hex ids and numbers normalized. Errors from a non-shell
+    tool are prefixed with the tool (`read_file: file does not exist`); shell output is not, so the
+    same compiler error groups whichever command line printed it. Output without any word, such as
+    `grep -c` printing `0` or `rg` finding nothing, says nothing about what failed: it is counted,
+    never grouped, so unrelated numeric outputs never share a key.
+    """
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if lines and re.fullmatch(r"Exit code \d+", lines[0]):
+    if lines and CC_EXIT_RE.fullmatch(lines[0]):
         lines = lines[1:]
-    if not lines:
+    if lines and lines[0].startswith("Traceback (most recent call last)"):
+        worded = [lines[-1]] if WORD_RE.search(lines[-1]) else []
+    else:
+        worded = [ln for ln in lines if WORD_RE.search(ln)]
+        failing = ([i for i, ln in enumerate(worded) if ERROR_HEAD_RE.match(ln)]
+                   or [i for i, ln in enumerate(worded) if WEAK_ERROR_HEAD_RE.match(ln)])
+        if failing:
+            worded = worded[failing[0]:]
+    if not worded:
         return None
-    # A Python traceback names its exception on the last line; the first line is always the same.
-    head = lines[-1] if lines[0].startswith("Traceback (most recent call last)") else lines[0]
+    head = worded[0]
+    # A heading such as "invalid arguments:" names its detail on the next line that is not a heading.
+    if head.endswith(":"):
+        detail = next((ln for ln in worded[1:] if not ln.endswith(":")), None)
+        if detail is not None:
+            head = f"{head} {detail}"
     sig = re.sub(r"</?[a-z_]+>", "", head)
-    sig = re.sub(r"(?:~|\.{1,2})?(?:/[\w.@+-]+)+", lambda m: "…/" + m.group(0).rsplit("/", 1)[-1], sig)
+    # Absolute and relative paths to the same file normalize alike: crates/x/sim.rs and /a/b/sim.rs.
+    sig = re.sub(r"(?:~|\.{1,2}|[\w.@+-]+)?(?:/[\w.@+-]+)+", lambda m: "…/" + m.group(0).rsplit("/", 1)[-1], sig)
     sig = re.sub(r"\b[0-9a-f]{7,}\b", "<hex>", sig)
     sig = re.sub(r"\d+", "N", sig)
+    if tool is not None:
+        sig = f"{tool}: {sig}"
     return short(sig, 140)
 
 
-def log_clusters(dirs: List[Path], since: dt.datetime) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    stats = {"files": 0, "files_before_window": 0, "errors": 0, "errors_without_output": 0,
+def _tool_label(name: Any, args: Any) -> Optional[str]:
+    """The tool name that prefixes a non-shell tool's error; None for a shell command, whose output
+    names the failing program itself (so Bash and run_command failing alike share one group)."""
+    if not isinstance(name, str):
+        return None
+    if isinstance(args, dict) and (args.get("command") or args.get("CommandLine")):
+        return None
+    return name
+
+
+def _claude_errors(records: List[Dict[str, Any]]) -> Iterable[Tuple[Dict[str, Any], str, Optional[str]]]:
+    """(record, text, tool label) per tool result flagged is_error."""
+    tools: Dict[str, str] = {}
+    for record in records:
+        for item in _items(record):
+            if item.get("type") == "tool_use" and isinstance(item.get("id"), str):
+                label = _tool_label(item.get("name"), item.get("input"))
+                if label:
+                    tools[item["id"]] = label
+        for result in _error_results(record):
+            yield record, _text_of(result.get("content")), tools.get(str(result.get("tool_use_id")))
+
+
+def _items(record: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        yield from (c for c in content if isinstance(c, dict))
+
+
+def _agy_exit_code(content: str) -> Optional[str]:
+    """The exit code of a command step: the line right after Antigravity's own header lines. A
+    `Command exited ...` line further down is output (a log or file being read), not this step."""
+    for line in content.splitlines():
+        if not line.strip() or AGY_HEADER_RE.match(line):
+            continue
+        exited = AGY_EXIT_RE.fullmatch(line)
+        return exited.group(1) if exited else None
+    return None
+
+
+def _agy_output(content: str) -> str:
+    parts = AGY_OUTPUT_RE.split(content, maxsplit=1)
+    return parts[1] if len(parts) == 2 else ""
+
+
+def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int], since: dt.datetime, mtime: dt.datetime
+                ) -> Iterable[Tuple[Dict[str, Any], str, Optional[str]]]:
+    """Antigravity steps: a PLANNER_RESPONSE's tool_calls are answered, in order, by the GENERIC
+    model steps before the next planner or user step. Labels are assigned only when the counts agree."""
+    labels: Dict[int, Optional[str]] = {}
+    block_calls: List[Any] = []
+    block_steps: List[int] = []
+
+    def close_block() -> None:
+        if block_calls and len(block_calls) == len(block_steps):
+            for idx, call in zip(block_steps, block_calls):
+                labels[idx] = _tool_label(call.get("name"), call.get("args")) if isinstance(call, dict) else None
+
+    for idx, record in enumerate(records):
+        kind = record.get("type")
+        if kind in ("PLANNER_RESPONSE", "USER_INPUT"):
+            close_block()
+            calls = record.get("tool_calls") if kind == "PLANNER_RESPONSE" else None
+            block_calls = calls if isinstance(calls, list) else []
+            block_steps = []
+        elif kind == "GENERIC" and record.get("source") == "MODEL":
+            block_steps.append(idx)
+    close_block()
+
+    for idx, record in enumerate(records):
+        kind, status = record.get("type"), record.get("status")
+        if kind == "ERROR_MESSAGE":  # the model provider's API failing, not the agent's mistake
+            if (parse_ts(record.get("created_at")) or mtime) >= since:
+                stats["provider_errors"] += 1
+            continue
+        if kind != "GENERIC" or record.get("source") != "MODEL":
+            continue
+        content = record.get("content") if isinstance(record.get("content"), str) else ""
+        exit_code = _agy_exit_code(content)
+        if status in ("ERROR", "INVALID"):
+            text = record.get("error") or (_agy_output(content) if exit_code else content)
+            yield record, str(text), labels.get(idx)
+        elif exit_code not in (None, "0"):
+            yield record, _agy_output(content), labels.get(idx)
+
+
+def transcript_files(root: Path, stats: Dict[str, int]) -> List[Path]:
+    """Every *.jsonl transcript under root, one per session. Antigravity writes each session's steps
+    several times under `.system_generated/logs/`: transcript.jsonl, transcript_full.jsonl and
+    byte-split copies in chunks/. Only transcript.jsonl is read (transcript_full.jsonl when it is the
+    only one); the copies are skipped and counted."""
+    files = []
+    for path in sorted(root.rglob("*.jsonl")):
+        if ".system_generated" in path.parts:
+            only_full = path.name == "transcript_full.jsonl" and not (path.parent / "transcript.jsonl").is_file()
+            if path.name != "transcript.jsonl" and not only_full:
+                stats["duplicate_transcripts_skipped"] += 1
+                continue
+        files.append(path)
+    return files
+
+
+def session_label(path: Path) -> str:
+    if path.name in ("transcript.jsonl", "transcript_full.jsonl"):
+        owner = next((p for p in reversed(path.parent.parts) if p not in ("logs", ".system_generated")), path.name)
+        return f"{owner} (antigravity)"
+    return path.name
+
+
+def log_clusters(dirs: List[Path], since: dt.datetime, session_filter: Optional[str] = None
+                 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    stats = {"files": 0, "files_before_window": 0, "duplicate_transcripts_skipped": 0,
+             "files_filtered_out": 0, "errors": 0, "errors_without_output": 0, "provider_errors": 0,
              "unparseable_lines": 0}
     groups: Dict[str, Dict[str, Any]] = {}
     for root in dirs:
         if not root.is_dir():
             raise InputError(f"--logs-dir {root} is not a directory")
-        for path in sorted(root.rglob("*.jsonl")):
+        # Resolved, so a relative dir inside .system_generated/ is still seen as one.
+        for path in transcript_files(root.resolve(), stats):
             mtime = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc)
             if mtime < since:  # transcripts only grow, so nothing in this one is newer than its mtime
                 stats["files_before_window"] += 1
                 continue
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            if session_filter is not None and session_filter not in raw:
+                stats["files_filtered_out"] += 1  # another project's session
+                continue
             stats["files"] += 1
-            with path.open(encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    try:
-                        record = json.loads(line)
-                    except json.JSONDecodeError:
-                        stats["unparseable_lines"] += 1
-                        continue
-                    ts = parse_ts(record.get("timestamp") if isinstance(record, dict) else None) or mtime
-                    if ts < since:
-                        continue
-                    for result in _error_results(record):
-                        stats["errors"] += 1
-                        text = _text_of(result.get("content"))
-                        sig = error_signature(text)
-                        if sig is None:
-                            stats["errors_without_output"] += 1
-                            continue
-                        group = groups.setdefault(sig, {
-                            "source": "logs", "key": sig, "unit": "sessions", "route": "mechanical",
-                            "why": "the same tool error recurs across sessions: fix the command, script or "
-                                   "doc that leads agents into it", "evidence": [], "_sessions": set()})
-                        if str(path) not in group["_sessions"]:
-                            group["_sessions"].add(str(path))
-                            group["evidence"].append({"session": path.name, "ts_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                                      "first_line": short(text, 160)})
+            records: List[Dict[str, Any]] = []
+            for line in raw.splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    stats["unparseable_lines"] += 1
+                    continue
+                if isinstance(record, dict):
+                    records.append(record)
+            antigravity = any("step_index" in r and "source" in r for r in records[:5])
+            errors = _agy_errors(records, stats, since, mtime) if antigravity else _claude_errors(records)
+            for record, text, label in errors:
+                ts = parse_ts(record.get("created_at" if antigravity else "timestamp")) or mtime
+                if ts < since:
+                    continue
+                stats["errors"] += 1
+                sig = error_signature(text, label)
+                if sig is None:
+                    stats["errors_without_output"] += 1
+                    continue
+                group = groups.setdefault(sig, {
+                    "source": "logs", "key": sig, "unit": "sessions", "route": "mechanical",
+                    "why": "the same tool error recurs across sessions: fix the command, script or "
+                           "doc that leads agents into it", "evidence": [], "_sessions": set()})
+                if str(path) not in group["_sessions"]:
+                    group["_sessions"].add(str(path))
+                    group["evidence"].append({"session": session_label(path),
+                                              "ts_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"), "first_line": short(text, 160)})
     clusters = []
     for group in groups.values():
         group["occurrences"] = len(group.pop("_sessions"))
@@ -300,30 +466,92 @@ def log_clusters(dirs: List[Path], since: dt.datetime) -> Tuple[List[Dict[str, A
 # --- report -------------------------------------------------------------------------------------
 
 
-def skill_areas(repo: Path) -> Dict[str, List[str]]:
-    """The code areas (area_of keys) each project skill declares in its frontmatter:
+# Words that name no topic: grammar, the repo itself, and verbs every description uses.
+TOPIC_STOPWORDS = {
+    "the", "and", "for", "with", "from", "into", "onto", "that", "this", "its", "any", "all", "also",
+    "such", "use", "when", "what", "which", "each", "every", "one", "two", "new", "not", "only", "via",
+    "before", "after", "about", "than", "them", "they", "their", "there", "here", "your", "our",
+    "can", "under", "end", "type", "value", "zero", "missing", "negative", "live",
+    "rust", "crypto", "mm", "repo", "workspace", "project", "skill", "agent", "code", "file", "crate",
+    "src", "lib", "mod", "main", "rs", "test", "fixture", "util", "tool", "tooling", "command",
+    "add", "change", "edit", "write", "read", "review", "fix", "run", "build", "keep", "call",
+    "check", "look", "find", "compute", "consume", "propose", "more", "better", "anything",
+    "something", "thing",
+}
+STEM_SUFFIXES = ("ations", "ation", "ings", "ing", "ions", "ion", "ers", "er", "ors", "or", "ies", "es",
+                 "ed", "s")
 
-        metadata:
-          areas: crates/ingest crates/recorder
-    """
-    areas: Dict[str, List[str]] = {}
+
+def stem(word: str) -> str:
+    word = word.lower()
+    for suffix in STEM_SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            word = word[: -len(suffix)] + ("y" if suffix == "ies" else "")
+            break
+    return word[:-1] if word.endswith("e") and len(word) > 3 else word
+
+
+TOPIC_STOP_STEMS = {stem(word) for word in TOPIC_STOPWORDS}
+
+
+def topic_words(text: str) -> Dict[str, str]:
+    """stem -> first word seen, for words that name a topic (camelCase and snake_case split)."""
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    words: Dict[str, str] = {}
+    for word in re.findall(r"[A-Za-z][A-Za-z0-9]*", text):
+        key = stem(word)
+        if len(key) >= 3 and key not in TOPIC_STOP_STEMS:
+            words.setdefault(key, word.lower())
+    return words
+
+
+def skill_descriptions(repo: Path) -> Dict[str, Dict[str, str]]:
+    """Each project skill's topic words, from its frontmatter description: the description is what
+    decides whether an agent loads the skill, so it is what must name the code it covers."""
+    skills: Dict[str, Dict[str, str]] = {}
     for skill_md in sorted((repo / ".claude" / "skills").glob("*/SKILL.md")):
         front = re.match(r"---\n(.*?)\n---\n", skill_md.read_text(encoding="utf-8"), re.DOTALL)
         if not front:
             raise InputError(f"{skill_md}: no YAML frontmatter")
-        declared: List[str] = []
-        in_metadata = False
-        for line in front.group(1).splitlines():
-            if not line[:1].isspace():
-                in_metadata = line.rstrip() == "metadata:"
-            key = re.match(r"\s+areas:\s*(.*)$", line)
-            if key and in_metadata:
-                declared = key.group(1).strip().strip("\"'").split()
-            elif re.match(r"\s*areas:", line):
-                raise InputError(f"{skill_md}: 'areas:' must sit under 'metadata:' as one space-separated "
-                                 f"string, got {short(line, 80)}")
-        areas[skill_md.parent.name] = declared
-    return areas
+        description = next((m.group(1) for m in (re.match(r"description:\s*(.*)$", ln)
+                                                  for ln in front.group(1).splitlines()) if m), "")
+        description = description.strip()
+        if not description or description[0] in ">|":
+            raise InputError(f"{skill_md}: frontmatter needs a one-line description (no YAML block scalar)")
+        description = description.strip("\"'")
+        skills[skill_md.parent.name] = topic_words(description)
+    return skills
+
+
+def area_topics(repo: Path, area: str, files: Iterable[str]) -> Dict[str, str]:
+    """Words naming what an area is: its path, its crate description and lib.rs docs (first
+    paragraph), and the names of the files the fixes touched."""
+    texts = [area.replace("/", " ")]
+    cargo = repo / area / "Cargo.toml"
+    if cargo.is_file():
+        found = re.search(r'^description\s*=\s*"([^"]*)"', cargo.read_text(encoding="utf-8"), re.MULTILINE)
+        if found:
+            texts.append(found.group(1))
+    lib = repo / area / "src" / "lib.rs"
+    if lib.is_file():
+        docs = []
+        for line in lib.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("//!") or (docs and not line[3:].strip()):
+                break
+            docs.append(line[3:])
+        texts.append(" ".join(docs))
+    texts.extend(Path(f).stem for f in files)
+    words: Dict[str, str] = {}
+    for text in texts:
+        for key, word in topic_words(text).items():
+            words.setdefault(key, word)
+    return words
+
+
+def covering_skills(skills: Dict[str, Dict[str, str]], topics: Dict[str, str]) -> Dict[str, List[str]]:
+    """skill -> the description words it shares with the area's topics, best match first."""
+    shared = {name: sorted({words[key] for key in words.keys() & topics.keys()}) for name, words in skills.items()}
+    return dict(sorted(((n, w) for n, w in shared.items() if w), key=lambda item: (-len(item[1]), item[0])))
 
 
 def render(report: Dict[str, Any]) -> str:
@@ -343,8 +571,11 @@ def render(report: Dict[str, Any]) -> str:
         for i, c in enumerate(items, 1):
             out.append(f"### {route[0].upper()}{i}. [{c['source']}] {c['key']} ({c['occurrences']} {c['unit']})")
             out.append(f"- why: {c['why']}")
-            if c.get("skills"):
-                out.append(f"- skills covering this area: {', '.join(c['skills'])}")
+            if c["source"] == "git":
+                matches = c.get("skill_matches") or {}
+                out.append("- skills whose description covers this area: "
+                           + (", ".join(f"{n} ({', '.join(w)})" for n, w in matches.items())
+                              or "none; widen the closest skill's description or add one"))
             for e in c["evidence"][:EVIDENCE_LINES]:
                 if c["source"] == "git":
                     files = ", ".join(sorted({Path(f).name for f in e["files"]})[:3])
@@ -371,7 +602,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="case-insensitive Python regex matched against review-fix commit subjects "
                              f"(default: {DEFAULT_COMMIT_PATTERN})")
     parser.add_argument("--logs-dir", type=Path, action="append", default=[],
-                        help="directory of Claude Code JSONL transcripts (repeatable)")
+                        help="directory of Claude Code JSONL transcripts or Antigravity/T3 "
+                             "brain dirs with <session>/.system_generated/logs/transcript.jsonl (repeatable)")
+    parser.add_argument("--session-filter", metavar="TEXT",
+                        help="read only transcripts containing TEXT, such as rust_crypto_mm (Antigravity "
+                             "keeps every project's sessions in one brain dir)")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--out", type=Path, help="write the brief here instead of stdout")
     args = parser.parse_args(argv)
@@ -395,15 +630,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         commits = git_review_commits(repo, args.since_days, subject_re)
         clusters = cluster_commits(commits)
         led, led_stats = ledger_clusters(experiments / "ledger.jsonl", since)
-        logs, log_stats = log_clusters(args.logs_dir, since) if args.logs_dir else ([], None)
-        areas = skill_areas(repo)
+        logs, log_stats = (log_clusters(args.logs_dir, since, args.session_filter) if args.logs_dir
+                           else ([], None))
+        skills = skill_descriptions(repo)
     except InputError as exc:
         print(f"triage_mistakes: ERROR {exc}", file=sys.stderr)
         return 1
     clusters += led + logs
     for c in clusters:
         if c["source"] == "git":
-            c["skills"] = sorted(name for name, covered in areas.items() if c["key"] in covered)
+            files = {f for e in c["evidence"] for f in e["files"]}
+            c["skill_matches"] = covering_skills(skills, area_topics(repo, c["key"], files))
+            c["skills"] = list(c["skill_matches"])
     recurring = sorted((c for c in clusters if c["occurrences"] >= args.min_occurrences),
                        key=lambda c: (-c["occurrences"], c["source"], c["key"]))
     sources: Dict[str, Dict[str, Any]] = {"git": {"review_fix_commits": len(commits)}, "ledger": led_stats}

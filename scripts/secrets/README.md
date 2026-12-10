@@ -12,6 +12,7 @@ with. It never prints a secret: output shows names, lengths and public addresses
 | `BYBIT_API_KEY` / `BYBIT_API_SECRET`, `BYBIT_SUB_UID` | Bybit **AI sub-account** (OAuth, HMAC key) | yes | no (Bybit-enforced) | funds moved into the AI sub-account (Bybit asset cap) |
 | `LIGHTER_API_PRIVATE_KEY`, `LIGHTER_ACCOUNT_INDEX`, `LIGHTER_API_KEY_INDEX`, `LIGHTER_L1_ADDRESS` | Lighter **sub-account** `mm-agents` (Schnorr key, slot 5) | yes | only back to the owner's MetaMask (`LIGHTER_L1_ADDRESS`); transfers to other owners need the wallet | funds moved into the sub-account |
 | `BYBIT_OAUTH_*` | Bybit OAuth tokens | — | — | Keychain only, never exported |
+| `R2_BUCKET`, `R2_ACCOUNT_ID`, `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Cloudflare R2 tick archive (optional) | — | — | read/write on the bucket; `.env.local` only, never in a host's `trading.env` |
 
 The owner's MetaMask wallet, main Hyperliquid, Bybit and Lighter accounts are **not** here and
 must never be. Capital at risk is set by how much the owner funds the hot wallet, the Bybit AI
@@ -22,15 +23,24 @@ leverage limit.
 
 ```
 macOS Keychain (service rust_crypto_mm)        source of truth
-  ├─ <repo>/.env.local (0600, gitignored)       mmkeys.py write-env
-  └─ AWS Secrets Manager <host>/trading-keys-*  infra/aws/sync_trading_secrets.sh
+  ├─ <repo>/.env.local (0600, gitignored)       mmkeys.py write-env (trading + R2 entries)
+  └─ AWS Secrets Manager <host>/trading-keys-*  infra/aws/sync_trading_secrets.sh (trading only)
        └─ /etc/mm/trading.env (0600 root:root)  rendered on the host by its instance role;
                                                 mm-engine.service loads it
 ```
 
-Agents on the Mac read `.env.local` (for example `set -a; source .env.local; set +a`). On a host,
-processes running as the `mm` user read `/etc/mm/trading.env`. Never copy values anywhere else, put
-them in argv, configs, logs, commits, or chat.
+Each entry's scope is in `mmkeys.py status`: `keychain only`, `keychain+.env.local` (the R2
+entries) or `keychain+.env.local+host`. R2 entries are optional and never pushed to a host's
+`trading.env`, so `mm-engine` never holds storage credentials; a host's shipper reads its own
+`/etc/mm/r2-shipper.env`, filled in over SSM ([infra/aws/README.md](../../infra/aws/README.md)).
+
+Agents on the Mac read `.env.local` (for example `set -a; source .env.local; set +a`). On a host, no
+service account can read `/etc/mm/trading.env` (`/etc/mm` is `0700 root:root`, every `*.env` `0600
+root:root`, per `infra/aws/host_accounts.sh`): systemd reads it as root through
+`EnvironmentFile=-/etc/mm/trading.env` in `mm-engine.service` and passes the values only to that unit,
+which then runs as `mm-engine`. To give another unit credentials, add the `EnvironmentFile=` line to
+that unit; never loosen the file's mode or owner. Never copy values anywhere else, put them in argv,
+configs, logs, commits, or chat.
 
 ## Setup and common operations
 

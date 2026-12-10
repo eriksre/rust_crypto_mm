@@ -216,7 +216,7 @@ fn reference_adapters_parse_valid_frames_and_reject_malformed_loudly() {
     let mut out = Vec::new();
 
     // Binance Futures bookTicker
-    let binance = BinanceFuturesAdapter;
+    let binance = BinanceFuturesAdapter::default();
     let raw_binance = br#"{"stream":"btcusdt@bookTicker","data":{"e":"bookTicker","u":12345,"s":"BTCUSDT","b":"95000.1","B":"1.25","a":"95000.2","A":"0.75","T":1700000000100,"E":1700000000102}}"#;
     assert_eq!(
         binance.parse_frame(raw_binance, &reg, timings, &mut out),
@@ -246,7 +246,7 @@ fn reference_adapters_parse_valid_frames_and_reject_malformed_loudly() {
 
     // OKX Swap bbo-tbt & pong
     out.clear();
-    let okx = OkxSwapAdapter;
+    let okx = OkxSwapAdapter::default();
     assert_eq!(
         okx.parse_frame(b"pong", &reg, timings, &mut out),
         ParseOutcome::Control

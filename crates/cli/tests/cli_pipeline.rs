@@ -218,8 +218,18 @@ fn venues_command_lists_every_implemented_venue() {
     assert!(rows.iter().all(|r| r["adapter_wired"] == true));
     let leaders = rows.iter().filter(|r| r["category"] == "leader").count();
     let long_tail = rows.iter().filter(|r| r["category"] == "long-tail").count();
-    assert_eq!(leaders + long_tail, VenueId::COUNT);
+    let signal_only = rows.iter().filter(|r| r["category"] == "signal-only").count();
+    assert_eq!(leaders + long_tail + signal_only, VenueId::COUNT);
     assert!(leaders > 0 && long_tail > 0);
+
+    // KRW spot and the bank FX/metals feed are public reference feeds, never execution venues.
+    for name in ["upbit-spot", "bithumb-spot", "swissquote-ecn"] {
+        let row = rows
+            .iter()
+            .find(|r| r["venue"] == name)
+            .unwrap_or_else(|| panic!("`mm venues` is missing {name}"));
+        assert_eq!(row["category"], "signal-only", "{name}");
+    }
 
     // Tokyo same-AZ perp DEXs (M-012) are listed as live long-tail venues.
     for name in ["aevo", "extended"] {
@@ -479,4 +489,261 @@ fn ship_r2_fails_loudly_without_env_credentials() {
         stderr.contains("R2_ACCOUNT_ID") || stderr.contains("R2 configuration"),
         "expected missing env var guidance in stderr, got: {stderr}"
     );
+}
+
+/// Runs `mm lead-lag --json` on `archive` with `extra` flags; fails the test unless it succeeds.
+fn lead_lag_json(archive: &Path, extra: &[&str]) -> serde_json::Value {
+    let out = Command::new(mm_bin())
+        .args(["lead-lag", "--input"])
+        .arg(archive)
+        .args(["--symbol", "BTC-USDT", "--step-ms", "100", "--json"])
+        .args(extra)
+        .output()
+        .expect("run mm lead-lag");
+    assert!(
+        out.status.success(),
+        "mm lead-lag {extra:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("lead-lag --json is JSON")
+}
+
+#[test]
+fn lead_lag_json_says_when_and_where_max_samples_truncated_the_input() {
+    let dir = TempDir::new("lead_lag_truncation");
+    let archive = dir.path().join("ticks.mmtick.zst");
+    generate_synthetic_recording(&archive);
+
+    let full = lead_lag_json(&archive, &[]);
+    assert_eq!(full["truncated"], false, "{full}");
+    assert_eq!(full["dropped_samples"], 0);
+    assert_eq!(full["max_samples_per_venue"], 500_000);
+    assert_eq!(full["truncated_venues"], serde_json::json!([]));
+    // The matrix fields stay at the top level for existing readers.
+    let matrix: LeadLagMatrix = serde_json::from_value(full).expect("still a LeadLagMatrix");
+    assert_eq!(matrix.leader().unwrap().venue, VenueId::BinanceFutures);
+
+    // Binance publishes 120 BBO mids; a 50-sample cap keeps the first 50.
+    let capped = lead_lag_json(&archive, &["--max-samples", "50"]);
+    assert_eq!(capped["truncated"], true, "{capped}");
+    assert_eq!(capped["max_samples_per_venue"], 50);
+    let venues = capped["truncated_venues"].as_array().unwrap();
+    let dropped_for = |venue: &str| {
+        venues
+            .iter()
+            .find(|v| v["venue"] == venue)
+            .and_then(|v| v["dropped_samples"].as_u64())
+    };
+    assert_eq!(dropped_for("BinanceFutures"), Some(70), "{capped}");
+    assert!(
+        dropped_for("GateFutures").is_some_and(|d| d > 0),
+        "{capped}"
+    );
+    let per_venue_total: u64 = venues
+        .iter()
+        .map(|v| v["dropped_samples"].as_u64().unwrap())
+        .sum();
+    assert_eq!(capped["dropped_samples"].as_u64(), Some(per_venue_total));
+
+    let zero = Command::new(mm_bin())
+        .args(["lead-lag", "--input"])
+        .arg(&archive)
+        .args(["--symbol", "BTC-USDT", "--max-samples", "0"])
+        .output()
+        .expect("run mm lead-lag");
+    assert!(!zero.status.success(), "--max-samples 0 must be refused");
+}
+
+#[test]
+fn cli_signal_mine_exports_model_with_dsr_and_replay_consumes_it_deterministically() {
+    let dir = TempDir::new("signal_model_cli");
+    let archive_path = dir.path().join("stacked_cli.mmtick.zst");
+    let model_path = dir.path().join("stacked_model.json");
+
+    // Generate a 60s deterministic multi-venue archive with leader + target + trades.
+    let registry = SymbolRegistry::from_symbols(&["BTC-USDT"]).expect("valid symbol");
+    let btc = registry.get("BTC-USDT").expect("btc id");
+    let base_wall_ns: i64 = 1_796_800_000_000_000_000;
+    let base_mono_ns: u64 = 10_000_000_000;
+    let header = ArchiveHeader::from_registry(base_wall_ns, &registry);
+    let mut writer = TickWriter::create(&archive_path, &header, 3).expect("TickWriter");
+
+    let steps = 240usize; // 60s at 250ms
+    let step_ns: i64 = 250_000_000;
+    let mut mid = 65_000 * SCALE;
+    let mut prev_mid = mid;
+    for (seq, i) in (1u64..).zip(0..steps) {
+        let delta_bps: i64 = match i % 12 {
+            0..=2 => 3,
+            3..=5 => -2,
+            6..=8 => 4,
+            _ => -3,
+        };
+        let next_mid = mid + (65_000 * SCALE / 10_000) * delta_bps;
+        let off = (i as i64) * step_ns;
+        let w = base_wall_ns + off;
+        let m = base_mono_ns + off as u64;
+        let hs = (65_000 * SCALE / 10_000) * 2;
+        let obi_shift = if next_mid > prev_mid { 2 * SCALE } else { -2 * SCALE };
+
+        writer
+            .write_event(&NormalizedEvent {
+                venue: VenueId::BinanceFutures,
+                symbol: btc,
+                seq,
+                timings: EventTimings::from_wire(m, w, 0),
+                payload: MarketEvent::Bbo {
+                    bid_px: next_mid - hs,
+                    bid_qty: 5 * SCALE,
+                    ask_px: next_mid + hs,
+                    ask_qty: 5 * SCALE,
+                },
+            })
+            .unwrap();
+        writer
+            .write_event(&NormalizedEvent {
+                venue: VenueId::GateFutures,
+                symbol: btc,
+                seq,
+                timings: EventTimings::from_wire(m + 2_000_000, w + 2_000_000, 0),
+                payload: MarketEvent::Bbo {
+                    bid_px: prev_mid - hs,
+                    bid_qty: 5 * SCALE + obi_shift,
+                    ask_px: prev_mid + hs,
+                    ask_qty: 5 * SCALE - obi_shift,
+                },
+            })
+            .unwrap();
+        let side = if i % 2 == 0 { Side::Bid } else { Side::Ask };
+        let tpx = if side == Side::Bid {
+            prev_mid + hs * 3
+        } else {
+            prev_mid - hs * 3
+        };
+        writer
+            .write_event(&NormalizedEvent {
+                venue: VenueId::GateFutures,
+                symbol: btc,
+                seq: seq + 10_000,
+                timings: EventTimings::from_wire(m + 10_000_000, w + 10_000_000, 0),
+                payload: MarketEvent::Trade {
+                    price: tpx,
+                    qty: 2 * SCALE,
+                    aggressor_side: side,
+                    trade_id: seq,
+                },
+            })
+            .unwrap();
+        prev_mid = mid;
+        mid = next_mid;
+    }
+    writer.finish().expect("finish archive");
+
+    // 1. Run `mm signal-mine` with `--ledger-trials 25 --model-out <path> --json`
+    let mine = Command::new(mm_bin())
+        .args([
+            "signal-mine",
+            "--input",
+            archive_path.to_str().unwrap(),
+            "--target-venue",
+            "gate-futures",
+            "--symbol",
+            "BTC-USDT",
+            "--sample-ms",
+            "250",
+            "--horizons-ms",
+            "250,500",
+            "--embargo-ms",
+            "1000",
+            "--ledger-trials",
+            "25",
+            "--model-out",
+            model_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run mm signal-mine");
+    assert!(
+        mine.status.success(),
+        "mm signal-mine failed: {}",
+        String::from_utf8_lossy(&mine.stderr)
+    );
+    let mine_report: mm_pricing::SignalMineReport =
+        serde_json::from_slice(&mine.stdout).expect("parse SignalMineReport JSON");
+    assert_eq!(mine_report.ledger_trials, 25);
+    assert_eq!(mine_report.verdict.ledger_trials, 25);
+    assert!(mine_report.verdict.psr_prob.is_some());
+    assert!(mine_report.verdict.deflated_sharpe.is_some());
+
+    let artifact =
+        mm_pricing::SignalModelArtifact::from_json_file(&model_path).expect("load exported model");
+    assert_eq!(artifact.target_venue, VenueId::GateFutures);
+    assert_eq!(artifact.symbol, "BTC-USDT");
+    assert_eq!(artifact.provenance.ledger_trials, 25);
+    assert!(artifact.provenance.dataset_index_sha256.is_some());
+
+    // 2. Run `mm replay --strategy stacked-signal-maker --model <path> --json`
+    let replay = Command::new(mm_bin())
+        .args([
+            "replay",
+            "--input",
+            archive_path.to_str().unwrap(),
+            "--venue",
+            "gate-futures",
+            "--symbol",
+            "BTC-USDT",
+            "--strategy",
+            "stacked-signal-maker",
+            "--model",
+            model_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run mm replay stacked-signal-maker");
+    assert!(
+        replay.status.success(),
+        "mm replay stacked-signal-maker failed: {}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    let rep: ReplayReport = serde_json::from_slice(&replay.stdout).expect("parse ReplayReport");
+    assert_eq!(rep.strategy_name, "stacked-signal-maker");
+    assert!(!rep.fills.is_empty(), "expected stacked-signal-maker fills");
+
+    // 3. Fail-closed CLI check: missing --model for stacked-signal-maker must exit non-zero.
+    let missing_model = Command::new(mm_bin())
+        .args([
+            "replay",
+            "--input",
+            archive_path.to_str().unwrap(),
+            "--venue",
+            "gate-futures",
+            "--symbol",
+            "BTC-USDT",
+            "--strategy",
+            "stacked-signal-maker",
+        ])
+        .output()
+        .expect("run mm replay without --model");
+    assert!(!missing_model.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing_model.stderr).contains("--model"),
+        "stderr must mention --model"
+    );
+
+    // 4. Fail-closed CLI check: --ledger-trials 0 must exit non-zero.
+    let zero_trials = Command::new(mm_bin())
+        .args([
+            "signal-mine",
+            "--input",
+            archive_path.to_str().unwrap(),
+            "--target-venue",
+            "gate-futures",
+            "--symbol",
+            "BTC-USDT",
+            "--ledger-trials",
+            "0",
+        ])
+        .output()
+        .expect("run mm signal-mine --ledger-trials 0");
+    assert!(!zero_trials.status.success());
 }

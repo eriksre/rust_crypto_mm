@@ -29,7 +29,7 @@ fn every_venue_is_implemented_and_registered() {
 #[test]
 fn hyperliquid_parses_bbo_trades_l2book_and_dedups_seq_zero_bbo() {
     let reg = SymbolRegistry::with_defaults();
-    let adapter = HyperliquidAdapter;
+    let adapter = HyperliquidAdapter::default();
     let timings0 = EventTimings::from_wire(1_000_000, 2_000_000, 0);
     let mut out = Vec::new();
 
@@ -624,7 +624,7 @@ fn coinbase_spot_uses_exchange_feed_global_sequence_and_parses_iso8601_microseco
 #[test]
 fn deribit_handles_heartbeat_test_request_and_parses_quote_trades_and_sol_usdc() {
     let reg = SymbolRegistry::with_defaults();
-    let adapter = DeribitAdapter;
+    let adapter = DeribitAdapter::default();
     let timings = EventTimings::from_wire(1_000, 2_000, 0);
     let mut out = Vec::new();
 
@@ -695,7 +695,7 @@ fn deribit_handles_heartbeat_test_request_and_parses_quote_trades_and_sol_usdc()
 #[test]
 fn deribit_filters_off_book_block_combo_and_rfq_trades_while_keeping_clob_prints() {
     let reg = SymbolRegistry::with_defaults();
-    let adapter = DeribitAdapter;
+    let adapter = DeribitAdapter::default();
     let timings = EventTimings::from_wire(1_000, 2_000, 0);
     let mut out = Vec::new();
 
@@ -824,7 +824,7 @@ async fn run_live_suite(venues: &[VenueId], duration_secs: u64, suite_name: &str
                     MarketEvent::Trade { .. } => {
                         *per_venue_trades.entry(ev.venue).or_default() += 1;
                     }
-                    MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+                    _ => {}
                 }
             }
         }
@@ -838,7 +838,7 @@ async fn run_live_suite(venues: &[VenueId], duration_secs: u64, suite_name: &str
                 *per_venue_book.entry(ev.venue).or_default() += 1;
             }
             MarketEvent::Trade { .. } => *per_venue_trades.entry(ev.venue).or_default() += 1,
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => {}
+            _ => {}
         }
     }
 

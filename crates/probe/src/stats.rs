@@ -12,6 +12,7 @@ pub struct NsSummary {
     pub min_ns: u64,
     pub p50_ns: u64,
     pub p95_ns: u64,
+    pub p99_ns: u64,
     pub max_ns: u64,
 }
 
@@ -28,6 +29,7 @@ impl NsSummary {
             min_ns: sorted[0],
             p50_ns: nearest_rank(&sorted, 0.50),
             p95_ns: nearest_rank(&sorted, 0.95),
+            p99_ns: nearest_rank(&sorted, 0.99),
             max_ns: sorted[sorted.len() - 1],
         })
     }
@@ -42,6 +44,41 @@ impl NsSummary {
 
     pub fn p95_us(&self) -> f64 {
         self.p95_ns as f64 / 1_000.0
+    }
+}
+
+/// Nearest-rank summary of signed nanosecond samples (one-way delays that include a clock
+/// offset, so they can be negative).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SignedNsSummary {
+    pub n: usize,
+    pub min_ns: i64,
+    pub p50_ns: i64,
+    pub p95_ns: i64,
+    pub p99_ns: i64,
+    pub max_ns: i64,
+}
+
+impl SignedNsSummary {
+    /// Returns `None` for an empty sample set.
+    pub fn from_samples(samples: &[i64]) -> Option<Self> {
+        if samples.is_empty() {
+            return None;
+        }
+        let mut sorted = samples.to_vec();
+        sorted.sort_unstable();
+        let rank = |q: f64| {
+            let n = sorted.len();
+            sorted[((q * n as f64).ceil() as usize).clamp(1, n) - 1]
+        };
+        Some(Self {
+            n: sorted.len(),
+            min_ns: sorted[0],
+            p50_ns: rank(0.50),
+            p95_ns: rank(0.95),
+            p99_ns: rank(0.99),
+            max_ns: sorted[sorted.len() - 1],
+        })
     }
 }
 
@@ -75,6 +112,14 @@ mod tests {
         let s = NsSummary::from_samples(&samples).unwrap();
         assert_eq!(s.p50_ns, 50);
         assert_eq!(s.p95_ns, 95);
+        assert_eq!(s.p99_ns, 99);
+    }
+
+    #[test]
+    fn signed_summary_keeps_negative_one_way_delays() {
+        let s = SignedNsSummary::from_samples(&[-3, 5, -1, 2]).unwrap();
+        assert_eq!((s.min_ns, s.p50_ns, s.max_ns), (-3, -1, 5));
+        assert!(SignedNsSummary::from_samples(&[]).is_none());
     }
 
     #[test]

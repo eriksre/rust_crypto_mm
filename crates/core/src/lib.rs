@@ -9,7 +9,7 @@ pub mod venue;
 
 pub use book::{BookLevel, DEFAULT_BOOK_DEPTH, L2Book, Side};
 pub use clock::{EventTimings, MonotonicClock};
-pub use event::{FeedStatusKind, MarketEvent, NormalizedEvent, StreamKind};
+pub use event::{FeedStatusKind, LiquidationPriceKind, MarketEvent, NormalizedEvent, StreamKind};
 pub use fixed::{Price, Qty, SCALE, SCALE_F64, parse_fixed_e8};
 pub use order::{
     CancelRequest, ClientOrderId, ExchangeOrderId, ExecutionReport, Fill, OrderAck, OrderIntent,

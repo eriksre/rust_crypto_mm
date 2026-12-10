@@ -1234,8 +1234,15 @@ impl AnomalyScanner {
         ) {
             self.record_latency(key, &e);
         }
-        // Mark/funding heartbeats can keep flowing while the book and trade streams are stuck.
-        if !matches!(e.payload, MarketEvent::MarkFunding { .. }) {
+        // Reference streams (mark/funding, open interest, volatility index, liquidation reports)
+        // can keep flowing while the book and trade streams are stuck.
+        if !matches!(
+            e.payload,
+            MarketEvent::MarkFunding { .. }
+                | MarketEvent::OpenInterest { .. }
+                | MarketEvent::VolatilityIndex { .. }
+                | MarketEvent::Liquidation { .. }
+        ) {
             self.record_arrival(key, e.venue, ts);
         }
         match update.quote {

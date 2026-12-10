@@ -1,0 +1,1567 @@
+//! Serializable `SignalModelArtifact`, fail-closed schema validator, zero-heap-allocation
+//! `<1 µs` online `StackedSignalEvaluator`, and zero-skew `OnlineSignalFeatureTracker`.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::path::Path;
+
+use mm_core::{
+    BookLevel, L2Book, MarketEvent, NormalizedEvent, SCALE_F64, Side, SymbolId, VenueId,
+};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::fair_value::FairValueEstimator;
+use crate::features::{
+    DEFAULT_MARK_FUNDING_MAX_AGE_MS, MarkFundingState, TradeFlowImbalance, VolatilityEstimator,
+    microprice_offset_bps, orderbook_imbalance_l1, orderbook_imbalance_l5,
+};
+use crate::signal_miner::{EnsembleKind, SignalMineReport};
+
+/// Current serialized schema version for [`SignalModelArtifact`].
+pub const SIGNAL_MODEL_SCHEMA_VERSION: u32 = 1;
+
+/// Maximum number of features compiled into a stack-allocated [`StackedSignalEvaluator`].
+/// Covers all 19 base+diagnostic features + 4 per-leader features across all 20 venues (99 total).
+pub const MAX_MODEL_FEATURES: usize = 128;
+
+const NS_PER_MS: u64 = 1_000_000;
+const BPS_SCALE: f64 = 10_000.0;
+const LEADER_RET_100MS_NS: u64 = 100 * NS_PER_MS;
+const LEADER_RET_500MS_NS: u64 = 500 * NS_PER_MS;
+const LEADER_RET_2S_NS: u64 = 2_000 * NS_PER_MS;
+const TRADE_LEAD_WINDOW_NS: u64 = 200 * NS_PER_MS;
+const QUOTE_IMB_WINDOW_MS: f64 = 1_000.0;
+const LEADER_TFI_WINDOW_MS: f64 = 1_000.0;
+
+/// Fixed ring capacity per venue for causal 2s lookback returns in [`OnlineSignalFeatureTracker`].
+/// 256 slots easily covers >2s at 100+ quotes/sec while staying bounded and zero-reallocation.
+const ONLINE_MID_RING_CAP: usize = 256;
+const _: () = assert!(ONLINE_MID_RING_CAP.is_power_of_two());
+
+/// Errors returned when building, deserializing, or validating a [`SignalModelArtifact`]
+/// or [`StackedSignalEvaluator`].
+#[derive(Debug, Error, Clone, PartialEq)]
+pub enum SignalModelError {
+    #[error("unsupported signal model schema_version {got} (expected {expected})")]
+    UnsupportedSchemaVersion { got: u32, expected: u32 },
+    #[error("signal model symbol must not be empty")]
+    EmptySymbol,
+    #[error("primary_horizon_ms must be > 0")]
+    InvalidHorizonMs,
+    #[error("sample_ms must be > 0")]
+    InvalidSampleMs,
+    #[error("signal model has no active features")]
+    EmptyFeatures,
+    #[error("signal model has {got} features, exceeding evaluator capacity {max}")]
+    TooManyFeatures { got: usize, max: usize },
+    #[error("unknown feature '{0}' in signal model schema")]
+    UnknownFeature(String),
+    #[error("duplicate feature '{0}' in signal model schema")]
+    DuplicateFeature(String),
+    #[error("non-finite {field} ({value}) for feature '{feature}'")]
+    NonFiniteFeatureParam {
+        feature: String,
+        field: &'static str,
+        value: f64,
+    },
+    #[error("feature '{feature}' must have finite std > 0, got {std}")]
+    NonPositiveStd { feature: String, std: f64 },
+    #[error("non-finite model parameter '{field}' ({value})")]
+    NonFiniteModelParam { field: &'static str, value: f64 },
+    #[error("invalid regime gate '{field}': must be finite and > 0")]
+    InvalidRegimeGate { field: &'static str },
+    #[error("ledger_trials must be >= 1, got {0}")]
+    InvalidLedgerTrials(u64),
+    #[error("primary horizon {0}ms not found in SignalMineReport")]
+    MissingPrimaryHorizon(u64),
+    #[error("standardization stats missing for feature '{0}' in SignalMineReport")]
+    MissingStandardizationStats(String),
+    #[error("signal model targets venue '{model_venue}', but strategy targets '{expected_venue}'")]
+    VenueMismatch {
+        model_venue: VenueId,
+        expected_venue: VenueId,
+    },
+    #[error("JSON parse error: {0}")]
+    Json(String),
+    #[error("I/O error: {0}")]
+    Io(String),
+}
+
+/// Canonical typed feature identifier shared between offline [`crate::SignalMiner`] and online
+/// [`StackedSignalEvaluator`] (zero string allocation or hashing on the hot path).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FeatureId {
+    ObiL1,
+    ObiL5,
+    MicropriceSkewBps,
+    SpreadBps,
+    Tfi250ms,
+    Tfi2s,
+    Tfi10s,
+    QuoteImb1s,
+    TradeLead200ms,
+    VolEwma,
+    LeaderConsensusBps,
+    SpreadRatioXvenue,
+    LeaderTfi1s,
+    FundingRateBps,
+    MarkVsMidBps,
+    FvDispersionBps,
+    FvExcessWireLagMs,
+    FvMoveLagVarBps2,
+    FvTradeThroughActive,
+    LeaderBasisDemeaned(VenueId),
+    LeaderRet100ms(VenueId),
+    LeaderRet500ms(VenueId),
+    LeaderRet2s(VenueId),
+}
+
+impl FeatureId {
+    /// Parses a canonical feature name emitted by [`crate::SignalMiner`] into a typed [`FeatureId`].
+    /// Fails loudly with [`SignalModelError::UnknownFeature`] on any unrecognized name.
+    pub fn from_canonical_name(name: &str) -> Result<Self, SignalModelError> {
+        match name {
+            "obi_l1" => return Ok(Self::ObiL1),
+            "obi_l5" => return Ok(Self::ObiL5),
+            "microprice_skew_bps" => return Ok(Self::MicropriceSkewBps),
+            "spread_bps" => return Ok(Self::SpreadBps),
+            "tfi_250ms" => return Ok(Self::Tfi250ms),
+            "tfi_2s" => return Ok(Self::Tfi2s),
+            "tfi_10s" => return Ok(Self::Tfi10s),
+            "quote_imb_1s" => return Ok(Self::QuoteImb1s),
+            "trade_lead_200ms" => return Ok(Self::TradeLead200ms),
+            "vol_ewma" => return Ok(Self::VolEwma),
+            "leader_consensus_bps" => return Ok(Self::LeaderConsensusBps),
+            "spread_ratio_xvenue" => return Ok(Self::SpreadRatioXvenue),
+            "leader_tfi_1s" => return Ok(Self::LeaderTfi1s),
+            "funding_rate_bps" => return Ok(Self::FundingRateBps),
+            "mark_vs_mid_bps" => return Ok(Self::MarkVsMidBps),
+            "fv_dispersion_bps" => return Ok(Self::FvDispersionBps),
+            "fv_excess_wire_lag_ms" => return Ok(Self::FvExcessWireLagMs),
+            "fv_move_lag_var_bps2" => return Ok(Self::FvMoveLagVarBps2),
+            "fv_trade_through_active" => return Ok(Self::FvTradeThroughActive),
+            _ => {}
+        }
+
+        if let Some(slug) = name.strip_prefix("basis_demeaned_")
+            && let Some(venue) = parse_venue_slug(slug)
+        {
+            return Ok(Self::LeaderBasisDemeaned(venue));
+        }
+
+        if let Some(rest) = name.strip_prefix("ret_") {
+            if let Some(slug) = rest.strip_suffix("_100ms")
+                && let Some(venue) = parse_venue_slug(slug)
+            {
+                return Ok(Self::LeaderRet100ms(venue));
+            }
+            if let Some(slug) = rest.strip_suffix("_500ms")
+                && let Some(venue) = parse_venue_slug(slug)
+            {
+                return Ok(Self::LeaderRet500ms(venue));
+            }
+            if let Some(slug) = rest.strip_suffix("_2s")
+                && let Some(venue) = parse_venue_slug(slug)
+            {
+                return Ok(Self::LeaderRet2s(venue));
+            }
+        }
+
+        Err(SignalModelError::UnknownFeature(name.to_string()))
+    }
+
+    /// Returns the canonical string name matching [`crate::SignalMiner`].
+    pub fn canonical_name(self) -> String {
+        match self {
+            Self::ObiL1 => "obi_l1".to_string(),
+            Self::ObiL5 => "obi_l5".to_string(),
+            Self::MicropriceSkewBps => "microprice_skew_bps".to_string(),
+            Self::SpreadBps => "spread_bps".to_string(),
+            Self::Tfi250ms => "tfi_250ms".to_string(),
+            Self::Tfi2s => "tfi_2s".to_string(),
+            Self::Tfi10s => "tfi_10s".to_string(),
+            Self::QuoteImb1s => "quote_imb_1s".to_string(),
+            Self::TradeLead200ms => "trade_lead_200ms".to_string(),
+            Self::VolEwma => "vol_ewma".to_string(),
+            Self::LeaderConsensusBps => "leader_consensus_bps".to_string(),
+            Self::SpreadRatioXvenue => "spread_ratio_xvenue".to_string(),
+            Self::LeaderTfi1s => "leader_tfi_1s".to_string(),
+            Self::FundingRateBps => "funding_rate_bps".to_string(),
+            Self::MarkVsMidBps => "mark_vs_mid_bps".to_string(),
+            Self::FvDispersionBps => "fv_dispersion_bps".to_string(),
+            Self::FvExcessWireLagMs => "fv_excess_wire_lag_ms".to_string(),
+            Self::FvMoveLagVarBps2 => "fv_move_lag_var_bps2".to_string(),
+            Self::FvTradeThroughActive => "fv_trade_through_active".to_string(),
+            Self::LeaderBasisDemeaned(v) => {
+                format!("basis_demeaned_{}", v.as_str().replace('-', "_"))
+            }
+            Self::LeaderRet100ms(v) => format!("ret_{}_100ms", v.as_str().replace('-', "_")),
+            Self::LeaderRet500ms(v) => format!("ret_{}_500ms", v.as_str().replace('-', "_")),
+            Self::LeaderRet2s(v) => format!("ret_{}_2s", v.as_str().replace('-', "_")),
+        }
+    }
+
+    /// Returns `true` if this feature depends on cross-venue leader feeds.
+    #[inline]
+    pub const fn uses_leader_venue(self) -> bool {
+        matches!(
+            self,
+            Self::LeaderConsensusBps
+                | Self::SpreadRatioXvenue
+                | Self::LeaderTfi1s
+                | Self::FvDispersionBps
+                | Self::FvTradeThroughActive
+                | Self::LeaderBasisDemeaned(_)
+                | Self::LeaderRet100ms(_)
+                | Self::LeaderRet500ms(_)
+                | Self::LeaderRet2s(_)
+        )
+    }
+
+    /// Returns the specific leader venue referenced by a per-leader feature, if any.
+    #[inline]
+    pub const fn leader_venue(self) -> Option<VenueId> {
+        match self {
+            Self::LeaderBasisDemeaned(v)
+            | Self::LeaderRet100ms(v)
+            | Self::LeaderRet500ms(v)
+            | Self::LeaderRet2s(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+fn parse_venue_slug(slug: &str) -> Option<VenueId> {
+    if slug.is_empty() {
+        return None;
+    }
+    let hyphenated = slug.replace('_', "-");
+    hyphenated.parse::<VenueId>().ok()
+}
+
+/// Ordered per-feature z-score standardization and linear weight specification.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelFeatureSpec {
+    pub name: String,
+    /// Train-split feature mean.
+    pub mean: f64,
+    /// Train-split feature standard deviation (must be finite and strictly `> 0.0`).
+    pub std: f64,
+    /// Standardized linear weight `w_j` fitted strictly on Train/Val.
+    pub weight: f64,
+}
+
+/// Optional live regime gate bounds enforced fail-closed by [`StackedSignalEvaluator`].
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct RegimeGateConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_spread_bps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_dispersion_bps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_staleness_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_excess_wire_lag_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_move_lag_var_bps2: Option<f64>,
+}
+
+impl RegimeGateConfig {
+    pub fn validate(&self) -> Result<(), SignalModelError> {
+        if let Some(v) = self.max_spread_bps
+            && (!v.is_finite() || v <= 0.0)
+        {
+            return Err(SignalModelError::InvalidRegimeGate {
+                field: "max_spread_bps",
+            });
+        }
+        if let Some(v) = self.max_dispersion_bps
+            && (!v.is_finite() || v <= 0.0)
+        {
+            return Err(SignalModelError::InvalidRegimeGate {
+                field: "max_dispersion_bps",
+            });
+        }
+        if let Some(v) = self.max_staleness_ms
+            && v == 0
+        {
+            return Err(SignalModelError::InvalidRegimeGate {
+                field: "max_staleness_ms",
+            });
+        }
+        if let Some(v) = self.max_excess_wire_lag_ms
+            && (!v.is_finite() || v <= 0.0)
+        {
+            return Err(SignalModelError::InvalidRegimeGate {
+                field: "max_excess_wire_lag_ms",
+            });
+        }
+        if let Some(v) = self.max_move_lag_var_bps2
+            && (!v.is_finite() || v <= 0.0)
+        {
+            return Err(SignalModelError::InvalidRegimeGate {
+                field: "max_move_lag_var_bps2",
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Read-only audit provenance recorded on [`SignalModelArtifact`] at export time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelProvenance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_index_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oos_ic: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflated_sharpe: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub psr_prob: Option<f64>,
+    pub ledger_trials: u64,
+    pub train_samples: usize,
+    pub val_samples: usize,
+    pub test_samples: usize,
+}
+
+/// Optional provenance metadata supplied by the CLI when exporting a [`SignalModelArtifact`].
+#[derive(Debug, Clone, Default)]
+pub struct ExportProvenanceContext {
+    pub git_sha: Option<String>,
+    pub dataset_index_sha256: Option<String>,
+    pub regime_gates: Option<RegimeGateConfig>,
+}
+
+/// Versioned, fail-closed serialized stacked weak-signal model exported by `mm signal-mine`
+/// (fitted strictly on Train/Validation, never Test) and loaded by `mm replay` / `mm shadow` / `mm trade`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignalModelArtifact {
+    pub schema_version: u32,
+    pub target_venue: VenueId,
+    pub symbol: String,
+    pub primary_horizon_ms: u64,
+    pub sample_ms: u64,
+    pub ensemble_kind: EnsembleKind,
+    pub chosen_lambda: f64,
+    pub intercept: f64,
+    /// When `false` (default), live inference evaluates the zero-intercept directional signal
+    /// `sum_j w_j * z_j`, matching `SignalMiner` H3 so training-period price drift never biases
+    /// live trade direction.
+    #[serde(default)]
+    pub include_intercept_in_signal: bool,
+    pub features: Vec<ModelFeatureSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regime_gates: Option<RegimeGateConfig>,
+    pub provenance: ModelProvenance,
+}
+
+impl SignalModelArtifact {
+    /// Builds a validated [`SignalModelArtifact`] from a finalized [`SignalMineReport`].
+    ///
+    /// Strictly uses the Train standardization parameters (`mean`, `std`) and Validation-selected
+    /// primary horizon / ensemble weights (`Ridge` or `GreedyOrthogonal`) — OOS Test metrics
+    /// (`oos_ic`, `deflated_sharpe`, `psr_prob`) are recorded strictly as read-only provenance.
+    pub fn from_report(
+        report: &SignalMineReport,
+        ctx: ExportProvenanceContext,
+    ) -> Result<Self, SignalModelError> {
+        let primary_h = report.verdict.primary_horizon_ms;
+        let hr = report
+            .horizon(primary_h)
+            .ok_or(SignalModelError::MissingPrimaryHorizon(primary_h))?;
+        let ens = match hr.primary_ensemble_kind {
+            EnsembleKind::Ridge => &hr.ridge,
+            EnsembleKind::GreedyOrthogonal => &hr.greedy.ensemble,
+        };
+
+        let symbol = report
+            .symbol_name
+            .clone()
+            .unwrap_or_else(|| report.symbol.to_string());
+
+        let mut features = Vec::with_capacity(ens.feature_weights.len());
+        for fw in &ens.feature_weights {
+            let (mean, std, constant) = if let Some(h_std) = &hr.train_standardization {
+                let st = h_std
+                    .iter()
+                    .find(|s| s.name == fw.name)
+                    .ok_or_else(|| SignalModelError::MissingStandardizationStats(fw.name.clone()))?;
+                (st.train_mean, st.train_std, st.constant_in_train)
+            } else {
+                let st = report
+                    .signals
+                    .iter()
+                    .find(|s| s.name == fw.name)
+                    .ok_or_else(|| SignalModelError::MissingStandardizationStats(fw.name.clone()))?;
+                (st.train_mean, st.train_std, st.constant_in_train)
+            };
+            if constant || !std.is_finite() || std <= 0.0 {
+                return Err(SignalModelError::NonPositiveStd {
+                    feature: fw.name.clone(),
+                    std,
+                });
+            }
+            features.push(ModelFeatureSpec {
+                name: fw.name.clone(),
+                mean,
+                std,
+                weight: fw.weight,
+            });
+        }
+
+        let artifact = Self {
+            schema_version: SIGNAL_MODEL_SCHEMA_VERSION,
+            target_venue: report.target_venue,
+            symbol,
+            primary_horizon_ms: hr.horizon_ms,
+            sample_ms: report.sample_ms,
+            ensemble_kind: hr.primary_ensemble_kind,
+            chosen_lambda: ens.chosen_lambda,
+            intercept: ens.intercept,
+            include_intercept_in_signal: false,
+            features,
+            regime_gates: ctx.regime_gates,
+            provenance: ModelProvenance {
+                git_sha: ctx.git_sha,
+                dataset_index_sha256: ctx.dataset_index_sha256,
+                oos_ic: ens.test.pearson_ic.is_finite().then_some(ens.test.pearson_ic),
+                deflated_sharpe: ens.test_edge.dsr.map(|d| d.deflated_sharpe),
+                psr_prob: ens.test_edge.dsr.map(|d| d.psr_prob),
+                ledger_trials: report.ledger_trials,
+                train_samples: ens.train.samples,
+                val_samples: ens.val.samples,
+                test_samples: ens.test.samples,
+            },
+        };
+        artifact.validate()?;
+        Ok(artifact)
+    }
+
+    /// Validates schema version, feature names, finiteness, positive std, and regime gate bounds.
+    pub fn validate(&self) -> Result<(), SignalModelError> {
+        if self.schema_version != SIGNAL_MODEL_SCHEMA_VERSION {
+            return Err(SignalModelError::UnsupportedSchemaVersion {
+                got: self.schema_version,
+                expected: SIGNAL_MODEL_SCHEMA_VERSION,
+            });
+        }
+        if self.symbol.trim().is_empty() {
+            return Err(SignalModelError::EmptySymbol);
+        }
+        if self.primary_horizon_ms == 0 {
+            return Err(SignalModelError::InvalidHorizonMs);
+        }
+        if self.sample_ms == 0 {
+            return Err(SignalModelError::InvalidSampleMs);
+        }
+        if !self.chosen_lambda.is_finite() || self.chosen_lambda <= 0.0 {
+            return Err(SignalModelError::NonFiniteModelParam {
+                field: "chosen_lambda",
+                value: self.chosen_lambda,
+            });
+        }
+        if !self.intercept.is_finite() {
+            return Err(SignalModelError::NonFiniteModelParam {
+                field: "intercept",
+                value: self.intercept,
+            });
+        }
+        if self.provenance.ledger_trials == 0 {
+            return Err(SignalModelError::InvalidLedgerTrials(
+                self.provenance.ledger_trials,
+            ));
+        }
+        if let Some(gates) = &self.regime_gates {
+            gates.validate()?;
+        }
+        if self.features.is_empty() {
+            return Err(SignalModelError::EmptyFeatures);
+        }
+        if self.features.len() > MAX_MODEL_FEATURES {
+            return Err(SignalModelError::TooManyFeatures {
+                got: self.features.len(),
+                max: MAX_MODEL_FEATURES,
+            });
+        }
+
+        let mut seen = HashSet::with_capacity(self.features.len());
+        for f in &self.features {
+            let fid = FeatureId::from_canonical_name(&f.name)?;
+            if !seen.insert(fid) {
+                return Err(SignalModelError::DuplicateFeature(f.name.clone()));
+            }
+            if !f.mean.is_finite() {
+                return Err(SignalModelError::NonFiniteFeatureParam {
+                    feature: f.name.clone(),
+                    field: "mean",
+                    value: f.mean,
+                });
+            }
+            if !f.std.is_finite() || f.std <= 0.0 {
+                return Err(SignalModelError::NonPositiveStd {
+                    feature: f.name.clone(),
+                    std: f.std,
+                });
+            }
+            if !f.weight.is_finite() {
+                return Err(SignalModelError::NonFiniteFeatureParam {
+                    feature: f.name.clone(),
+                    field: "weight",
+                    value: f.weight,
+                });
+            }
+            let inv_std = 1.0 / f.std;
+            let eff_w = f.weight * inv_std;
+            if !inv_std.is_finite() || !eff_w.is_finite() {
+                return Err(SignalModelError::NonPositiveStd {
+                    feature: f.name.clone(),
+                    std: f.std,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn to_json_pretty(&self) -> Result<String, SignalModelError> {
+        self.validate()?;
+        serde_json::to_string_pretty(self).map_err(|e| SignalModelError::Json(e.to_string()))
+    }
+
+    pub fn from_json_str(raw: &str) -> Result<Self, SignalModelError> {
+        let artifact: Self =
+            serde_json::from_str(raw).map_err(|e| SignalModelError::Json(e.to_string()))?;
+        artifact.validate()?;
+        Ok(artifact)
+    }
+
+    pub fn write_json_file(&self, path: &Path) -> Result<(), SignalModelError> {
+        let json = self.to_json_pretty()?;
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| SignalModelError::Io(e.to_string()))?;
+        }
+        std::fs::write(path, json).map_err(|e| SignalModelError::Io(e.to_string()))
+    }
+
+    pub fn from_json_file(path: &Path) -> Result<Self, SignalModelError> {
+        let raw = std::fs::read_to_string(path).map_err(|e| SignalModelError::Io(e.to_string()))?;
+        Self::from_json_str(&raw)
+    }
+}
+
+// ============================================================================
+// Zero-Heap-Allocation Hot-Path Evaluator (<1 µs)
+// ============================================================================
+
+/// Compact, `Copy`, zero-allocation per-leader feature snapshot for online inference.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LeaderFeatureSnapshot {
+    pub fresh: bool,
+    pub basis_demeaned_bps: f64,
+    pub ret_100ms_bps: f64,
+    pub ret_500ms_bps: f64,
+    pub ret_2s_bps: f64,
+}
+
+/// Complete, `Copy`, stack-allocated live feature snapshot passed to [`StackedSignalEvaluator::predict`].
+///
+/// Optional diagnostics (`funding_rate_bps`, `mark_vs_mid_bps`, `fv_*`) use `Option<...>` so
+/// missing or stale readings are never coerced to raw `0.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeatureSnapshot {
+    pub mono_ns: u64,
+    /// Age of target venue's latest quote in milliseconds (`None` if unobserved).
+    pub target_quote_age_ms: Option<u64>,
+    // Target microstructure (10)
+    pub obi_l1: f64,
+    pub obi_l5: f64,
+    pub microprice_skew_bps: f64,
+    pub spread_bps: f64,
+    pub tfi_250ms: f64,
+    pub tfi_2s: f64,
+    pub tfi_10s: f64,
+    pub quote_imb_1s: f64,
+    pub trade_lead_200ms: f64,
+    pub vol_ewma: f64,
+    // Cross-venue aggregates (3)
+    pub leader_consensus_bps: f64,
+    pub spread_ratio_xvenue: f64,
+    pub leader_tfi_1s: f64,
+    // Optional MarkFunding & FairValueEstimator diagnostics (6)
+    pub funding_rate_bps: Option<f64>,
+    pub mark_vs_mid_bps: Option<f64>,
+    pub fv_dispersion_bps: Option<f64>,
+    pub fv_excess_wire_lag_ms: Option<f64>,
+    pub fv_move_lag_var_bps2: Option<f64>,
+    pub fv_trade_through_active: Option<bool>,
+    // Per-leader features indexed by `VenueId::as_u8() as usize` (O(1), zero hashing)
+    pub leaders: [LeaderFeatureSnapshot; VenueId::COUNT],
+}
+
+impl Default for FeatureSnapshot {
+    fn default() -> Self {
+        Self {
+            mono_ns: 0,
+            target_quote_age_ms: None,
+            obi_l1: 0.0,
+            obi_l5: 0.0,
+            microprice_skew_bps: 0.0,
+            spread_bps: 0.0,
+            tfi_250ms: 0.0,
+            tfi_2s: 0.0,
+            tfi_10s: 0.0,
+            quote_imb_1s: 0.0,
+            trade_lead_200ms: 0.0,
+            vol_ewma: 0.0,
+            leader_consensus_bps: 0.0,
+            spread_ratio_xvenue: 1.0,
+            leader_tfi_1s: 0.0,
+            funding_rate_bps: None,
+            mark_vs_mid_bps: None,
+            fv_dispersion_bps: None,
+            fv_excess_wire_lag_ms: None,
+            fv_move_lag_var_bps2: None,
+            fv_trade_through_active: None,
+            leaders: [LeaderFeatureSnapshot::default(); VenueId::COUNT],
+        }
+    }
+}
+
+impl FeatureSnapshot {
+    #[inline(always)]
+    pub fn get_feature(&self, id: FeatureId) -> Option<f64> {
+        match id {
+            FeatureId::ObiL1 => Some(self.obi_l1),
+            FeatureId::ObiL5 => Some(self.obi_l5),
+            FeatureId::MicropriceSkewBps => Some(self.microprice_skew_bps),
+            FeatureId::SpreadBps => Some(self.spread_bps),
+            FeatureId::Tfi250ms => Some(self.tfi_250ms),
+            FeatureId::Tfi2s => Some(self.tfi_2s),
+            FeatureId::Tfi10s => Some(self.tfi_10s),
+            FeatureId::QuoteImb1s => Some(self.quote_imb_1s),
+            FeatureId::TradeLead200ms => Some(self.trade_lead_200ms),
+            FeatureId::VolEwma => Some(self.vol_ewma),
+            FeatureId::LeaderConsensusBps => Some(self.leader_consensus_bps),
+            FeatureId::SpreadRatioXvenue => Some(self.spread_ratio_xvenue),
+            FeatureId::LeaderTfi1s => Some(self.leader_tfi_1s),
+            FeatureId::FundingRateBps => self.funding_rate_bps,
+            FeatureId::MarkVsMidBps => self.mark_vs_mid_bps,
+            FeatureId::FvDispersionBps => self.fv_dispersion_bps,
+            FeatureId::FvExcessWireLagMs => self.fv_excess_wire_lag_ms,
+            FeatureId::FvMoveLagVarBps2 => self.fv_move_lag_var_bps2,
+            FeatureId::FvTradeThroughActive => {
+                self.fv_trade_through_active.map(|b| if b { 1.0 } else { 0.0 })
+            }
+            FeatureId::LeaderBasisDemeaned(v) => {
+                let l = &self.leaders[v.as_u8() as usize];
+                Some(if l.fresh { l.basis_demeaned_bps } else { 0.0 })
+            }
+            FeatureId::LeaderRet100ms(v) => {
+                let l = &self.leaders[v.as_u8() as usize];
+                Some(if l.fresh { l.ret_100ms_bps } else { 0.0 })
+            }
+            FeatureId::LeaderRet500ms(v) => {
+                let l = &self.leaders[v.as_u8() as usize];
+                Some(if l.fresh { l.ret_500ms_bps } else { 0.0 })
+            }
+            FeatureId::LeaderRet2s(v) => {
+                let l = &self.leaders[v.as_u8() as usize];
+                Some(if l.fresh { l.ret_2s_bps } else { 0.0 })
+            }
+        }
+    }
+}
+
+/// Reason a [`StackedSignalEvaluator`] refused to emit a live signal under [`RegimeGateConfig`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegimeGateReason {
+    SpreadExceeded,
+    DispersionExceeded,
+    QuoteStale,
+    WireLagExceeded,
+    MoveLagVarExceeded,
+}
+
+impl fmt::Display for RegimeGateReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SpreadExceeded => f.write_str("spread_exceeded"),
+            Self::DispersionExceeded => f.write_str("dispersion_exceeded"),
+            Self::QuoteStale => f.write_str("quote_stale"),
+            Self::WireLagExceeded => f.write_str("wire_lag_exceeded"),
+            Self::MoveLagVarExceeded => f.write_str("move_lag_var_exceeded"),
+        }
+    }
+}
+
+/// Result of a single hot-path [`StackedSignalEvaluator::predict`] call.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SignalPrediction {
+    /// Model produced a finite forward return forecast in basis points.
+    Ready {
+        predicted_return_bps: f64,
+        /// Count of model terms whose optional feature was missing/stale (`None` -> neutral z = 0).
+        missing_features: u16,
+    },
+    /// Blocked fail-closed by an explicit regime gate bound.
+    Gated(RegimeGateReason),
+    /// Non-finite intermediate or output value — fail closed, never emit NaN/Inf.
+    Invalid,
+}
+
+impl SignalPrediction {
+    #[inline]
+    pub const fn predicted_return_bps(self) -> Option<f64> {
+        match self {
+            Self::Ready {
+                predicted_return_bps,
+                ..
+            } => Some(predicted_return_bps),
+            Self::Gated(_) | Self::Invalid => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CompiledTerm {
+    feature: FeatureId,
+    mean: f64,
+    /// Precomputed `weight / std` so hot-path scoring is a single subtract + FMA.
+    eff_weight: f64,
+}
+
+impl Default for CompiledTerm {
+    fn default() -> Self {
+        Self {
+            feature: FeatureId::ObiL1,
+            mean: 0.0,
+            eff_weight: 0.0,
+        }
+    }
+}
+
+/// Zero-heap-allocation hot-path evaluator compiled from a validated [`SignalModelArtifact`].
+#[derive(Debug, Clone)]
+pub struct StackedSignalEvaluator {
+    target_venue: VenueId,
+    primary_horizon_ms: u64,
+    intercept: f64,
+    include_intercept: bool,
+    regime_gates: Option<RegimeGateConfig>,
+    terms: [CompiledTerm; MAX_MODEL_FEATURES],
+    term_count: usize,
+    uses_leader_features: bool,
+}
+
+impl StackedSignalEvaluator {
+    /// Compiles and validates a [`SignalModelArtifact`] into a flat stack-backed evaluator.
+    /// Fails loudly on unsupported schema version, unknown/duplicate features, NaN/Inf weights,
+    /// or non-positive standard deviations.
+    pub fn try_from_artifact(artifact: &SignalModelArtifact) -> Result<Self, SignalModelError> {
+        artifact.validate()?;
+        let mut terms = [CompiledTerm::default(); MAX_MODEL_FEATURES];
+        let mut uses_leader_features = false;
+
+        for (i, f) in artifact.features.iter().enumerate() {
+            let feature = FeatureId::from_canonical_name(&f.name)?;
+            if feature.uses_leader_venue() {
+                uses_leader_features = true;
+            }
+            terms[i] = CompiledTerm {
+                feature,
+                mean: f.mean,
+                eff_weight: f.weight / f.std,
+            };
+        }
+
+        Ok(Self {
+            target_venue: artifact.target_venue,
+            primary_horizon_ms: artifact.primary_horizon_ms,
+            intercept: artifact.intercept,
+            include_intercept: artifact.include_intercept_in_signal,
+            regime_gates: artifact.regime_gates,
+            terms,
+            term_count: artifact.features.len(),
+            uses_leader_features,
+        })
+    }
+
+    #[inline]
+    pub const fn target_venue(&self) -> VenueId {
+        self.target_venue
+    }
+
+    #[inline]
+    pub const fn primary_horizon_ms(&self) -> u64 {
+        self.primary_horizon_ms
+    }
+
+    #[inline]
+    pub const fn feature_count(&self) -> usize {
+        self.term_count
+    }
+
+    #[inline]
+    pub const fn uses_leader_features(&self) -> bool {
+        self.uses_leader_features
+    }
+
+    #[inline]
+    pub const fn regime_gates(&self) -> Option<RegimeGateConfig> {
+        self.regime_gates
+    }
+
+    /// Evaluates the compiled linear stacked signal on `snap` with zero heap allocations.
+    #[inline]
+    pub fn predict(&self, snap: &FeatureSnapshot) -> SignalPrediction {
+        if let Some(gates) = &self.regime_gates {
+            if let Some(max_spread) = gates.max_spread_bps
+                && (!snap.spread_bps.is_finite() || snap.spread_bps > max_spread)
+            {
+                return SignalPrediction::Gated(RegimeGateReason::SpreadExceeded);
+            }
+            if let Some(max_disp) = gates.max_dispersion_bps
+                && snap
+                    .fv_dispersion_bps
+                    .is_some_and(|d| !d.is_finite() || d > max_disp)
+            {
+                return SignalPrediction::Gated(RegimeGateReason::DispersionExceeded);
+            }
+            if let Some(max_stale) = gates.max_staleness_ms
+                && snap
+                    .target_quote_age_ms
+                    .is_none_or(|age| age > max_stale)
+            {
+                return SignalPrediction::Gated(RegimeGateReason::QuoteStale);
+            }
+            if let Some(max_lag) = gates.max_excess_wire_lag_ms
+                && snap
+                    .fv_excess_wire_lag_ms
+                    .is_some_and(|lag| !lag.is_finite() || lag > max_lag)
+            {
+                return SignalPrediction::Gated(RegimeGateReason::WireLagExceeded);
+            }
+            if let Some(max_var) = gates.max_move_lag_var_bps2
+                && snap
+                    .fv_move_lag_var_bps2
+                    .is_some_and(|v| !v.is_finite() || v > max_var)
+            {
+                return SignalPrediction::Gated(RegimeGateReason::MoveLagVarExceeded);
+            }
+        }
+
+        let mut acc = if self.include_intercept {
+            self.intercept
+        } else {
+            0.0
+        };
+        let mut missing_features: u16 = 0;
+
+        for term in &self.terms[..self.term_count] {
+            match snap.get_feature(term.feature) {
+                Some(raw) if raw.is_finite() => {
+                    acc = (raw - term.mean).mul_add(term.eff_weight, acc);
+                }
+                _ => {
+                    // Missing optional feature or non-finite value: neutral z = 0.0 (Train mean).
+                    missing_features = missing_features.saturating_add(1);
+                }
+            }
+        }
+
+        if !acc.is_finite() {
+            return SignalPrediction::Invalid;
+        }
+        SignalPrediction::Ready {
+            predicted_return_bps: acc,
+            missing_features,
+        }
+    }
+}
+
+// ============================================================================
+// Online Zero-Skew Feature Tracker (mirrors SignalMiner formulas 1-to-1)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy)]
+struct OnlineQuoteImb {
+    prev_bbo: Option<(BookLevel, BookLevel)>,
+    net_flow: f64,
+    abs_flow: f64,
+    last_ns: u64,
+    initialized: bool,
+}
+
+impl OnlineQuoteImb {
+    const fn new() -> Self {
+        Self {
+            prev_bbo: None,
+            net_flow: 0.0,
+            abs_flow: 0.0,
+            last_ns: 0,
+            initialized: false,
+        }
+    }
+
+    #[inline]
+    fn on_bbo(&mut self, bid: BookLevel, ask: BookLevel, now_ns: u64) {
+        if let Some((prev_bid, prev_ask)) = self.prev_bbo {
+            if self.initialized {
+                let dt_ms = now_ns.saturating_sub(self.last_ns) as f64 / 1_000_000.0;
+                if dt_ms > 0.0 {
+                    let decay = (-dt_ms / QUOTE_IMB_WINDOW_MS).exp();
+                    self.net_flow *= decay;
+                    self.abs_flow *= decay;
+                }
+                self.last_ns = self.last_ns.max(now_ns);
+            }
+            let e_b = if bid.price > prev_bid.price {
+                bid.qty as f64
+            } else if bid.price < prev_bid.price {
+                -(prev_bid.qty as f64)
+            } else {
+                (bid.qty - prev_bid.qty) as f64
+            } / SCALE_F64;
+            let e_a = if ask.price < prev_ask.price {
+                ask.qty as f64
+            } else if ask.price > prev_ask.price {
+                -(prev_ask.qty as f64)
+            } else {
+                (ask.qty - prev_ask.qty) as f64
+            } / SCALE_F64;
+            let ofi = e_b - e_a;
+            let mag = e_b.abs() + e_a.abs();
+            if ofi.is_finite() && mag.is_finite() && mag > 0.0 {
+                self.net_flow += ofi;
+                self.abs_flow += mag;
+                self.last_ns = self.last_ns.max(now_ns);
+                self.initialized = true;
+            }
+        }
+        self.prev_bbo = Some((bid, ask));
+    }
+
+    #[inline]
+    fn value_at(&self, now_ns: u64) -> f64 {
+        if !self.initialized {
+            return 0.0;
+        }
+        let dt_ms = now_ns.saturating_sub(self.last_ns) as f64 / 1_000_000.0;
+        let decay = if dt_ms > 0.0 {
+            (-dt_ms / QUOTE_IMB_WINDOW_MS).exp()
+        } else {
+            1.0
+        };
+        let net = self.net_flow * decay;
+        let abs = self.abs_flow * decay;
+        if abs > 1e-12 && net.is_finite() && abs.is_finite() {
+            (net / abs).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OnlineLeaderTfi {
+    buy_vol: f64,
+    sell_vol: f64,
+    last_ns: u64,
+    initialized: bool,
+}
+
+impl OnlineLeaderTfi {
+    const fn new() -> Self {
+        Self {
+            buy_vol: 0.0,
+            sell_vol: 0.0,
+            last_ns: 0,
+            initialized: false,
+        }
+    }
+
+    #[inline]
+    fn on_trade(&mut self, side: Side, qty_e8: i64, now_ns: u64) {
+        if qty_e8 <= 0 {
+            return;
+        }
+        let qty = (qty_e8 as f64) / SCALE_F64;
+        if !qty.is_finite() || qty <= 0.0 {
+            return;
+        }
+        if self.initialized {
+            let dt_ms = now_ns.saturating_sub(self.last_ns) as f64 / 1_000_000.0;
+            if dt_ms > 0.0 {
+                let decay = (-dt_ms / LEADER_TFI_WINDOW_MS).exp();
+                self.buy_vol *= decay;
+                self.sell_vol *= decay;
+            }
+        } else {
+            self.initialized = true;
+        }
+        match side {
+            Side::Bid => self.buy_vol += qty,
+            Side::Ask => self.sell_vol += qty,
+        }
+        self.last_ns = self.last_ns.max(now_ns);
+    }
+
+    #[inline]
+    fn value_at(&self, now_ns: u64) -> f64 {
+        if !self.initialized {
+            return 0.0;
+        }
+        let dt_ms = now_ns.saturating_sub(self.last_ns) as f64 / 1_000_000.0;
+        let decay = if dt_ms > 0.0 {
+            (-dt_ms / LEADER_TFI_WINDOW_MS).exp()
+        } else {
+            1.0
+        };
+        let b = self.buy_vol * decay;
+        let s = self.sell_vol * decay;
+        let tot = b + s;
+        if tot > 1e-12 && tot.is_finite() {
+            ((b - s) / tot).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OnlineBasisDemeaner {
+    halflife_ms: f64,
+    mean_bps: f64,
+    last_ns: u64,
+    initialized: bool,
+}
+
+impl OnlineBasisDemeaner {
+    const fn new(halflife_ms: f64) -> Self {
+        Self {
+            halflife_ms,
+            mean_bps: 0.0,
+            last_ns: 0,
+            initialized: false,
+        }
+    }
+
+    #[inline]
+    fn update(&mut self, leader_mid_e8: i64, target_mid_e8: i64, now_ns: u64) {
+        if leader_mid_e8 <= 0 || target_mid_e8 <= 0 {
+            return;
+        }
+        let raw_bps = ((leader_mid_e8 as f64 - target_mid_e8 as f64) / (target_mid_e8 as f64))
+            * BPS_SCALE;
+        if !raw_bps.is_finite() {
+            return;
+        }
+        if !self.initialized {
+            self.mean_bps = raw_bps;
+            self.last_ns = now_ns;
+            self.initialized = true;
+            return;
+        }
+        let dt_ms = now_ns.saturating_sub(self.last_ns) as f64 / 1_000_000.0;
+        if dt_ms > 0.0 {
+            let alpha = (1.0 - 0.5_f64.powf(dt_ms / self.halflife_ms)).clamp(0.0, 1.0);
+            self.mean_bps += alpha * (raw_bps - self.mean_bps);
+        }
+        self.last_ns = self.last_ns.max(now_ns);
+    }
+
+    #[inline]
+    fn demeaned_bps(&self, leader_mid_e8: i64, target_mid_e8: i64) -> Option<f64> {
+        if !self.initialized || leader_mid_e8 <= 0 || target_mid_e8 <= 0 {
+            return None;
+        }
+        let raw_bps = ((leader_mid_e8 as f64 - target_mid_e8 as f64) / (target_mid_e8 as f64))
+            * BPS_SCALE;
+        let dm = raw_bps - self.mean_bps;
+        dm.is_finite().then_some(dm)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct FixedMidRing {
+    ts_ns: [u64; ONLINE_MID_RING_CAP],
+    mid_e8: [i64; ONLINE_MID_RING_CAP],
+    head: usize,
+    len: usize,
+}
+
+impl FixedMidRing {
+    const fn new() -> Self {
+        Self {
+            ts_ns: [0; ONLINE_MID_RING_CAP],
+            mid_e8: [0; ONLINE_MID_RING_CAP],
+            head: 0,
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, ts_ns: u64, mid_e8: i64) {
+        if mid_e8 <= 0 {
+            return;
+        }
+        if self.len > 0 {
+            let last_idx = (self.head + self.len - 1) & (ONLINE_MID_RING_CAP - 1);
+            if self.ts_ns[last_idx] == ts_ns {
+                self.mid_e8[last_idx] = mid_e8;
+                return;
+            }
+        }
+        if self.len == ONLINE_MID_RING_CAP {
+            self.ts_ns[self.head] = ts_ns;
+            self.mid_e8[self.head] = mid_e8;
+            self.head = (self.head + 1) & (ONLINE_MID_RING_CAP - 1);
+        } else {
+            let tail = (self.head + self.len) & (ONLINE_MID_RING_CAP - 1);
+            self.ts_ns[tail] = ts_ns;
+            self.mid_e8[tail] = mid_e8;
+            self.len += 1;
+        }
+    }
+
+    #[inline]
+    fn return_bps_over(
+        &self,
+        now_ns: u64,
+        cur_mid_e8: i64,
+        lookback_ns: u64,
+        max_staleness_ns: u64,
+    ) -> f64 {
+        if cur_mid_e8 <= 0 || self.len == 0 {
+            return 0.0;
+        }
+        let target_ts = now_ns.saturating_sub(lookback_ns);
+        // Walk backwards from most recent sample to find latest entry with ts <= target_ts.
+        for back in 0..self.len {
+            let idx = (self.head + self.len - 1 - back) & (ONLINE_MID_RING_CAP - 1);
+            let hist_ts = self.ts_ns[idx];
+            if hist_ts <= target_ts {
+                let hist_mid = self.mid_e8[idx];
+                if hist_mid <= 0 || target_ts.saturating_sub(hist_ts) > max_staleness_ns {
+                    return 0.0;
+                }
+                let ret = ((cur_mid_e8 as f64 - hist_mid as f64) / (hist_mid as f64)) * BPS_SCALE;
+                return if ret.is_finite() { ret } else { 0.0 };
+            }
+        }
+        0.0
+    }
+}
+
+#[derive(Debug, Clone)]
+struct OnlineVenueState {
+    book: L2Book<10>,
+    bbo: Option<(BookLevel, BookLevel)>,
+    mid_e8: i64,
+    spread_bps: f64,
+    last_quote_ns: u64,
+    last_mid_change_ns: u64,
+    last_trade_ns: u64,
+    last_trade_side: Side,
+    has_trade: bool,
+    tfi: TradeFlowImbalance,
+    vol: VolatilityEstimator,
+    quote_imb: OnlineQuoteImb,
+    basis: OnlineBasisDemeaner,
+    mid_ring: FixedMidRing,
+    mark_funding: MarkFundingState,
+}
+
+impl OnlineVenueState {
+    fn new(basis_halflife_ms: f64, vol_halflife_ms: f64) -> Self {
+        Self {
+            book: L2Book::new(),
+            bbo: None,
+            mid_e8: 0,
+            spread_bps: 0.0,
+            last_quote_ns: 0,
+            last_mid_change_ns: 0,
+            last_trade_ns: 0,
+            last_trade_side: Side::Bid,
+            has_trade: false,
+            tfi: TradeFlowImbalance::new([250.0, 2_000.0, 10_000.0]).expect("valid TFI windows"),
+            vol: VolatilityEstimator::new(vol_halflife_ms, 1_000, 20.0).expect("valid vol cfg"),
+            quote_imb: OnlineQuoteImb::new(),
+            basis: OnlineBasisDemeaner::new(basis_halflife_ms),
+            mid_ring: FixedMidRing::new(),
+            mark_funding: MarkFundingState::new(),
+        }
+    }
+
+    #[inline]
+    fn is_quote_fresh(&self, now_ns: u64, max_staleness_ns: u64) -> bool {
+        self.bbo.is_some()
+            && self.mid_e8 > 0
+            && now_ns.saturating_sub(self.last_quote_ns) <= max_staleness_ns
+    }
+
+    #[inline]
+    fn update_quote(&mut self, bid: BookLevel, ask: BookLevel, now_ns: u64) {
+        let mid = ((bid.price as i128 + ask.price as i128) / 2) as i64;
+        if mid <= 0 {
+            return;
+        }
+        let spread = (((ask.price - bid.price) as f64) / (mid as f64)) * BPS_SCALE;
+        if !spread.is_finite() {
+            return;
+        }
+        if mid != self.mid_e8 {
+            self.last_mid_change_ns = now_ns;
+        }
+        self.bbo = Some((bid, ask));
+        self.mid_e8 = mid;
+        self.spread_bps = spread;
+        self.last_quote_ns = now_ns;
+        self.vol.on_price(mid, now_ns);
+        self.quote_imb.on_bbo(bid, ask, now_ns);
+        self.mid_ring.push(now_ns, mid);
+    }
+}
+
+/// Online causal feature builder for a single `(target_venue, symbol)` that mirrors
+/// [`crate::SignalMiner`]'s exact feature definitions with zero heap allocations on `on_event`
+/// and `snapshot`.
+#[derive(Debug, Clone)]
+pub struct OnlineSignalFeatureTracker {
+    target_venue: VenueId,
+    symbol: SymbolId,
+    max_staleness_ns: u64,
+    mark_funding_max_age_ns: u64,
+    venues: Vec<OnlineVenueState>,
+    active_leader_mask: u32,
+    leader_tfi: OnlineLeaderTfi,
+}
+
+impl OnlineSignalFeatureTracker {
+    pub fn new(target_venue: VenueId, symbol: SymbolId) -> Self {
+        Self::with_params(
+            target_venue,
+            symbol,
+            5_000,
+            DEFAULT_MARK_FUNDING_MAX_AGE_MS,
+            20_000.0,
+            10_000.0,
+        )
+    }
+
+    pub fn with_params(
+        target_venue: VenueId,
+        symbol: SymbolId,
+        max_quote_staleness_ms: u64,
+        mark_funding_max_age_ms: u64,
+        basis_halflife_ms: f64,
+        vol_halflife_ms: f64,
+    ) -> Self {
+        let mut venues = Vec::with_capacity(VenueId::COUNT);
+        for _ in 0..VenueId::COUNT {
+            venues.push(OnlineVenueState::new(basis_halflife_ms, vol_halflife_ms));
+        }
+        Self {
+            target_venue,
+            symbol,
+            max_staleness_ns: max_quote_staleness_ms.max(1).saturating_mul(NS_PER_MS),
+            mark_funding_max_age_ns: mark_funding_max_age_ms.max(1).saturating_mul(NS_PER_MS),
+            venues,
+            active_leader_mask: 0,
+            leader_tfi: OnlineLeaderTfi::new(),
+        }
+    }
+
+    /// Consumes a normalized market event (filtering to `self.symbol`) and updates causal state.
+    pub fn on_event(&mut self, event: &NormalizedEvent, now_mono_ns: u64) {
+        if event.symbol != self.symbol {
+            return;
+        }
+        let v_idx = event.venue.as_u8() as usize;
+        let is_target = event.venue == self.target_venue;
+
+        let is_quote_update = match &event.payload {
+            MarketEvent::Bbo {
+                bid_px,
+                bid_qty,
+                ask_px,
+                ask_qty,
+            } => {
+                if *bid_px <= 0 || *ask_px <= 0 || bid_px > ask_px || *bid_qty < 0 || *ask_qty < 0 {
+                    return;
+                }
+                self.venues[v_idx].update_quote(
+                    BookLevel::new(*bid_px, *bid_qty),
+                    BookLevel::new(*ask_px, *ask_qty),
+                    now_mono_ns,
+                );
+                true
+            }
+            MarketEvent::BookSnapshot { bids, asks } => {
+                let st = &mut self.venues[v_idx];
+                st.book.apply_snapshot(bids, asks, event.seq);
+                if let Some((bid, ask)) = st.book.bbo()
+                    && bid.price > 0
+                    && ask.price > 0
+                    && bid.price <= ask.price
+                {
+                    st.update_quote(bid, ask, now_mono_ns);
+                    true
+                } else {
+                    false
+                }
+            }
+            MarketEvent::BookDelta {
+                side, price, qty, ..
+            } => {
+                if *price <= 0 || *qty < 0 {
+                    return;
+                }
+                let st = &mut self.venues[v_idx];
+                st.book.apply_delta(*side, *price, *qty, event.seq);
+                if let Some((bid, ask)) = st.book.bbo()
+                    && bid.price > 0
+                    && ask.price > 0
+                    && bid.price <= ask.price
+                {
+                    st.update_quote(bid, ask, now_mono_ns);
+                    true
+                } else {
+                    false
+                }
+            }
+            MarketEvent::Trade {
+                price,
+                qty,
+                aggressor_side,
+                ..
+            } => {
+                if *price <= 0 || *qty <= 0 {
+                    return;
+                }
+                let st = &mut self.venues[v_idx];
+                st.tfi.on_trade(*aggressor_side, *qty, now_mono_ns);
+                st.last_trade_ns = now_mono_ns;
+                st.last_trade_side = *aggressor_side;
+                st.has_trade = true;
+                if !is_target {
+                    self.active_leader_mask |= 1u32 << v_idx;
+                    self.leader_tfi.on_trade(*aggressor_side, *qty, now_mono_ns);
+                }
+                false
+            }
+            MarketEvent::MarkFunding {
+                mark_px,
+                index_px,
+                funding_rate_e8,
+                next_funding_ts_ns,
+            } => {
+                self.venues[v_idx].mark_funding.update(
+                    *mark_px,
+                    *index_px,
+                    *funding_rate_e8,
+                    *next_funding_ts_ns,
+                    now_mono_ns,
+                );
+                false
+            }
+            MarketEvent::FeedStatus { .. }
+            | MarketEvent::Liquidation { .. }
+            | MarketEvent::OpenInterest { .. }
+            | MarketEvent::VolatilityIndex { .. } => false,
+        };
+
+        if is_quote_update {
+            let target_idx = self.target_venue.as_u8() as usize;
+            let target_mid = self.venues[target_idx].mid_e8;
+            if is_target {
+                let mut mask = self.active_leader_mask;
+                while mask != 0 {
+                    let l_idx = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if self.venues[l_idx].is_quote_fresh(now_mono_ns, self.max_staleness_ns) {
+                        let l_mid = self.venues[l_idx].mid_e8;
+                        self.venues[l_idx]
+                            .basis
+                            .update(l_mid, target_mid, now_mono_ns);
+                    }
+                }
+            } else {
+                self.active_leader_mask |= 1u32 << v_idx;
+                if target_mid > 0
+                    && self.venues[target_idx].is_quote_fresh(now_mono_ns, self.max_staleness_ns)
+                {
+                    let l_mid = self.venues[v_idx].mid_e8;
+                    self.venues[v_idx]
+                        .basis
+                        .update(l_mid, target_mid, now_mono_ns);
+                }
+            }
+        }
+    }
+
+    /// Builds a zero-allocation [`FeatureSnapshot`] at `now_mono_ns`, attaching live
+    /// [`FairValueEstimator`] diagnostics if `fv` is provided. Returns `None` until the target
+    /// venue has a valid top-of-book quote.
+    pub fn snapshot(
+        &self,
+        now_mono_ns: u64,
+        fv: Option<&FairValueEstimator>,
+    ) -> Option<FeatureSnapshot> {
+        let target_idx = self.target_venue.as_u8() as usize;
+        let target = &self.venues[target_idx];
+        let (bid, ask) = target.bbo?;
+        let target_mid = target.mid_e8;
+        if target_mid <= 0 {
+            return None;
+        }
+
+        let target_quote_age_ms = Some(now_mono_ns.saturating_sub(target.last_quote_ns) / NS_PER_MS);
+        let obi_l1 = orderbook_imbalance_l1(bid.qty, ask.qty);
+        let obi_l5 = if !target.book.bids().is_empty() && !target.book.asks().is_empty() {
+            orderbook_imbalance_l5(target.book.bids(), target.book.asks())
+        } else {
+            obi_l1
+        };
+        let microprice_skew_bps = microprice_offset_bps(bid.price, bid.qty, ask.price, ask.qty);
+        let tfi_vals = target.tfi.values_at(now_mono_ns);
+        let quote_imb_1s = target.quote_imb.value_at(now_mono_ns);
+        let trade_lead_200ms = if target.has_trade
+            && target.last_trade_ns > target.last_mid_change_ns
+            && now_mono_ns.saturating_sub(target.last_trade_ns) <= TRADE_LEAD_WINDOW_NS
+        {
+            let age_ns = now_mono_ns.saturating_sub(target.last_trade_ns) as f64;
+            let recency = (1.0 - age_ns / (TRADE_LEAD_WINDOW_NS as f64)).clamp(0.0, 1.0);
+            let sign = match target.last_trade_side {
+                Side::Bid => 1.0,
+                Side::Ask => -1.0,
+            };
+            sign * recency
+        } else {
+            0.0
+        };
+        let vol_ewma = target.vol.ewma_vol_bps();
+
+        let mut leaders = [LeaderFeatureSnapshot::default(); VenueId::COUNT];
+        let mut consensus_num = 0.0_f64;
+        let mut consensus_den = 0.0_f64;
+        let mut leader_spread_sum = 0.0_f64;
+        let mut fresh_leader_spread_cnt = 0usize;
+
+        let mut mask = self.active_leader_mask;
+        while mask != 0 {
+            let l_idx = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let lv = &self.venues[l_idx];
+            if lv.is_quote_fresh(now_mono_ns, self.max_staleness_ns) {
+                let basis_dm = lv.basis.demeaned_bps(lv.mid_e8, target_mid).unwrap_or(0.0);
+                let ret_100 = lv.mid_ring.return_bps_over(
+                    now_mono_ns,
+                    lv.mid_e8,
+                    LEADER_RET_100MS_NS,
+                    self.max_staleness_ns,
+                );
+                let ret_500 = lv.mid_ring.return_bps_over(
+                    now_mono_ns,
+                    lv.mid_e8,
+                    LEADER_RET_500MS_NS,
+                    self.max_staleness_ns,
+                );
+                let ret_2s = lv.mid_ring.return_bps_over(
+                    now_mono_ns,
+                    lv.mid_e8,
+                    LEADER_RET_2S_NS,
+                    self.max_staleness_ns,
+                );
+                leaders[l_idx] = LeaderFeatureSnapshot {
+                    fresh: true,
+                    basis_demeaned_bps: basis_dm,
+                    ret_100ms_bps: ret_100,
+                    ret_500ms_bps: ret_500,
+                    ret_2s_bps: ret_2s,
+                };
+                if lv.basis.initialized {
+                    let age_ms =
+                        now_mono_ns.saturating_sub(lv.last_quote_ns) as f64 / 1_000_000.0;
+                    let freshness_w = 0.5_f64.powf(age_ms / 1_000.0);
+                    consensus_num += freshness_w * basis_dm;
+                    consensus_den += freshness_w;
+                }
+                if lv.spread_bps.is_finite() && lv.spread_bps > 0.0 {
+                    leader_spread_sum += lv.spread_bps;
+                    fresh_leader_spread_cnt += 1;
+                }
+            }
+        }
+
+        let leader_consensus_bps = if consensus_den > 1e-12 {
+            let v = consensus_num / consensus_den;
+            if v.is_finite() { v } else { 0.0 }
+        } else {
+            0.0
+        };
+        let spread_ratio_xvenue = if fresh_leader_spread_cnt > 0 {
+            let mean_leader_spread = leader_spread_sum / (fresh_leader_spread_cnt as f64);
+            if mean_leader_spread > 1e-6 && target.spread_bps.is_finite() {
+                (target.spread_bps / mean_leader_spread).clamp(0.0, 100.0)
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        };
+        let leader_tfi_1s = self.leader_tfi.value_at(now_mono_ns);
+
+        let funding_rate_bps = target
+            .mark_funding
+            .funding_rate_bps(now_mono_ns, self.mark_funding_max_age_ns);
+        let mark_vs_mid_bps = target.mark_funding.mark_vs_mid_bps(
+            target_mid,
+            now_mono_ns,
+            self.mark_funding_max_age_ns,
+        );
+
+        let (fv_dispersion_bps, fv_excess_wire_lag_ms, fv_move_lag_var_bps2, fv_trade_through_active) =
+            if let Some(fv) = fv {
+                let diag = fv.diagnostics(now_mono_ns);
+                (
+                    diag.dispersion_bps,
+                    diag.excess_wire_lag_ns
+                        .map(|ns| (ns as f64) / 1_000_000.0),
+                    diag.move_lag_var_bps2,
+                    diag.dispersion_bps.map(|_| diag.trade_through_active),
+                )
+            } else {
+                (None, None, None, None)
+            };
+
+        Some(FeatureSnapshot {
+            mono_ns: now_mono_ns,
+            target_quote_age_ms,
+            obi_l1,
+            obi_l5,
+            microprice_skew_bps,
+            spread_bps: target.spread_bps,
+            tfi_250ms: tfi_vals[0],
+            tfi_2s: tfi_vals[1],
+            tfi_10s: tfi_vals[2],
+            quote_imb_1s,
+            trade_lead_200ms,
+            vol_ewma,
+            leader_consensus_bps,
+            spread_ratio_xvenue,
+            leader_tfi_1s,
+            funding_rate_bps,
+            mark_vs_mid_bps,
+            fv_dispersion_bps,
+            fv_excess_wire_lag_ms,
+            fv_move_lag_var_bps2,
+            fv_trade_through_active,
+            leaders,
+        })
+    }
+}

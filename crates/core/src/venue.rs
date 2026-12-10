@@ -35,10 +35,17 @@ pub enum VenueId {
     Deribit = 17,
     Aevo = 18,
     Extended = 19,
+    /// Upbit KRW/USDT spot (Korea). `SIGNAL_ONLY`: KRW rails need Korean resident accounts.
+    UpbitSpot = 20,
+    /// Bithumb KRW spot (Korea). `SIGNAL_ONLY`: KRW rails need Korean resident accounts.
+    BithumbSpot = 21,
+    /// Swissquote bank FX/metals ECN quote feed. `SIGNAL_ONLY`: a reference quote, not a venue
+    /// we trade.
+    SwissquoteEcn = 22,
 }
 
 impl VenueId {
-    pub const COUNT: usize = 20;
+    pub const COUNT: usize = 23;
 
     pub const ALL: [VenueId; Self::COUNT] = [
         VenueId::BinanceFutures,
@@ -61,6 +68,9 @@ impl VenueId {
         VenueId::Deribit,
         VenueId::Aevo,
         VenueId::Extended,
+        VenueId::UpbitSpot,
+        VenueId::BithumbSpot,
+        VenueId::SwissquoteEcn,
     ];
 
     #[inline]
@@ -96,6 +106,9 @@ impl VenueId {
             17 => Some(Self::Deribit),
             18 => Some(Self::Aevo),
             19 => Some(Self::Extended),
+            20 => Some(Self::UpbitSpot),
+            21 => Some(Self::BithumbSpot),
+            22 => Some(Self::SwissquoteEcn),
             _ => None,
         }
     }
@@ -123,7 +136,18 @@ impl VenueId {
             Self::Deribit => "deribit",
             Self::Aevo => "aevo",
             Self::Extended => "extended",
+            Self::UpbitSpot => "upbit-spot",
+            Self::BithumbSpot => "bithumb-spot",
+            Self::SwissquoteEcn => "swissquote-ecn",
         }
+    }
+
+    /// True for venues wired strictly as public reference feeds (`SIGNAL_ONLY`): the operator
+    /// cannot execute there under the AU-resident constraint, or the feed is a quote reference
+    /// rather than a market. Never build an execution gateway for these.
+    #[inline]
+    pub const fn is_signal_only(self) -> bool {
+        matches!(self, Self::UpbitSpot | Self::BithumbSpot | Self::SwissquoteEcn)
     }
 
     /// Returns true for mid-tier, regional, or DEX venues that typically lag tier-1 price discovery.
@@ -223,11 +247,30 @@ impl VenueId {
                 maker_bps: 3.5,
                 taker_bps: 6.5,
             },
-            // Flat 0% maker / 0.025% taker (third-party fee comparisons, Sep 2026; Extended's own
-            // docs only expose fees via the private `GET fees` endpoint). Verify on first live fill.
+            // Official fee page (docs.extended.exchange .../trading-fees-and-rebates, re-read
+            // 2026-12-10): 0% maker on every market; Tier-0 crypto-perp taker 0.035% (falls to
+            // 0.021% with 30-day volume; RWA perps 0.015%, spot 0.055%). The older third-party
+            // 0.025% figure is stale. Verify against `GET fees` on the first live fill.
             Self::Extended => FeeSchedule {
                 maker_bps: 0.0,
-                taker_bps: 2.5,
+                taker_bps: 3.5,
+            },
+            // SIGNAL_ONLY venues are never traded; these are their published retail schedules,
+            // kept only so replay/fee code has a defined value. [ASSUMPTION] not re-verified.
+            // Upbit KRW market: 0.05% maker and taker.
+            Self::UpbitSpot => FeeSchedule {
+                maker_bps: 5.0,
+                taker_bps: 5.0,
+            },
+            // Bithumb: 0.04% maker and taker (standard tier).
+            Self::BithumbSpot => FeeSchedule {
+                maker_bps: 4.0,
+                taker_bps: 4.0,
+            },
+            // A bank quote feed has no order book to pay fees on; its cost is the quoted spread.
+            Self::SwissquoteEcn => FeeSchedule {
+                maker_bps: 0.0,
+                taker_bps: 0.0,
             },
         }
     }
@@ -269,6 +312,9 @@ impl FromStr for VenueId {
             "deribit" => Ok(Self::Deribit),
             "aevo" => Ok(Self::Aevo),
             "extended" | "x10" => Ok(Self::Extended),
+            "upbit-spot" | "upbit" => Ok(Self::UpbitSpot),
+            "bithumb-spot" | "bithumb" => Ok(Self::BithumbSpot),
+            "swissquote-ecn" | "swissquote" => Ok(Self::SwissquoteEcn),
             _ => Err(VenueParseError(s.to_string())),
         }
     }
