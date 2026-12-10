@@ -283,6 +283,7 @@ fn make_outcome(
         realized_pnl_usd_e8: UsdE8(-5_000_000),
         inventory_delta_usd_e8: UsdE8::ZERO,
         reason: None,
+        filled_size_e8: None,
     }
 }
 
@@ -1513,6 +1514,7 @@ async fn shipped_strategy_and_risk_yaml_replay_cleanly_across_delays_and_guarded
                         realized_pnl_usd_e8: UsdE8::ZERO,
                         inventory_delta_usd_e8: UsdE8::ZERO,
                         reason: Some(v.to_string()),
+                        filled_size_e8: None,
                     });
                 }
                 Err(err) => panic!("unexpected GuardedDefiExecutor error on shipped YAML: {err}"),

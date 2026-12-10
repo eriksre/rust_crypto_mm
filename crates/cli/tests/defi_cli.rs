@@ -776,6 +776,76 @@ async fn defi_cli_shadow_polls_live_hip3_collector_and_reports_structured_metric
     );
 }
 
+/// Deterministic test-only secp256k1 key (`0x42` x 32). Not one of the public Hardhat/Anvil keys.
+const NON_ANVIL_TEST_AGENT_KEY: &str =
+    "0x4242424242424242424242424242424242424242424242424242424242424242";
+
+/// Public Hardhat/Anvil test key #0 (address `0xf39F...2266`).
+const ANVIL_KEY_0: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+
+#[test]
+fn defi_cli_live_hip3_refuses_dev_chain_agent_keys_and_placeholder_accounts_before_any_network_call() {
+    let root = workspace_root();
+    let tmp = std::env::temp_dir().join(format!("mm_defi_cli_hip3_devkey_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let config = tmp.join("hip3.yaml");
+    std::fs::write(
+        &config,
+        "dexes: [xyz, io]\nagent_key_env: MM_DEFI_CLI_DEVKEY_AGENT\nmain_address_env: MM_DEFI_CLI_DEVKEY_ACCOUNT\n",
+    )
+    .unwrap();
+    let run = |agent_key: &str, account: &str| {
+        Command::new(mm_bin())
+            .args([
+                "defi",
+                "run",
+                "--strategy",
+                "hip3_cross_dex",
+                "--config",
+                config.to_str().unwrap(),
+                "--risk-config",
+                root.join("config/defi_risk_hip3_cross_dex.example.yaml")
+                    .to_str()
+                    .unwrap(),
+                // Closed port: reaching the network would fail with a connection error instead.
+                "--http",
+                "http://127.0.0.1:9/info",
+                "--testnet",
+                "--risk-state-file",
+                tmp.join("state.json").to_str().unwrap(),
+                "--seconds",
+                "1",
+                "--i-accept-live-risk",
+            ])
+            .env("MM_DEFI_CLI_DEVKEY_AGENT", agent_key)
+            .env("MM_DEFI_CLI_DEVKEY_ACCOUNT", account)
+            .output()
+            .expect("spawn mm defi run")
+    };
+
+    let real_looking_account = "0x1234567890abcdef1234567890abcdef12345678";
+    for (agent_key, account, expect) in [
+        (ANVIL_KEY_0, real_looking_account, "API agent signer"),
+        (NON_ANVIL_TEST_AGENT_KEY, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "trading account"),
+        (NON_ANVIL_TEST_AGENT_KEY, "0x1111111111111111111111111111111111111111", "trading account"),
+    ] {
+        let out = run(agent_key, account);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{agent_key} / {account} must be refused");
+        assert_ne!(out.status.code(), Some(42), "a pre-flight refusal is not a risk halt");
+        assert!(
+            stderr.contains("placeholder or well-known Hardhat/Anvil dev address") && stderr.contains(expect),
+            "{agent_key} / {account}: {stderr}"
+        );
+    }
+    assert!(
+        !tmp.join("state.json").exists(),
+        "refused before the risk state was opened"
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[tokio::test]
 async fn defi_cli_live_hip3_restart_keeps_a_persisted_halt_reconciles_the_venue_and_exits_42() {
     use wiremock::matchers::{body_string_contains, method, path};
@@ -876,11 +946,9 @@ async fn defi_cli_live_hip3_restart_keeps_a_persisted_halt_reconciles_the_venue_
                 "5",
                 "--i-accept-live-risk",
             ])
-            // Public Hardhat/Anvil test key #0 as the API agent: never a real secret.
-            .env(
-                "MM_DEFI_CLI_HIP3_AGENT_KEY",
-                "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-            )
+            // Deterministic test-only agent key (not a Hardhat/Anvil key, which live pre-flight
+            // refuses); it never signs anything the mock venue executes.
+            .env("MM_DEFI_CLI_HIP3_AGENT_KEY", NON_ANVIL_TEST_AGENT_KEY)
             .env(
                 "MM_DEFI_CLI_HIP3_ACCOUNT",
                 "0x1234567890abcdef1234567890abcdef12345678",

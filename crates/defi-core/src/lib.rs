@@ -14,7 +14,7 @@ pub use amount::{
 pub use events::{
     BroadcastMode, DefiEvent, DefiIntent, DefiPayload, DefiTxIntent, ExecutionVenue,
     HyperliquidActionKind, HyperliquidOrderAction, MulticallReadSpec, RpcStatusKind, SimOutcome,
-    StateUpdate, TxOutcome, TxStatus, TxSubmissionAck,
+    StateUpdate, SubmitFill, TxOutcome, TxStatus, TxSubmissionAck,
 };
 pub use risk::{
     ChainHealthSnapshot, DefiRiskDurableState, DefiRiskGuard, DefiRiskLimits, DefiRiskViolation,

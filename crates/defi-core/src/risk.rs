@@ -12,8 +12,8 @@ use tracing::{error, warn};
 
 use crate::amount::{Bps, ChainId, MathError, RawAmount, UsdE8, Wei};
 use crate::events::{
-    DefiIntent, DefiTxIntent, ExecutionVenue, HyperliquidOrderAction,
-    SimOutcome, TxOutcome, TxStatus, TxSubmissionAck,
+    DefiIntent, DefiTxIntent, ExecutionVenue, HyperliquidActionKind, HyperliquidOrderAction,
+    SimOutcome, SubmitFill, TxOutcome, TxStatus, TxSubmissionAck,
 };
 use crate::traits::{DefiExecError, DefiExecutor};
 
@@ -361,6 +361,14 @@ pub enum DefiRiskViolation {
         loss_usd_e8: UsdE8,
         max_usd_e8: UsdE8,
     },
+    #[error(
+        "gate 8 (experiment loss): max(ledger loss {ledger_loss_usd_e8}, equity drawdown {equity_drawdown_usd_e8}) >= max {max_usd_e8}"
+    )]
+    ExperimentLossExceeded {
+        ledger_loss_usd_e8: UsdE8,
+        equity_drawdown_usd_e8: UsdE8,
+        max_usd_e8: UsdE8,
+    },
 
     // Gate 9: Tx Rate & Pending Nonce Lock-Out
     #[error("gate 9 (rate limit): {count} txs in {window_ns}ns window >= max {max}")]
@@ -424,6 +432,7 @@ impl DefiRiskViolation {
             Self::DailyGasBurnExceeded { .. } => "gate8_daily_gas_burn",
             Self::ConsecutiveRevertsExceeded { .. } => "gate8_consecutive_reverts",
             Self::DailyLossExceeded { .. } => "gate8_daily_loss",
+            Self::ExperimentLossExceeded { .. } => "gate8_experiment_loss",
             Self::RateLimitExceeded { .. } => "gate9_rate_limit",
             Self::PendingNonceLimitExceeded { .. } => "gate9_nonce_lockout",
             Self::FeeOnTransferTokenRejected { .. } => "gate10_fee_on_transfer",
@@ -474,6 +483,24 @@ pub struct DefiRiskDurableState {
     pub consecutive_reverts: u32,
     pub halted: bool,
     pub halt_reason: Option<String>,
+    /// Venue account equity when the experiment first saw the account flat; `None` until then.
+    /// Files written before this field existed read as `None`.
+    #[serde(default)]
+    pub start_equity_usd_e8: Option<i128>,
+    /// Realized PnL of the whole experiment. Unlike the daily counter it never rolls over at
+    /// `00:00 UTC`. Files written before this field existed read as `0`.
+    #[serde(default)]
+    pub experiment_realized_pnl_e8: i128,
+}
+
+/// Whether Gate 9a's sliding-window cap may refuse a submission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RateGate {
+    Enforce,
+    /// A reduce-only venue flatten on halt or shutdown (see
+    /// [`GuardedDefiExecutor::submit_emergency_flatten`]): counted in the window, never refused
+    /// by it, like `emergency_cancel_pending`.
+    EmergencyFlatten,
 }
 
 /// Reservation token created when pre-trade gates pass; must be committed or rolled back.
@@ -504,6 +531,12 @@ pub struct DefiRiskGuard {
     venue_heartbeats: BTreeMap<ExecutionVenue, u64>,
     native_prices_usd_e8: BTreeMap<ChainId, i64>,
     current_utc_day: Option<u64>,
+    /// Realized PnL since the experiment started; never reset by the UTC day rollover.
+    experiment_realized_pnl_e8: i128,
+    /// Venue equity when the experiment first saw the account flat (persisted).
+    start_equity_usd_e8: Option<i128>,
+    /// Latest venue equity read this process (re-read on startup, not persisted).
+    live_equity_usd_e8: Option<i128>,
 }
 
 impl DefiRiskGuard {
@@ -524,6 +557,9 @@ impl DefiRiskGuard {
             venue_heartbeats: BTreeMap::new(),
             native_prices_usd_e8: BTreeMap::new(),
             current_utc_day: None,
+            experiment_realized_pnl_e8: 0,
+            start_equity_usd_e8: None,
+            live_equity_usd_e8: None,
         }
     }
 
@@ -539,29 +575,24 @@ impl DefiRiskGuard {
         self.halt_reason.as_deref()
     }
 
+    /// Latches HALT. The first reason is kept: a later failure (a cancel or persist during the
+    /// halted shutdown) is logged but never replaces the root cause that is persisted.
+    ///
+    /// There is deliberately no reset: a halted experiment stays halted across restarts until an
+    /// operator moves its state file aside after review.
     pub fn halt(&mut self, reason: impl Into<String>) {
         let reason = reason.into();
-        if !self.halted {
-            error!(reason = %reason, "DefiRiskGuard LATCHED HALT");
+        if self.halted {
+            warn!(
+                reason = %reason,
+                root_cause = self.halt_reason.as_deref().unwrap_or("none"),
+                "DefiRiskGuard already halted; keeping the first halt reason"
+            );
+            return;
         }
+        error!(reason = %reason, "DefiRiskGuard LATCHED HALT");
         self.halted = true;
         self.halt_reason = Some(reason);
-    }
-
-    /// Explicitly resets the halt latch and optionally resets daily loss/gas/revert counters.
-    pub fn operator_reset_halt(&mut self, operator_reason: &str, reset_daily_counters: bool) {
-        warn!(
-            operator_reason = %operator_reason,
-            reset_daily_counters,
-            "DefiRiskGuard operator reset halt"
-        );
-        self.halted = false;
-        self.halt_reason = None;
-        self.consecutive_reverts = 0;
-        if reset_daily_counters {
-            self.daily_realized_pnl_e8 = 0;
-            self.daily_gas_burn_usd_e8 = 0;
-        }
     }
 
     /// Records a block head observation from ANY racing provider (including runner-ups/duplicates)
@@ -630,8 +661,60 @@ impl DefiRiskGuard {
         let _ = self.check_gate8_circuit_breakers();
     }
 
+    /// Sets the experiment's start equity to `equity` unless an earlier run of the same
+    /// experiment already recorded one (restored from the risk state file), and returns the
+    /// start equity in force. Call it once the account is flat at startup.
+    pub fn record_start_equity_if_unset(&mut self, equity: UsdE8) -> UsdE8 {
+        let start = *self.start_equity_usd_e8.get_or_insert(equity.0);
+        let _ = self.check_gate8_circuit_breakers();
+        UsdE8(start)
+    }
+
+    /// Records the venue account's live total equity (e.g. the sum of Hyperliquid
+    /// `marginSummary.accountValue` over the traded dexes) and immediately enforces the
+    /// experiment loss cap against `start equity - live equity`. This catches what no fill
+    /// reports: liquidations, ADL, funding and fees above their estimate.
+    pub fn record_live_equity_usd_e8(&mut self, equity: UsdE8) {
+        self.live_equity_usd_e8 = Some(equity.0);
+        let _ = self.check_gate8_circuit_breakers();
+    }
+
+    pub fn start_equity_usd_e8(&self) -> Option<UsdE8> {
+        self.start_equity_usd_e8.map(UsdE8)
+    }
+
+    pub fn experiment_realized_pnl_e8(&self) -> UsdE8 {
+        UsdE8(self.experiment_realized_pnl_e8)
+    }
+
+    /// Ledger loss of the whole experiment: `max(0, -realized) + max(0, -unrealized)`.
+    pub fn experiment_ledger_loss_e8(&self) -> UsdE8 {
+        let realized_loss = self.experiment_realized_pnl_e8.saturating_neg().max(0);
+        let unrealized_loss = self.total_unrealized_pnl_e8().0.saturating_neg().max(0);
+        UsdE8(realized_loss.saturating_add(unrealized_loss))
+    }
+
+    /// `max(0, start equity - live equity)`, or `0` until both are known.
+    pub fn equity_drawdown_e8(&self) -> UsdE8 {
+        match (self.start_equity_usd_e8, self.live_equity_usd_e8) {
+            (Some(start), Some(live)) => UsdE8(start.saturating_sub(live).max(0)),
+            _ => UsdE8::ZERO,
+        }
+    }
+
+    /// Experiment loss checked against `max_daily_loss_e8`: the worse of the ledger loss and the
+    /// venue equity drawdown (`mm-live-exec-and-loss-cap-contract`).
+    pub fn experiment_loss_e8(&self) -> UsdE8 {
+        UsdE8(
+            self.experiment_ledger_loss_e8()
+                .0
+                .max(self.equity_drawdown_e8().0),
+        )
+    }
+
     /// Advances the deterministic UTC clock (Unix epoch seconds) and resets daily realized PnL
-    /// and daily gas burn counters when the UTC day rolls over. Never clears a latched `HALT`.
+    /// and daily gas burn counters when the UTC day rolls over. Never clears a latched `HALT`,
+    /// and never touches the experiment loss, which spans days.
     pub fn advance_utc_timestamp_s(&mut self, utc_timestamp_s: u64) {
         if utc_timestamp_s == 0 {
             return;
@@ -650,8 +733,8 @@ impl DefiRiskGuard {
         }
     }
 
-    /// Snapshot of every counter that must survive a process restart (M2). Unrealized PnL is
-    /// excluded: it is re-read from the venue on startup.
+    /// Snapshot of every counter that must survive a process restart (M2). Unrealized PnL and
+    /// live equity are excluded: they are re-read from the venue on startup.
     pub fn durable_state(&self) -> DefiRiskDurableState {
         DefiRiskDurableState {
             utc_day_index: self.current_utc_day,
@@ -660,13 +743,16 @@ impl DefiRiskGuard {
             consecutive_reverts: self.consecutive_reverts,
             halted: self.halted,
             halt_reason: self.halt_reason.clone(),
+            start_equity_usd_e8: self.start_equity_usd_e8,
+            experiment_realized_pnl_e8: self.experiment_realized_pnl_e8,
         }
     }
 
     /// Restores counters persisted by an earlier run into this (fresh) guard at startup.
     ///
     /// - A persisted HALT is always restored, whatever the day: a restart never clears it.
-    /// - The consecutive-revert streak is restored (it is not a daily counter).
+    /// - The consecutive-revert streak, the experiment's realized PnL and its start equity are
+    ///   restored whatever the day (none of them is a daily counter).
     /// - Daily realized PnL and gas burn are restored only for the same UTC day (or a later one,
     ///   if the host clock moved backwards); an earlier day means the counters rolled over.
     ///
@@ -684,6 +770,8 @@ impl DefiRiskGuard {
             self.halt_reason = Some(reason);
         }
         self.consecutive_reverts = self.consecutive_reverts.max(saved.consecutive_reverts);
+        self.experiment_realized_pnl_e8 = saved.experiment_realized_pnl_e8;
+        self.start_equity_usd_e8 = saved.start_equity_usd_e8;
         match saved.utc_day_index {
             Some(day) if day >= today => {
                 if day > today {
@@ -740,8 +828,8 @@ impl DefiRiskGuard {
 
     /// Returns conservative combined daily loss (`max(0, -realized_pnl) + max(0, -unrealized_pnl)`).
     pub fn effective_daily_loss_e8(&self) -> UsdE8 {
-        let realized_loss = (-self.daily_realized_pnl_e8).max(0);
-        let unrealized_loss = (-self.total_unrealized_pnl_e8().0).max(0);
+        let realized_loss = self.daily_realized_pnl_e8.saturating_neg().max(0);
+        let unrealized_loss = self.total_unrealized_pnl_e8().0.saturating_neg().max(0);
         UsdE8(realized_loss.saturating_add(unrealized_loss))
     }
 
@@ -759,7 +847,7 @@ impl DefiRiskGuard {
         intent: &DefiIntent,
         now_mono_ns: u64,
     ) -> Result<(), DefiRiskViolation> {
-        let _ = self.check_and_maybe_reserve(intent, now_mono_ns, false)?;
+        let _ = self.check_and_maybe_reserve(intent, now_mono_ns, false, RateGate::Enforce)?;
         Ok(())
     }
 
@@ -771,7 +859,7 @@ impl DefiRiskGuard {
         intent: &DefiIntent,
         now_mono_ns: u64,
     ) -> Result<(), DefiRiskViolation> {
-        let _ = self.check_and_maybe_reserve(intent, now_mono_ns, true)?;
+        let _ = self.check_and_maybe_reserve(intent, now_mono_ns, true, RateGate::Enforce)?;
         Ok(())
     }
 
@@ -782,6 +870,7 @@ impl DefiRiskGuard {
         intent: &DefiIntent,
         now_mono_ns: u64,
         reserve: bool,
+        rate_gate: RateGate,
     ) -> Result<Option<PendingReservation>, DefiRiskViolation> {
         let is_risk_reducing = intent.is_risk_reducing();
 
@@ -807,7 +896,8 @@ impl DefiRiskGuard {
         // Gate 9a: Sliding-window rate limit. Entries stop at `max_txs_per_window`; risk-reducing
         // exits share the same window but may use up to `RISK_REDUCING_RATE_HEADROOM_FACTOR`
         // times that cap, so a burst of entries can never starve the flatten that follows (M11)
-        // while a looping exit is still bounded.
+        // while a looping exit is still bounded. A halt/shutdown venue flatten is never refused
+        // by the window (its caller bounds its rounds), but still counts in it.
         self.prune_rate_window(now_mono_ns);
         let window_cap = if is_risk_reducing {
             self.limits
@@ -816,7 +906,7 @@ impl DefiRiskGuard {
         } else {
             self.limits.max_txs_per_window
         };
-        if self.recent_tx_mono_ns.len() >= window_cap as usize {
+        if rate_gate == RateGate::Enforce && self.recent_tx_mono_ns.len() >= window_cap as usize {
             return Err(DefiRiskViolation::RateLimitExceeded {
                 count: self.recent_tx_mono_ns.len(),
                 max: window_cap,
@@ -914,31 +1004,41 @@ impl DefiRiskGuard {
 
     fn check_gate8_circuit_breakers(&mut self) -> Result<(), DefiRiskViolation> {
         if self.daily_gas_burn_usd_e8 >= self.limits.max_daily_gas_burn_usd_e8 {
-            let v = DefiRiskViolation::DailyGasBurnExceeded {
+            return self.trip(DefiRiskViolation::DailyGasBurnExceeded {
                 burned_usd_e8: UsdE8(self.daily_gas_burn_usd_e8),
                 max_usd_e8: UsdE8(self.limits.max_daily_gas_burn_usd_e8),
-            };
-            self.halt(v.to_string());
-            return Err(v);
+            });
         }
         if self.consecutive_reverts >= self.limits.max_consecutive_reverts {
-            let v = DefiRiskViolation::ConsecutiveRevertsExceeded {
+            return self.trip(DefiRiskViolation::ConsecutiveRevertsExceeded {
                 count: self.consecutive_reverts,
                 max: self.limits.max_consecutive_reverts,
-            };
-            self.halt(v.to_string());
-            return Err(v);
+            });
         }
         let loss = self.effective_daily_loss_e8().0;
         if loss >= self.limits.max_daily_loss_e8 {
-            let v = DefiRiskViolation::DailyLossExceeded {
+            return self.trip(DefiRiskViolation::DailyLossExceeded {
                 loss_usd_e8: UsdE8(loss),
                 max_usd_e8: UsdE8(self.limits.max_daily_loss_e8),
-            };
-            self.halt(v.to_string());
-            return Err(v);
+            });
+        }
+        if self.experiment_loss_e8().0 >= self.limits.max_daily_loss_e8 {
+            return self.trip(DefiRiskViolation::ExperimentLossExceeded {
+                ledger_loss_usd_e8: self.experiment_ledger_loss_e8(),
+                equity_drawdown_usd_e8: self.equity_drawdown_e8(),
+                max_usd_e8: UsdE8(self.limits.max_daily_loss_e8),
+            });
         }
         Ok(())
+    }
+
+    /// Latches HALT for a Gate 8 breach (once: re-checks while halted do not re-log) and
+    /// returns the violation.
+    fn trip(&mut self, v: DefiRiskViolation) -> Result<(), DefiRiskViolation> {
+        if !self.halted {
+            self.halt(v.to_string());
+        }
+        Err(v)
     }
 
     fn check_evm_tx(
@@ -1370,6 +1470,9 @@ impl DefiRiskGuard {
         self.daily_realized_pnl_e8 = self
             .daily_realized_pnl_e8
             .saturating_add(outcome.realized_pnl_usd_e8.0);
+        self.experiment_realized_pnl_e8 = self
+            .experiment_realized_pnl_e8
+            .saturating_add(outcome.realized_pnl_usd_e8.0);
         self.open_inventory_usd_e8 = self
             .open_inventory_usd_e8
             .saturating_add(outcome.inventory_delta_usd_e8.0)
@@ -1491,6 +1594,10 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
             .record_unrealized_pnl_e8(strategy_id, pnl_e8);
     }
 
+    pub fn record_live_equity_usd_e8(&self, equity: UsdE8) {
+        self.guard.lock().record_live_equity_usd_e8(equity);
+    }
+
     pub async fn halt_and_cancel_pending(
         &self,
         chain: ChainId,
@@ -1503,8 +1610,14 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
     }
 
     /// Runs the synchronous gates for `intent` and reserves its nonce, inventory, and rate slot.
-    fn reserve(&self, g: &mut DefiRiskGuard, intent: &DefiIntent, now_mono_ns: u64) -> Result<Reserved, DefiRiskViolation> {
-        let reservation = g.check_and_maybe_reserve(intent, now_mono_ns, true)?;
+    fn reserve(
+        &self,
+        g: &mut DefiRiskGuard,
+        intent: &DefiIntent,
+        now_mono_ns: u64,
+        rate_gate: RateGate,
+    ) -> Result<Reserved, DefiRiskViolation> {
+        let reservation = g.check_and_maybe_reserve(intent, now_mono_ns, true, rate_gate)?;
         let needs_sim = match intent {
             DefiIntent::EvmTx(tx) => {
                 g.limits.require_eth_call_sim && !(g.limits.allow_sim_waiver && tx.waive_eth_call_sim)
@@ -1516,6 +1629,41 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
             needs_sim,
             min_sim_profit_e8: g.limits.min_net_profit_usd_e8,
         })
+    }
+
+    /// Submits a reduce-only Hyperliquid order that flattens a venue position on halt or
+    /// shutdown. Every gate applies except Gate 9a's window cap: an entry burst or a strategy's
+    /// flatten retries must not leave the account open at exit, and the caller bounds its own
+    /// rounds (as `emergency_cancel_pending` does). The submission still counts in the window.
+    ///
+    /// Anything other than a reduce-only order is refused, so this path can never open or flip
+    /// a position.
+    pub async fn submit_emergency_flatten(
+        &self,
+        intent: &DefiIntent,
+    ) -> Result<TxSubmissionAck, DefiExecError> {
+        let is_reduce_only_order = matches!(
+            intent,
+            DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+                action: HyperliquidActionKind::PlaceOrder {
+                    reduce_only: true,
+                    ..
+                },
+                ..
+            })
+        );
+        if !is_reduce_only_order {
+            return Err(DefiExecError::InvalidIntent(format!(
+                "emergency flatten intent_id={} must be a reduce-only Hyperliquid order",
+                intent.intent_id()
+            )));
+        }
+        let reserved = {
+            let mut g = self.guard.lock();
+            let now_mono_ns = self.now_and_advance_day(&mut g);
+            self.reserve(&mut g, intent, now_mono_ns, RateGate::EmergencyFlatten)?
+        };
+        self.execute_reserved(intent, reserved).await
     }
 
     fn now_and_advance_day(&self, g: &mut DefiRiskGuard) -> u64 {
@@ -1531,8 +1679,11 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
     ///
     /// - If any intent fails a gate, every reservation is rolled back and nothing is sent; the
     ///   failing intent gets its own violation, the others a `group rejected` error.
-    /// - Intents are then sent in order. If one is refused by the venue, the remaining ones are
-    ///   not sent (their reservations are rolled back) so no new one-sided exposure is opened.
+    /// - Intents are then sent in order, each only once the previous one is known to have
+    ///   executed in full ([`SubmitFill::Full`]). After a refusal, a partial or no fill, or an
+    ///   unknown outcome (a lost reply under reconciliation), the remaining intents are not sent
+    ///   (their reservations are rolled back): the strategy handles the one-sided exposure from
+    ///   the earlier intents' outcomes instead of doubling it.
     ///
     /// Returns one result per intent, in order.
     pub async fn submit_group(
@@ -1545,7 +1696,7 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
             let mut done = Vec::with_capacity(intents.len());
             let mut failure = None;
             for (idx, intent) in intents.iter().enumerate() {
-                match self.reserve(&mut g, intent, now_mono_ns) {
+                match self.reserve(&mut g, intent, now_mono_ns, RateGate::Enforce) {
                     Ok(r) => done.push(r),
                     Err(v) => {
                         failure = Some((idx, v));
@@ -1584,20 +1735,35 @@ impl<E: DefiExecutor> GuardedDefiExecutor<E> {
         };
 
         let mut results = Vec::with_capacity(intents.len());
-        let mut aborted_by: Option<u64> = None;
+        let mut aborted_by: Option<String> = None;
         for (intent, r) in intents.iter().zip(reserved) {
-            if let Some(failed_id) = aborted_by {
+            if let Some(cause) = &aborted_by {
                 if let Some(res) = r.reservation {
                     self.guard.lock().rollback_reservation(res);
                 }
                 results.push(Err(DefiExecError::Other(format!(
-                    "group aborted: intent_id={failed_id} was refused, so this leg was not sent"
+                    "group aborted: {cause}, so this leg was not sent"
                 ))));
                 continue;
             }
             let result = self.execute_reserved(intent, r).await;
-            if result.is_err() {
-                aborted_by = Some(intent.intent_id());
+            match &result {
+                Ok(ack) if ack.fill == SubmitFill::Full => {}
+                Ok(ack) => {
+                    warn!(
+                        intent_id = intent.intent_id(),
+                        fill = ?ack.fill,
+                        "group leg did not fully execute; the remaining legs are not sent"
+                    );
+                    aborted_by = Some(format!(
+                        "intent_id={} did not fully execute ({:?})",
+                        intent.intent_id(),
+                        ack.fill
+                    ));
+                }
+                Err(_) => {
+                    aborted_by = Some(format!("intent_id={} was refused", intent.intent_id()));
+                }
             }
             results.push(result);
         }
@@ -1688,14 +1854,19 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
         let reserved = {
             let mut g = self.guard.lock();
             let now_mono_ns = self.now_and_advance_day(&mut g);
-            self.reserve(&mut g, intent, now_mono_ns)?
+            self.reserve(&mut g, intent, now_mono_ns, RateGate::Enforce)?
         };
         self.execute_reserved(intent, reserved).await
     }
 
+    /// Books every outcome in the guard. When they trip a HALT, cancels resting orders on every
+    /// EVM chain with heads and on Hyperliquid L1 if its feed is active. Hyperliquid L1 has no
+    /// EVM chain id; its executor ignores the argument, so it is addressed as HyperEVM (the
+    /// chain `hip3_cross_dex` declares). A failed cancel is logged; the latched HALT ends the
+    /// runner's loop and its shutdown cancel retries and fails loudly.
     async fn poll_outcomes(&self) -> Result<Vec<TxOutcome>, DefiExecError> {
         let outcomes = self.inner.poll_outcomes().await?;
-        let mut cancel_chains = Vec::new();
+        let mut cancel_chains = std::collections::BTreeSet::new();
         {
             let mut g = self.guard.lock();
             let was_halted = g.is_halted();
@@ -1704,6 +1875,9 @@ impl<E: DefiExecutor> DefiExecutor for GuardedDefiExecutor<E> {
             }
             if !was_halted && g.is_halted() {
                 cancel_chains.extend(g.chains.keys().copied());
+                if g.venue_heartbeats.contains_key(&ExecutionVenue::HyperliquidL1) {
+                    cancel_chains.insert(ChainId::HyperEvm);
+                }
             }
         }
         for chain in cancel_chains {
@@ -1770,6 +1944,7 @@ mod tests {
                 nonce: Some(1),
                 submitted_mono_ns: 1_000,
                 provider_name: "mock".to_string(),
+                fill: SubmitFill::Full,
             })
         }
 
@@ -1833,13 +2008,16 @@ mod tests {
         assert!(matches!(err, DefiRiskViolation::HeartbeatTimeout { .. }));
         assert!(g.is_halted());
 
-        // Subsequent fresh head does NOT clear latched HALT without operator reset
+        // A fresh head never clears the latched HALT, and a later failure never replaces the
+        // root cause it recorded.
         g.record_head_observation(ChainId::HyperEvm, 0, 101, 18_000_000_000);
         let err2 = g.check_intent(&intent, 18_000_000_100).unwrap_err();
         assert!(matches!(err2, DefiRiskViolation::Halted { .. }));
-
-        g.operator_reset_halt("operator verified feed", false);
-        assert!(g.check_intent(&intent, 18_000_000_100).is_ok());
+        let root_cause = g.halt_reason().unwrap().to_string();
+        assert!(root_cause.contains("head silent"), "{root_cause}");
+        g.halt("shutdown cancel failed");
+        assert_eq!(g.halt_reason(), Some(root_cause.as_str()));
+        assert!(g.is_halted());
     }
 
     #[test]
@@ -2009,6 +2187,7 @@ mod tests {
                 realized_pnl_usd_e8: UsdE8::from_dollars(-1),
                 inventory_delta_usd_e8: UsdE8::ZERO,
                 reason: Some("revert".into()),
+                filled_size_e8: None,
             });
         }
         assert!(g.is_halted());
@@ -2031,6 +2210,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::from_dollars(10),
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         assert!(g2.is_halted());
 
@@ -2048,6 +2228,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::from_usd_cents(-3_500), // == -$35.00 default cap
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         assert!(g3.is_halted());
     }
@@ -2093,6 +2274,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::ZERO,
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         guard
             .lock()
@@ -2112,6 +2294,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::from_dollars(5),
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         // Second tx now succeeds (total 2 in rate window)
         guarded.submit(&DefiIntent::EvmTx(sample_tx())).await.unwrap();
@@ -2127,6 +2310,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::from_dollars(5),
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         // Third tx within 60s window hits rate limit (max 2)
         let err2 = guarded.submit(&DefiIntent::EvmTx(sample_tx())).await.unwrap_err();
@@ -2188,6 +2372,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::from_dollars(-20),
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         assert!(!g.is_halted());
 
@@ -2395,6 +2580,7 @@ mod tests {
             realized_pnl_usd_e8: UsdE8::from_dollars(-40),
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: None,
+            filled_size_e8: None,
         });
         assert!(g.is_halted(), "daily loss + gas breach must latch halt");
 
@@ -2568,10 +2754,12 @@ mod tests {
             .expect("the reduce-only flatten must still go out after the silence halt");
     }
 
-    /// Records every intent the inner executor actually sent; refuses the listed intent ids.
+    /// Records every intent the inner executor actually sent; refuses the listed intent ids and
+    /// acknowledges the listed ones with the given fill (others fill in full).
     struct RecordingExecutor {
         sent: Mutex<Vec<u64>>,
         refuse: Vec<u64>,
+        fills: Vec<(u64, SubmitFill)>,
     }
 
     #[async_trait]
@@ -2592,6 +2780,11 @@ mod tests {
                 nonce: None,
                 submitted_mono_ns: 0,
                 provider_name: "recording".into(),
+                fill: self
+                    .fills
+                    .iter()
+                    .find(|(id, _)| *id == intent.intent_id())
+                    .map_or(SubmitFill::Full, |(_, fill)| *fill),
             })
         }
 
@@ -2619,6 +2812,7 @@ mod tests {
         let exec = RecordingExecutor {
             sent: Mutex::new(Vec::new()),
             refuse,
+            fills: Vec::new(),
         };
         (GuardedDefiExecutor::new(exec, Arc::clone(&guard), clock), guard)
     }
@@ -2658,5 +2852,157 @@ mod tests {
         assert!(results.iter().all(Result::is_ok));
         assert_eq!(*guarded.inner.sent.lock(), vec![3, 4]);
         assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8::from_dollars(200));
+    }
+
+    #[tokio::test]
+    async fn a_first_leg_that_did_not_fully_execute_keeps_the_second_leg_from_being_sent() {
+        for first_leg in [
+            SubmitFill::Partial {
+                filled_size_e8: 150_000_000,
+            },
+            SubmitFill::Unknown,
+            SubmitFill::Unfilled,
+        ] {
+            let (mut guarded, guard) = guarded_recorder(1_000, Vec::new());
+            guarded.inner.fills = vec![(1, first_leg)];
+            let results = guarded
+                .submit_group(&[hl_order(1, 100, false), hl_order(2, 100, false)])
+                .await;
+
+            assert_eq!(*guarded.inner.sent.lock(), vec![1], "{first_leg:?}: leg 2 must not be sent");
+            assert_eq!(results[0].as_ref().unwrap().fill, first_leg);
+            let err = results[1].as_ref().unwrap_err().to_string();
+            assert!(err.contains("did not fully execute"), "{first_leg:?}: {err}");
+            // Leg 1 keeps its reservation until its outcome books what actually filled; leg 2's
+            // reservation is rolled back.
+            assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8::from_dollars(100));
+        }
+    }
+
+    #[test]
+    fn a_venue_equity_drawdown_halts_at_the_cap_with_no_fill_reported() {
+        let mut g = DefiRiskGuard::new(DefiRiskLimits::default());
+        // Equity read before the experiment has a start has nothing to compare against yet.
+        g.record_live_equity_usd_e8(UsdE8::from_dollars(1_000));
+        assert_eq!(g.equity_drawdown_e8(), UsdE8::ZERO);
+
+        assert_eq!(
+            g.record_start_equity_if_unset(UsdE8::from_dollars(1_000)),
+            UsdE8::from_dollars(1_000)
+        );
+        // A later startup (e.g. after a restart) keeps the experiment's original start.
+        assert_eq!(
+            g.record_start_equity_if_unset(UsdE8::from_dollars(2_000)),
+            UsdE8::from_dollars(1_000)
+        );
+
+        // Funding, fees and a liquidation shrink the account; no outcome ever reports it.
+        g.record_live_equity_usd_e8(UsdE8::from_dollars(966));
+        assert!(!g.is_halted(), "a $34 drawdown is under the $35 cap");
+        g.record_live_equity_usd_e8(UsdE8::from_dollars(965));
+        assert!(g.is_halted(), "a $35 equity drawdown must halt even with a $0 ledger loss");
+        assert_eq!(g.experiment_ledger_loss_e8(), UsdE8::ZERO);
+        assert!(
+            g.halt_reason().unwrap().contains("experiment loss"),
+            "{:?}",
+            g.halt_reason()
+        );
+    }
+
+    fn hl_loss(intent_id: u64, dollars: i64) -> TxOutcome {
+        TxOutcome {
+            realized_pnl_usd_e8: UsdE8::from_dollars(-dollars),
+            ..TxOutcome::rejected(&hl_order(intent_id, 100, true), "partial fill")
+        }
+    }
+
+    #[test]
+    fn the_utc_midnight_rollover_resets_daily_counters_but_never_the_experiment_loss() {
+        let day_s = 20_000 * SECS_PER_UTC_DAY;
+        let mut g = DefiRiskGuard::new(DefiRiskLimits::default());
+        g.advance_utc_timestamp_s(day_s - 300); // 23:55 UTC
+        g.record_tx_outcome(&hl_loss(1, 34));
+        assert!(!g.is_halted());
+
+        g.advance_utc_timestamp_s(day_s + 300); // 00:05 UTC, next day
+        assert_eq!(g.daily_realized_pnl_e8(), UsdE8::ZERO, "daily counter rolls over");
+        assert_eq!(g.experiment_realized_pnl_e8(), UsdE8::from_dollars(-34));
+
+        g.record_tx_outcome(&hl_loss(2, 1));
+        assert_eq!(g.daily_realized_pnl_e8(), UsdE8::from_dollars(-1));
+        assert!(g.is_halted(), "$34 before midnight + $1 after is the $35 experiment cap");
+
+        // The experiment loss and start equity are persisted and survive a restart.
+        g.record_start_equity_if_unset(UsdE8::from_dollars(1_000));
+        let saved = g.durable_state();
+        assert_eq!(saved.experiment_realized_pnl_e8, UsdE8::from_dollars(-35).0);
+        assert_eq!(saved.start_equity_usd_e8, Some(UsdE8::from_dollars(1_000).0));
+        let mut restarted = DefiRiskGuard::new(DefiRiskLimits::default());
+        restarted.restore_durable_state(&saved, day_s + 2 * SECS_PER_UTC_DAY);
+        assert_eq!(restarted.experiment_realized_pnl_e8(), UsdE8::from_dollars(-35));
+        assert_eq!(restarted.start_equity_usd_e8(), Some(UsdE8::from_dollars(1_000)));
+    }
+
+    #[tokio::test]
+    async fn an_emergency_flatten_is_never_refused_by_the_rate_window_and_takes_only_reduce_only_orders()
+    {
+        let clock = MonotonicClock::new();
+        let limits = DefiRiskLimits {
+            max_txs_per_window: 3,
+            ..DefiRiskLimits::default()
+        };
+        let mut g = DefiRiskGuard::new(limits);
+        let now = clock.now_mono_ns();
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, now);
+        // Entries and a strategy's flatten retries fill the window, exit headroom included.
+        for _ in 0..6 {
+            g.record_replay_submission(now);
+        }
+        let guard = Arc::new(Mutex::new(g));
+        let guarded = GuardedDefiExecutor::new(
+            RecordingExecutor {
+                sent: Mutex::new(Vec::new()),
+                refuse: Vec::new(),
+                fills: Vec::new(),
+            },
+            Arc::clone(&guard),
+            clock,
+        );
+
+        let normal = guarded.submit(&hl_order(1, 100, true)).await.unwrap_err();
+        assert!(
+            matches!(normal, DefiExecError::RiskRejected(DefiRiskViolation::RateLimitExceeded { .. })),
+            "{normal}"
+        );
+        guarded
+            .submit_emergency_flatten(&hl_order(2, 100, true))
+            .await
+            .expect("the halt/shutdown venue flatten must go out with the window full");
+        let entry = guarded
+            .submit_emergency_flatten(&hl_order(3, 100, false))
+            .await
+            .unwrap_err();
+        assert!(matches!(entry, DefiExecError::InvalidIntent(_)), "{entry}");
+        assert_eq!(*guarded.inner.sent.lock(), vec![2]);
+    }
+
+    #[tokio::test]
+    async fn an_outcome_that_trips_the_halt_cancels_hyperliquid_orders_without_any_evm_chain() {
+        let clock = MonotonicClock::new();
+        let mut g = DefiRiskGuard::new(DefiRiskLimits::default());
+        g.record_venue_heartbeat(ExecutionVenue::HyperliquidL1, clock.now_mono_ns());
+        let guard = Arc::new(Mutex::new(g));
+        let mock = MockExecutor::new_passing();
+        mock.queued_outcomes.lock().push(hl_loss(1, 40));
+        let guarded = GuardedDefiExecutor::new(mock, Arc::clone(&guard), clock);
+
+        guarded.poll_outcomes().await.unwrap();
+
+        assert!(guard.lock().is_halted());
+        assert_eq!(
+            guarded.inner.cancel_count.load(Ordering::SeqCst),
+            1,
+            "the HALT a Hyperliquid loss trips must cancel Hyperliquid's resting orders"
+        );
     }
 }

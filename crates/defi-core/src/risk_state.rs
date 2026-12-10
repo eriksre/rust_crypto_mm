@@ -389,18 +389,23 @@ mod tests {
             consecutive_reverts: 1,
             halted: false,
             halt_reason: None,
+            start_equity_usd_e8: Some(UsdE8::from_dollars(1_000).0),
+            experiment_realized_pnl_e8: UsdE8::from_dollars(-34).0,
         };
         let mut guard = restored_guard(&saved, DAY_100_NOON_S);
         assert!(guard.check_intent(&hl_entry(1), 1_000).is_ok());
         guard.record_unrealized_pnl_e8("hip3_cross_dex", UsdE8::from_dollars(-1));
         assert!(guard.is_halted(), "restored $34 + $1 unrealized must trip the $35 cap");
 
-        // Next UTC day: daily counters roll over, the revert streak does not.
-        let next_day = restored_guard(&saved, DAY_100_NOON_S + SECS_PER_UTC_DAY);
+        // Next UTC day: daily counters roll over, the revert streak does not...
+        let mut next_day = restored_guard(&saved, DAY_100_NOON_S + SECS_PER_UTC_DAY);
         assert_eq!(next_day.daily_realized_pnl_e8(), UsdE8::ZERO);
         assert_eq!(next_day.daily_gas_burn_usd_e8(), UsdE8::ZERO);
         assert_eq!(next_day.consecutive_reverts(), 1);
         assert!(!next_day.is_halted());
+        // ...and neither does the experiment loss: $1 more on the new day still hits the cap.
+        next_day.record_unrealized_pnl_e8("hip3_cross_dex", UsdE8::from_dollars(-1));
+        assert!(next_day.is_halted(), "the experiment cap spans UTC days");
 
         // ...but a persisted HALT survives the rollover.
         let halted = DefiRiskDurableState {
@@ -409,6 +414,23 @@ mod tests {
             ..saved
         };
         assert!(restored_guard(&halted, DAY_100_NOON_S + SECS_PER_UTC_DAY).is_halted());
+    }
+
+    #[test]
+    fn a_state_file_written_before_the_experiment_fields_still_loads() {
+        let dir = TempDir::new("legacy");
+        let path = dir.0.join("hip3_cross_dex.risk.json");
+        fs::write(
+            &path,
+            r#"{"schema_version":1,"strategy_id":"hip3_cross_dex","network":"mainnet","updated_utc_ms":1,
+               "state":{"utc_day_index":100,"daily_realized_pnl_e8":-500000000,"daily_gas_burn_usd_e8":0,
+                        "consecutive_reverts":0,"halted":true,"halt_reason":"gate 8 (daily loss)"}}"#,
+        )
+        .unwrap();
+        let (_store, saved) = DefiRiskStateStore::open(&path, "hip3_cross_dex", "mainnet").unwrap();
+        assert!(saved.halted);
+        assert_eq!(saved.start_equity_usd_e8, None);
+        assert_eq!(saved.experiment_realized_pnl_e8, 0);
     }
 
     #[test]

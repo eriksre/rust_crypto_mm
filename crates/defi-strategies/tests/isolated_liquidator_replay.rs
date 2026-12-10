@@ -1162,6 +1162,7 @@ fn medium_low_fixes_gas_in_min_profit_bounded_in_flight_and_strict_intent_id_out
         realized_pnl_usd_e8: UsdE8(-100_000_000),
         inventory_delta_usd_e8: UsdE8::ZERO,
         reason: Some("other strategy revert".into()),
+        filled_size_e8: None,
     });
     strat.on_event(&mk_hl_event(100, b1, 2), &mut out);
     assert_eq!(out.len(), 2, "foreign strategy outcome must not unlock b1");
@@ -1179,6 +1180,7 @@ fn medium_low_fixes_gas_in_min_profit_bounded_in_flight_and_strict_intent_id_out
         realized_pnl_usd_e8: UsdE8(-100_000_000),
         inventory_delta_usd_e8: UsdE8::ZERO,
         reason: Some("frontrun".into()),
+        filled_size_e8: None,
     });
 
     // b2 MUST STILL be locked in-flight (not wiped by b1's revert!).
@@ -1504,6 +1506,10 @@ struct FakeHyperEvmNode {
     hl_accounts: Vec<(Address, U256)>,
     hl_reserves: Vec<(Address, Address, U256, U256, bool)>,
     log_requests: Arc<Mutex<Vec<(u64, u64)>>>,
+    /// Blocks the chain advances between two `eth_blockNumber` reads (`0` = a frozen head).
+    blocks_per_head_read: u64,
+    /// Every head `eth_blockNumber` served, in order.
+    served_heads: Arc<Mutex<Vec<u64>>>,
 }
 
 fn parse_hex_u64(v: &serde_json::Value) -> u64 {
@@ -1609,7 +1615,12 @@ impl Respond for FakeHyperEvmNode {
                 .set_body_json(serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}))
         };
         match body["method"].as_str().unwrap() {
-            "eth_blockNumber" => reply(serde_json::json!(format!("0x{:x}", self.head))),
+            "eth_blockNumber" => {
+                let mut served = self.served_heads.lock();
+                let head = self.head + served.len() as u64 * self.blocks_per_head_read;
+                served.push(head);
+                reply(serde_json::json!(format!("0x{head:x}")))
+            }
             "eth_getLogs" => {
                 let f = &body["params"][0];
                 let (from, to) = (parse_hex_u64(&f["fromBlock"]), parse_hex_u64(&f["toBlock"]));
@@ -1664,9 +1675,9 @@ impl Respond for FakeHyperEvmNode {
                     format!("{MULTICALL3_ADDRESS:#x}")
                 );
                 assert_eq!(
-                    parse_hex_u64(&body["params"][1]),
-                    self.head,
-                    "reads pinned to head"
+                    Some(parse_hex_u64(&body["params"][1])),
+                    self.served_heads.lock().last().copied(),
+                    "reads pinned to the latest head read"
                 );
                 let data = alloy_primitives::hex::decode(call["data"].as_str().unwrap()).unwrap();
                 let calls = IMulticall3::aggregate3Call::abi_decode(&data)
@@ -1838,6 +1849,8 @@ fn discovery_scenario() -> DiscoveryScenario {
             ),
         ],
         log_requests: Arc::new(Mutex::new(Vec::new())),
+        blocks_per_head_read: 0,
+        served_heads: Arc::new(Mutex::new(Vec::new())),
     };
     // Unused borrowers are reachable only through the Morpho API mock below.
     let _ = (healthy_morpho, dust_morpho, no_debt_morpho);
@@ -2039,6 +2052,76 @@ async fn borrower_discovery_reports_morpho_api_failure_and_keeps_log_borrowers()
     assert_eq!(report.hot_count(), 3);
     assert_eq!(report.warm_count(), 1);
     assert_eq!(*borrowers.last().unwrap(), sc.warm_morpho);
+}
+
+/// Discovery takes long enough for the chain to move on: verification must read state at a
+/// head fetched after the candidate scan (a pruning RPC may no longer serve the pre-scan head),
+/// and many concurrent verification batches must still come back in order.
+#[tokio::test]
+async fn borrower_discovery_verifies_at_a_head_read_after_the_scan_and_keeps_batch_order() {
+    let mut sc = discovery_scenario();
+    sc.node.failing_from_block = None;
+    sc.node.blocks_per_head_read = 37;
+    let node_server = mount_fake_node(&sc.node).await;
+    let mut cfg = discovery_config(None, node_server.uri());
+    cfg.max_watched_borrowers = 10;
+    cfg.borrower_discovery.multicall_batch_size = 2;
+    cfg.validate().unwrap();
+    let client = mock_hyperevm_client(&node_server, MonotonicClock::new());
+
+    let report = discover_hyperevm_borrowers(&client, &cfg).await.unwrap();
+
+    assert_eq!(*sc.node.served_heads.lock(), vec![10_000, 10_037]);
+    assert_eq!(report.block_number, 10_037, "verified at the head read after the scan");
+    // Log scan still covers the window ending at the pre-scan head.
+    let mut ranges = sc.node.log_requests.lock().clone();
+    ranges.sort();
+    assert_eq!(ranges.first().unwrap().0, 7_501);
+    assert_eq!(ranges.last().unwrap().1, 10_000);
+    // Same verified set as a sequential run: HyperLend 0.98, Morpho ~1.01, ~1.05, ~1.30.
+    let borrowers: Vec<Address> = report.borrowers.iter().map(|b| b.watched.borrower).collect();
+    assert_eq!(borrowers.len(), 4, "{borrowers:?}");
+    assert_eq!(borrowers[0], sc.hl_borrower);
+    assert_eq!(*borrowers.last().unwrap(), sc.warm_morpho);
+    assert!(report.candidates_verified > 0);
+}
+
+/// A provider that refuses a range as too large gets it split, never the same range again, and
+/// no borrower in it is lost.
+#[tokio::test]
+async fn borrower_discovery_bisects_a_log_range_the_provider_refuses_as_too_large() {
+    let mut sc = discovery_scenario();
+    sc.node.failing_from_block = None;
+    let node_server = mount_fake_node(&sc.node).await;
+    let mut cfg = discovery_config(None, node_server.uri());
+    cfg.max_watched_borrowers = 10;
+    // One 2,500-block request against a node that serves at most 1,000 blocks per request.
+    cfg.borrower_discovery.max_log_block_range = 2_500;
+    cfg.validate().unwrap();
+    let client = mock_hyperevm_client(&node_server, MonotonicClock::new());
+
+    let report = discover_hyperevm_borrowers(&client, &cfg).await.unwrap();
+
+    assert!(report.failed_log_ranges.is_empty(), "{:?}", report.failed_log_ranges);
+    let requests = sc.node.log_requests.lock().clone();
+    for range in [(7_501, 10_000), (7_501, 8_750), (8_751, 10_000)] {
+        assert_eq!(
+            requests.iter().filter(|r| **r == range).count(),
+            1,
+            "{range:?} refused as too large must be split, not retried as is: {requests:?}"
+        );
+    }
+    let served: Vec<(u64, u64)> = requests.iter().copied().filter(|(lo, hi)| hi - lo < 1_000).collect();
+    let mut served_sorted = served.clone();
+    served_sorted.sort();
+    assert_eq!(
+        served_sorted,
+        vec![(7_501, 8_125), (8_126, 8_750), (8_751, 9_375), (9_376, 10_000)]
+    );
+    // Both Morpho log borrowers and the HyperLend borrower are found.
+    let borrowers: Vec<Address> = report.borrowers.iter().map(|b| b.watched.borrower).collect();
+    assert_eq!(borrowers.len(), 4, "{borrowers:?}");
+    assert!(borrowers.contains(&sc.warm_morpho) && borrowers.contains(&sc.hl_borrower));
 }
 
 /// One-shot live check against real HyperEVM and the Morpho API (read-only):

@@ -381,6 +381,24 @@ pub struct SimOutcome {
     pub revert_reason: Option<String>,
 }
 
+/// What the venue's reply showed of an intent's execution when `submit` returned.
+///
+/// [`crate::GuardedDefiExecutor::submit_group`] sends the next leg of a pair only after a
+/// [`SubmitFill::Full`] one: anything else may leave the earlier leg exposed on its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SubmitFill {
+    /// Executed in full: an order filled completely, or a non-order action was applied.
+    Full,
+    /// An order filled only `filled_size_e8` (`> 0`, `1e-8` units); the rest will not fill.
+    Partial { filled_size_e8: i64 },
+    /// Accepted without executing anything yet (e.g. a resting order).
+    Unfilled,
+    /// Not known yet: an EVM transaction awaiting its receipt, or an order whose reply was lost
+    /// or unreadable and is reconciled later. The outcome arrives through `poll_outcomes`.
+    #[default]
+    Unknown,
+}
+
 /// Synchronous acknowledgment returned immediately when an executor accepts/broadcasts an intent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TxSubmissionAck {
@@ -391,6 +409,9 @@ pub struct TxSubmissionAck {
     pub nonce: Option<u64>,
     pub submitted_mono_ns: u64,
     pub provider_name: String,
+    /// Execution known when `submit` returned.
+    #[serde(default)]
+    pub fill: SubmitFill,
 }
 
 impl TxSubmissionAck {
@@ -424,6 +445,11 @@ pub struct TxOutcome {
     /// Inventory released (negative) or added (positive) upon finality.
     pub inventory_delta_usd_e8: UsdE8,
     pub reason: Option<String>,
+    /// Size an order executed (`1e-8` units) whatever its status, e.g. `1.5` of a `4` IOC that
+    /// reports `Rejected`. `Some(0)` for an order that executed nothing; `None` for non-order
+    /// actions and EVM transactions.
+    #[serde(default)]
+    pub filled_size_e8: Option<i64>,
 }
 
 impl TxOutcome {
@@ -433,9 +459,18 @@ impl TxOutcome {
     }
 
     /// Constructs a terminal risk-rejection outcome correlated to `intent` so strategies can
-    /// release pending flags / requeue capital-recovery actions cleanly.
+    /// release pending flags / requeue capital-recovery actions cleanly. A rejected order
+    /// executed nothing.
     pub fn rejected(intent: &DefiIntent, reason: impl Into<String>) -> Self {
         let reason_str = reason.into();
+        let filled_size_e8 = match intent {
+            DefiIntent::HyperliquidAction(HyperliquidOrderAction {
+                action: HyperliquidActionKind::PlaceOrder { .. },
+                ..
+            })
+            | DefiIntent::CexOrder(_) => Some(0),
+            DefiIntent::HyperliquidAction(_) | DefiIntent::EvmTx(_) => None,
+        };
         Self {
             intent_id: intent.intent_id(),
             strategy_id: intent.strategy_id().to_string(),
@@ -450,6 +485,7 @@ impl TxOutcome {
             realized_pnl_usd_e8: UsdE8::ZERO,
             inventory_delta_usd_e8: UsdE8::ZERO,
             reason: Some(reason_str),
+            filled_size_e8,
         }
     }
 }

@@ -590,6 +590,10 @@ pub struct Hip3StrategyStats {
     pub normal_exits: u64,
     /// Pairs whose flatten failed `max_flatten_retries` times and were handed to a runner HALT.
     pub flatten_retries_exhausted: u64,
+    /// Entry legs (taker, maker or hedge) that executed only part of their size.
+    pub partial_entry_fills: u64,
+    /// Pairs whose entry legs filled unequal non-zero sizes and were flattened on both legs.
+    pub unequal_entry_fill_flattens: u64,
 }
 
 struct SnapshotInput<'a> {
@@ -691,7 +695,8 @@ enum PairState {
     },
     /// Both entry legs confirmed; position is delta-hedged and monitored by liquidation shield.
     OpenHedged,
-    /// Unhedged leg exposure after one leg confirmed and the other failed (Rejected/Reverted/Dropped).
+    /// Unhedged leg exposure after one leg filled (fully or partly; the leg's `qty_e8` is what
+    /// filled) and the other filled nothing (Rejected/Reverted/Dropped).
     /// Must keep emitting `is_risk_reducing = true` `reduce_only` IOC flatten orders until flat.
     LegMismatch {
         exposed_is_long: bool,
@@ -2276,7 +2281,14 @@ impl Hip3CrossDexStrategy {
             return;
         }
 
-        // C7: Do NOT remove `pair_key` from `open_positions` until BOTH close intents confirm!
+        self.begin_flattening(pair_key, reason);
+        self.emit_missing_flattening_legs(pair_key, now_mono_ns, out);
+    }
+
+    /// Moves a pair into `Flattening` with both close legs to submit, closing each leg's
+    /// `qty_e8`. C7: the pair is NOT removed from `open_positions` until BOTH close intents
+    /// confirm.
+    fn begin_flattening(&mut self, pair_key: &str, reason: FlattenReason) {
         if let Some(pos_mut) = self.open_positions.get_mut(pair_key) {
             pos_mut.state = PairState::Flattening {
                 reason,
@@ -2285,15 +2297,13 @@ impl Hip3CrossDexStrategy {
                 retry_count: 0,
             };
         }
-
         match reason {
             FlattenReason::BasisBlowout => self.stats.basis_blowout_flattens += 1,
             FlattenReason::DelistOrHalt => self.stats.delist_halt_flattens += 1,
             FlattenReason::ReserveExhausted => self.stats.reserve_exhausted_flattens += 1,
             FlattenReason::NormalExit => self.stats.normal_exits += 1,
+            FlattenReason::UnequalEntryFill => self.stats.unequal_entry_fill_flattens += 1,
         }
-
-        self.emit_missing_flattening_legs(pair_key, now_mono_ns, out);
     }
 
     /// Emits `is_risk_reducing = true` `reduce_only` IOC close orders for any close leg in
@@ -2526,6 +2536,8 @@ enum FlattenReason {
     DelistOrHalt,
     ReserveExhausted,
     NormalExit,
+    /// Both entry legs filled, but different sizes: the pair is not a hedge, so both close.
+    UnequalEntryFill,
 }
 
 impl DefiStrategy for Hip3CrossDexStrategy {
@@ -2637,6 +2649,23 @@ impl DefiStrategy for Hip3CrossDexStrategy {
         };
 
         let confirmed = matches!(outcome.status, TxStatus::Confirmed);
+        // What a non-confirmed order still executed (a partial IOC fill reports `Rejected` with
+        // its filled size). `None` (non-order actions) and `Some(0)` both mean nothing filled.
+        let partial_fill_e8 = if confirmed {
+            None
+        } else {
+            outcome.filled_size_e8.filter(|&sz| sz > 0)
+        };
+        if partial_fill_e8.is_some()
+            && matches!(
+                intent_ref,
+                PendingIntentRef::EntryMaker { .. }
+                    | PendingIntentRef::EntryTakerHedge { .. }
+                    | PendingIntentRef::EntryTakerLeg { .. }
+            )
+        {
+            self.stats.partial_entry_fills += 1;
+        }
 
         match intent_ref {
             PendingIntentRef::EntryMaker { pair_key } => {
@@ -2655,7 +2684,19 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 if maker_intent_id != outcome.intent_id {
                     return;
                 }
-                if confirmed {
+                if let Some(filled) = partial_fill_e8 {
+                    // The maker filled part of its size: hedge exactly that part.
+                    pos.long_leg.qty_e8 = filled;
+                    pos.short_leg.qty_e8 = filled;
+                    warn!(
+                        strategy = strat_id,
+                        pair_key = %pair_key,
+                        intent_id = outcome.intent_id,
+                        filled_size_e8 = filled,
+                        "maker entry partially filled; hedging the filled size"
+                    );
+                }
+                if confirmed || partial_fill_e8.is_some() {
                     pos.state = PairState::AwaitingTakerHedge {
                         maker_is_long,
                         hedge_fee_ppm,
@@ -2669,6 +2710,7 @@ impl DefiStrategy for Hip3CrossDexStrategy {
 
             PendingIntentRef::EntryTakerHedge { pair_key } => {
                 let mut unfilled_margin_release = 0i128;
+                let mut unequal = false;
                 if let Some(pos) = self.open_positions.get_mut(&pair_key)
                     && let PairState::PendingTakerHedge {
                         maker_is_long,
@@ -2678,6 +2720,23 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 {
                     if confirmed {
                         pos.state = PairState::OpenHedged;
+                    } else if let Some(filled) = partial_fill_e8 {
+                        // The hedge filled only part of the maker's size: neither leg is hedged
+                        // in full, so close both at their filled sizes.
+                        let hedge_leg = if maker_is_long {
+                            &mut pos.short_leg
+                        } else {
+                            &mut pos.long_leg
+                        };
+                        hedge_leg.qty_e8 = filled;
+                        unequal = true;
+                        warn!(
+                            strategy = strat_id,
+                            pair_key = %pair_key,
+                            intent_id = outcome.intent_id,
+                            filled_size_e8 = filled,
+                            "offsetting IOC taker hedge partially filled -> flattening both legs"
+                        );
                     } else {
                         // Maker leg filled, offsetting taker hedge failed -> LegMismatch!
                         unfilled_margin_release = if maker_is_long {
@@ -2707,6 +2766,9 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                         .saturating_sub(unfilled_margin_release)
                         .max(0);
                 }
+                if unequal {
+                    self.begin_flattening(&pair_key, FlattenReason::UnequalEntryFill);
+                }
             }
 
             PendingIntentRef::EntryTakerLeg {
@@ -2714,33 +2776,60 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                 is_long_leg,
             } => {
                 let mut action: Option<(bool, bool, i128)> = None; // (remove_pair, release_unfilled_margin)
+                let mut unequal = false;
                 if let Some(pos) = self.open_positions.get_mut(&pair_key)
                     && let PairState::PendingEntry {
                         mut long_status,
                         mut short_status,
                     } = pos.state
                 {
-                    let new_leg_status = if confirmed {
+                    // A leg that filled anything holds a position of what it filled (`Confirmed`
+                    // with `qty_e8` = the filled size); `NeedsSubmit` marks a leg that filled
+                    // nothing (terminal entry failure).
+                    let new_leg_status = if confirmed || partial_fill_e8.is_some() {
                         LegOrderStatus::Confirmed
                     } else {
-                        LegOrderStatus::NeedsSubmit // marks terminal failure for entry leg
+                        LegOrderStatus::NeedsSubmit
                     };
-                    if is_long_leg {
-                        if long_status == (LegOrderStatus::Pending { intent_id: outcome.intent_id })
-                        {
-                            long_status = new_leg_status;
+                    let pending = LegOrderStatus::Pending {
+                        intent_id: outcome.intent_id,
+                    };
+                    let (status, leg) = if is_long_leg {
+                        (&mut long_status, &mut pos.long_leg)
+                    } else {
+                        (&mut short_status, &mut pos.short_leg)
+                    };
+                    if *status == pending {
+                        *status = new_leg_status;
+                        if let Some(filled) = partial_fill_e8 {
+                            leg.qty_e8 = filled;
+                            warn!(
+                                strategy = strat_id,
+                                pair_key = %pair_key,
+                                intent_id = outcome.intent_id,
+                                is_long_leg,
+                                filled_size_e8 = filled,
+                                "taker entry leg partially filled; tracking the filled size"
+                            );
                         }
-                    } else if short_status
-                        == (LegOrderStatus::Pending {
-                            intent_id: outcome.intent_id,
-                        })
-                    {
-                        short_status = new_leg_status;
                     }
 
                     match (long_status, short_status) {
-                        (LegOrderStatus::Confirmed, LegOrderStatus::Confirmed) => {
+                        (LegOrderStatus::Confirmed, LegOrderStatus::Confirmed)
+                            if pos.long_leg.qty_e8 == pos.short_leg.qty_e8 =>
+                        {
                             pos.state = PairState::OpenHedged;
+                        }
+                        (LegOrderStatus::Confirmed, LegOrderStatus::Confirmed) => {
+                            // Both legs hold a position, but of different sizes.
+                            unequal = true;
+                            warn!(
+                                strategy = strat_id,
+                                pair_key = %pair_key,
+                                long_qty_e8 = pos.long_leg.qty_e8,
+                                short_qty_e8 = pos.short_leg.qty_e8,
+                                "taker-taker entry legs filled unequal sizes -> flattening both legs"
+                            );
                         }
                         (LegOrderStatus::NeedsSubmit, LegOrderStatus::NeedsSubmit) => {
                             action = Some((true, false, 0));
@@ -2796,6 +2885,9 @@ impl DefiStrategy for Hip3CrossDexStrategy {
                             .saturating_sub(release_amt)
                             .max(0);
                     }
+                }
+                if unequal {
+                    self.begin_flattening(&pair_key, FlattenReason::UnequalEntryFill);
                 }
             }
 

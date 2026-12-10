@@ -139,6 +139,7 @@ fn mk_outcome(intent: &DefiIntent, status: TxStatus) -> TxOutcome {
         realized_pnl_usd_e8: UsdE8::ZERO,
         inventory_delta_usd_e8: UsdE8::ZERO,
         reason: None,
+        filled_size_e8: None,
     }
 }
 
@@ -1306,6 +1307,96 @@ fn a_flatten_that_keeps_failing_stops_after_max_retries_and_requests_a_runner_ha
     strat.on_event(&nvda_tick(mono_ns, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
     assert!(out.is_empty(), "no unbounded retries after exhaustion, got {out:?}");
     assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
+}
+
+/// Size and side of a Hyperliquid order intent.
+fn order_size(intent: &DefiIntent) -> (bool, i64, bool) {
+    match intent {
+        DefiIntent::HyperliquidAction(a) => match &a.action {
+            HyperliquidActionKind::PlaceOrder {
+                is_buy,
+                size_e8,
+                reduce_only,
+                ..
+            } => (*is_buy, *size_e8, *reduce_only),
+            other => panic!("expected an order, got {other:?}"),
+        },
+        other => panic!("expected a Hyperliquid intent, got {other:?}"),
+    }
+}
+
+/// A non-confirmed IOC outcome that still executed `filled_size_e8`.
+fn partial_outcome(intent: &DefiIntent, filled_size_e8: i64) -> TxOutcome {
+    TxOutcome {
+        filled_size_e8: Some(filled_size_e8),
+        ..mk_outcome(
+            intent,
+            TxStatus::Rejected {
+                reason: "partial_fill".into(),
+            },
+        )
+    }
+}
+
+/// Opens an NVDA xyz/io taker-taker pair and returns its `(long, short)` entry legs.
+fn open_nvda_pair(strat: &mut Hip3CrossDexStrategy) -> (DefiIntent, DefiIntent) {
+    let mut out = Vec::new();
+    strat.on_event(&nvda_tick(1_000_000_000, "xyz", 128_67000000, 128_68000000, 128_65000000, 1_950), &mut out);
+    strat.on_event(&nvda_tick(1_050_000_000, "io", 128_77000000, 128_79000000, 128_67000000, 6_531), &mut out);
+    assert_eq!(out.len(), 2);
+    (out[0].clone(), out[1].clone())
+}
+
+#[test]
+fn a_partially_filled_first_leg_is_never_dropped_and_flattens_exactly_its_filled_size() {
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
+    let (long_leg, short_leg) = open_nvda_pair(&mut strat);
+    let (_, full_size, _) = order_size(&long_leg);
+    let filled = full_size / 3;
+    assert!(filled > 0 && filled < full_size);
+
+    // The runner did not send leg 2 after leg 1's partial fill: it arrives as a rejection
+    // first, then leg 1's own partial-fill outcome.
+    strat.on_tx_outcome(&TxOutcome::rejected(&short_leg, "group aborted: leg 1 partial"));
+    strat.on_tx_outcome(&partial_outcome(&long_leg, filled));
+
+    assert_eq!(strat.open_pair_count(), 1, "the filled 1/3 of the long is live exposure");
+    assert!(strat.is_pair_in_leg_mismatch("NVDA:io|xyz"));
+    assert_eq!(strat.stats().partial_entry_fills, 1);
+
+    let mut out = Vec::new();
+    strat.on_event(&nvda_tick(1_100_000_000, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
+    assert_eq!(out.len(), 1);
+    assert_eq!(
+        order_size(&out[0]),
+        (false, filled, true),
+        "a reduce-only sell of exactly the filled size"
+    );
+}
+
+#[test]
+fn entry_legs_that_filled_unequal_sizes_close_both_legs_at_their_filled_sizes() {
+    let mut strat = Hip3CrossDexStrategy::new(growth_mode_test_config()).unwrap();
+    let (long_leg, short_leg) = open_nvda_pair(&mut strat);
+    let (_, full_size, _) = order_size(&long_leg);
+    let short_filled = full_size / 2;
+
+    strat.on_tx_outcome(&mk_outcome(&long_leg, TxStatus::Confirmed));
+    strat.on_tx_outcome(&partial_outcome(&short_leg, short_filled));
+    assert_eq!(strat.hedged_pair_count(), 0, "a 1 : 0.5 pair is not a hedge");
+    assert!(strat.is_pair_flattening("NVDA:io|xyz"));
+    assert_eq!(strat.stats().unequal_entry_fill_flattens, 1);
+
+    let mut out = Vec::new();
+    strat.on_event(&nvda_tick(1_100_000_000, "xyz", 128_66000000, 128_68000000, 128_65000000, 1_950), &mut out);
+    strat.on_event(&nvda_tick(1_110_000_000, "io", 128_76000000, 128_79000000, 128_67000000, 6_531), &mut out);
+    let mut closes: Vec<(bool, i64, bool)> = out.iter().map(order_size).collect();
+    closes.sort();
+    assert_eq!(
+        closes,
+        vec![(false, full_size, true), (true, short_filled, true)],
+        "sell the full long, buy back the half-filled short, both reduce-only"
+    );
 }
 
 #[test]

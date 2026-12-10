@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use mm_core::{MonotonicClock, Side};
 use mm_defi_core::{
     ChainId, DefiExecError, DefiExecutor, DefiIntent, ExecutionVenue, HyperliquidActionKind,
-    SimOutcome, TxOutcome, TxStatus, TxSubmissionAck, USD_E8_SCALE, UsdE8,
+    SimOutcome, SubmitFill, TxOutcome, TxStatus, TxSubmissionAck, USD_E8_SCALE, UsdE8,
 };
 use parking_lot::Mutex;
 use tracing::info;
@@ -260,6 +260,15 @@ impl DefiExecutor for PaperShadowExecutor {
         *nonce_slot = nonce_slot.saturating_add(1);
         st.summary.submitted_count += 1;
 
+        // Paper orders always fill in full at their limit price.
+        let filled_size_e8 = match intent {
+            DefiIntent::HyperliquidAction(act) => match &act.action {
+                HyperliquidActionKind::PlaceOrder { size_e8, .. } => Some(*size_e8),
+                _ => None,
+            },
+            DefiIntent::CexOrder(ord) => Some(ord.qty.raw()),
+            DefiIntent::EvmTx(_) => None,
+        };
         let (est_gross, cost, realized_pnl, inv_delta, gas_used, block_number) = match intent {
             DefiIntent::EvmTx(tx) => {
                 let cost = UsdE8(
@@ -436,6 +445,7 @@ impl DefiExecutor for PaperShadowExecutor {
             realized_pnl_usd_e8: realized_pnl,
             inventory_delta_usd_e8: inv_delta,
             reason: None,
+            filled_size_e8,
         });
 
         info!(
@@ -458,6 +468,8 @@ impl DefiExecutor for PaperShadowExecutor {
             nonce: Some(nonce),
             submitted_mono_ns: now_ns,
             provider_name: "paper-shadow".to_string(),
+            // Paper executions complete synchronously.
+            fill: SubmitFill::Full,
         })
     }
 

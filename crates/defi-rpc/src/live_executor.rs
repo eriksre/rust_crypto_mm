@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use mm_core::MonotonicClock;
 use mm_defi_core::{
     BroadcastMode, ChainId, DefiExecError, DefiExecutor, DefiIntent, DefiTxIntent, ExecutionVenue,
-    SimOutcome, TxOutcome, TxStatus, TxSubmissionAck, UsdE8, Wei,
+    SimOutcome, SubmitFill, TxOutcome, TxStatus, TxSubmissionAck, UsdE8, Wei,
 };
 use mm_defi_evm::LocalEvmSigner;
 use parking_lot::Mutex;
@@ -296,6 +296,8 @@ impl DefiExecutor for LiveEvmExecutor {
                     nonce: Some(nonce),
                     submitted_mono_ns: receipt.submitted_mono_ns,
                     provider_name: receipt.accepted_by.join(","),
+                    // A broadcast transaction's result is known only from its receipt.
+                    fill: SubmitFill::Unknown,
                 })
             }
             Err(RpcError::AlreadyKnown { provider, .. }) => {
@@ -326,6 +328,8 @@ impl DefiExecutor for LiveEvmExecutor {
                     nonce: Some(nonce),
                     submitted_mono_ns,
                     provider_name: format!("{provider}(already-known)"),
+                    // A broadcast transaction's result is known only from its receipt.
+                    fill: SubmitFill::Unknown,
                 })
             }
             Err(RpcError::NonceTooLow { provider, message }) => {
@@ -437,6 +441,7 @@ impl DefiExecutor for LiveEvmExecutor {
                         realized_pnl_usd_e8,
                         inventory_delta_usd_e8,
                         reason,
+                        filled_size_e8: None,
                     });
                 }
                 Ok(None) => {
@@ -474,6 +479,7 @@ impl DefiExecutor for LiveEvmExecutor {
                                 realized_pnl_usd_e8: UsdE8::ZERO,
                                 inventory_delta_usd_e8: inv_release,
                                 reason: Some("transaction dropped (receipt timeout)".into()),
+                                filled_size_e8: None,
                             });
                         }
                     }

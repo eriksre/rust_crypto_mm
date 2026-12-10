@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use mm_core::{MonotonicClock, parse_fixed_e8};
 use mm_defi_core::{
     ChainId, DefiExecError, DefiExecutor, DefiIntent, ExecutionVenue, HyperliquidActionKind,
-    HyperliquidOrderAction, SimOutcome, TxOutcome, TxStatus, TxSubmissionAck, UsdE8,
+    HyperliquidOrderAction, SimOutcome, SubmitFill, TxOutcome, TxStatus, TxSubmissionAck, UsdE8,
 };
 use mm_defi_evm::LocalEvmSigner;
 use mm_defi_evm::protocols::hyperliquid::{
@@ -53,6 +53,13 @@ const MAX_UNRESOLVED_ORDERS: usize = 64;
 
 /// Maximum queued outcomes before explicit warning/bounded drop-oldest.
 const MAX_PENDING_HL_OUTCOMES: usize = 1024;
+
+/// Cancel rounds of an emergency cancel before it reports the orders still open. Each round
+/// re-reads `/info openOrders`, so success means the venue showed none.
+const EMERGENCY_CANCEL_ROUNDS: usize = 3;
+
+/// Pause after a cancel round before `/info openOrders` is read again.
+const EMERGENCY_CANCEL_VERIFY_PAUSE: Duration = Duration::from_millis(200);
 
 /// Maximum locally tracked resting `(asset, oid)` pairs. `/info openOrders` stays the
 /// authoritative source for emergency cancels, so overflow is logged rather than fatal.
@@ -253,6 +260,14 @@ impl LiveHyperliquidExecutor {
         self.unresolved.lock().len()
     }
 
+    /// Longest an order can stay unresolved while `/info` answers: once its `expiresAfter` (+
+    /// grace) has passed the venue can no longer execute it, and the next `orderStatus` check
+    /// settles it either way.
+    pub fn max_unresolved_lifetime(&self) -> Duration {
+        Duration::from_millis(self.cfg.expires_after_ms.saturating_add(EXPIRY_GRACE_MS))
+            .saturating_add(Duration::from_nanos(UNRESOLVED_RECHECK_NS))
+    }
+
     /// Arms Hyperliquid's exchange-side dead-man's switch: every open order is cancelled at
     /// `now + after` unless re-armed first (refresh e.g. every 5 s with `after = 15 s`). Survives
     /// a host power loss. Hyperliquid allows at most 10 triggers per UTC day. Returns the UTC ms
@@ -291,7 +306,7 @@ impl LiveHyperliquidExecutor {
         let wire = HlExchangeAction::from_core_action(action, asset_id)
             .map_err(|e| DefiExecError::InvalidIntent(format!("hyperliquid codec error: {e}")))?;
         let posted = self.post_action(&wire).await?;
-        parse_hl_ok_statuses(&posted.response, &wire)?;
+        parse_hl_ok_statuses(&posted.response, &wire).map_err(HlReplyError::into_inner)?;
         info!(dex = %dex, coin = %coin, asset_id, "Hyperliquid isolated leverage set");
         Ok(())
     }
@@ -636,13 +651,18 @@ impl LiveHyperliquidExecutor {
         })
     }
 
-    /// Replaces the book entries of every configured asset on `state.dex` with the venue's.
+    /// Replaces the book entries of every configured asset on `state.dex` with the venue's,
+    /// except assets with an order whose outcome is still unknown (C1). The venue position may
+    /// already include that order's fill while this book does not; the reconciled fill is booked
+    /// against the book, so re-syncing first would erase a closing fill's realized PnL (or
+    /// double an opening one). Those assets re-sync once their orders are settled.
     fn resync_book(&self, state: &HlClearinghouseState) {
+        let unsettled: BTreeSet<u32> = self.unresolved.lock().iter().map(|u| u.asset_id).collect();
         let dex_assets: BTreeSet<u32> = self
             .cfg
             .asset_ids
             .iter()
-            .filter(|((dex, _), _)| *dex == state.dex)
+            .filter(|((dex, _), id)| *dex == state.dex && !unsettled.contains(id))
             .map(|(_, id)| *id)
             .collect();
         let mut book = self.positions.lock();
@@ -650,7 +670,9 @@ impl LiveHyperliquidExecutor {
             book.remove(asset);
         }
         for p in &state.positions {
-            if let Some(asset) = p.asset_id {
+            if let Some(asset) = p.asset_id
+                && dex_assets.contains(&asset)
+            {
                 book.insert(
                     asset,
                     BookPosition {
@@ -676,14 +698,15 @@ impl LiveHyperliquidExecutor {
     }
 
     /// Books one order or setup result: position book, realized PnL, inventory, and the queued
-    /// outcome.
+    /// outcome. Returns how much of it executed. Fails before booking anything when a fill
+    /// cannot be read.
     fn settle(
         &self,
         act: &HyperliquidOrderAction,
         asset_id: u32,
         status: ParsedHlStatus,
         connection_id: B256,
-    ) -> Result<(), DefiExecError> {
+    ) -> Result<SubmitFill, DefiExecError> {
         let reservation = act
             .inventory_reservation_usd_e8()
             .map_err(|e| DefiExecError::InvalidIntent(format!("inventory reservation: {e}")))?;
@@ -708,7 +731,7 @@ impl LiveHyperliquidExecutor {
             booked
         };
 
-        let (tx_status, fee, booked, detail) = match status {
+        let (tx_status, fee, booked, detail, fill, filled_size_e8) = match status {
             ParsedHlStatus::Confirmed {
                 charge_fee,
                 fills,
@@ -718,12 +741,31 @@ impl LiveHyperliquidExecutor {
                 for fill in &fills {
                     parsed.push(parse_fill(act.intent_id, fill.oid, &fill.total_sz, &fill.avg_px)?);
                 }
+                let filled_size_e8 = match is_buy {
+                    Some(_) => {
+                        let total: i128 = parsed.iter().map(|&(sz, _)| sz).sum();
+                        Some(i64::try_from(total).map_err(|_| {
+                            DefiExecError::Rpc(format!(
+                                "intent_id={}: filled size {total} overflows i64",
+                                act.intent_id
+                            ))
+                        })?)
+                    }
+                    None => None,
+                };
                 let fee = if charge_fee {
                     act.estimated_fee_usd_e8
                 } else {
                     UsdE8::ZERO
                 };
-                (TxStatus::Confirmed, fee, apply_fills(&parsed), detail)
+                (
+                    TxStatus::Confirmed,
+                    fee,
+                    apply_fills(&parsed),
+                    detail,
+                    SubmitFill::Full,
+                    filled_size_e8,
+                )
             }
             ParsedHlStatus::Resting { oid } => {
                 {
@@ -758,6 +800,8 @@ impl LiveHyperliquidExecutor {
                     UsdE8::ZERO,
                     keep_reservation,
                     Some(reason),
+                    SubmitFill::Unfilled,
+                    Some(0),
                 )
             }
             ParsedHlStatus::PartialFill {
@@ -797,6 +841,10 @@ impl LiveHyperliquidExecutor {
                     proportional_fee,
                     apply_fills(&[fill]),
                     Some(reason),
+                    SubmitFill::Partial {
+                        filled_size_e8: filled_sz_e8,
+                    },
+                    Some(filled_sz_e8),
                 )
             }
             ParsedHlStatus::Unfilled { reason } => (
@@ -806,6 +854,8 @@ impl LiveHyperliquidExecutor {
                 UsdE8::ZERO,
                 BookedFills::default(),
                 Some(reason),
+                SubmitFill::Unfilled,
+                is_buy.map(|_| 0),
             ),
         };
 
@@ -832,6 +882,7 @@ impl LiveHyperliquidExecutor {
             realized_pnl_usd_e8: UsdE8(booked.realized_pnl_e8.saturating_sub(fee.0)),
             inventory_delta_usd_e8: UsdE8(inventory_delta),
             reason: detail,
+            filled_size_e8,
         });
         info!(
             strategy = %act.strategy_id,
@@ -841,7 +892,104 @@ impl LiveHyperliquidExecutor {
             realized_price_pnl_e8 = booked.realized_pnl_e8,
             "Hyperliquid L1 action settled"
         );
-        Ok(())
+        Ok(fill)
+    }
+
+    /// Queues an order whose outcome is unknown for `orderStatus` reconciliation (H-C, H4).
+    /// Its guard reservation stays in place until the reconciled outcome books what executed.
+    fn track_unresolved(
+        &self,
+        act: &HyperliquidOrderAction,
+        asset_id: u32,
+        cloid: &[u8; 16],
+        signed: &SignedRequest,
+        submitted_mono_ns: u64,
+        why: &DefiExecError,
+    ) {
+        let cloid = cloid_hex(cloid);
+        error!(
+            strategy = %act.strategy_id,
+            intent_id = act.intent_id,
+            cloid = %cloid,
+            error = %why,
+            "Hyperliquid order OUTCOME UNKNOWN; reconciling via /info orderStatus instead of reporting it rejected"
+        );
+        self.unresolved.lock().push(UnresolvedOrder {
+            act: act.clone(),
+            asset_id,
+            cloid,
+            connection_id: signed.connection_id,
+            expires_after_ms: signed.expires_after_ms,
+            next_check_mono_ns: submitted_mono_ns,
+        });
+    }
+
+    /// Adds every open order `/info openOrders` reports for `user` on the configured dexes to
+    /// `targets`, recording each failed query or unmappable order in `problems`.
+    async fn collect_venue_open_orders(
+        &self,
+        user: Address,
+        targets: &mut BTreeSet<(u32, u64)>,
+        problems: &mut Vec<String>,
+    ) {
+        let dexes: BTreeSet<&str> = self.cfg.asset_ids.keys().map(|(dex, _)| dex.as_str()).collect();
+        for dex in dexes {
+            match self.fetch_open_orders(user, dex).await {
+                Ok(orders) => {
+                    for order in orders {
+                        match self.asset_for_open_order(dex, &order.coin) {
+                            Some(asset) => {
+                                targets.insert((asset, order.oid));
+                            }
+                            None => problems.push(format!(
+                                "open order oid={} coin={} has no configured asset id; cannot cancel it",
+                                order.oid, order.coin
+                            )),
+                        }
+                    }
+                }
+                Err(err) => problems.push(format!("openOrders dex='{dex}' failed: {err}")),
+            }
+        }
+    }
+
+    /// Sends one batched `cancel` for `targets`. Cancelled and already-gone orders leave local
+    /// tracking; every other failure is recorded in `problems`. Returns the number cancelled.
+    async fn cancel_batch(
+        &self,
+        targets: &BTreeSet<(u32, u64)>,
+        problems: &mut Vec<String>,
+    ) -> usize {
+        let ordered: Vec<(u32, u64)> = targets.iter().copied().collect();
+        let action = HlExchangeAction::Cancel {
+            cancels: ordered.iter().map(|&(a, o)| HlCancelWire { a, o }).collect(),
+        };
+        let posted = match self.post_action(&action).await {
+            Ok(posted) => posted,
+            Err(err) => {
+                problems.push(format!("batched cancel of {} orders failed: {err}", ordered.len()));
+                return 0;
+            }
+        };
+        let mut cancelled = 0;
+        let outcomes = parse_cancel_statuses(&posted.response, ordered.len());
+        let mut resting = self.resting_orders.lock();
+        for (key, outcome) in ordered.iter().zip(outcomes) {
+            match outcome {
+                Ok(()) => {
+                    resting.remove(key);
+                    cancelled += 1;
+                }
+                Err(err) if is_order_already_gone(&err) => {
+                    resting.remove(key);
+                }
+                Err(err) => problems.push(format!(
+                    "cancel asset={} oid={} failed: {err}",
+                    key.0, key.1
+                )),
+            }
+        }
+        cancelled
     }
 
     fn queue_outcome(&self, outcome: TxOutcome) {
@@ -905,7 +1053,9 @@ impl LiveHyperliquidExecutor {
                         status = ?status,
                         "timed-out Hyperliquid order reconciled"
                     );
-                    if let Err(err) = self.settle(&order.act, order.asset_id, status, order.connection_id) {
+                    if let Err(err) =
+                        self.settle(&order.act, order.asset_id, status, order.connection_id)
+                    {
                         error!(
                             intent_id = order.act.intent_id,
                             cloid = %order.cloid,
@@ -1264,27 +1414,16 @@ impl DefiExecutor for LiveHyperliquidExecutor {
             nonce: Some(signed.nonce),
             submitted_mono_ns,
             provider_name: "hyperliquid-l1".to_string(),
+            fill: SubmitFill::Unknown,
         };
+        // Only an order carries a client order id, and only the trading account's orders can be
+        // looked up: those are the outcomes that can be reconciled when the reply is unusable.
+        let reconcilable = cloid.filter(|_| self.trading_user().is_some());
 
         let response = match self.send(&signed).await {
             Ok(response) => response,
-            Err(PostError::Ambiguous(err)) if cloid.is_some() && self.trading_user().is_some() => {
-                let cloid = cloid_hex(&cloid.expect("checked is_some"));
-                error!(
-                    strategy = %act.strategy_id,
-                    intent_id = act.intent_id,
-                    cloid = %cloid,
-                    error = %err,
-                    "Hyperliquid order OUTCOME UNKNOWN (no usable reply); reconciling via /info orderStatus instead of reporting it rejected"
-                );
-                self.unresolved.lock().push(UnresolvedOrder {
-                    act: act.clone(),
-                    asset_id,
-                    cloid,
-                    connection_id: signed.connection_id,
-                    expires_after_ms: signed.expires_after_ms,
-                    next_check_mono_ns: submitted_mono_ns,
-                });
+            Err(PostError::Ambiguous(err)) if let Some(cloid) = &reconcilable => {
+                self.track_unresolved(act, asset_id, cloid, &signed, submitted_mono_ns, &err);
                 return Ok(ack);
             }
             Err(err) => {
@@ -1301,10 +1440,20 @@ impl DefiExecutor for LiveHyperliquidExecutor {
 
         // Inspect per-order/cancel statuses inside `response.data.statuses` strictly so empty
         // statuses, order-level rejections, resting orders, and partial fills are NEVER silently
-        // misreported as full `TxStatus::Confirmed` (C-A & H-E)!
-        let parsed_status = parse_hl_ok_statuses(&response, &hl_action)?;
-        self.settle(act, asset_id, parsed_status, signed.connection_id)?;
-        Ok(ack)
+        // misreported as full `TxStatus::Confirmed` (C-A & H-E). An `"ok"` reply that cannot be
+        // read may hide an executed order, so it is reconciled, never reported rejected (H4).
+        let booked = parse_hl_ok_statuses(&response, &hl_action).and_then(|status| {
+            self.settle(act, asset_id, status, signed.connection_id)
+                .map_err(HlReplyError::Unreadable)
+        });
+        match booked {
+            Ok(fill) => Ok(TxSubmissionAck { fill, ..ack }),
+            Err(HlReplyError::Unreadable(err)) if let Some(cloid) = &reconcilable => {
+                self.track_unresolved(act, asset_id, cloid, &signed, submitted_mono_ns, &err);
+                Ok(ack)
+            }
+            Err(err) => Err(err.into_inner()),
+        }
     }
 
     async fn poll_outcomes(&self) -> Result<Vec<TxOutcome>, DefiExecError> {
@@ -1313,103 +1462,80 @@ impl DefiExecutor for LiveHyperliquidExecutor {
         Ok(std::mem::take(&mut *q))
     }
 
-    /// Cancels every open Hyperliquid order of the trading account: the union of `/info
-    /// openOrders` on each configured perp dex and the resting orders acknowledged to this
-    /// process, in one batched `cancel` action. Orders that are already gone count as cancelled.
-    /// Returns `Err` (after attempting everything) if any query or cancel failed, an open order
-    /// could not be mapped to a configured asset, or no trading account is configured (then only
-    /// the locally tracked resting orders can be cancelled). `_chain` is ignored: Hyperliquid L1
-    /// is not an EVM chain.
+    /// Cancels every open Hyperliquid order of the trading account and reports success only
+    /// once `/info openOrders` shows none (H2). Each of up to [`EMERGENCY_CANCEL_ROUNDS`] rounds
+    /// re-reads `openOrders` on every configured perp dex, adds the resting orders acknowledged
+    /// to this process, and cancels them in one batch; orders already gone count as cancelled.
+    /// Returns `Err` naming the orders and failures left after the last round, or when no
+    /// trading account is configured (then only locally tracked orders can be cancelled and the
+    /// venue cannot be checked). `_chain` is ignored: Hyperliquid L1 is not an EVM chain.
     async fn emergency_cancel_pending(&self, _chain: ChainId) -> Result<(), DefiExecError> {
-        let user = self.trading_user();
-        let mut targets: BTreeSet<(u32, u64)> = self.resting_orders.lock().clone();
-        let mut problems: Vec<String> = Vec::new();
-        match user {
-            Some(user) => {
-                let dexes: BTreeSet<&str> =
-                    self.cfg.asset_ids.keys().map(|(dex, _)| dex.as_str()).collect();
-                for dex in dexes {
-                    match self.fetch_open_orders(user, dex).await {
-                        Ok(orders) => {
-                            for order in orders {
-                                match self.asset_for_open_order(dex, &order.coin) {
-                                    Some(asset) => {
-                                        targets.insert((asset, order.oid));
-                                    }
-                                    None => problems.push(format!(
-                                        "open order oid={} coin={} has no configured asset id; cannot cancel it",
-                                        order.oid, order.coin
-                                    )),
-                                }
-                            }
-                        }
-                        Err(err) => problems.push(format!("openOrders dex='{dex}' failed: {err}")),
-                    }
-                }
-            }
-            None => problems.push(
+        let Some(user) = self.trading_user() else {
+            let tracked = self.resting_orders.lock().clone();
+            let mut problems = vec![
                 "no LiveHyperliquidConfig.account_address (HL_ACCOUNT_ADDRESS, not the API agent signer) or vault_address: venue open orders could not be queried, only locally tracked resting orders were cancelled".to_string(),
-            ),
-        }
-
-        let mut cancelled = 0usize;
-        if !targets.is_empty() {
-            let ordered: Vec<(u32, u64)> = targets.iter().copied().collect();
-            let action = HlExchangeAction::Cancel {
-                cancels: ordered
-                    .iter()
-                    .map(|&(a, o)| HlCancelWire { a, o })
-                    .collect(),
+            ];
+            let cancelled = if tracked.is_empty() {
+                0
+            } else {
+                self.cancel_batch(&tracked, &mut problems).await
             };
-            match self.post_action(&action).await {
-                Ok(posted) => {
-                    let outcomes = parse_cancel_statuses(&posted.response, ordered.len());
-                    let mut resting = self.resting_orders.lock();
-                    for (key, outcome) in ordered.iter().zip(outcomes) {
-                        match outcome {
-                            Ok(()) => {
-                                resting.remove(key);
-                                cancelled += 1;
-                            }
-                            Err(err) if is_order_already_gone(&err) => {
-                                resting.remove(key);
-                            }
-                            Err(err) => problems.push(format!(
-                                "cancel asset={} oid={} failed: {err}",
-                                key.0, key.1
-                            )),
-                        }
-                    }
-                }
-                Err(err) => problems.push(format!(
-                    "batched cancel of {} orders failed: {err}",
-                    ordered.len()
-                )),
-            }
-        }
-
-        let user = user.map_or_else(|| "unknown".to_string(), |u| format!("{u:#x}"));
-        if problems.is_empty() {
-            info!(
-                user = %user,
-                targets = targets.len(),
-                cancelled,
-                "Hyperliquid emergency cancel completed"
-            );
-            Ok(())
-        } else {
             error!(
-                user = %user,
-                targets = targets.len(),
+                targets = tracked.len(),
                 cancelled,
                 problems = %problems.join("; "),
                 "Hyperliquid emergency cancel INCOMPLETE"
             );
-            Err(DefiExecError::Rpc(format!(
+            return Err(DefiExecError::Rpc(format!(
                 "Hyperliquid emergency cancel incomplete: {}",
                 problems.join("; ")
-            )))
+            )));
+        };
+
+        let mut cancelled = 0usize;
+        let mut targets = BTreeSet::new();
+        let mut problems = Vec::new();
+        for round in 0..=EMERGENCY_CANCEL_ROUNDS {
+            targets = self.resting_orders.lock().clone();
+            problems.clear();
+            self.collect_venue_open_orders(user, &mut targets, &mut problems)
+                .await;
+            if targets.is_empty() && problems.is_empty() {
+                info!(
+                    user = %format!("{user:#x}"),
+                    rounds = round,
+                    cancelled,
+                    "Hyperliquid emergency cancel verified: the venue shows no open orders"
+                );
+                return Ok(());
+            }
+            // The last pass only verifies the previous round's cancels.
+            if round == EMERGENCY_CANCEL_ROUNDS {
+                break;
+            }
+            if !targets.is_empty() {
+                cancelled += self.cancel_batch(&targets, &mut problems).await;
+            }
+            tokio::time::sleep(EMERGENCY_CANCEL_VERIFY_PAUSE).await;
         }
+
+        let still_open: Vec<String> = targets
+            .iter()
+            .map(|(asset, oid)| format!("asset={asset} oid={oid}"))
+            .collect();
+        error!(
+            user = %format!("{user:#x}"),
+            rounds = EMERGENCY_CANCEL_ROUNDS,
+            cancelled,
+            still_open = %still_open.join(", "),
+            problems = %problems.join("; "),
+            "Hyperliquid emergency cancel INCOMPLETE"
+        );
+        Err(DefiExecError::Rpc(format!(
+            "Hyperliquid emergency cancel incomplete after {EMERGENCY_CANCEL_ROUNDS} rounds: still open [{}]; {}",
+            still_open.join(", "),
+            problems.join("; ")
+        )))
     }
 }
 
@@ -1443,6 +1569,23 @@ enum ParsedHlStatus {
     },
 }
 
+/// Why an `"ok"` `/exchange` reply could not be booked.
+enum HlReplyError {
+    /// The venue refused the action in a per-item status (`{"error": ...}`): nothing executed.
+    Refused(DefiExecError),
+    /// The reply could not be read (missing, empty or unrecognized statuses, a malformed fill):
+    /// the action may have executed (H4).
+    Unreadable(DefiExecError),
+}
+
+impl HlReplyError {
+    fn into_inner(self) -> DefiExecError {
+        match self {
+            Self::Refused(e) | Self::Unreadable(e) => e,
+        }
+    }
+}
+
 /// Parses `response.data.statuses` from an `"status": "ok"` Hyperliquid `/exchange` response.
 ///
 /// Safety invariants (C-A & H-E):
@@ -1454,7 +1597,9 @@ enum ParsedHlStatus {
 fn parse_hl_ok_statuses(
     response: &serde_json::Value,
     hl_action: &HlExchangeAction,
-) -> Result<ParsedHlStatus, DefiExecError> {
+) -> Result<ParsedHlStatus, HlReplyError> {
+    let unreadable = |msg: String| HlReplyError::Unreadable(DefiExecError::Rpc(msg));
+    let refused = |msg: String| HlReplyError::Refused(DefiExecError::Rpc(msg));
     let statuses_opt = response
         .get("data")
         .and_then(|d| d.get("statuses"))
@@ -1463,20 +1608,22 @@ fn parse_hl_ok_statuses(
     match hl_action {
         // `submit` builds actions from `HyperliquidActionKind`, which has no scheduleCancel;
         // `arm_scheduled_cancel` / `disarm_scheduled_cancel` post it without this parser.
-        HlExchangeAction::ScheduleCancel { .. } => Err(DefiExecError::InvalidIntent(
-            "scheduleCancel is not a strategy action; use arm_scheduled_cancel".into(),
+        HlExchangeAction::ScheduleCancel { .. } => Err(HlReplyError::Refused(
+            DefiExecError::InvalidIntent(
+                "scheduleCancel is not a strategy action; use arm_scheduled_cancel".into(),
+            ),
         )),
         HlExchangeAction::UpdateLeverage { .. } | HlExchangeAction::UpdateIsolatedMargin { .. } => {
             // `updateLeverage` / `updateIsolatedMargin` normally return `{"type": "default"}`.
             if let Some(statuses) = statuses_opt {
                 if statuses.is_empty() {
-                    return Err(DefiExecError::Rpc(
+                    return Err(unreadable(
                         "Hyperliquid response contained empty data.statuses array".into(),
                     ));
                 }
                 for item in statuses {
                     if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
-                        return Err(DefiExecError::Rpc(format!(
+                        return Err(refused(format!(
                             "Hyperliquid margin/leverage action rejected: {err_msg}"
                         )));
                     }
@@ -1490,28 +1637,25 @@ fn parse_hl_ok_statuses(
         }
         HlExchangeAction::Cancel { .. } => {
             let statuses = statuses_opt.ok_or_else(|| {
-                DefiExecError::Rpc(
-                    "Hyperliquid cancel response missing required data.statuses array".into(),
-                )
+                unreadable("Hyperliquid cancel response missing required data.statuses array".into())
             })?;
             if statuses.is_empty() {
-                return Err(DefiExecError::Rpc(
+                return Err(unreadable(
                     "Hyperliquid cancel response returned empty data.statuses array".into(),
                 ));
             }
             let mut details = Vec::with_capacity(statuses.len());
             for item in statuses {
                 if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
-                    return Err(DefiExecError::Rpc(format!(
-                        "Hyperliquid cancel rejected: {err_msg}"
-                    )));
+                    return Err(refused(format!("Hyperliquid cancel rejected: {err_msg}")));
                 }
-                if let Some(s) = item.as_str() {
-                    details.push(s.to_string());
-                } else {
-                    return Err(DefiExecError::Rpc(format!(
-                        "Hyperliquid cancel returned unrecognized status item: {item}"
-                    )));
+                match item.as_str() {
+                    Some(s) => details.push(s.to_string()),
+                    None => {
+                        return Err(unreadable(format!(
+                            "Hyperliquid cancel returned unrecognized status item: {item}"
+                        )));
+                    }
                 }
             }
             Ok(ParsedHlStatus::Confirmed {
@@ -1522,12 +1666,10 @@ fn parse_hl_ok_statuses(
         }
         HlExchangeAction::Order { orders, .. } => {
             let statuses = statuses_opt.ok_or_else(|| {
-                DefiExecError::Rpc(
-                    "Hyperliquid order response missing required data.statuses array".into(),
-                )
+                unreadable("Hyperliquid order response missing required data.statuses array".into())
             })?;
             if statuses.is_empty() {
-                return Err(DefiExecError::Rpc(
+                return Err(unreadable(
                     "Hyperliquid order response returned empty data.statuses array".into(),
                 ));
             }
@@ -1536,9 +1678,9 @@ fn parse_hl_ok_statuses(
                 .and_then(|o| parse_fixed_e8(o.s.as_bytes()))
                 .filter(|&v| v > 0)
                 .ok_or_else(|| {
-                    DefiExecError::InvalidIntent(
+                    HlReplyError::Unreadable(DefiExecError::InvalidIntent(
                         "Hyperliquid order action missing positive wire size".into(),
-                    )
+                    ))
                 })?;
 
             // Inspect every status item; fail loudly on any error or unrecognized item.
@@ -1549,13 +1691,11 @@ fn parse_hl_ok_statuses(
 
             for item in statuses {
                 if let Some(err_msg) = item.get("error").and_then(|e| e.as_str()) {
-                    return Err(DefiExecError::Rpc(format!(
-                        "Hyperliquid order rejected: {err_msg}"
-                    )));
+                    return Err(refused(format!("Hyperliquid order rejected: {err_msg}")));
                 }
                 if let Some(fill_obj) = item.get("filled") {
                     let oid = fill_obj.get("oid").and_then(|v| v.as_u64()).ok_or_else(|| {
-                        DefiExecError::Rpc(format!(
+                        unreadable(format!(
                             "Hyperliquid filled status missing numeric oid: {fill_obj}"
                         ))
                     })?;
@@ -1563,14 +1703,14 @@ fn parse_hl_ok_statuses(
                         .get("totalSz")
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| {
-                            DefiExecError::Rpc(format!(
+                            unreadable(format!(
                                 "Hyperliquid filled status missing totalSz: {fill_obj}"
                             ))
                         })?;
                     let filled_sz_e8 = parse_fixed_e8(total_sz.as_bytes())
                         .filter(|&v| v > 0)
                         .ok_or_else(|| {
-                            DefiExecError::Rpc(format!(
+                            unreadable(format!(
                                 "Hyperliquid filled status has invalid totalSz='{total_sz}'"
                             ))
                         })?;
@@ -1578,7 +1718,7 @@ fn parse_hl_ok_statuses(
                         .get("avgPx")
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| {
-                            DefiExecError::Rpc(format!(
+                            unreadable(format!(
                                 "Hyperliquid filled status missing avgPx: {fill_obj}"
                             ))
                         })?;
@@ -1600,13 +1740,13 @@ fn parse_hl_ok_statuses(
                     }
                 } else if let Some(rest_obj) = item.get("resting") {
                     let oid = rest_obj.get("oid").and_then(|v| v.as_u64()).ok_or_else(|| {
-                        DefiExecError::Rpc(format!(
+                        unreadable(format!(
                             "Hyperliquid resting status missing numeric oid: {rest_obj}"
                         ))
                     })?;
                     resting_oid = Some(oid);
                 } else {
-                    return Err(DefiExecError::Rpc(format!(
+                    return Err(unreadable(format!(
                         "Hyperliquid order returned unrecognized status item: {item}"
                     )));
                 }
@@ -1619,7 +1759,7 @@ fn parse_hl_ok_statuses(
                 return Ok(ParsedHlStatus::Resting { oid });
             }
             if full_fill_details.is_empty() {
-                return Err(DefiExecError::Rpc(
+                return Err(unreadable(
                     "Hyperliquid order response contained no filled or resting status".into(),
                 ));
             }
@@ -1955,6 +2095,13 @@ mod tests {
                 { "coin": "xyz:NVDA", "limitPx": "128.0", "oid": 111, "side": "B", "sz": "1.0", "timestamp": 1 },
                 { "coin": "xyz:NVDA", "limitPx": "129.0", "oid": 222, "side": "A", "sz": "1.0", "timestamp": 2 }
             ])))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        // After the cancel the venue shows no open orders.
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
             .mount(&server)
             .await;
         Mock::given(method("POST"))
@@ -2672,5 +2819,238 @@ mod tests {
                 leverage: 2,
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn emergency_cancel_reports_failure_while_the_venue_still_shows_open_orders() {
+        let server = MockServer::start().await;
+        // The venue keeps showing the order although every cancel reports success.
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                { "coin": "xyz:NVDA", "limitPx": "128.0", "oid": 333, "side": "B", "sz": "1.0", "timestamp": 1 }
+            ])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ok_statuses(serde_json::json!(["success"])))
+            .mount(&server)
+            .await;
+        let exec = executor(&server, Some(ACCOUNT));
+
+        let err = exec.emergency_cancel_pending(ChainId::HyperEvm).await.unwrap_err();
+        assert!(err.to_string().contains("oid=333"), "{err}");
+        assert_eq!(
+            exchange_actions(&server).await.len(),
+            EMERGENCY_CANCEL_ROUNDS,
+            "bounded cancel rounds, each re-verified through openOrders"
+        );
+        let info_queries = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/info")
+            .count();
+        assert_eq!(info_queries, EMERGENCY_CANCEL_ROUNDS + 1);
+    }
+
+    /// Executor with a short request timeout so a delayed `/exchange` reply is a lost reply.
+    fn executor_with_timeout(server: &MockServer, timeout: Duration) -> LiveHyperliquidExecutor {
+        let cfg = LiveHyperliquidConfig {
+            exchange_url: format!("{}/exchange", server.uri()),
+            info_url: format!("{}/info", server.uri()),
+            account_address: Some(ACCOUNT),
+            request_timeout: timeout,
+            ..LiveHyperliquidConfig::default()
+        }
+        .with_asset("xyz", "NVDA", 110_002, 2);
+        let signer = Arc::new(LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap());
+        LiveHyperliquidExecutor::new(cfg, signer, MonotonicClock::new()).unwrap()
+    }
+
+    fn order_status_filled(limit_px: &str, orig_sz: &str) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "status": "order",
+            "order": {
+                "order": {
+                    "coin": "xyz:NVDA", "side": "A", "limitPx": limit_px, "sz": "0.0",
+                    "oid": 78, "timestamp": 1, "origSz": orig_sz, "cloid": null
+                },
+                "status": "filled",
+                "statusTimestamp": 2
+            }
+        }))
+    }
+
+    #[tokio::test]
+    async fn a_venue_resync_while_a_closing_fill_is_unresolved_keeps_its_loss() {
+        let server = MockServer::start().await;
+        // Opening long 4 @ 128.65 fills; the closing sell's reply is lost.
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(fill("4", "128.65", 77))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(fill("4", "119", 78).set_delay(Duration::from_secs(3)))
+            .mount(&server)
+            .await;
+        // The venue already shows the account flat...
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "assetPositions": [],
+                "marginSummary": { "accountValue": "961.4", "totalNtlPos": "0.0", "totalRawUsd": "961.4", "totalMarginUsed": "0.0" }
+            })))
+            .mount(&server)
+            .await;
+        // ...and orderStatus later says the close filled at 119.
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("orderStatus"))
+            .respond_with(order_status_filled("119", "4.0"))
+            .mount(&server)
+            .await;
+        let clock = MonotonicClock::new();
+        let guard = live_guard(clock);
+        let exec = Arc::new(executor_with_timeout(&server, Duration::from_millis(300)));
+        let guarded = GuardedDefiExecutor::new(
+            ArcExecutor(Arc::clone(&exec)),
+            Arc::clone(&guard),
+            clock,
+        );
+
+        guarded
+            .submit(&hl_action(1, ioc(128_65000000, 4_00000000, true, false), false))
+            .await
+            .unwrap();
+        guarded.poll_outcomes().await.unwrap();
+        let ack = guarded
+            .submit(&hl_action(2, ioc(119_00000000, 4_00000000, false, true), true))
+            .await
+            .unwrap();
+        assert_eq!(ack.fill, SubmitFill::Unknown);
+        assert_eq!(exec.unresolved_order_count(), 1);
+
+        // The 2 s mark-to-market re-sync lands before the reconcile.
+        exec.fetch_clearinghouse_state(ACCOUNT, "xyz").await.unwrap();
+
+        let outcomes = guarded.poll_outcomes().await.unwrap();
+        assert_eq!(outcomes.len(), 1);
+        // 4 x (119 - 128.65) = -$38.60 of price loss plus the 25c fee, never $0.
+        assert_eq!(outcomes[0].realized_pnl_usd_e8, UsdE8(-3_860_000_000 - 25_000_000));
+        assert_eq!(outcomes[0].filled_size_e8, Some(4_00000000));
+        let g = guard.lock();
+        assert!(g.is_halted(), "the $38.85 loss must reach the $35 cap");
+        assert_eq!(g.open_inventory_usd_e8(), UsdE8::ZERO, "the close releases the long's inventory");
+    }
+
+    /// Shares one executor between the guard and the test.
+    struct ArcExecutor(Arc<LiveHyperliquidExecutor>);
+
+    #[async_trait]
+    impl DefiExecutor for ArcExecutor {
+        async fn simulate(&self, intent: &DefiIntent) -> Result<SimOutcome, DefiExecError> {
+            self.0.simulate(intent).await
+        }
+        async fn submit(&self, intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
+            self.0.submit(intent).await
+        }
+        async fn poll_outcomes(&self) -> Result<Vec<TxOutcome>, DefiExecError> {
+            self.0.poll_outcomes().await
+        }
+        async fn emergency_cancel_pending(&self, chain: ChainId) -> Result<(), DefiExecError> {
+            self.0.emergency_cancel_pending(chain).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partial_ioc_fill_on_leg_one_keeps_leg_two_of_the_pair_from_being_sent() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(fill("1.5", "128.65", 3))
+            .mount(&server)
+            .await;
+        let clock = MonotonicClock::new();
+        let guard = live_guard(clock);
+        let guarded =
+            GuardedDefiExecutor::new(executor(&server, Some(ACCOUNT)), Arc::clone(&guard), clock);
+        let leg = |id, is_buy| hl_action(id, ioc(128_65000000, 4_00000000, is_buy, false), false);
+
+        let results = guarded.submit_group(&[leg(1, true), leg(2, false)]).await;
+
+        assert_eq!(
+            results[0].as_ref().unwrap().fill,
+            SubmitFill::Partial {
+                filled_size_e8: 1_50000000
+            }
+        );
+        assert!(results[1].is_err(), "leg 2 must not be sent after a partial leg 1");
+        assert_eq!(exchange_actions(&server).await.len(), 1);
+        let outcomes = guarded.poll_outcomes().await.unwrap();
+        assert_eq!(outcomes[0].filled_size_e8, Some(1_50000000));
+        // Only leg 1's filled 1.5 x 128.65 stays reserved.
+        assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8(19_297_500_000));
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_ok_order_reply_is_reconciled_instead_of_reported_rejected() {
+        let server = MockServer::start().await;
+        // HTTP 200 "ok", but the fill lacks avgPx: the order may well have executed.
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ok_statuses(serde_json::json!([
+                { "filled": { "totalSz": "4", "oid": 78 } }
+            ])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("orderStatus"))
+            .respond_with(order_status_filled("128.65", "4.0"))
+            .mount(&server)
+            .await;
+        let clock = MonotonicClock::new();
+        let guard = live_guard(clock);
+        let guarded =
+            GuardedDefiExecutor::new(executor(&server, Some(ACCOUNT)), Arc::clone(&guard), clock);
+
+        let ack = guarded
+            .submit(&hl_action(1, ioc(128_65000000, 4_00000000, true, false), false))
+            .await
+            .expect("an unreadable ok reply is an unknown outcome, never a rejection");
+        assert_eq!(ack.fill, SubmitFill::Unknown);
+        assert_eq!(
+            guard.lock().open_inventory_usd_e8(),
+            UsdE8::from_cents(51_460),
+            "the reservation stays until the outcome is known"
+        );
+
+        let outcomes = guarded.poll_outcomes().await.unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].status, TxStatus::Confirmed);
+        assert_eq!(outcomes[0].filled_size_e8, Some(4_00000000));
+        assert_eq!(guard.lock().open_inventory_usd_e8(), UsdE8::from_cents(51_460));
+
+        // An explicit per-order error is still a definite refusal.
+        let refused = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ok_statuses(serde_json::json!([
+                { "error": "Order could not immediately match against any resting orders." }
+            ])))
+            .mount(&refused)
+            .await;
+        let exec = executor(&refused, Some(ACCOUNT));
+        exec.submit(&hl_action(2, ioc(128_65000000, 4_00000000, true, false), false))
+            .await
+            .unwrap_err();
+        assert_eq!(exec.unresolved_order_count(), 0);
     }
 }

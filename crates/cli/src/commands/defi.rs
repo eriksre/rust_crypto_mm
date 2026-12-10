@@ -1175,12 +1175,7 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
     );
 
     while step_error.is_none() {
-        if let Some(reason) = strategy.requested_halt() {
-            let mut g = guard.lock();
-            if !g.is_halted() {
-                g.halt(format!("strategy requested halt: {reason}"));
-            }
-        }
+        latch_strategy_halt(strategy.as_ref(), &guard);
         if guard.lock().is_halted() {
             halt_triggered = true;
             break;
@@ -1266,38 +1261,17 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         }
     }
 
-    // 6. Always cancel resting orders on halt, failure, or graceful shutdown before exiting...
-    for &chain in strategy.required_chains() {
-        if let Err(err) = guarded.emergency_cancel_pending(chain).await {
-            error!(
-                strategy = strategy.id(),
-                chain = %chain,
-                error = %err,
-                "emergency_cancel_pending returned error on shutdown"
-            );
-        }
-    }
-    // ...and flatten every Hyperliquid position the account still holds (H-A). Exposure that
-    // cannot be flattened latches HALT, so nothing restarts into it unattended.
-    if let Some(h) = hip3.as_ref()
-        && let Err(err) = h.flatten_venue_positions(&guarded).await
-    {
-        let reason = format!("exit flatten incomplete: {err:#}");
-        error!(strategy = strategy.id(), error = %reason, "Hyperliquid positions may still be open");
-        guard.lock().halt(reason);
-    }
+    // 6. Exit sequence on every path (halt, loop-step failure, signal, deadline).
+    shut_down_live_run(
+        strategy.as_ref(),
+        &guarded,
+        hip3.as_ref(),
+        &mut persister,
+        &mut step_error,
+    )
+    .await;
     if let Some(r) = racer {
         r.shutdown().await;
-    }
-    if let Err(err) = persister.persist(&guard).await {
-        guard.lock().halt(format!("risk state persist failed: {err:#}"));
-        error!(
-            strategy = strategy.id(),
-            risk_state = %state_path.display(),
-            error = %format!("{err:#}"),
-            "FINAL risk state persist failed; the next run may not see this run's losses"
-        );
-        step_error.get_or_insert(err);
     }
 
     let halt_reason = guard.lock().halt_reason().map(ToString::to_string);
@@ -1314,6 +1288,61 @@ async fn run_live(args: DefiRunArgs) -> Result<()> {
         state_path.display(),
     );
     live_run_result(halt_reason, step_error)
+}
+
+/// Latches the guard's HALT when the strategy asked for one (first reason kept).
+fn latch_strategy_halt(strategy: &dyn DefiStrategy, guard: &Mutex<DefiRiskGuard>) {
+    if let Some(reason) = strategy.requested_halt() {
+        let mut g = guard.lock();
+        if !g.is_halted() {
+            g.halt(format!("strategy requested halt: {reason}"));
+        }
+    }
+}
+
+/// Exit sequence of a live run: latch a halt the strategy requested (even in the step that
+/// failed, M3), cancel resting orders, flatten Hyperliquid positions, and persist the risk
+/// state. A failed cancel or flatten latches HALT, keeping any earlier root cause, so the run
+/// exits with `RISK_HALT_EXIT_CODE` and systemd does not restart it into the open orders (H2).
+async fn shut_down_live_run<E: DefiExecutor>(
+    strategy: &dyn DefiStrategy,
+    guarded: &GuardedDefiExecutor<E>,
+    hip3: Option<&Hip3Live>,
+    persister: &mut RiskStatePersister,
+    step_error: &mut Option<anyhow::Error>,
+) {
+    let guard = guarded.guard();
+    latch_strategy_halt(strategy, &guard);
+    for &chain in strategy.required_chains() {
+        if let Err(err) = guarded.emergency_cancel_pending(chain).await {
+            error!(
+                strategy = strategy.id(),
+                chain = %chain,
+                error = %err,
+                "shutdown emergency_cancel_pending FAILED; orders may still rest on the venue"
+            );
+            guard
+                .lock()
+                .halt(format!("shutdown cancel of resting orders failed on {chain}: {err}"));
+        }
+    }
+    // Exposure that cannot be flattened latches HALT, so nothing restarts into it unattended.
+    if let Some(h) = hip3
+        && let Err(err) = h.flatten_venue_positions(guarded).await
+    {
+        let reason = format!("exit flatten incomplete: {err:#}");
+        error!(strategy = strategy.id(), error = %reason, "Hyperliquid positions may still be open");
+        guard.lock().halt(reason);
+    }
+    if let Err(err) = persister.persist(&guard).await {
+        guard.lock().halt(format!("risk state persist failed: {err:#}"));
+        error!(
+            strategy = strategy.id(),
+            error = %format!("{err:#}"),
+            "FINAL risk state persist failed; the next run may not see this run's losses"
+        );
+        step_error.get_or_insert(err);
+    }
 }
 
 /// Only `hip3_cross_dex` has a testnet (Hyperliquid's); every other strategy refuses `--testnet`
@@ -1779,6 +1808,12 @@ async fn prepare_live_wiring(
             // The trading account (not the API agent signer) is what `/info openOrders` reports
             // on; without it the kill-switch could not see, and so could not cancel, venue orders.
             let account = hl_account_address_from_env(&cfg.main_address_env)?;
+            if is_placeholder_evm_address(account) {
+                bail!(
+                    "REFUSING live hip3_cross_dex: trading account {account} from env '{}' is a placeholder or well-known Hardhat/Anvil dev address",
+                    cfg.main_address_env
+                );
+            }
             let hl_key_env = args
                 .hl_agent_key_env
                 .as_deref()
@@ -1791,6 +1826,12 @@ async fn prepare_live_wiring(
                 })?,
             );
             let wallet = hl_signer.address();
+            // Hardhat/Anvil keys are public: an agent signing with one can be used by anyone.
+            if is_placeholder_evm_address(wallet) {
+                bail!(
+                    "REFUSING live hip3_cross_dex: API agent signer {wallet} from env '{hl_key_env}' is a placeholder or well-known Hardhat/Anvil dev address"
+                );
+            }
 
             let network_cfg = LiveHyperliquidConfig::for_network(args.testnet);
             let info_url = args
@@ -1906,6 +1947,9 @@ const VENUE_FLATTEN_SLIPPAGE_BPS: [i128; 3] = [20, 50, 100];
 /// Pause between venue-flatten rounds so the book and `clearinghouseState` catch up.
 const VENUE_FLATTEN_ROUND_PAUSE: Duration = Duration::from_millis(500);
 
+/// Pause between outcome polls while orders with an unknown outcome are reconciled.
+const UNRESOLVED_SETTLE_POLL: Duration = Duration::from_millis(250);
+
 /// Strategy id on venue-flatten orders, so no strategy mistakes their outcomes for its own.
 const VENUE_FLATTEN_STRATEGY_ID: &str = "hip3_venue_flatten";
 
@@ -1962,8 +2006,11 @@ impl Hip3Live {
             .collect()
     }
 
-    /// Records the account's total unrealized PnL in the guard, which re-checks the combined
-    /// `realized + unrealized` daily loss cap immediately.
+    /// Records the account's total unrealized PnL and its live equity (summed over the traded
+    /// dexes) in the guard, which re-checks the daily and experiment loss caps immediately. The
+    /// equity check catches losses no fill reports: liquidation, ADL, funding, fees above their
+    /// estimate (C2). A transfer into the traded dexes during an experiment raises equity and can
+    /// mask an equity drawdown (the ledger loss still counts); a transfer out reads as a loss.
     fn record_mtm<E: DefiExecutor>(
         &self,
         guarded: &GuardedDefiExecutor<E>,
@@ -1974,6 +2021,7 @@ impl Hip3Live {
             .map(HlClearinghouseState::total_unrealized_pnl_usd_e8)
             .sum();
         guarded.record_unrealized_pnl_e8(HIP3_STRATEGY_ID, UsdE8(total));
+        guarded.record_live_equity_usd_e8(total_account_value(states));
     }
 
     /// Live mark-to-market (H-B). If the account cannot be read for longer than the guard's
@@ -2032,7 +2080,9 @@ impl Hip3Live {
             .map_err(|e| anyhow::anyhow!("startup cancel of resting orders failed: {e}"))?;
 
         let open: Vec<&HlVenuePosition> = states.iter().flat_map(|s| &s.positions).collect();
-        if !open.is_empty() {
+        let flat_states = if open.is_empty() {
+            states
+        } else {
             for p in &open {
                 error!(
                     dex = %p.dex,
@@ -2045,8 +2095,18 @@ impl Hip3Live {
             }
             self.flatten_venue_positions(guarded)
                 .await
-                .context("startup flatten of positions left by an earlier run failed")?;
-        }
+                .context("startup flatten of positions left by an earlier run failed")?
+        };
+        // The experiment's equity baseline is the account when first seen flat; a restart of the
+        // same experiment keeps the persisted one (C2).
+        let equity = total_account_value(&flat_states);
+        let start = guard.lock().record_start_equity_if_unset(equity);
+        info!(
+            strategy = HIP3_STRATEGY_ID,
+            start_equity = %start,
+            live_equity = %equity,
+            "experiment equity baseline"
+        );
         if guard.lock().is_halted() {
             return Ok(());
         }
@@ -2107,19 +2167,25 @@ impl Hip3Live {
     }
 
     /// Closes every position the account holds on the configured dexes with reduce-only IOC
-    /// orders through the risk guard (risk-reducing, so a HALT does not block them), re-reading
-    /// the venue each round and widening the limit from mark per
-    /// [`VENUE_FLATTEN_SLIPPAGE_BPS`]. Fails with the positions still open after the last round.
+    /// orders, re-reading the venue each round and widening the limit from mark per
+    /// [`VENUE_FLATTEN_SLIPPAGE_BPS`]. The orders are risk-reducing, so a HALT does not block
+    /// them, and they bypass the rate window (H1): the bounded rounds are their limit.
+    ///
+    /// Once the venue shows the account flat it waits for every order whose outcome is still
+    /// unknown to be reconciled, so a flatten fill behind a lost reply is booked (and its loss
+    /// persisted) before the account is reported flat (C1). Returns the flat account; fails with
+    /// the positions still open after the last round or the orders still unresolved.
     async fn flatten_venue_positions<E: DefiExecutor>(
         &self,
         guarded: &GuardedDefiExecutor<E>,
-    ) -> Result<()> {
+    ) -> Result<Vec<HlClearinghouseState>> {
         for (round, &slip_bps) in VENUE_FLATTEN_SLIPPAGE_BPS.iter().enumerate() {
             let states = self.fetch_states().await?;
             self.record_mtm(guarded, &states);
             let open: Vec<&HlVenuePosition> = states.iter().flat_map(|s| &s.positions).collect();
             if open.is_empty() {
-                return Ok(());
+                self.settle_unresolved_orders(guarded).await?;
+                return Ok(states);
             }
             warn!(round, positions = open.len(), slip_bps, "flattening Hyperliquid positions at the venue");
             for p in open {
@@ -2130,7 +2196,7 @@ impl Hip3Live {
                         continue;
                     }
                 };
-                if let Err(err) = guarded.submit(&intent).await {
+                if let Err(err) = guarded.submit_emergency_flatten(&intent).await {
                     error!(
                         dex = %p.dex,
                         coin = %p.coin,
@@ -2140,20 +2206,7 @@ impl Hip3Live {
                     );
                 }
             }
-            match guarded.poll_outcomes().await {
-                Ok(outcomes) => {
-                    for o in outcomes {
-                        info!(
-                            intent_id = o.intent_id,
-                            strategy = %o.strategy_id,
-                            status = ?o.status,
-                            realized_pnl = %o.realized_pnl_usd_e8,
-                            "venue flatten outcome"
-                        );
-                    }
-                }
-                Err(err) => error!(error = %err, "polling venue flatten outcomes failed"),
-            }
+            self.poll_and_log_outcomes(guarded).await;
             tokio::time::sleep(VENUE_FLATTEN_ROUND_PAUSE).await;
         }
         let states = self.fetch_states().await?;
@@ -2164,7 +2217,8 @@ impl Hip3Live {
             .map(|p| format!("{} szi={}", p.coin, UsdE8(p.szi_e8 as i128)))
             .collect();
         if left.is_empty() {
-            return Ok(());
+            self.settle_unresolved_orders(guarded).await?;
+            return Ok(states);
         }
         bail!(
             "{} Hyperliquid position(s) still open after {} flatten rounds: {}",
@@ -2172,6 +2226,51 @@ impl Hip3Live {
             VENUE_FLATTEN_SLIPPAGE_BPS.len(),
             left.join(", ")
         )
+    }
+
+    /// Books every outcome the executor has (reconciling unknown ones) in the guard.
+    async fn poll_and_log_outcomes<E: DefiExecutor>(&self, guarded: &GuardedDefiExecutor<E>) {
+        match guarded.poll_outcomes().await {
+            Ok(outcomes) => {
+                for o in outcomes {
+                    info!(
+                        intent_id = o.intent_id,
+                        strategy = %o.strategy_id,
+                        status = ?o.status,
+                        realized_pnl = %o.realized_pnl_usd_e8,
+                        "venue flatten outcome"
+                    );
+                }
+            }
+            Err(err) => error!(error = %err, "polling venue flatten outcomes failed"),
+        }
+    }
+
+    /// Polls outcomes until no order has an unknown outcome, so every fill is booked in the
+    /// guard. Bounded by the executor's [`LiveHyperliquidExecutor::max_unresolved_lifetime`]:
+    /// past it an order still unresolved means `/info orderStatus` is unreachable.
+    async fn settle_unresolved_orders<E: DefiExecutor>(
+        &self,
+        guarded: &GuardedDefiExecutor<E>,
+    ) -> Result<()> {
+        let deadline = Instant::now() + self.hl.max_unresolved_lifetime();
+        loop {
+            if self.hl.unresolved_order_count() == 0 {
+                return Ok(());
+            }
+            self.poll_and_log_outcomes(guarded).await;
+            let left = self.hl.unresolved_order_count();
+            if left == 0 {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                bail!(
+                    "{left} Hyperliquid order(s) still have an unknown outcome after {:?}; their fills may not be booked",
+                    self.hl.max_unresolved_lifetime()
+                );
+            }
+            tokio::time::sleep(UNRESOLVED_SETTLE_POLL).await;
+        }
     }
 
     /// Reduce-only IOC closing `p` with its limit `slip_bps` beyond the venue mark.
@@ -2215,6 +2314,11 @@ impl Hip3Live {
             is_risk_reducing: true,
         }))
     }
+}
+
+/// Account equity summed over the traded dexes' `marginSummary.accountValue`.
+fn total_account_value(states: &[HlClearinghouseState]) -> UsdE8 {
+    UsdE8(states.iter().map(|s| s.account_value_usd_e8 as i128).sum())
 }
 
 /// Distinct `(dex, coin)` of the Hyperliquid book snapshots in `events`.
@@ -3212,11 +3316,20 @@ mod tests {
         server: &MockServer,
         dexes: &[&str],
     ) -> (Hip3Live, GuardedDefiExecutor<SharedExecutor<LiveHyperliquidExecutor>>, Arc<Mutex<DefiRiskGuard>>) {
+        hip3_live_with_timeout(server, dexes, Duration::from_secs(2))
+    }
+
+    /// [`hip3_live_on`] with an explicit HTTP request timeout (a slower reply is a lost reply).
+    fn hip3_live_with_timeout(
+        server: &MockServer,
+        dexes: &[&str],
+        request_timeout: Duration,
+    ) -> (Hip3Live, GuardedDefiExecutor<SharedExecutor<LiveHyperliquidExecutor>>, Arc<Mutex<DefiRiskGuard>>) {
         let hl_cfg = LiveHyperliquidConfig {
             exchange_url: format!("{}/exchange", server.uri()),
             info_url: format!("{}/info", server.uri()),
             account_address: Some(TEST_ADDR_1),
-            request_timeout: Duration::from_secs(2),
+            request_timeout,
             ..LiveHyperliquidConfig::default()
         }
         .with_asset("xyz", "xyz:NVDA", 110_002, 2)
@@ -3235,12 +3348,16 @@ mod tests {
     }
 
     fn clearinghouse_body(positions: serde_json::Value) -> ResponseTemplate {
+        clearinghouse_with_equity(positions, "1000.0")
+    }
+
+    fn clearinghouse_with_equity(positions: serde_json::Value, account_value: &str) -> ResponseTemplate {
         ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "assetPositions": positions,
-            "marginSummary": { "accountValue": "1000.0", "totalNtlPos": "0.0", "totalRawUsd": "1000.0", "totalMarginUsed": "0.0" },
-            "crossMarginSummary": { "accountValue": "1000.0", "totalNtlPos": "0.0", "totalRawUsd": "1000.0", "totalMarginUsed": "0.0" },
+            "marginSummary": { "accountValue": account_value, "totalNtlPos": "0.0", "totalRawUsd": account_value, "totalMarginUsed": "0.0" },
+            "crossMarginSummary": { "accountValue": account_value, "totalNtlPos": "0.0", "totalRawUsd": account_value, "totalMarginUsed": "0.0" },
             "crossMaintenanceMarginUsed": "0.0",
-            "withdrawable": "1000.0",
+            "withdrawable": account_value,
             "time": 1
         }))
     }
@@ -3539,6 +3656,8 @@ mod tests {
             })
             .collect();
         assert_eq!(leverage, BTreeSet::from([(110_002, false, 2), (120_000, false, 2)]));
+        // The experiment's equity baseline is the flat account over both dexes.
+        assert_eq!(guard.lock().start_equity_usd_e8(), Some(UsdE8::from_dollars(2_000)));
     }
 
     #[test]
@@ -3563,5 +3682,253 @@ mod tests {
         assert!(!info_url(&[], false).contains("testnet"));
         let mock = vec!["http://127.0.0.1:9/info".to_string()];
         assert_eq!(info_url(&mock, true), mock[0]);
+    }
+
+    #[tokio::test]
+    async fn exit_flatten_waits_for_a_flatten_fill_behind_a_lost_reply_and_books_its_loss() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(nvda_long("2.0", "256.0", "-4.0")))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(serde_json::json!([])))
+            .mount(&server)
+            .await;
+        // The flatten fills on the venue but its reply is lost...
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({
+                        "status": "ok",
+                        "response": { "type": "order", "data": { "statuses": [
+                            { "filled": { "totalSz": "2", "avgPx": "127.74", "oid": 5 } }
+                        ] } }
+                    }))
+                    .set_delay(Duration::from_secs(3)),
+            )
+            .mount(&server)
+            .await;
+        // ...and orderStatus reports it filled.
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("orderStatus"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "order",
+                "order": {
+                    "order": { "coin": "xyz:NVDA", "side": "A", "limitPx": "127.74", "sz": "0.0",
+                               "oid": 5, "timestamp": 1, "origSz": "2.0", "cloid": null },
+                    "status": "filled", "statusTimestamp": 2
+                }
+            })))
+            .mount(&server)
+            .await;
+        let (h, guarded, guard) = hip3_live_with_timeout(&server, &["xyz"], Duration::from_millis(300));
+
+        h.flatten_venue_positions(&guarded).await.unwrap();
+
+        assert_eq!(h.hl.unresolved_order_count(), 0);
+        assert_eq!(sent_exchange_actions(&server).await.len(), 1, "the lost-reply flatten is not resent");
+        // Sold 2 @ 127.74 against the venue's 130 entry: -$4.52, minus the taker fee estimate.
+        assert_eq!(
+            guard.lock().daily_realized_pnl_e8(),
+            UsdE8(-452_000_000 - 11_520_000),
+            "the exit loss is booked before the account is reported flat"
+        );
+    }
+
+    #[tokio::test]
+    async fn exit_flatten_goes_out_even_when_the_rate_window_is_full() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(nvda_long("2.0", "256.0", "-4.0")))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_body(serde_json::json!([])))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/exchange"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "ok",
+                "response": { "type": "order", "data": { "statuses": [
+                    { "filled": { "totalSz": "2", "avgPx": "127.8", "oid": 5 } }
+                ] } }
+            })))
+            .mount(&server)
+            .await;
+        let (h, guarded, guard) = hip3_live_on(&server, &["xyz"]);
+        // Entries and the strategy's own flatten retries used up the window, exit headroom
+        // included (stamped far ahead so they never age out during the test).
+        {
+            let mut g = guard.lock();
+            let cap = g.limits().max_txs_per_window * mm_defi_core::RISK_REDUCING_RATE_HEADROOM_FACTOR;
+            for _ in 0..cap {
+                g.record_replay_submission(u64::MAX / 2);
+            }
+            g.halt("daily loss cap reached");
+        }
+
+        h.flatten_venue_positions(&guarded).await.unwrap();
+
+        assert_eq!(sent_exchange_actions(&server).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_venue_equity_drawdown_below_the_experiment_baseline_halts_without_any_fill() {
+        let server = MockServer::start().await;
+        // Flat account, $964.99 left of a $1,000 baseline: funding and fees ate $35.01.
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains("clearinghouseState"))
+            .respond_with(clearinghouse_with_equity(serde_json::json!([]), "964.99"))
+            .mount(&server)
+            .await;
+        let (mut h, guarded, guard) = hip3_live_on(&server, &["xyz"]);
+        // Baseline recorded at startup by an earlier process of this experiment.
+        guard.lock().record_start_equity_if_unset(UsdE8::from_dollars(1_000));
+
+        h.refresh_mtm_or_halt(&guarded, &guard).await;
+
+        let g = guard.lock();
+        assert_eq!(g.daily_realized_pnl_e8(), UsdE8::ZERO);
+        assert!(g.is_halted(), "a $35.01 equity drawdown must trip the $35 cap");
+        assert!(g.halt_reason().unwrap().contains("equity drawdown"), "{:?}", g.halt_reason());
+    }
+
+    /// Strategy double for the exit sequence: optionally asks the runner to halt.
+    struct ExitTestStrategy {
+        halt: Option<String>,
+        chains: [ChainId; 1],
+    }
+
+    impl DefiStrategy for ExitTestStrategy {
+        fn id(&self) -> &'static str {
+            "hip3_cross_dex"
+        }
+        fn required_chains(&self) -> &[ChainId] {
+            &self.chains
+        }
+        fn state_read_specs(&self, _chain: ChainId) -> &[mm_defi_core::MulticallReadSpec] {
+            &[]
+        }
+        fn on_event(&mut self, _event: &DefiEvent, _out: &mut Vec<DefiIntent>) {}
+        fn on_tx_outcome(&mut self, _outcome: &TxOutcome) {}
+        fn requested_halt(&self) -> Option<&str> {
+            self.halt.as_deref()
+        }
+    }
+
+    /// Executor double whose emergency cancel succeeds or fails.
+    struct CancelDouble {
+        cancel_fails: bool,
+    }
+
+    #[async_trait]
+    impl DefiExecutor for CancelDouble {
+        async fn simulate(&self, _intent: &DefiIntent) -> Result<SimOutcome, DefiExecError> {
+            unreachable!("the exit sequence never simulates")
+        }
+        async fn submit(&self, _intent: &DefiIntent) -> Result<TxSubmissionAck, DefiExecError> {
+            unreachable!("the exit sequence sends no order without a hip3 venue")
+        }
+        async fn poll_outcomes(&self) -> Result<Vec<TxOutcome>, DefiExecError> {
+            Ok(Vec::new())
+        }
+        async fn emergency_cancel_pending(&self, _chain: ChainId) -> Result<(), DefiExecError> {
+            if self.cancel_fails {
+                Err(DefiExecError::Rpc("openOrders dex='xyz' failed: HTTP 503".into()))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// Runs the exit sequence against a fresh risk state file and returns the run's result and
+    /// the state persisted on disk.
+    async fn run_exit_sequence(
+        tag: &str,
+        strategy_halt: Option<&str>,
+        prior_halt: Option<&str>,
+        cancel_fails: bool,
+        step_error: Option<anyhow::Error>,
+    ) -> (Result<()>, DefiRiskDurableState) {
+        let dir = std::env::temp_dir().join(format!("mm-cli-exit-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("hip3_cross_dex.risk.json");
+        let (mut persister, _) = RiskStatePersister::open(&path, StrategyId::Hip3CrossDex, "testnet")
+            .await
+            .unwrap();
+        let guard = Arc::new(Mutex::new(DefiRiskGuard::new(DefiRiskLimits::default())));
+        if let Some(reason) = prior_halt {
+            guard.lock().halt(reason);
+        }
+        let guarded = GuardedDefiExecutor::new(
+            CancelDouble { cancel_fails },
+            Arc::clone(&guard),
+            MonotonicClock::new(),
+        );
+        let strategy = ExitTestStrategy {
+            halt: strategy_halt.map(ToString::to_string),
+            chains: [ChainId::HyperEvm],
+        };
+        let mut step_error = step_error;
+
+        shut_down_live_run(&strategy, &guarded, None, &mut persister, &mut step_error).await;
+
+        let result = live_run_result(guard.lock().halt_reason().map(ToString::to_string), step_error);
+        drop(persister);
+        let (_store, saved) = DefiRiskStateStore::open(&path, "hip3_cross_dex", "testnet").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (result, saved)
+    }
+
+    #[tokio::test]
+    async fn a_halt_the_strategy_requested_in_a_failed_step_still_latches_and_exits_42() {
+        let (result, saved) = run_exit_sequence(
+            "m3",
+            Some("hip3_cross_dex: flatten of pair NVDA:io|xyz failed 5 times"),
+            None,
+            false,
+            Some(anyhow::anyhow!("poll_outcomes failed")),
+        )
+        .await;
+        let err = result.unwrap_err();
+        assert!(err.downcast_ref::<crate::RiskHaltExit>().is_some(), "{err:#}");
+        assert!(saved.halted, "the halt is persisted for the next restart");
+        assert!(
+            saved.halt_reason.as_deref().unwrap().contains("flatten of pair NVDA:io|xyz"),
+            "{saved:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_shutdown_cancel_exits_42_and_never_replaces_the_root_cause() {
+        // Graceful stop, nothing halted: the failed cancel alone must halt the run.
+        let (result, saved) = run_exit_sequence("h2-clean", None, None, true, None).await;
+        let err = result.unwrap_err();
+        assert!(err.downcast_ref::<crate::RiskHaltExit>().is_some(), "{err:#}");
+        assert!(
+            saved.halt_reason.as_deref().unwrap().contains("shutdown cancel"),
+            "{saved:?}"
+        );
+
+        // Already halted on the loss cap: the cancel failure must not overwrite that reason.
+        let root = "gate 8 (daily loss): daily realized loss $36.00 >= max $35.00";
+        let (result, saved) = run_exit_sequence("h2-halted", None, Some(root), true, None).await;
+        assert!(result.unwrap_err().downcast_ref::<crate::RiskHaltExit>().is_some());
+        assert_eq!(saved.halt_reason.as_deref(), Some(root));
     }
 }

@@ -381,6 +381,7 @@ impl ReplayAccounting {
                         "expired before delayed landing block {land_block} > max_valid_block {}",
                         tx.max_valid_block
                     )),
+                    filled_size_e8: None,
                 };
                 guard.record_tx_outcome(&outcome);
                 if let Some(s) = strategy.as_deref_mut() {
@@ -421,6 +422,7 @@ impl ReplayAccounting {
                         "delayed block base_fee {} > max_fee_per_gas {}",
                         land_base_fee.0, tx.max_fee_per_gas.0
                     )),
+                    filled_size_e8: None,
                 };
                 guard.record_tx_outcome(&outcome);
                 if let Some(s) = strategy.as_deref_mut() {
@@ -602,6 +604,7 @@ impl ReplayAccounting {
             realized_pnl_usd_e8: realized_pnl,
             inventory_delta_usd_e8: inv_delta,
             reason: None,
+            filled_size_e8: None,
         };
         guard.record_tx_outcome(&outcome);
         if let Some(s) = strategy.as_deref_mut() {

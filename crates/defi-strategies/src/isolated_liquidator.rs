@@ -17,7 +17,7 @@
 //! 6. Ready-to-sign `DefiIntent::EvmTx` carrying ABI-encoded `IFlashLiquidator` calldata,
 //!    strict `min_out_guard`, verified token metadata, and target block expiry.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -54,7 +54,9 @@ use mm_defi_evm::protocols::lending::{
     morpho_repay_for_seized_assets, plan_liquidation_unwind, wad_u256,
 };
 use mm_defi_evm::{IUniswapV2Pair, IUniswapV3Pool, PoolHop};
-use mm_defi_rpc::{BlockTag, HedgedRpcClient, RpcError, format_reqwest_error, redact_url};
+use mm_defi_rpc::{
+    BlockTag, HedgedRpcClient, RpcError, format_reqwest_error, redact_url, scrub_url_secrets,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::{debug, warn};
@@ -4393,6 +4395,8 @@ pub const MORPHO_BLUE_GRAPHQL_URL: &str = "https://blue-api.morpho.org/graphql";
 const MAX_DISCOVERY_CANDIDATES_HARD_CAP: usize = 50_000;
 /// Attempts per `eth_getLogs` chunk / Morpho API page (first try + 2 retries with backoff).
 const DISCOVERY_MAX_ATTEMPTS: u32 = 3;
+/// Verification Multicall3 batches in flight at once (bounded load on the shared RPC).
+const DISCOVERY_MULTICALL_CONCURRENCY: usize = 4;
 const DISCOVERY_BACKOFF_BASE_MS: u64 = 250;
 const DISCOVERY_BACKOFF_CAP_MS: u64 = 4_000;
 
@@ -4541,6 +4545,7 @@ pub struct DiscoveredBorrower {
 /// count needed to tell a quiet market from a broken source.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BorrowerDiscoveryReport {
+    /// Block every verification read was pinned to (read after the candidate scan).
     pub block_number: u64,
     /// Verified hot/warm borrowers sorted by health factor ascending, capped at `max_watched_borrowers`.
     pub borrowers: Vec<DiscoveredBorrower>,
@@ -4858,8 +4863,93 @@ impl DiscoveryTargets {
     }
 }
 
-/// Scans `[from, to]` in `max_log_block_range` chunks with bounded concurrency and retries.
-/// Returns the candidates found plus every chunk that failed all attempts.
+/// `true` for an `eth_getLogs` error saying the block range or the result set is too large
+/// (e.g. "query exceeds max block range 1000", "query returned more than 10000 results",
+/// "Log response size exceeded"). Retrying the same range cannot succeed; a smaller one can.
+/// Rate limiting is excluded: it needs a backoff, not more requests.
+fn is_log_range_limit_error(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    if e.contains("rate limit") || e.contains("too many requests") || e.contains("http 429") {
+        return false;
+    }
+    ["range", "more than", "results", "response size", "too large"]
+        .iter()
+        .any(|k| e.contains(k))
+}
+
+/// Why one `eth_getLogs` chunk produced no logs.
+enum LogChunkError {
+    /// The provider refused the range as too wide or too many results: split it.
+    TooLarge,
+    /// Every attempt failed for another reason.
+    Failed,
+}
+
+/// Fetches the `Borrow` logs of `[lo, hi]` with bounded retries and backoff. A range or
+/// result-limit refusal of a multi-block range returns at once so the caller splits it.
+async fn scan_log_chunk(
+    chain: ChainId,
+    targets: &DiscoveryTargets,
+    dcfg: &BorrowerDiscoveryConfig,
+    lo: u64,
+    hi: u64,
+) -> Result<Vec<DiscoveryKey>, LogChunkError> {
+    let Some(filter) = targets.log_filter(lo, hi) else {
+        return Ok(Vec::new());
+    };
+    let mut last_err = String::new();
+    for attempt in 0..DISCOVERY_MAX_ATTEMPTS {
+        match discovery_json_rpc::<Vec<RpcLogEntry>>(
+            &dcfg.log_rpc_urls,
+            "eth_getLogs",
+            serde_json::json!([filter.clone()]),
+        )
+        .await
+        {
+            Ok(logs) => {
+                return Ok(logs.iter().flat_map(|l| targets.candidates_from_log(l)).collect());
+            }
+            // Keep the provider's error text; only URL secrets are scrubbed.
+            Err(err) => last_err = scrub_url_secrets(&err, ""),
+        }
+        if lo < hi && is_log_range_limit_error(&last_err) {
+            warn!(
+                chain = %chain,
+                from_block = lo,
+                to_block = hi,
+                error = %last_err,
+                "eth_getLogs range refused as too large; splitting it in half"
+            );
+            return Err(LogChunkError::TooLarge);
+        }
+        if attempt + 1 < DISCOVERY_MAX_ATTEMPTS {
+            let sleep = discovery_backoff(attempt, lo);
+            warn!(
+                chain = %chain,
+                from_block = lo,
+                to_block = hi,
+                attempt = attempt + 1,
+                sleep_ms = sleep.as_millis() as u64,
+                error = %last_err,
+                "eth_getLogs Borrow scan failed; retrying"
+            );
+            tokio::time::sleep(sleep).await;
+        }
+    }
+    warn!(
+        chain = %chain,
+        from_block = lo,
+        to_block = hi,
+        error = %last_err,
+        "eth_getLogs Borrow scan failed every attempt; borrowers in this range may be missing"
+    );
+    Err(LogChunkError::Failed)
+}
+
+/// Scans `[from, to]` in `max_log_block_range` chunks with at most
+/// `max_concurrent_log_requests` in flight. A chunk the provider refuses as too large (a block
+/// range or result-count limit) is split in half and rescanned rather than retried as is.
+/// Returns the candidates found (in block order) plus every range that failed all attempts.
 async fn scan_borrow_logs(
     chain: ChainId,
     targets: &DiscoveryTargets,
@@ -4868,67 +4958,45 @@ async fn scan_borrow_logs(
     to: u64,
 ) -> (Vec<DiscoveryKey>, Vec<(u64, u64)>) {
     use futures_util::StreamExt;
+    use futures_util::stream::FuturesUnordered;
 
-    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let mut queue: VecDeque<(u64, u64)> = VecDeque::new();
     let mut start = from;
     while start <= to {
         let end = start.saturating_add(dcfg.max_log_block_range - 1).min(to);
-        ranges.push((start, end));
+        queue.push_back((start, end));
         if end == u64::MAX {
             break;
         }
         start = end + 1;
     }
 
-    let results: Vec<Result<Vec<DiscoveryKey>, (u64, u64)>> = futures_util::stream::iter(ranges)
-        .map(|(lo, hi)| async move {
-            let Some(filter) = targets.log_filter(lo, hi) else {
-                return Ok(Vec::new());
-            };
-            let mut last_err = String::new();
-            for attempt in 0..DISCOVERY_MAX_ATTEMPTS {
-                match discovery_json_rpc::<Vec<RpcLogEntry>>(&dcfg.log_rpc_urls, "eth_getLogs", serde_json::json!([filter.clone()])).await {
-                    Ok(logs) => {
-                        return Ok(logs.iter().flat_map(|l| targets.candidates_from_log(l)).collect());
-                    }
-                    Err(err) => last_err = err,
-                }
-                if attempt + 1 < DISCOVERY_MAX_ATTEMPTS {
-                    let sleep = discovery_backoff(attempt, lo);
-                    warn!(
-                        chain = %chain,
-                        from_block = lo,
-                        to_block = hi,
-                        attempt = attempt + 1,
-                        sleep_ms = sleep.as_millis() as u64,
-                        error = %redact_url(&last_err),
-                        "eth_getLogs Borrow scan failed; retrying"
-                    );
-                    tokio::time::sleep(sleep).await;
-                }
-            }
-            warn!(
-                chain = %chain,
-                from_block = lo,
-                to_block = hi,
-                error = %redact_url(&last_err),
-                "eth_getLogs Borrow scan failed every attempt; borrowers in this range may be missing"
-            );
-            Err((lo, hi))
-        })
-        .buffered(dcfg.max_concurrent_log_requests)
-        .collect()
-        .await;
-
-    let mut found = Vec::new();
+    let mut in_flight = FuturesUnordered::new();
+    let mut found: Vec<(u64, Vec<DiscoveryKey>)> = Vec::new();
     let mut failed = Vec::new();
-    for r in results {
-        match r {
-            Ok(keys) => found.extend(keys),
-            Err(range) => failed.push(range),
+    loop {
+        while in_flight.len() < dcfg.max_concurrent_log_requests
+            && let Some((lo, hi)) = queue.pop_front()
+        {
+            in_flight.push(async move { ((lo, hi), scan_log_chunk(chain, targets, dcfg, lo, hi).await) });
+        }
+        let Some(((lo, hi), result)) = in_flight.next().await else {
+            break;
+        };
+        match result {
+            Ok(keys) => found.push((lo, keys)),
+            Err(LogChunkError::TooLarge) => {
+                // `lo < hi` here, so both halves are non-empty and strictly smaller.
+                let mid = lo + (hi - lo) / 2;
+                queue.push_front((mid + 1, hi));
+                queue.push_front((lo, mid));
+            }
+            Err(LogChunkError::Failed) => failed.push((lo, hi)),
         }
     }
-    (found, failed)
+    found.sort_by_key(|(lo, _)| *lo);
+    failed.sort_unstable();
+    (found.into_iter().flat_map(|(_, keys)| keys).collect(), failed)
 }
 
 #[derive(Deserialize)]
@@ -5087,49 +5155,57 @@ enum DiscoveryRead {
     },
 }
 
-/// Runs `specs` as Multicall3 batches pinned to `block`, returning results in input order.
+/// Runs `specs` as Multicall3 batches pinned to `block`, at most
+/// [`DISCOVERY_MULTICALL_CONCURRENCY`] in flight, returning results in input order.
 async fn multicall_in_batches(
     client: &HedgedRpcClient,
     specs: &[MulticallReadSpec],
     block: u64,
     batch: usize,
 ) -> Result<Vec<(bool, Bytes)>, LiveSnapshotError> {
-    let mut out = Vec::with_capacity(specs.len());
-    for (n, chunk) in specs.chunks(batch).enumerate() {
-        let mut attempt = 0u32;
-        let res = loop {
-            match client
-                .multicall3_aggregate3_at_block(chunk, BlockTag::Number(block))
-                .await
-            {
-                Ok(r) => break r,
-                Err(err) if attempt + 1 < DISCOVERY_MAX_ATTEMPTS => {
-                    let sleep = discovery_backoff(attempt, n as u64);
-                    warn!(
-                        chain = %client.chain(),
-                        block,
-                        batch = n,
-                        calls = chunk.len(),
-                        attempt = attempt + 1,
-                        sleep_ms = sleep.as_millis() as u64,
-                        error = %err,
-                        "borrower discovery Multicall3 batch failed; retrying"
-                    );
-                    tokio::time::sleep(sleep).await;
-                    attempt += 1;
+    use futures_util::{StreamExt, TryStreamExt};
+
+    let mut batches: Vec<(usize, Vec<(bool, Bytes)>)> =
+        futures_util::stream::iter(specs.chunks(batch).enumerate())
+            .map(|(n, chunk)| async move {
+                let mut attempt = 0u32;
+                let res = loop {
+                    match client
+                        .multicall3_aggregate3_at_block(chunk, BlockTag::Number(block))
+                        .await
+                    {
+                        Ok(r) => break r,
+                        Err(err) if attempt + 1 < DISCOVERY_MAX_ATTEMPTS => {
+                            let sleep = discovery_backoff(attempt, n as u64);
+                            warn!(
+                                chain = %client.chain(),
+                                block,
+                                batch = n,
+                                calls = chunk.len(),
+                                attempt = attempt + 1,
+                                sleep_ms = sleep.as_millis() as u64,
+                                error = %err,
+                                "borrower discovery Multicall3 batch failed; retrying"
+                            );
+                            tokio::time::sleep(sleep).await;
+                            attempt += 1;
+                        }
+                        Err(err) => return Err(LiveSnapshotError::from(err)),
+                    }
+                };
+                if res.len() != chunk.len() {
+                    return Err(LiveSnapshotError::ResultCountMismatch {
+                        expected: chunk.len(),
+                        got: res.len(),
+                    });
                 }
-                Err(err) => return Err(err.into()),
-            }
-        };
-        if res.len() != chunk.len() {
-            return Err(LiveSnapshotError::ResultCountMismatch {
-                expected: chunk.len(),
-                got: res.len(),
-            });
-        }
-        out.extend(res);
-    }
-    Ok(out)
+                Ok((n, res))
+            })
+            .buffer_unordered(DISCOVERY_MULTICALL_CONCURRENCY)
+            .try_collect()
+            .await?;
+    batches.sort_unstable_by_key(|(n, _)| *n);
+    Ok(batches.into_iter().flat_map(|(_, res)| res).collect())
 }
 
 /// Discovers risky Morpho Blue and HyperLend borrowers on HyperEVM for the config's allowlisted
@@ -5158,7 +5234,6 @@ pub async fn discover_hyperevm_borrowers(
     let mut report = BorrowerDiscoveryReport::default();
 
     let (head, _, _) = client.eth_block_number().await?;
-    report.block_number = head;
 
     // --- Candidate sources (independent, run concurrently) ---
     let api_fut = async {
@@ -5200,7 +5275,7 @@ pub async fn discover_hyperevm_borrowers(
     report.candidates_over_cap = candidates.over_cap;
     let keys = candidates.order;
 
-    // --- Verification reads pinned to `head` ---
+    // --- Verification reads, pinned to one block read after the slow candidate scan ---
     let mut specs: Vec<MulticallReadSpec> = Vec::new();
     let mut reads: Vec<DiscoveryRead> = Vec::new();
     let mut push = |target: Address, calldata: Bytes, read: DiscoveryRead| {
@@ -5302,7 +5377,11 @@ pub async fn discover_hyperevm_borrowers(
             LendingProtocol::EulerV2 => {}
         }
     }
-    let results = multicall_in_batches(client, &specs, head, dcfg.multicall_batch_size).await?;
+    // The scan above can take a minute; a pruning RPC may no longer serve state at `head`.
+    let (verify_block, _, _) = client.eth_block_number().await?;
+    report.block_number = verify_block;
+    let results =
+        multicall_in_batches(client, &specs, verify_block, dcfg.multicall_batch_size).await?;
 
     // --- Decode: shared reads fail loudly, per-borrower reads skip that borrower ---
     let mut market_totals: HashMap<B256, (U256, U256)> = HashMap::new();

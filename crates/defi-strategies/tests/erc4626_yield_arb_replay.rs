@@ -136,6 +136,7 @@ fn make_outcome(intent_id: u64, strategy_id: &str, status: TxStatus, block: u64)
         realized_pnl_usd_e8: UsdE8::from_cents(-40),
         inventory_delta_usd_e8: UsdE8::ZERO,
         reason: None,
+        filled_size_e8: None,
     }
 }
 
@@ -1301,6 +1302,7 @@ async fn shipped_configs_and_fixture_replay_guarded_executor_and_latency_bench()
                         realized_pnl_usd_e8: UsdE8::ZERO,
                         inventory_delta_usd_e8: UsdE8::ZERO,
                         reason: Some("inventory_exceeded".into()),
+                        filled_size_e8: None,
                     });
                 }
                 Err(err) => panic!("unexpected GuardedDefiExecutor error on shipped YAML: {err}"),
