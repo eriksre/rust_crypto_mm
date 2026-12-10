@@ -773,3 +773,209 @@ async fn defi_cli_shadow_polls_live_hip3_collector_and_reports_structured_metric
         "expected strategy to emit intents on live cross-DEX spread, got:\n{stdout}"
     );
 }
+
+#[tokio::test]
+async fn defi_cli_live_hip3_restart_keeps_a_persisted_halt_reconciles_the_venue_and_exits_42() {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/info"))
+        .and(body_string_contains("perpDexs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+            null,
+            { "name": "xyz" },
+            { "name": "io" }
+        ])))
+        .mount(&server)
+        .await;
+    for dex in ["xyz", "io"] {
+        Mock::given(method("POST"))
+            .and(path("/info"))
+            .and(body_string_contains(r#""type":"meta""#))
+            .and(body_string_contains(format!("\"dex\":\"{dex}\"")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "universe": [ { "name": format!("{dex}:NVDA"), "szDecimals": 2, "maxLeverage": 10 } ]
+            })))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/info"))
+        .and(body_string_contains("openOrders"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/info"))
+        .and(body_string_contains("clearinghouseState"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "assetPositions": [],
+            "marginSummary": { "accountValue": "500.0", "totalNtlPos": "0.0", "totalRawUsd": "500.0", "totalMarginUsed": "0.0" },
+            "crossMarginSummary": { "accountValue": "500.0", "totalNtlPos": "0.0", "totalRawUsd": "500.0", "totalMarginUsed": "0.0" },
+            "crossMaintenanceMarginUsed": "0.0",
+            "withdrawable": "500.0",
+            "time": 1
+        })))
+        .mount(&server)
+        .await;
+
+    let tmp = std::env::temp_dir().join(format!("mm_defi_cli_hip3_halt_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let config = tmp.join("hip3.yaml");
+    std::fs::write(
+        &config,
+        "dexes: [xyz, io]\nagent_key_env: MM_DEFI_CLI_HIP3_AGENT_KEY\nmain_address_env: MM_DEFI_CLI_HIP3_ACCOUNT\n",
+    )
+    .unwrap();
+    // An earlier testnet run hit the $35 cap and persisted the HALT. It was days ago: a HALT
+    // never expires with the UTC day, only the daily counters roll over.
+    let state = tmp.join("hip3_cross_dex.testnet.risk.json");
+    let halted = serde_json::json!({
+        "schema_version": 1,
+        "strategy_id": "hip3_cross_dex",
+        "network": "testnet",
+        "state": {
+            "utc_day_index": 20_432,
+            "daily_realized_pnl_e8": -3_600_000_000i64,
+            "daily_gas_burn_usd_e8": 0,
+            "consecutive_reverts": 0,
+            "halted": true,
+            "halt_reason": "gate 8 (daily loss): daily realized loss $36.00 >= max $35.00"
+        },
+        "updated_utc_ms": 1_765_324_800_000u64
+    });
+    std::fs::write(&state, serde_json::to_vec_pretty(&halted).unwrap()).unwrap();
+
+    let root = workspace_root();
+    let info_url = format!("{}/info", server.uri());
+    let state_arg = state.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        Command::new(mm_bin())
+            .args([
+                "defi",
+                "run",
+                "--strategy",
+                "hip3_cross_dex",
+                "--config",
+                config.to_str().unwrap(),
+                "--risk-config",
+                root.join("config/defi_risk_hip3_cross_dex.example.yaml")
+                    .to_str()
+                    .unwrap(),
+                "--http",
+                &info_url,
+                "--testnet",
+                "--risk-state-file",
+                state_arg.to_str().unwrap(),
+                "--seconds",
+                "5",
+                "--i-accept-live-risk",
+            ])
+            // Public Hardhat/Anvil test key #0 as the API agent: never a real secret.
+            .env(
+                "MM_DEFI_CLI_HIP3_AGENT_KEY",
+                "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+            )
+            .env(
+                "MM_DEFI_CLI_HIP3_ACCOUNT",
+                "0x1234567890abcdef1234567890abcdef12345678",
+            )
+            .output()
+            .expect("spawn mm defi run")
+    })
+    .await
+    .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(42),
+        "a restored HALT must exit with the risk-halt code\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(stdout.contains("halted=true"), "{stdout}");
+    assert!(stdout.contains("daily realized loss $36.00"), "{stdout}");
+
+    // Still halted on disk: the restart did not clear it.
+    let after: serde_json::Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    assert_eq!(after["state"]["halted"], true, "{after}");
+    assert!(
+        after["state"]["halt_reason"]
+            .as_str()
+            .unwrap()
+            .contains("daily realized loss $36.00"),
+        "{after}"
+    );
+
+    // It reconciled the venue (open orders + positions) and never started the strategy feed.
+    let kinds: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).ok())
+        .filter_map(|b| b["type"].as_str().map(ToString::to_string))
+        .collect();
+    assert!(kinds.iter().any(|k| k == "openOrders"), "{kinds:?}");
+    assert!(kinds.iter().any(|k| k == "clearinghouseState"), "{kinds:?}");
+    assert!(
+        !kinds.iter().any(|k| k == "metaAndAssetCtxs" || k == "l2Book"),
+        "a halted restart must not poll the strategy feed: {kinds:?}"
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn defi_cli_testnet_flag_is_refused_for_strategies_without_a_hyperliquid_testnet() {
+    let root = workspace_root();
+    let shadow = Command::new(mm_bin())
+        .args([
+            "defi",
+            "shadow",
+            "--strategy",
+            "isolated_liquidator",
+            "--config",
+            root.join("config/defi_isolated_liquidator.example.yaml")
+                .to_str()
+                .unwrap(),
+            "--testnet",
+            "--dry-run",
+        ])
+        .output()
+        .expect("spawn mm defi shadow --testnet");
+    assert!(!shadow.status.success());
+    assert!(
+        String::from_utf8_lossy(&shadow.stderr).contains("--testnet is only supported for hip3_cross_dex"),
+        "{}",
+        String::from_utf8_lossy(&shadow.stderr)
+    );
+
+    let run = Command::new(mm_bin())
+        .args([
+            "defi",
+            "run",
+            "--strategy",
+            "erc4626_yield_arb",
+            "--config",
+            root.join("config/defi_erc4626_yield_arb.example.yaml")
+                .to_str()
+                .unwrap(),
+            "--risk-config",
+            root.join("config/defi_risk_erc4626_yield_arb.example.yaml")
+                .to_str()
+                .unwrap(),
+            "--testnet",
+            "--i-accept-live-risk",
+        ])
+        .output()
+        .expect("spawn mm defi run --testnet");
+    assert!(!run.status.success());
+    assert!(
+        String::from_utf8_lossy(&run.stderr).contains("--testnet is only supported for hip3_cross_dex"),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}

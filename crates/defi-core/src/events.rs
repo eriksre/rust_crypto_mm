@@ -4,7 +4,7 @@ use alloy_primitives::{Address, B256, Bytes, U256};
 use mm_core::{EventTimings, NormalizedEvent, OrderIntent};
 use serde::{Deserialize, Serialize};
 
-use crate::amount::{ChainId, RawAmount, TokenMeta, UsdE8, Wei};
+use crate::amount::{ChainId, MathError, RawAmount, TokenMeta, UsdE8, Wei};
 
 /// Routing mode for on-chain transaction submission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -276,6 +276,58 @@ pub struct HyperliquidOrderAction {
     pub is_risk_reducing: bool,
 }
 
+impl HyperliquidOrderAction {
+    /// `true` for protective actions: the explicit flag, any cancel, a `reduce_only` order, or a
+    /// positive isolated-margin top-up. These bypass the halt latch and profit/notional caps.
+    pub fn is_risk_reducing(&self) -> bool {
+        self.is_risk_reducing
+            || match &self.action {
+                HyperliquidActionKind::CancelOrder { .. } => true,
+                HyperliquidActionKind::PlaceOrder { reduce_only, .. } => *reduce_only,
+                HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => {
+                    delta_usd_e8.0 > 0
+                }
+                HyperliquidActionKind::UpdateLeverage { .. } => false,
+            }
+    }
+
+    /// Notional the risk guard checks against its caps: `max(notional_usd_e8, price * size)`
+    /// for an order, `notional_usd_e8` otherwise.
+    pub fn effective_notional_usd_e8(&self) -> Result<UsdE8, MathError> {
+        let derived = match &self.action {
+            HyperliquidActionKind::PlaceOrder {
+                price_e8, size_e8, ..
+            } if *price_e8 > 0 && *size_e8 > 0 => (*price_e8 as i128)
+                .checked_mul(*size_e8 as i128)
+                .map(|p| p / crate::amount::USD_E8_SCALE)
+                .ok_or(MathError::Overflow)?,
+            _ => 0,
+        };
+        Ok(UsdE8(self.notional_usd_e8.0.max(derived)))
+    }
+
+    /// Open inventory the risk guard reserves when it accepts this action: the effective
+    /// notional of a non-risk-reducing order that opens exposure, `0` for everything else.
+    ///
+    /// Executors release the part of this reservation that never filled (an unfilled IOC
+    /// remainder) through [`TxOutcome::inventory_delta_usd_e8`], so the two must agree.
+    pub fn inventory_reservation_usd_e8(&self) -> Result<i128, MathError> {
+        let expands = !self.is_risk_reducing()
+            && (self.is_inventory_expanding
+                || matches!(
+                    self.action,
+                    HyperliquidActionKind::PlaceOrder {
+                        reduce_only: false,
+                        ..
+                    }
+                ));
+        if !expands {
+            return Ok(0);
+        }
+        Ok(self.effective_notional_usd_e8()?.0.max(0))
+    }
+}
+
 /// Unified intent union emitted by any [`crate::DefiStrategy`].
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -314,17 +366,7 @@ impl DefiIntent {
         match self {
             Self::EvmTx(tx) => tx.is_risk_reducing,
             Self::CexOrder(ord) => ord.reduce_only,
-            Self::HyperliquidAction(act) => {
-                act.is_risk_reducing
-                    || match &act.action {
-                        HyperliquidActionKind::CancelOrder { .. } => true,
-                        HyperliquidActionKind::PlaceOrder { reduce_only, .. } => *reduce_only,
-                        HyperliquidActionKind::UpdateIsolatedMargin { delta_usd_e8, .. } => {
-                            delta_usd_e8.0 > 0
-                        }
-                        HyperliquidActionKind::UpdateLeverage { .. } => false,
-                    }
-            }
+            Self::HyperliquidAction(act) => act.is_risk_reducing(),
         }
     }
 }

@@ -449,10 +449,13 @@ impl HlExchangeAction {
     ///   figures and `max(0, 6 - sz_decimals)` decimals (down for buys, up for sells) and the size
     ///   floored to `sz_decimals`.
     /// - `UpdateIsolatedMargin` takes the position side from the action itself (`is_long`).
+    /// - `cloid` (orders only) is the 16-byte client order id that lets a timed-out order be
+    ///   looked up later with `/info orderStatus`.
     pub fn from_core_action_checked(
         action: &HyperliquidActionKind,
         asset_id: u32,
         sz_decimals: Option<u8>,
+        cloid: Option<[u8; 16]>,
     ) -> Result<Self, HyperliquidCodecError> {
         match action {
             HyperliquidActionKind::PlaceOrder {
@@ -478,7 +481,7 @@ impl HlExchangeAction {
                     sz_decimals,
                     *reduce_only,
                     tif,
-                    None,
+                    cloid,
                 )?;
                 Ok(Self::Order {
                     orders: vec![order],
@@ -1246,16 +1249,19 @@ mod tests {
             reduce_only: false,
         };
         assert!(matches!(
-            HlExchangeAction::from_core_action_checked(&order, 110_002, None),
+            HlExchangeAction::from_core_action_checked(&order, 110_002, None, None),
             Err(HyperliquidCodecError::MissingSzDecimals { asset: 110_002 })
         ));
-        let wire = HlExchangeAction::from_core_action_checked(&order, 110_002, Some(2)).unwrap();
+        let wire =
+            HlExchangeAction::from_core_action_checked(&order, 110_002, Some(2), Some([0xab; 16]))
+                .unwrap();
         let HlExchangeAction::Order { orders, .. } = wire else {
             panic!("expected order");
         };
         // 5 sig figs + max(0, 6 - 2) decimals, buy rounds down; size floors to 2 decimals.
         assert_eq!(orders[0].p, "128.67");
         assert_eq!(orders[0].s, "4.56");
+        assert_eq!(orders[0].c.as_deref(), Some("0xabababababababababababababababab"));
 
         // The wire `isBuy` is the side of the position being topped up, for both sides.
         for is_long in [true, false] {
@@ -1266,13 +1272,36 @@ mod tests {
                 delta_usd_e8: UsdE8::from_dollars(10),
             };
             assert_eq!(
-                HlExchangeAction::from_core_action_checked(&margin, 110_002, None).unwrap(),
+                HlExchangeAction::from_core_action_checked(&margin, 110_002, None, None).unwrap(),
                 HlExchangeAction::UpdateIsolatedMargin {
                     asset: 110_002,
                     is_buy: is_long,
                     ntli: 10_000_000,
                 }
             );
+        }
+    }
+
+    #[test]
+    fn testnet_signs_the_phantom_agent_with_source_b_and_mainnet_with_source_a() {
+        use alloy_sol_types::SolStruct;
+        let signer = LocalEvmSigner::from_hex_key(TEST_KEY_0, Some(TEST_ADDR_0)).unwrap();
+        let action = HlExchangeAction::Cancel {
+            cancels: vec![HlCancelWire { a: 110_002, o: 42 }],
+        };
+        let digest_for = |source: &str, connection_id: B256| {
+            Agent {
+                source: source.to_string(),
+                connectionId: connection_id,
+            }
+            .eip712_signing_hash(&hyperliquid_l1_domain())
+        };
+        for (is_mainnet, source, other) in [(true, "a", "b"), (false, "b", "a")] {
+            let signed =
+                sign_l1_action(&signer, &action, None, 1_796_814_777_000, None, is_mainnet).unwrap();
+            assert_eq!(signed.eip712_digest, digest_for(source, signed.connection_id));
+            assert_ne!(signed.eip712_digest, digest_for(other, signed.connection_id));
+            assert_eq!(signed.recover_signer().unwrap(), TEST_ADDR_0);
         }
     }
 }

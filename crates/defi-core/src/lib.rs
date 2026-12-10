@@ -4,6 +4,7 @@
 pub mod amount;
 pub mod events;
 pub mod risk;
+pub mod risk_state;
 pub mod traits;
 
 pub use amount::{
@@ -16,7 +17,9 @@ pub use events::{
     StateUpdate, TxOutcome, TxStatus, TxSubmissionAck,
 };
 pub use risk::{
-    ChainHealthSnapshot, DefiRiskGuard, DefiRiskLimits, DefiRiskViolation, GuardedDefiExecutor,
-    KNOWN_DEV_CHAIN_ADDRESSES, is_known_dev_chain_address,
+    ChainHealthSnapshot, DefiRiskDurableState, DefiRiskGuard, DefiRiskLimits, DefiRiskViolation,
+    GuardedDefiExecutor, KNOWN_DEV_CHAIN_ADDRESSES, RISK_REDUCING_RATE_HEADROOM_FACTOR,
+    SECS_PER_UTC_DAY, is_known_dev_chain_address,
 };
+pub use risk_state::{DefiRiskStateError, DefiRiskStateFile, DefiRiskStateStore};
 pub use traits::{DefiExecError, DefiExecutor, DefiStrategy};
