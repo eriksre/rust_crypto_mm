@@ -1,8 +1,15 @@
+use std::fmt;
+use std::str::FromStr;
+
 use mm_core::{
     ClientOrderId, ExecutionReport, L2Book, MarketEvent, NormalizedEvent, OrderIntent, Price, Qty,
     SCALE, Side, Strategy, SymbolId, TimeInForce, VenueId,
 };
-use mm_pricing::{FairValueConfig, FairValueEstimator, FeatureConfig, FeatureExtractor};
+use mm_pricing::{
+    FairValueConfig, FairValueEstimator, FeatureConfig, FeatureExtractor,
+    OnlineSignalFeatureTracker, SignalModelArtifact, SignalModelError, SignalPrediction,
+    StackedSignalEvaluator,
+};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -2010,43 +2017,1064 @@ impl Strategy for MeanReversionFade {
     }
 }
 
-/// Factory for constructing baseline research strategies by canonical name.
+/// Canonical strategy kind shared across `mm replay`, `mm shadow`, and `mm trade`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StrategyKind {
+    LeadLagMaker,
+    LeadLagTaker,
+    MeanReversionFade,
+    StackedSignalMaker,
+    StackedSignalTaker,
+}
+
+impl StrategyKind {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LeadLagMaker => "lead-lag-maker",
+            Self::LeadLagTaker => "lead-lag-taker",
+            Self::MeanReversionFade => "mean-reversion-fade",
+            Self::StackedSignalMaker => "stacked-signal-maker",
+            Self::StackedSignalTaker => "stacked-signal-taker",
+        }
+    }
+
+    #[inline]
+    pub const fn requires_model(self) -> bool {
+        matches!(self, Self::StackedSignalMaker | Self::StackedSignalTaker)
+    }
+}
+
+impl fmt::Display for StrategyKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for StrategyKind {
+    type Err = ReplayError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let norm = s.trim().to_ascii_lowercase().replace('_', "-");
+        match norm.as_str() {
+            "lead-lag-maker" => Ok(Self::LeadLagMaker),
+            "lead-lag-taker" => Ok(Self::LeadLagTaker),
+            "mean-reversion-fade" => Ok(Self::MeanReversionFade),
+            "stacked-signal-maker" => Ok(Self::StackedSignalMaker),
+            "stacked-signal-taker" => Ok(Self::StackedSignalTaker),
+            _ => Err(ReplayError::UnknownStrategy(s.to_string())),
+        }
+    }
+}
+
+/// Configuration bundle passed to [`StrategyFactory::build_strategy_with_config`] so
+/// `mm replay`, `mm shadow`, and `mm trade` share one fail-closed strategy construction seam.
+#[derive(Debug, Clone, Default)]
+pub struct StrategyBuildConfig {
+    pub instrument: InstrumentSpec,
+    pub signal_model: Option<SignalModelArtifact>,
+}
+
+const DEFAULT_STACKED_MAKER_MAX_SIGNAL_SKEW_BPS: f64 = 8.0;
+const DEFAULT_STACKED_MAKER_ADVERSE_SIGNAL_CANCEL_BPS: f64 = 2.0;
+
+/// Configuration for [`StackedSignalMaker`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StackedSignalMakerConfig {
+    pub maker: LeadLagMakerConfig,
+    /// Linear multiplier applied to the model's predicted forward return (bps).
+    pub signal_scale: f64,
+    /// Maximum reservation skew (bps) permitted from the stacked signal forecast.
+    pub max_signal_skew_bps: f64,
+    /// Adverse predicted return magnitude (bps) triggering immediate pre-emptive quote cancel.
+    pub adverse_signal_cancel_bps: f64,
+}
+
+impl StackedSignalMakerConfig {
+    pub fn for_target(target_venue: VenueId, symbol: SymbolId) -> Self {
+        Self {
+            maker: LeadLagMakerConfig::for_target(target_venue, symbol),
+            signal_scale: 1.0,
+            max_signal_skew_bps: DEFAULT_STACKED_MAKER_MAX_SIGNAL_SKEW_BPS,
+            adverse_signal_cancel_bps: DEFAULT_STACKED_MAKER_ADVERSE_SIGNAL_CANCEL_BPS,
+        }
+    }
+}
+
+/// Passive `PostOnly` market maker driven by a compiled, zero-allocation [`StackedSignalEvaluator`]
+/// loaded from a [`SignalModelArtifact`]. Shifts reservation prices and triggers pre-emptive
+/// adverse-selection cancels from the stacked weak-signal forecast while obeying all fee floors,
+/// tick/lot filters, and fail-closed regime gates.
+pub struct StackedSignalMaker {
+    cfg: StackedSignalMakerConfig,
+    maker_fee_bps: f64,
+    evaluator: StackedSignalEvaluator,
+    tracker: OnlineSignalFeatureTracker,
+    fv: FairValueEstimator,
+    bookkeeper: StrategyBookkeeper,
+    target_book: TargetBookTracker,
+    target_bbo: Option<(i64, i64)>,
+    active_bid: Option<ActiveQuote>,
+    active_ask: Option<ActiveQuote>,
+    last_bid_quote_ns: u64,
+    last_ask_quote_ns: u64,
+    bid_reject_backoff_until_ns: u64,
+    ask_reject_backoff_until_ns: u64,
+    last_target_event_mono_ns: u64,
+    cancel_retries: u64,
+    regime_gate_blocks: u64,
+    last_mono_ns: u64,
+}
+
+impl StackedSignalMaker {
+    pub fn try_new(
+        cfg: StackedSignalMakerConfig,
+        artifact: &SignalModelArtifact,
+    ) -> Result<Self, SignalModelError> {
+        if artifact.target_venue != cfg.maker.target_venue {
+            return Err(SignalModelError::VenueMismatch {
+                model_venue: artifact.target_venue,
+                expected_venue: cfg.maker.target_venue,
+            });
+        }
+        let evaluator = StackedSignalEvaluator::try_from_artifact(artifact)?;
+        let maker_fee_bps = cfg.maker.target_venue.default_retail_fees().maker_bps.max(0.0);
+        let fv = if evaluator.uses_leader_features() {
+            build_fair_value(cfg.maker.target_venue)
+        } else {
+            let mut fv_cfg = FairValueConfig::for_target(cfg.maker.target_venue);
+            fv_cfg.min_fresh_venues = 1;
+            fv_cfg.lead_lag_horizon_ms = None;
+            FairValueEstimator::new(fv_cfg).expect("single-venue FairValueConfig is valid")
+        };
+        let tracker = OnlineSignalFeatureTracker::new(cfg.maker.target_venue, cfg.maker.symbol);
+        Ok(Self {
+            cfg,
+            maker_fee_bps,
+            evaluator,
+            tracker,
+            fv,
+            bookkeeper: StrategyBookkeeper::new(),
+            target_book: TargetBookTracker::default(),
+            target_bbo: None,
+            active_bid: None,
+            active_ask: None,
+            last_bid_quote_ns: 0,
+            last_ask_quote_ns: 0,
+            bid_reject_backoff_until_ns: 0,
+            ask_reject_backoff_until_ns: 0,
+            last_target_event_mono_ns: 0,
+            cancel_retries: 0,
+            regime_gate_blocks: 0,
+            last_mono_ns: 0,
+        })
+    }
+
+    pub fn evaluator(&self) -> &StackedSignalEvaluator {
+        &self.evaluator
+    }
+
+    pub fn regime_gate_blocks(&self) -> u64 {
+        self.regime_gate_blocks
+    }
+
+    fn cancel_active_quotes(&mut self, mono_ns: u64, out_intents: &mut Vec<OrderIntent>) {
+        if let Some(bid) = self.active_bid.as_mut() {
+            match bid.cancel_sent_ns {
+                None => {
+                    out_intents.push(cancel_intent(
+                        bid.id,
+                        self.cfg.maker.target_venue,
+                        self.cfg.maker.symbol,
+                        Side::Bid,
+                        mono_ns,
+                    ));
+                    bid.cancel_sent_ns = Some(mono_ns);
+                }
+                Some(sent_ns) if mono_ns.saturating_sub(sent_ns) >= CANCEL_RETRY_TIMEOUT_NS => {
+                    out_intents.push(cancel_intent(
+                        bid.id,
+                        self.cfg.maker.target_venue,
+                        self.cfg.maker.symbol,
+                        Side::Bid,
+                        mono_ns,
+                    ));
+                    bid.cancel_sent_ns = Some(mono_ns);
+                    self.cancel_retries = self.cancel_retries.saturating_add(1);
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some(ask) = self.active_ask.as_mut() {
+            match ask.cancel_sent_ns {
+                None => {
+                    out_intents.push(cancel_intent(
+                        ask.id,
+                        self.cfg.maker.target_venue,
+                        self.cfg.maker.symbol,
+                        Side::Ask,
+                        mono_ns,
+                    ));
+                    ask.cancel_sent_ns = Some(mono_ns);
+                }
+                Some(sent_ns) if mono_ns.saturating_sub(sent_ns) >= CANCEL_RETRY_TIMEOUT_NS => {
+                    out_intents.push(cancel_intent(
+                        ask.id,
+                        self.cfg.maker.target_venue,
+                        self.cfg.maker.symbol,
+                        Side::Ask,
+                        mono_ns,
+                    ));
+                    ask.cancel_sent_ns = Some(mono_ns);
+                    self.cancel_retries = self.cancel_retries.saturating_add(1);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+}
+
+impl Strategy for StackedSignalMaker {
+    fn name(&self) -> &str {
+        "stacked-signal-maker"
+    }
+
+    fn on_event(&mut self, event: &NormalizedEvent, out_intents: &mut Vec<OrderIntent>) {
+        if event.symbol != self.cfg.maker.symbol {
+            return;
+        }
+        let (mono_ns, _wall_ns) = event_timestamps(event);
+        self.last_mono_ns = self.last_mono_ns.max(mono_ns);
+
+        if event.venue == self.cfg.maker.target_venue {
+            if !matches!(event.payload, MarketEvent::FeedStatus { .. }) {
+                self.last_target_event_mono_ns = self.last_target_event_mono_ns.max(mono_ns);
+            }
+            if let Some(bbo) = self.target_book.update(event) {
+                self.target_bbo = Some(bbo);
+            }
+        }
+
+        self.tracker.on_event(event, mono_ns);
+        let Some(est) = self.fv.on_event(event) else {
+            self.cancel_active_quotes(mono_ns, out_intents);
+            return;
+        };
+        let Some((target_bid, target_ask)) = self.target_bbo else {
+            return;
+        };
+        let fair_mid_e8 = est.fair_mid_e8;
+        if fair_mid_e8 <= 0 {
+            self.cancel_active_quotes(mono_ns, out_intents);
+            return;
+        }
+
+        let fair_mid_f64 = fair_mid_e8 as f64;
+        let target_half_spread_bps =
+            (((target_ask - target_bid) as f64) / (2.0 * fair_mid_f64) * 10_000.0).max(0.0);
+
+        let target_wire_lag_ns = self
+            .fv
+            .venue_state(self.cfg.maker.target_venue)
+            .map_or(0, |s| s.bbo_wire_lag.excess_ns);
+        let target_stale = self.last_target_event_mono_ns == 0
+            || mono_ns.saturating_sub(self.last_target_event_mono_ns)
+                > DEFAULT_MAX_TARGET_STALENESS_NS;
+        let eff_max_dispersion = self
+            .cfg
+            .maker
+            .max_dispersion_bps
+            .max(2.0 * target_half_spread_bps);
+        let eff_max_target_bias =
+            DEFAULT_MAKER_MAX_TARGET_BIAS_BPS.max(2.0 * target_half_spread_bps);
+        if target_stale
+            || target_wire_lag_ns > self.cfg.maker.max_target_wire_lag_ns
+            || est.dispersion_bps > eff_max_dispersion
+            || est.target_bias_bps.abs() > eff_max_target_bias
+            || (self.evaluator.uses_leader_features()
+                && is_leader_bias_saturated(&self.fv, self.cfg.maker.target_venue))
+        {
+            self.cancel_active_quotes(mono_ns, out_intents);
+            return;
+        }
+
+        let Some(snap) = self.tracker.snapshot(mono_ns, Some(&self.fv)) else {
+            self.cancel_active_quotes(mono_ns, out_intents);
+            return;
+        };
+        let pred_ret_bps = match self.evaluator.predict(&snap) {
+            SignalPrediction::Ready {
+                predicted_return_bps,
+                ..
+            } => (predicted_return_bps * self.cfg.signal_scale).clamp(-50.0, 50.0),
+            SignalPrediction::Gated(_) | SignalPrediction::Invalid => {
+                self.regime_gate_blocks = self.regime_gate_blocks.saturating_add(1);
+                self.cancel_active_quotes(mono_ns, out_intents);
+                return;
+            }
+        };
+
+        let max_skew = self.cfg.max_signal_skew_bps.max(0.0);
+        let alpha_skew_bps = pred_ret_bps.clamp(-max_skew, max_skew);
+        let predicted_fair_e8 = price_shift_bps(fair_mid_e8, pred_ret_bps);
+
+        let pos_notional_e8 =
+            (self.bookkeeper.position_qty_e8 * (fair_mid_e8 as i128)) / SCALE_I128;
+        let max_pos = self.cfg.maker.max_position_notional_e8.max(1) as f64;
+        let inv_ratio = ((pos_notional_e8 as f64) / max_pos).clamp(-1.0, 1.0);
+        let inv_skew_bps = inv_ratio * self.cfg.maker.inventory_skew_bps;
+        let reservation_e8 = price_shift_bps(fair_mid_e8, alpha_skew_bps - inv_skew_bps);
+
+        let fee_floor_bps = self
+            .cfg
+            .maker
+            .min_half_spread_bps
+            .max(self.maker_fee_bps + MAKER_MIN_FEE_EDGE_BPS);
+        let half_spread_bps = fee_floor_bps
+            .max(0.85 * target_half_spread_bps)
+            .max(0.5 * est.uncertainty_bps)
+            .max(0.35 * est.dispersion_bps)
+            .max(0.25 * snap.vol_ewma)
+            .min(50.0);
+
+        let raw_bid = price_shift_bps(reservation_e8, -half_spread_bps);
+        let raw_ask = price_shift_bps(reservation_e8, half_spread_bps);
+
+        let bid_fair_anchor = fair_mid_e8.min(predicted_fair_e8);
+        let ask_fair_anchor = fair_mid_e8.max(predicted_fair_e8);
+        let min_passive_edge_bps = self.maker_fee_bps + MAKER_MIN_FEE_EDGE_BPS;
+        let adverse_bid = pred_ret_bps <= -self.cfg.adverse_signal_cancel_bps;
+        let adverse_ask = pred_ret_bps >= self.cfg.adverse_signal_cancel_bps;
+        let bid_cushion_floor_bps = if adverse_bid {
+            min_passive_edge_bps.max(0.5 * half_spread_bps)
+        } else {
+            min_passive_edge_bps
+        };
+        let ask_cushion_floor_bps = if adverse_ask {
+            min_passive_edge_bps.max(0.5 * half_spread_bps)
+        } else {
+            min_passive_edge_bps
+        };
+        let spec = self.cfg.maker.instrument;
+        let safe_bid_cap = price_shift_bps(bid_fair_anchor, -bid_cushion_floor_bps)
+            .min(spec.next_price_below(bid_fair_anchor));
+        let safe_ask_floor = price_shift_bps(ask_fair_anchor, ask_cushion_floor_bps)
+            .max(spec.next_price_above(ask_fair_anchor));
+
+        let passive_bid_touch_cap = if target_half_spread_bps < 0.5 {
+            target_bid
+        } else {
+            price_shift_bps(target_ask, -0.5).min(spec.next_price_below(target_ask))
+        };
+        let passive_ask_touch_floor = if target_half_spread_bps < 0.5 {
+            target_ask
+        } else {
+            price_shift_bps(target_bid, 0.5).max(spec.next_price_above(target_bid))
+        };
+
+        let desired_bid = spec.floor_price(raw_bid.min(safe_bid_cap).min(passive_bid_touch_cap));
+        let desired_ask = spec.ceil_price(
+            raw_ask
+                .max(safe_ask_floor)
+                .max(passive_ask_touch_floor)
+                .max(spec.next_price_above(desired_bid)),
+        );
+
+        let bid_stale_ceiling = price_shift_bps(bid_fair_anchor, -self.maker_fee_bps)
+            .min(bid_fair_anchor);
+        let ask_stale_floor = price_shift_bps(ask_fair_anchor, self.maker_fee_bps)
+            .max(ask_fair_anchor);
+
+        // 1. Pre-emptive adverse-move cancel check.
+        if let Some(bid) = self.active_bid.as_mut() {
+            match bid.cancel_sent_ns {
+                None => {
+                    let stale_above_fair = bid.price_e8 >= bid_stale_ceiling;
+                    let adverse_bps =
+                        ((bid.price_e8 - desired_bid) as f64 / fair_mid_f64) * 10_000.0;
+                    let bid_cushion_bps =
+                        ((predicted_fair_e8 - bid.price_e8) as f64 / fair_mid_f64) * 10_000.0;
+                    let adverse_signal_breakout =
+                        adverse_bid && bid_cushion_bps < 0.5 * half_spread_bps;
+                    if stale_above_fair
+                        || adverse_bps >= self.cfg.maker.adverse_cancel_bps
+                        || adverse_signal_breakout
+                        || inv_ratio >= 0.95
+                    {
+                        out_intents.push(cancel_intent(
+                            bid.id,
+                            self.cfg.maker.target_venue,
+                            self.cfg.maker.symbol,
+                            Side::Bid,
+                            mono_ns,
+                        ));
+                        bid.cancel_sent_ns = Some(mono_ns);
+                    }
+                }
+                Some(sent_ns) if mono_ns.saturating_sub(sent_ns) >= CANCEL_RETRY_TIMEOUT_NS => {
+                    out_intents.push(cancel_intent(
+                        bid.id,
+                        self.cfg.maker.target_venue,
+                        self.cfg.maker.symbol,
+                        Side::Bid,
+                        mono_ns,
+                    ));
+                    bid.cancel_sent_ns = Some(mono_ns);
+                    self.cancel_retries = self.cancel_retries.saturating_add(1);
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some(ask) = self.active_ask.as_mut() {
+            match ask.cancel_sent_ns {
+                None => {
+                    let stale_below_fair = ask.price_e8 <= ask_stale_floor;
+                    let adverse_bps =
+                        ((desired_ask - ask.price_e8) as f64 / fair_mid_f64) * 10_000.0;
+                    let ask_cushion_bps =
+                        ((ask.price_e8 - predicted_fair_e8) as f64 / fair_mid_f64) * 10_000.0;
+                    let adverse_signal_breakout =
+                        adverse_ask && ask_cushion_bps < 0.5 * half_spread_bps;
+                    if stale_below_fair
+                        || adverse_bps >= self.cfg.maker.adverse_cancel_bps
+                        || adverse_signal_breakout
+                        || inv_ratio <= -0.95
+                    {
+                        out_intents.push(cancel_intent(
+                            ask.id,
+                            self.cfg.maker.target_venue,
+                            self.cfg.maker.symbol,
+                            Side::Ask,
+                            mono_ns,
+                        ));
+                        ask.cancel_sent_ns = Some(mono_ns);
+                    }
+                }
+                Some(sent_ns) if mono_ns.saturating_sub(sent_ns) >= CANCEL_RETRY_TIMEOUT_NS => {
+                    out_intents.push(cancel_intent(
+                        ask.id,
+                        self.cfg.maker.target_venue,
+                        self.cfg.maker.symbol,
+                        Side::Ask,
+                        mono_ns,
+                    ));
+                    ask.cancel_sent_ns = Some(mono_ns);
+                    self.cancel_retries = self.cancel_retries.saturating_add(1);
+                }
+                Some(_) => {}
+            }
+        }
+
+        // 2. Passive Bid quoting / requoting.
+        if inv_ratio < 0.95 && !adverse_bid {
+            match self.active_bid.as_mut() {
+                None => {
+                    let cooled = (self.last_bid_quote_ns == 0
+                        || mono_ns.saturating_sub(self.last_bid_quote_ns)
+                            >= self.cfg.maker.min_requote_interval_ns)
+                        && mono_ns >= self.bid_reject_backoff_until_ns;
+                    if cooled
+                        && desired_bid > 0
+                        && desired_bid < target_ask
+                        && desired_bid < bid_stale_ceiling
+                        && let Some(qty) = compute_order_qty(
+                            self.cfg.maker.fixed_qty,
+                            self.cfg.maker.order_notional_e8,
+                            desired_bid,
+                            &spec,
+                        )
+                        && let Some(cid) = self.bookkeeper.alloc_id(Side::Bid)
+                    {
+                        self.active_bid = Some(ActiveQuote {
+                            id: cid,
+                            price_e8: desired_bid,
+                            cancel_sent_ns: None,
+                        });
+                        self.last_bid_quote_ns = mono_ns;
+                        out_intents.push(OrderIntent {
+                            client_order_id: cid,
+                            venue: self.cfg.maker.target_venue,
+                            symbol: self.cfg.maker.symbol,
+                            side: Side::Bid,
+                            price: Price(desired_bid),
+                            qty,
+                            tif: TimeInForce::PostOnly,
+                            reduce_only: false,
+                            created_mono_ns: mono_ns,
+                        });
+                    }
+                }
+                Some(bid) if bid.cancel_sent_ns.is_none() => {
+                    let drift_bps =
+                        ((desired_bid - bid.price_e8).abs() as f64 / fair_mid_f64) * 10_000.0;
+                    if drift_bps >= self.cfg.maker.requote_threshold_bps
+                        && mono_ns.saturating_sub(self.last_bid_quote_ns)
+                            >= self.cfg.maker.min_requote_interval_ns
+                    {
+                        out_intents.push(cancel_intent(
+                            bid.id,
+                            self.cfg.maker.target_venue,
+                            self.cfg.maker.symbol,
+                            Side::Bid,
+                            mono_ns,
+                        ));
+                        bid.cancel_sent_ns = Some(mono_ns);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+
+        // 3. Passive Ask quoting / requoting.
+        if inv_ratio > -0.95 && !adverse_ask {
+            match self.active_ask.as_mut() {
+                None => {
+                    let cooled = (self.last_ask_quote_ns == 0
+                        || mono_ns.saturating_sub(self.last_ask_quote_ns)
+                            >= self.cfg.maker.min_requote_interval_ns)
+                        && mono_ns >= self.ask_reject_backoff_until_ns;
+                    if cooled
+                        && desired_ask > target_bid
+                        && desired_ask > ask_stale_floor
+                        && let Some(qty) = compute_order_qty(
+                            self.cfg.maker.fixed_qty,
+                            self.cfg.maker.order_notional_e8,
+                            desired_ask,
+                            &spec,
+                        )
+                        && let Some(cid) = self.bookkeeper.alloc_id(Side::Ask)
+                    {
+                        self.active_ask = Some(ActiveQuote {
+                            id: cid,
+                            price_e8: desired_ask,
+                            cancel_sent_ns: None,
+                        });
+                        self.last_ask_quote_ns = mono_ns;
+                        out_intents.push(OrderIntent {
+                            client_order_id: cid,
+                            venue: self.cfg.maker.target_venue,
+                            symbol: self.cfg.maker.symbol,
+                            side: Side::Ask,
+                            price: Price(desired_ask),
+                            qty,
+                            tif: TimeInForce::PostOnly,
+                            reduce_only: false,
+                            created_mono_ns: mono_ns,
+                        });
+                    }
+                }
+                Some(ask) if ask.cancel_sent_ns.is_none() => {
+                    let drift_bps =
+                        ((desired_ask - ask.price_e8).abs() as f64 / fair_mid_f64) * 10_000.0;
+                    if drift_bps >= self.cfg.maker.requote_threshold_bps
+                        && mono_ns.saturating_sub(self.last_ask_quote_ns)
+                            >= self.cfg.maker.min_requote_interval_ns
+                    {
+                        out_intents.push(cancel_intent(
+                            ask.id,
+                            self.cfg.maker.target_venue,
+                            self.cfg.maker.symbol,
+                            Side::Ask,
+                            mono_ns,
+                        ));
+                        ask.cancel_sent_ns = Some(mono_ns);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    fn on_execution_report(&mut self, report: &ExecutionReport) {
+        self.bookkeeper.on_report(report, self.last_mono_ns);
+        if report.status.is_terminal() {
+            let reject_backoff = self.cfg.maker.min_requote_interval_ns.saturating_mul(4);
+            if self
+                .active_bid
+                .is_some_and(|b| b.id == report.client_order_id)
+            {
+                if report.status == mm_core::OrderStatus::Rejected {
+                    self.bid_reject_backoff_until_ns =
+                        self.last_mono_ns.saturating_add(reject_backoff);
+                }
+                self.active_bid = None;
+            }
+            if self
+                .active_ask
+                .is_some_and(|a| a.id == report.client_order_id)
+            {
+                if report.status == mm_core::OrderStatus::Rejected {
+                    self.ask_reject_backoff_until_ns =
+                        self.last_mono_ns.saturating_add(reject_backoff);
+                }
+                self.active_ask = None;
+            }
+        }
+    }
+}
+
+/// Configuration for [`StackedSignalTaker`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StackedSignalTakerConfig {
+    pub taker: LeadLagTakerConfig,
+    /// Linear multiplier applied to the model's predicted forward return (bps).
+    pub signal_scale: f64,
+}
+
+impl StackedSignalTakerConfig {
+    pub fn for_target(target_venue: VenueId, symbol: SymbolId) -> Self {
+        Self {
+            taker: LeadLagTakerConfig::for_target(target_venue, symbol),
+            signal_scale: 1.0,
+        }
+    }
+}
+
+/// Aggressive `IOC` taker + passive `PostOnly` exit strategy driven by a compiled
+/// [`StackedSignalEvaluator`] loaded from a [`SignalModelArtifact`].
+pub struct StackedSignalTaker {
+    cfg: StackedSignalTakerConfig,
+    maker_fee_bps: f64,
+    taker_fee_bps: f64,
+    evaluator: StackedSignalEvaluator,
+    tracker: OnlineSignalFeatureTracker,
+    fv: FairValueEstimator,
+    bookkeeper: StrategyBookkeeper,
+    target_book: TargetBookTracker,
+    target_bbo: Option<(i64, i64)>,
+    in_flight_ioc: Option<InFlightIoc>,
+    active_exit: Option<ActiveExit>,
+    last_exit_quote_ns: u64,
+    last_forced_ioc_ns: u64,
+    last_entry_ns: u64,
+    last_target_event_mono_ns: u64,
+    cancel_retries: u64,
+    ioc_timeouts: u64,
+    regime_gate_blocks: u64,
+    last_mono_ns: u64,
+}
+
+impl StackedSignalTaker {
+    pub fn try_new(
+        cfg: StackedSignalTakerConfig,
+        artifact: &SignalModelArtifact,
+    ) -> Result<Self, SignalModelError> {
+        if artifact.target_venue != cfg.taker.target_venue {
+            return Err(SignalModelError::VenueMismatch {
+                model_venue: artifact.target_venue,
+                expected_venue: cfg.taker.target_venue,
+            });
+        }
+        let evaluator = StackedSignalEvaluator::try_from_artifact(artifact)?;
+        let fees = cfg.taker.target_venue.default_retail_fees();
+        let fv = if evaluator.uses_leader_features() {
+            build_fair_value(cfg.taker.target_venue)
+        } else {
+            let mut fv_cfg = FairValueConfig::for_target(cfg.taker.target_venue);
+            fv_cfg.min_fresh_venues = 1;
+            fv_cfg.lead_lag_horizon_ms = None;
+            FairValueEstimator::new(fv_cfg).expect("single-venue FairValueConfig is valid")
+        };
+        let tracker = OnlineSignalFeatureTracker::new(cfg.taker.target_venue, cfg.taker.symbol);
+        Ok(Self {
+            cfg,
+            maker_fee_bps: fees.maker_bps.max(0.0),
+            taker_fee_bps: fees.taker_bps.max(0.0),
+            evaluator,
+            tracker,
+            fv,
+            bookkeeper: StrategyBookkeeper::new(),
+            target_book: TargetBookTracker::default(),
+            target_bbo: None,
+            in_flight_ioc: None,
+            active_exit: None,
+            last_exit_quote_ns: 0,
+            last_forced_ioc_ns: 0,
+            last_entry_ns: 0,
+            last_target_event_mono_ns: 0,
+            cancel_retries: 0,
+            ioc_timeouts: 0,
+            regime_gate_blocks: 0,
+            last_mono_ns: 0,
+        })
+    }
+
+    pub fn evaluator(&self) -> &StackedSignalEvaluator {
+        &self.evaluator
+    }
+
+    pub fn regime_gate_blocks(&self) -> u64 {
+        self.regime_gate_blocks
+    }
+}
+
+impl Strategy for StackedSignalTaker {
+    fn name(&self) -> &str {
+        "stacked-signal-taker"
+    }
+
+    fn on_event(&mut self, event: &NormalizedEvent, out_intents: &mut Vec<OrderIntent>) {
+        if event.symbol != self.cfg.taker.symbol {
+            return;
+        }
+        let (mono_ns, _wall_ns) = event_timestamps(event);
+        self.last_mono_ns = self.last_mono_ns.max(mono_ns);
+
+        if event.venue == self.cfg.taker.target_venue {
+            if !matches!(event.payload, MarketEvent::FeedStatus { .. }) {
+                self.last_target_event_mono_ns = self.last_target_event_mono_ns.max(mono_ns);
+            }
+            if let Some(bbo) = self.target_book.update(event) {
+                self.target_bbo = Some(bbo);
+            }
+        }
+
+        self.tracker.on_event(event, mono_ns);
+        let est = self.fv.on_event(event);
+        let Some((target_bid, target_ask)) = self.target_bbo else {
+            return;
+        };
+        if check_in_flight_ioc(
+            self.cfg.taker.target_venue,
+            &mut self.in_flight_ioc,
+            &mut self.ioc_timeouts,
+            mono_ns,
+        ) {
+            return;
+        }
+
+        let pos = self.bookkeeper.position_qty_e8;
+        if pos != 0 {
+            let fair_mid_opt = est.map(|e| e.fair_mid_e8).filter(|&px| px > 0);
+            drive_passive_or_forced_exit(
+                self.cfg.taker.target_venue,
+                self.cfg.taker.symbol,
+                &self.cfg.taker.instrument,
+                target_bid,
+                target_ask,
+                fair_mid_opt,
+                self.cfg.taker.max_hold_ns,
+                self.cfg.taker.stop_loss_bps,
+                self.cfg.taker.exit_threshold_bps,
+                mono_ns,
+                &mut self.bookkeeper,
+                &mut self.in_flight_ioc,
+                &mut self.active_exit,
+                &mut self.last_exit_quote_ns,
+                &mut self.last_forced_ioc_ns,
+                &mut self.cancel_retries,
+                out_intents,
+            );
+            return;
+        }
+
+        if let Some(exit) = self.active_exit.as_mut() {
+            match exit.cancel_sent_ns {
+                None => {
+                    out_intents.push(cancel_intent(
+                        exit.id,
+                        self.cfg.taker.target_venue,
+                        self.cfg.taker.symbol,
+                        exit.side,
+                        mono_ns,
+                    ));
+                    exit.cancel_sent_ns = Some(mono_ns);
+                    exit.cancel_attempts = 1;
+                    return;
+                }
+                Some(sent_ns) if mono_ns.saturating_sub(sent_ns) < CANCEL_RETRY_TIMEOUT_NS => {
+                    return;
+                }
+                Some(_) if exit.cancel_attempts < MAX_FORCED_CANCEL_ATTEMPTS => {
+                    out_intents.push(cancel_intent(
+                        exit.id,
+                        self.cfg.taker.target_venue,
+                        self.cfg.taker.symbol,
+                        exit.side,
+                        mono_ns,
+                    ));
+                    exit.cancel_sent_ns = Some(mono_ns);
+                    exit.cancel_attempts = exit.cancel_attempts.saturating_add(1);
+                    self.cancel_retries = self.cancel_retries.saturating_add(1);
+                    return;
+                }
+                Some(_) => {
+                    self.active_exit = None;
+                    self.cancel_retries = self.cancel_retries.saturating_add(1);
+                }
+            }
+        }
+
+        let Some(est) = est else {
+            return;
+        };
+        let fair_mid = est.fair_mid_e8;
+        if fair_mid <= 0 {
+            return;
+        }
+
+        let cooled = self.last_entry_ns == 0
+            || mono_ns.saturating_sub(self.last_entry_ns) >= self.cfg.taker.cooldown_ns;
+        if !cooled {
+            return;
+        }
+        let min_fresh = if self.evaluator.uses_leader_features() {
+            self.cfg.taker.min_fresh_venues.min(2)
+        } else {
+            1
+        };
+        if est.fresh_venue_count < min_fresh {
+            return;
+        }
+        let target_wire_lag_ns = self
+            .fv
+            .venue_state(self.cfg.taker.target_venue)
+            .map_or(0, |s| s.bbo_wire_lag.excess_ns);
+        let target_stale = self.last_target_event_mono_ns == 0
+            || mono_ns.saturating_sub(self.last_target_event_mono_ns)
+                > DEFAULT_MAX_TARGET_STALENESS_NS;
+        if target_stale
+            || target_wire_lag_ns > self.cfg.taker.max_target_wire_lag_ns
+            || est.target_bias_bps.abs() > DEFAULT_TAKER_MAX_TARGET_BIAS_BPS
+            || (self.evaluator.uses_leader_features()
+                && is_leader_bias_saturated(&self.fv, self.cfg.taker.target_venue))
+        {
+            return;
+        }
+
+        let Some(snap) = self.tracker.snapshot(mono_ns, Some(&self.fv)) else {
+            return;
+        };
+        let pred_ret_bps = match self.evaluator.predict(&snap) {
+            SignalPrediction::Ready {
+                predicted_return_bps,
+                ..
+            } => (predicted_return_bps * self.cfg.signal_scale).clamp(-100.0, 100.0),
+            SignalPrediction::Gated(_) | SignalPrediction::Invalid => {
+                self.regime_gate_blocks = self.regime_gate_blocks.saturating_add(1);
+                return;
+            }
+        };
+
+        let target_mid_e8 = ((target_bid as i128 + target_ask as i128) / 2) as i64;
+        if target_mid_e8 <= 0 {
+            return;
+        }
+        let target_spread_bps =
+            (((target_ask - target_bid) as f64) / (target_mid_e8 as f64) * 10_000.0).max(0.0);
+        if target_spread_bps > self.cfg.taker.max_target_spread_bps {
+            return;
+        }
+
+        let passive_exit_req_bps = self.taker_fee_bps
+            + self.maker_fee_bps
+            + 0.5 * target_spread_bps
+            + est.uncertainty_bps
+            + 1.5;
+        let round_trip_taker_floor_bps = 2.0 * self.taker_fee_bps + 1.5;
+        let required_edge_bps = self
+            .cfg
+            .taker
+            .entry_threshold_bps
+            .max(passive_exit_req_bps)
+            .max(round_trip_taker_floor_bps);
+
+        let predicted_mid = price_shift_bps(target_mid_e8, pred_ret_bps);
+        let buy_net_signal_bps = pred_ret_bps - 0.5 * target_spread_bps;
+        let sell_net_signal_bps = -pred_ret_bps - 0.5 * target_spread_bps;
+
+        if buy_net_signal_bps > required_edge_bps
+            && self.cfg.taker.order_notional_e8 <= self.cfg.taker.max_position_notional_e8
+            && let Some(qty) = compute_order_qty(
+                self.cfg.taker.fixed_qty,
+                self.cfg.taker.order_notional_e8,
+                target_ask,
+                &self.cfg.taker.instrument,
+            )
+            && let Some(limit_px) = cap_entry_buy_limit_px(
+                target_ask,
+                predicted_mid,
+                required_edge_bps,
+                &self.cfg.taker.instrument,
+            )
+            && let Some(cid) = self.bookkeeper.alloc_id(Side::Bid)
+        {
+            self.in_flight_ioc = Some(InFlightIoc {
+                id: cid,
+                sent_ns: mono_ns,
+            });
+            self.last_entry_ns = mono_ns;
+            out_intents.push(OrderIntent {
+                client_order_id: cid,
+                venue: self.cfg.taker.target_venue,
+                symbol: self.cfg.taker.symbol,
+                side: Side::Bid,
+                price: Price(limit_px),
+                qty,
+                tif: TimeInForce::Ioc,
+                reduce_only: false,
+                created_mono_ns: mono_ns,
+            });
+        } else if sell_net_signal_bps > required_edge_bps
+            && self.cfg.taker.order_notional_e8 <= self.cfg.taker.max_position_notional_e8
+            && let Some(qty) = compute_order_qty(
+                self.cfg.taker.fixed_qty,
+                self.cfg.taker.order_notional_e8,
+                target_bid,
+                &self.cfg.taker.instrument,
+            )
+            && let Some(limit_px) = cap_entry_sell_limit_px(
+                target_bid,
+                predicted_mid,
+                required_edge_bps,
+                &self.cfg.taker.instrument,
+            )
+            && let Some(cid) = self.bookkeeper.alloc_id(Side::Ask)
+        {
+            self.in_flight_ioc = Some(InFlightIoc {
+                id: cid,
+                sent_ns: mono_ns,
+            });
+            self.last_entry_ns = mono_ns;
+            out_intents.push(OrderIntent {
+                client_order_id: cid,
+                venue: self.cfg.taker.target_venue,
+                symbol: self.cfg.taker.symbol,
+                side: Side::Ask,
+                price: Price(limit_px),
+                qty,
+                tif: TimeInForce::Ioc,
+                reduce_only: false,
+                created_mono_ns: mono_ns,
+            });
+        }
+    }
+
+    fn on_execution_report(&mut self, report: &ExecutionReport) {
+        self.bookkeeper.on_report(report, self.last_mono_ns);
+        if report.status.is_terminal() {
+            if self
+                .in_flight_ioc
+                .is_some_and(|i| i.id == report.client_order_id)
+            {
+                self.in_flight_ioc = None;
+            }
+            if self
+                .active_exit
+                .is_some_and(|e| e.id == report.client_order_id)
+            {
+                self.active_exit = None;
+            }
+        }
+        if self.bookkeeper.position_qty_e8 == 0 {
+            self.last_exit_quote_ns = 0;
+            self.last_forced_ioc_ns = 0;
+        }
+    }
+}
+
+/// Factory for constructing baseline and stacked-signal research strategies by canonical name.
 pub struct StrategyFactory;
 
 impl StrategyFactory {
-    /// Canonical names accepted by [`Self::build_strategy`].
+    /// Canonical standalone strategy names (require no external model file).
     pub const AVAILABLE: &'static [&'static str] = &[
         "lead-lag-maker",
         "lead-lag-taker",
         "mean-reversion-fade",
     ];
 
+    /// Model-backed strategy names requiring a [`SignalModelArtifact`] via `--model <PATH>`.
+    pub const MODEL_STRATEGIES: &'static [&'static str] = &[
+        "stacked-signal-maker",
+        "stacked-signal-taker",
+    ];
+
+    /// All supported strategy names across standalone and model-backed strategies.
+    pub const ALL_STRATEGIES: &'static [&'static str] = &[
+        "lead-lag-maker",
+        "lead-lag-taker",
+        "mean-reversion-fade",
+        "stacked-signal-maker",
+        "stacked-signal-taker",
+    ];
+
     /// Constructs a boxed [`Strategy`] for `target_venue` and `symbol_id` whose orders are
-    /// rounded onto `instrument`'s tick / lot grid.
+    /// rounded onto `instrument`'s tick / lot grid. Fails closed with [`ReplayError::ModelRequired`]
+    /// if a model-backed strategy is requested without a [`SignalModelArtifact`].
     pub fn build_strategy(
         name: &str,
         target_venue: VenueId,
         symbol_id: SymbolId,
         instrument: InstrumentSpec,
     ) -> Result<Box<dyn Strategy>, ReplayError> {
-        let norm = name.trim().to_ascii_lowercase().replace('_', "-");
-        match norm.as_str() {
-            "lead-lag-maker" => Ok(Box::new(CrossVenueLeadLagMaker::new(LeadLagMakerConfig {
+        Self::build_strategy_with_config(
+            name,
+            target_venue,
+            symbol_id,
+            StrategyBuildConfig {
                 instrument,
-                ..LeadLagMakerConfig::for_target(target_venue, symbol_id)
-            }))),
-            "lead-lag-taker" => Ok(Box::new(CrossVenueLeadLagTaker::new(LeadLagTakerConfig {
-                instrument,
-                ..LeadLagTakerConfig::for_target(target_venue, symbol_id)
-            }))),
-            "mean-reversion-fade" => {
+                signal_model: None,
+            },
+        )
+    }
+
+    /// Constructs a boxed [`Strategy`] from a typed [`StrategyKind`] and [`StrategyBuildConfig`].
+    pub fn build_strategy_from_kind(
+        kind: StrategyKind,
+        target_venue: VenueId,
+        symbol_id: SymbolId,
+        cfg: StrategyBuildConfig,
+    ) -> Result<Box<dyn Strategy>, ReplayError> {
+        let instrument = cfg.instrument;
+        match kind {
+            StrategyKind::LeadLagMaker => {
+                Ok(Box::new(CrossVenueLeadLagMaker::new(LeadLagMakerConfig {
+                    instrument,
+                    ..LeadLagMakerConfig::for_target(target_venue, symbol_id)
+                })))
+            }
+            StrategyKind::LeadLagTaker => {
+                Ok(Box::new(CrossVenueLeadLagTaker::new(LeadLagTakerConfig {
+                    instrument,
+                    ..LeadLagTakerConfig::for_target(target_venue, symbol_id)
+                })))
+            }
+            StrategyKind::MeanReversionFade => {
                 Ok(Box::new(MeanReversionFade::new(MeanReversionFadeConfig {
                     instrument,
                     ..MeanReversionFadeConfig::for_target(target_venue, symbol_id)
                 })))
             }
-            _ => Err(ReplayError::UnknownStrategy(name.to_string())),
+            StrategyKind::StackedSignalMaker => {
+                let model = cfg
+                    .signal_model
+                    .ok_or_else(|| ReplayError::ModelRequired(kind.as_str().to_string()))?;
+                let mut strat_cfg = StackedSignalMakerConfig::for_target(target_venue, symbol_id);
+                strat_cfg.maker.instrument = instrument;
+                Ok(Box::new(StackedSignalMaker::try_new(strat_cfg, &model)?))
+            }
+            StrategyKind::StackedSignalTaker => {
+                let model = cfg
+                    .signal_model
+                    .ok_or_else(|| ReplayError::ModelRequired(kind.as_str().to_string()))?;
+                let mut strat_cfg = StackedSignalTakerConfig::for_target(target_venue, symbol_id);
+                strat_cfg.taker.instrument = instrument;
+                Ok(Box::new(StackedSignalTaker::try_new(strat_cfg, &model)?))
+            }
         }
+    }
+
+    /// Constructs a boxed [`Strategy`] by canonical name with full [`StrategyBuildConfig`].
+    pub fn build_strategy_with_config(
+        name: &str,
+        target_venue: VenueId,
+        symbol_id: SymbolId,
+        cfg: StrategyBuildConfig,
+    ) -> Result<Box<dyn Strategy>, ReplayError> {
+        let kind: StrategyKind = name.parse()?;
+        Self::build_strategy_from_kind(kind, target_venue, symbol_id, cfg)
     }
 }
 
@@ -2058,4 +3086,14 @@ pub fn build_strategy(
     instrument: InstrumentSpec,
 ) -> Result<Box<dyn Strategy>, ReplayError> {
     StrategyFactory::build_strategy(name, target_venue, symbol_id, instrument)
+}
+
+/// Convenience free-function wrapper around [`StrategyFactory::build_strategy_with_config`].
+pub fn build_strategy_with_config(
+    name: &str,
+    target_venue: VenueId,
+    symbol_id: SymbolId,
+    cfg: StrategyBuildConfig,
+) -> Result<Box<dyn Strategy>, ReplayError> {
+    StrategyFactory::build_strategy_with_config(name, target_venue, symbol_id, cfg)
 }

@@ -24,5 +24,7 @@ pub use sim::{
 };
 pub use strategies::{
     CrossVenueLeadLagMaker, CrossVenueLeadLagTaker, LeadLagMakerConfig, LeadLagTakerConfig,
-    MeanReversionFade, MeanReversionFadeConfig, StrategyFactory, build_strategy,
+    MeanReversionFade, MeanReversionFadeConfig, StackedSignalMaker, StackedSignalMakerConfig,
+    StackedSignalTaker, StackedSignalTakerConfig, StrategyBuildConfig, StrategyFactory,
+    StrategyKind, build_strategy, build_strategy_with_config,
 };

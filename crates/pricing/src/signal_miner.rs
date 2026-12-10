@@ -7,9 +7,10 @@ use mm_core::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::fair_value::{FairValueConfig, FairValueEstimator};
 use crate::features::{
-    FeatureError, TradeFlowImbalance, VolatilityEstimator, microprice_offset_bps,
-    orderbook_imbalance_l1, orderbook_imbalance_l5,
+    DEFAULT_MARK_FUNDING_MAX_AGE_MS, FeatureError, MarkFundingState, TradeFlowImbalance,
+    VolatilityEstimator, microprice_offset_bps, orderbook_imbalance_l1, orderbook_imbalance_l5,
 };
 
 const NS_PER_MS: i64 = 1_000_000;
@@ -58,8 +59,23 @@ const MAX_MID_HISTORY: usize = 16_384;
 /// Number of base features captured per sample (10 target-venue + 3 aggregate cross-venue).
 const BASE_FEATURE_COUNT: usize = 13;
 
+/// Number of optional MarkFunding + FairValueEstimator diagnostic features captured per sample
+/// (stored as `Option<f64>`, never coerced to raw 0.0 when missing/stale).
+const OPTIONAL_FEATURE_COUNT: usize = 6;
+
+/// Total non-leader features (`BASE_FEATURE_COUNT + OPTIONAL_FEATURE_COUNT`).
+const FIXED_FEATURE_COUNT: usize = BASE_FEATURE_COUNT + OPTIONAL_FEATURE_COUNT;
+
 /// Number of per-leader features captured per observed leader venue.
 const LEADER_FEATURE_COUNT: usize = 4;
+
+const fn default_mark_funding_max_age_ms() -> u64 {
+    DEFAULT_MARK_FUNDING_MAX_AGE_MS
+}
+
+const fn default_ledger_trials() -> u64 {
+    1
+}
 
 /// Maximum number of top correlated pairs emitted in the redundancy report.
 const MAX_REPORTED_CORR_PAIRS: usize = 20;
@@ -81,6 +97,10 @@ pub enum SignalMinerError {
     EmbargoTooSmall { embargo_ms: u64, max_horizon_ms: u64 },
     #[error("max_quote_staleness_ms must be > 0")]
     InvalidStalenessMs,
+    #[error("mark_funding_max_age_ms must be > 0")]
+    InvalidMarkFundingMaxAgeMs,
+    #[error("ledger_trials must be >= 1, got {0}")]
+    InvalidLedgerTrials(u64),
     #[error("basis_halflife_ms must be finite and > 0, got {0}")]
     InvalidBasisHalflife(f64),
     #[error("vol_halflife_ms must be finite and > 0, got {0}")]
@@ -151,6 +171,13 @@ pub struct SignalMinerConfig {
     /// Maximum age (ms) of a venue quote before it is treated as stale for features and
     /// forward-return resolution (default `5_000`).
     pub max_quote_staleness_ms: u64,
+    /// Maximum age (ms) of a `MarkFunding` observation before it is treated as stale (`None`).
+    #[serde(default = "default_mark_funding_max_age_ms")]
+    pub mark_funding_max_age_ms: u64,
+    /// Cumulative number of strategy/signal trials evaluated across the research ledger (`>= 1`)
+    /// used to penalize multiple testing in Bailey & López de Prado Deflated Sharpe Ratio.
+    #[serde(default = "default_ledger_trials")]
+    pub ledger_trials: u64,
     /// Optional one-way maker fee override in bps (defaults to `target_venue.default_retail_fees()`).
     pub maker_fee_bps: Option<f64>,
     /// Optional one-way taker fee override in bps (defaults to `target_venue.default_retail_fees()`).
@@ -183,6 +210,8 @@ impl SignalMinerConfig {
             val_frac: 0.25,
             embargo_ms: None,
             max_quote_staleness_ms: DEFAULT_MAX_QUOTE_STALENESS_MS,
+            mark_funding_max_age_ms: DEFAULT_MARK_FUNDING_MAX_AGE_MS,
+            ledger_trials: 1,
             maker_fee_bps: None,
             taker_fee_bps: None,
             basis_halflife_ms: 20_000.0,
@@ -259,6 +288,18 @@ impl SignalMinerConfig {
         }
         if self.max_quote_staleness_ms == 0 {
             return Err(SignalMinerError::InvalidStalenessMs);
+        }
+        if self.mark_funding_max_age_ms == 0 {
+            return Err(SignalMinerError::InvalidMarkFundingMaxAgeMs);
+        }
+        if ms_to_ns_checked(self.mark_funding_max_age_ms).is_none() {
+            return Err(SignalMinerError::DurationOverflow {
+                field: "mark_funding_max_age_ms",
+                value_ms: self.mark_funding_max_age_ms,
+            });
+        }
+        if self.ledger_trials == 0 {
+            return Err(SignalMinerError::InvalidLedgerTrials(self.ledger_trials));
         }
         if ms_to_ns_checked(self.max_quote_staleness_ms).is_none() {
             return Err(SignalMinerError::DurationOverflow {
@@ -390,6 +431,13 @@ pub struct StreamDiagnostics {
     pub stale_leader_feature_fills: u64,
     /// Count of leader lookback return evaluations lacking fresh price history (zero-filled).
     pub missing_history_return_fills: u64,
+    /// Count of valid `MarketEvent::MarkFunding` events ingested.
+    #[serde(default)]
+    pub mark_funding_events: u64,
+    /// Count of optional feature slots (MarkFunding / FairValue diagnostics) missing or stale at
+    /// sample capture time (kept as `None`, imputed to Train mean `z = 0` only during scoring).
+    #[serde(default)]
+    pub missing_optional_feature_fills: u64,
 }
 
 /// Union-across-horizons chronological Train / Validation / OOS Test split boundaries and counts.
@@ -478,6 +526,28 @@ pub struct FeatureWeight {
     pub weight: f64,
 }
 
+/// Bailey & López de Prado (2014) Probabilistic & Deflated Sharpe Ratio statistics computed
+/// from OOS directional return moments (`skew`, `kurtosis`, `n_obs`, `ledger_trials`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DeflatedSharpeStats {
+    pub n_obs: usize,
+    pub ledger_trials: u64,
+    /// Non-annualized per-observation sample Sharpe ratio (`mean / std`).
+    pub observed_sharpe: f64,
+    /// Expected maximum zero-skill Sharpe ratio across `ledger_trials` independent trials (`SR_0`).
+    pub benchmark_sharpe: f64,
+    /// Sample skewness (`gamma_3`).
+    pub skew: f64,
+    /// Sample Pearson kurtosis (`gamma_4`, `3.0` for Gaussian).
+    pub kurtosis: f64,
+    /// Probabilistic Sharpe Ratio against benchmark `SR* = 0` (`Phi(z_PSR)` in `[0, 1]`).
+    pub psr_prob: f64,
+    /// Deflated Sharpe Ratio against `N`-trial selection bias (`Phi(z_DSR)` in `[0, 1]`).
+    pub deflated_sharpe: f64,
+    /// Underlying z-score `(observed_sharpe - benchmark_sharpe) / sigma(SR_hat)`.
+    pub dsr_zscore: f64,
+}
+
 /// Fee- and spread-adjusted OOS expected edge (bps) per directional decision on the
 /// strictly zero-intercept signal (`w · z`, excluding training-period drift intercept).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -497,6 +567,10 @@ pub struct EdgeEstimate {
     /// Autocorrelation-adjusted Newey-West t-stat of the per-sample spread- and fee-adjusted
     /// taker net PnL series (`sign(w · z) * y - test_mean_spread_bps - 2 * taker_fee_bps`).
     pub taker_net_nw_tstat: f64,
+    /// Bailey & López de Prado PSR/DSR computed from OOS gross directional returns (`None` on
+    /// degenerate variance or `< 3` active observations — never `NaN`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsr: Option<DeflatedSharpeStats>,
 }
 
 /// Best single signal baseline chosen strictly on Validation, evaluated once on OOS Test.
@@ -655,6 +729,15 @@ pub struct MiningVerdict {
     /// True only when zero-intercept spread- and fee-adjusted taker net edge is positive AND
     /// both gross and taker-net per-sample directional PnL have Newey-West t-stat >= 1.96.
     pub taker_viable: bool,
+    /// Cumulative number of ledger trials used to compute `deflated_sharpe`.
+    #[serde(default = "default_ledger_trials")]
+    pub ledger_trials: u64,
+    /// Probabilistic Sharpe Ratio (`PSR(0)`) of primary stacked OOS directional returns (`None` if degenerate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub psr_prob: Option<f64>,
+    /// Deflated Sharpe Ratio (`DSR`) of primary stacked OOS directional returns (`None` if degenerate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflated_sharpe: Option<f64>,
     pub summary: String,
 }
 
@@ -671,6 +754,8 @@ pub struct SignalMineReport {
     #[serde(default)]
     pub excluded_horizons: Vec<ExcludedHorizon>,
     pub embargo_ms: u64,
+    #[serde(default = "default_ledger_trials")]
+    pub ledger_trials: u64,
     pub observed_leaders: Vec<VenueId>,
     pub diagnostics: StreamDiagnostics,
     /// Union-across-horizons chronological split boundaries and counts.
@@ -986,6 +1071,7 @@ struct VenueTrackState {
     quote_imb: QuoteImbalanceTracker,
     basis: DemeanedBasisTracker,
     mid_history: MidHistory,
+    mark_funding: MarkFundingState,
 }
 
 impl VenueTrackState {
@@ -1006,6 +1092,7 @@ impl VenueTrackState {
             quote_imb: QuoteImbalanceTracker::new(QUOTE_IMB_WINDOW_MS),
             basis: DemeanedBasisTracker::new(basis_halflife_ms),
             mid_history: MidHistory::new(),
+            mark_funding: MarkFundingState::new(),
         })
     }
 
@@ -1088,7 +1175,22 @@ impl VenueTrackState {
                 self.has_trade = true;
                 (true, false)
             }
-            MarketEvent::MarkFunding { .. } | MarketEvent::FeedStatus { .. } => (true, false),
+            MarketEvent::MarkFunding {
+                mark_px,
+                index_px,
+                funding_rate_e8,
+                next_funding_ts_ns,
+            } => {
+                let ok = self.mark_funding.update(
+                    *mark_px,
+                    *index_px,
+                    *funding_rate_e8,
+                    *next_funding_ts_ns,
+                    ts_u64,
+                );
+                (ok, false)
+            }
+            MarketEvent::FeedStatus { .. } => (true, false),
         }
     }
 
@@ -1132,6 +1234,9 @@ struct RawSample {
     ts_ns: i64,
     target_mid_e8: i64,
     base_features: [f64; BASE_FEATURE_COUNT],
+    /// Optional MarkFunding + FairValueEstimator diagnostics (`None` when unobserved/stale;
+    /// never coerced to raw `0.0`).
+    optional_features: [Option<f64>; OPTIONAL_FEATURE_COUNT],
     /// Indexed by leader discovery slot at sample time; padded to final leader count in `finalize()`.
     leader_features: Vec<[f64; LEADER_FEATURE_COUNT]>,
     /// Independent per-horizon forward target status so staleness/tail at one horizon never poisons others.
@@ -1170,13 +1275,43 @@ const BASE_FEATURE_CATEGORIES: [SignalCategory; BASE_FEATURE_COUNT] = [
     SignalCategory::CrossVenueAggregate,
 ];
 
+const OPTIONAL_FEATURE_NAMES: [&str; OPTIONAL_FEATURE_COUNT] = [
+    "funding_rate_bps",
+    "mark_vs_mid_bps",
+    "fv_dispersion_bps",
+    "fv_excess_wire_lag_ms",
+    "fv_move_lag_var_bps2",
+    "fv_trade_through_active",
+];
+
+const OPTIONAL_FEATURE_CATEGORIES: [SignalCategory; OPTIONAL_FEATURE_COUNT] = [
+    SignalCategory::TargetMicrostructure,
+    SignalCategory::TargetMicrostructure,
+    SignalCategory::CrossVenueAggregate,
+    SignalCategory::TargetMicrostructure,
+    SignalCategory::TargetMicrostructure,
+    SignalCategory::CrossVenueAggregate,
+];
+
+fn build_miner_fv(config: &SignalMinerConfig) -> FairValueEstimator {
+    let mut fv_cfg = FairValueConfig::for_target(config.target_venue);
+    fv_cfg.max_age_ms = config.max_quote_staleness_ms;
+    fv_cfg.bias_halflife_ms = config.basis_halflife_ms;
+    fv_cfg.min_fresh_venues = 2;
+    fv_cfg.lead_lag_horizon_ms = None;
+    FairValueEstimator::new(fv_cfg).expect("validated SignalMinerConfig yields valid FairValueConfig")
+}
+
 /// Streaming, zero-lookahead multi-venue weak-signal mining and orthogonal stacking harness.
 pub struct SignalMiner {
     config: SignalMinerConfig,
     horizons_ns: Vec<i64>,
     sample_ns: i64,
     max_staleness_ns: i64,
+    mark_funding_max_age_ns: u64,
     venues: Vec<VenueTrackState>,
+    fv: FairValueEstimator,
+    fv_epoch_ts_ns: Option<i64>,
     leader_tfi: SingleWindowTfi,
     /// Discovery slot index for each leader venue (`None` for target or unseen venues).
     leader_slots: [Option<usize>; VenueId::COUNT],
@@ -1222,6 +1357,10 @@ impl SignalMiner {
                 value_ms: config.max_quote_staleness_ms,
             },
         )?;
+        let mark_funding_max_age_ns = config
+            .mark_funding_max_age_ms
+            .saturating_mul(1_000_000);
+        let fv = build_miner_fv(&config);
 
         let mut venues = Vec::with_capacity(VenueId::COUNT);
         for _ in 0..VenueId::COUNT {
@@ -1237,7 +1376,10 @@ impl SignalMiner {
             horizons_ns,
             sample_ns,
             max_staleness_ns,
+            mark_funding_max_age_ns,
             venues,
+            fv,
+            fv_epoch_ts_ns: None,
             leader_tfi: SingleWindowTfi::new(LEADER_TFI_WINDOW_MS),
             leader_slots: [None; VenueId::COUNT],
             leader_order: Vec::new(),
@@ -1265,6 +1407,8 @@ impl SignalMiner {
                 non_finite_feature_fallbacks: 0,
                 stale_leader_feature_fills: 0,
                 missing_history_return_fills: 0,
+                mark_funding_events: 0,
+                missing_optional_feature_fills: 0,
             },
         })
     }
@@ -1372,6 +1516,16 @@ impl SignalMiner {
             self.diagnostics.rejected_events += 1;
             return;
         }
+        if matches!(event.payload, MarketEvent::MarkFunding { .. }) {
+            self.diagnostics.mark_funding_events += 1;
+        }
+
+        // Feed internal FairValueEstimator strictly causally using the clamped stream timestamp
+        // converted to a strictly positive monotonic u64 anchored to the current recording epoch.
+        let fv_mono_ns = self.fv_mono_ns_for(ts_ns);
+        let mut fv_ev = event.clone();
+        fv_ev.timings.wire_recv_mono_ns = fv_mono_ns;
+        let _ = self.fv.on_event(&fv_ev);
 
         // Track observed leader venues and aggregate leader trade flow.
         if !is_target {
@@ -1442,12 +1596,34 @@ impl SignalMiner {
         for venue in &mut self.venues {
             venue.reset_live_state(self.config.basis_halflife_ms, self.config.vol_halflife_ms);
         }
+        self.fv = build_miner_fv(&self.config);
+        self.fv_epoch_ts_ns = Some(new_epoch_ts_ns);
         self.leader_tfi = SingleWindowTfi::new(LEADER_TFI_WINDOW_MS);
 
         self.last_event_ts_ns = Some(new_epoch_ts_ns);
         self.next_sample_ts_ns = None;
         self.pending_forward_jump_ts_ns = None;
         self.diagnostics.gap_reanchors += 1;
+    }
+
+    #[inline]
+    fn fv_mono_ns_for(&mut self, ts_ns: i64) -> u64 {
+        let epoch = *self.fv_epoch_ts_ns.get_or_insert(ts_ns);
+        ts_ns
+            .saturating_sub(epoch)
+            .max(0)
+            .unsigned_abs()
+            .saturating_add(1_000_000_000)
+    }
+
+    #[inline]
+    fn fv_mono_ns_readonly(&self, ts_ns: i64) -> u64 {
+        let epoch = self.fv_epoch_ts_ns.unwrap_or(ts_ns);
+        ts_ns
+            .saturating_sub(epoch)
+            .max(0)
+            .unsigned_abs()
+            .saturating_add(1_000_000_000)
     }
 
     fn extract_event_ts_ns(&mut self, event: &NormalizedEvent) -> Option<i64> {
@@ -1662,6 +1838,37 @@ impl SignalMiner {
         };
         let leader_tfi_1s = self.leader_tfi.value_at(t_ns);
 
+        let t_u64 = t_ns.max(0) as u64;
+        let funding_rate_bps = target
+            .mark_funding
+            .funding_rate_bps(t_u64, self.mark_funding_max_age_ns);
+        let mark_vs_mid_bps = target.mark_funding.mark_vs_mid_bps(
+            target_mid,
+            t_u64,
+            self.mark_funding_max_age_ns,
+        );
+        let fv_now_ns = self.fv_mono_ns_readonly(t_ns);
+        let fv_diag = self.fv.diagnostics(fv_now_ns);
+        let fv_dispersion_bps = fv_diag.dispersion_bps.filter(|v| v.is_finite());
+        let fv_excess_wire_lag_ms = fv_diag
+            .excess_wire_lag_ns
+            .map(|ns| (ns as f64) / 1_000_000.0)
+            .filter(|v| v.is_finite());
+        let fv_move_lag_var_bps2 = fv_diag.move_lag_var_bps2.filter(|v| v.is_finite());
+        let fv_trade_through_active = fv_diag
+            .dispersion_bps
+            .map(|_| if fv_diag.trade_through_active { 1.0 } else { 0.0 });
+
+        let optional_features = [
+            funding_rate_bps,
+            mark_vs_mid_bps,
+            fv_dispersion_bps,
+            fv_excess_wire_lag_ms,
+            fv_move_lag_var_bps2,
+            fv_trade_through_active,
+        ];
+        let missing_opt_count = optional_features.iter().filter(|v| v.is_none()).count() as u64;
+
         let base_features = [
             sanitize_counted(obi_l1),
             sanitize_counted(obi_l5),
@@ -1682,12 +1889,14 @@ impl SignalMiner {
         self.diagnostics.non_finite_feature_fallbacks += non_finite_count;
         self.diagnostics.stale_leader_feature_fills += stale_leader_fills;
         self.diagnostics.missing_history_return_fills += missing_hist_fills;
+        self.diagnostics.missing_optional_feature_fills += missing_opt_count;
 
         let h_count = self.horizons_ns.len();
         self.samples.push(RawSample {
             ts_ns: t_ns,
             target_mid_e8: target_mid,
             base_features,
+            optional_features,
             leader_features,
             targets: vec![ForwardTarget::Pending; h_count],
         });
@@ -1931,14 +2140,19 @@ impl SignalMiner {
         let observed_leaders: Vec<VenueId> = sorted_leaders.iter().map(|&(v, _)| v).collect();
 
         let mut feature_names: Vec<String> = Vec::with_capacity(
-            BASE_FEATURE_COUNT + sorted_leaders.len() * LEADER_FEATURE_COUNT,
+            FIXED_FEATURE_COUNT + sorted_leaders.len() * LEADER_FEATURE_COUNT,
         );
-        let mut feature_categories: Vec<SignalCategory> =
-            Vec::with_capacity(BASE_FEATURE_COUNT + sorted_leaders.len() * LEADER_FEATURE_COUNT);
+        let mut feature_categories: Vec<SignalCategory> = Vec::with_capacity(
+            FIXED_FEATURE_COUNT + sorted_leaders.len() * LEADER_FEATURE_COUNT,
+        );
 
         for i in 0..BASE_FEATURE_COUNT {
             feature_names.push(BASE_FEATURE_NAMES[i].to_string());
             feature_categories.push(BASE_FEATURE_CATEGORIES[i]);
+        }
+        for i in 0..OPTIONAL_FEATURE_COUNT {
+            feature_names.push(OPTIONAL_FEATURE_NAMES[i].to_string());
+            feature_categories.push(OPTIONAL_FEATURE_CATEGORIES[i]);
         }
         for &(leader_venue, _) in &sorted_leaders {
             let slug = leader_venue.as_str().replace('-', "_");
@@ -2334,6 +2548,7 @@ impl SignalMiner {
                         test_mean_spread_bps,
                         maker_fee_bps,
                         taker_fee_bps,
+                        self.config.ledger_trials,
                     );
 
                     best_single = Some((
@@ -2389,6 +2604,7 @@ impl SignalMiner {
                 test_mean_spread_bps,
                 maker_fee_bps,
                 taker_fee_bps,
+                self.config.ledger_trials,
                 best_single_signal.test.pearson_ic,
             );
 
@@ -2547,8 +2763,19 @@ impl SignalMiner {
             && primary_ens.test_edge.gross_pnl_nw_tstat >= 1.96
             && primary_ens.test_edge.taker_net_nw_tstat >= 1.96;
 
+        let dsr_stats = primary_ens.test_edge.dsr;
+        let psr_prob = dsr_stats.map(|d| d.psr_prob);
+        let deflated_sharpe = dsr_stats.map(|d| d.deflated_sharpe);
+        let dsr_label = match (psr_prob, deflated_sharpe) {
+            (Some(psr), Some(dsr)) => format!(
+                "PSR={:.3} DSR={:.3} (N={})",
+                psr, dsr, self.config.ledger_trials
+            ),
+            _ => format!("PSR=n/a DSR=n/a (N={})", self.config.ledger_trials),
+        };
+
         let summary = format!(
-            "Primary horizon={}ms | Best single '{}' OOS IC={:+.4} (t={:+.2}, mkr_ub={:+.3}bps, tkr_net={:+.3}bps) | Stacked ({}) OOS IC={:+.4} (t={:+.2}, lift={:+.4}, gross={:+.3}bps [pnl_t={:+.2}], mean_spd={:.3}bps, mkr_ub={:+.3}bps*, tkr_net={:+.3}bps [net_t={:+.2}]) | stacking_helps={} taker_viable={}",
+            "Primary horizon={}ms | Best single '{}' OOS IC={:+.4} (t={:+.2}, mkr_ub={:+.3}bps, tkr_net={:+.3}bps) | Stacked ({}) OOS IC={:+.4} (t={:+.2}, lift={:+.4}, gross={:+.3}bps [pnl_t={:+.2}], mean_spd={:.3}bps, mkr_ub={:+.3}bps*, tkr_net={:+.3}bps [net_t={:+.2}], {}) | stacking_helps={} taker_viable={}",
             primary_hr.horizon_ms,
             bs.name,
             bs.test.pearson_ic,
@@ -2565,6 +2792,7 @@ impl SignalMiner {
             primary_ens.test_edge.maker_upper_bound_bps,
             primary_ens.test_edge.taker_net_edge_bps,
             primary_ens.test_edge.taker_net_nw_tstat,
+            dsr_label,
             stacking_helps,
             taker_viable,
         );
@@ -2587,6 +2815,9 @@ impl SignalMiner {
             stacking_lift_ic: primary_ens.stacking_lift_ic,
             stacking_helps,
             taker_viable,
+            ledger_trials: self.config.ledger_trials,
+            psr_prob,
+            deflated_sharpe,
             summary,
         };
 
@@ -2600,6 +2831,7 @@ impl SignalMiner {
             horizons_ms: evaluated_horizons_ms,
             excluded_horizons,
             embargo_ms,
+            ledger_trials: self.config.ledger_trials,
             observed_leaders,
             diagnostics,
             splits,
@@ -2658,13 +2890,13 @@ fn standardize_rows_with_stats(
     constant_in_train: &[bool],
 ) -> (Vec<Vec<f64>>, f64) {
     let raw = extract_feature_columns(rows, sorted_leaders, num_features);
-    let mean_spread_bps = mean_only(&raw[SPREAD_BPS_FEATURE_IDX]).max(0.0);
+    let mean_spread_bps = mean_only_opt(&raw[SPREAD_BPS_FEATURE_IDX]).max(0.0);
     let mut z_cols = Vec::with_capacity(num_features);
     for f_idx in 0..num_features {
         if constant_in_train[f_idx] {
             z_cols.push(vec![0.0; rows.len()]);
         } else {
-            z_cols.push(standardize_slice(
+            z_cols.push(standardize_opt_slice(
                 &raw[f_idx],
                 train_means[f_idx],
                 train_stds[f_idx],
@@ -2684,7 +2916,7 @@ fn standardize_splits(
     let raw_train = extract_feature_columns(train_rows, sorted_leaders, num_features);
     let raw_val = extract_feature_columns(val_rows, sorted_leaders, num_features);
     let raw_test = extract_feature_columns(test_rows, sorted_leaders, num_features);
-    let test_mean_spread_bps = mean_only(&raw_test[SPREAD_BPS_FEATURE_IDX]).max(0.0);
+    let test_mean_spread_bps = mean_only_opt(&raw_test[SPREAD_BPS_FEATURE_IDX]).max(0.0);
 
     let mut z_train = Vec::with_capacity(num_features);
     let mut z_val = Vec::with_capacity(num_features);
@@ -2695,8 +2927,8 @@ fn standardize_splits(
     let mut active_indices = Vec::new();
 
     for f_idx in 0..num_features {
-        let (mean, std) = mean_and_std(&raw_train[f_idx]);
-        let constant = !mean.is_finite() || !std.is_finite() || std <= 1e-12;
+        let (mean, std, present) = mean_and_std_opt(&raw_train[f_idx]);
+        let constant = present < 2 || !mean.is_finite() || !std.is_finite() || std <= 1e-12;
         let (zt, zv, zte) = if constant {
             (
                 vec![0.0; train_rows.len()],
@@ -2706,12 +2938,12 @@ fn standardize_splits(
         } else {
             active_indices.push(f_idx);
             (
-                standardize_slice(&raw_train[f_idx], mean, std),
-                standardize_slice(&raw_val[f_idx], mean, std),
-                standardize_slice(&raw_test[f_idx], mean, std),
+                standardize_opt_slice(&raw_train[f_idx], mean, std),
+                standardize_opt_slice(&raw_val[f_idx], mean, std),
+                standardize_opt_slice(&raw_test[f_idx], mean, std),
             )
         };
-        train_means.push(if mean.is_finite() { mean } else { 0.0 });
+        train_means.push(if !constant && mean.is_finite() { mean } else { 0.0 });
         train_stds.push(if constant { 0.0 } else { std });
         constant_in_train.push(constant);
         z_train.push(zt);
@@ -2735,14 +2967,19 @@ fn extract_feature_columns(
     rows: &[&RawSample],
     sorted_leaders: &[(VenueId, usize)],
     num_features: usize,
-) -> Vec<Vec<f64>> {
+) -> Vec<Vec<Option<f64>>> {
     let n = rows.len();
-    let mut cols: Vec<Vec<f64>> = (0..num_features).map(|_| Vec::with_capacity(n)).collect();
+    let mut cols: Vec<Vec<Option<f64>>> = (0..num_features)
+        .map(|_| Vec::with_capacity(n))
+        .collect();
     for &row in rows {
         for (i, &val) in row.base_features.iter().enumerate() {
-            cols[i].push(sanitize_finite(val));
+            cols[i].push(Some(sanitize_finite(val)));
         }
-        let mut col_idx = BASE_FEATURE_COUNT;
+        for (i, &opt_val) in row.optional_features.iter().enumerate() {
+            cols[BASE_FEATURE_COUNT + i].push(opt_val.filter(|v| v.is_finite()));
+        }
+        let mut col_idx = FIXED_FEATURE_COUNT;
         for &(_, slot) in sorted_leaders {
             let vals = row
                 .leader_features
@@ -2750,12 +2987,75 @@ fn extract_feature_columns(
                 .copied()
                 .unwrap_or([0.0; LEADER_FEATURE_COUNT]);
             for v in vals {
-                cols[col_idx].push(sanitize_finite(v));
+                cols[col_idx].push(Some(sanitize_finite(v)));
                 col_idx += 1;
             }
         }
     }
     cols
+}
+
+fn mean_only_opt(xs: &[Option<f64>]) -> f64 {
+    let mut sum = 0.0_f64;
+    let mut count = 0usize;
+    for v in xs.iter().flatten() {
+        if v.is_finite() {
+            sum += *v;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return 0.0;
+    }
+    let m = sum / (count as f64);
+    if m.is_finite() { m } else { 0.0 }
+}
+
+fn mean_and_std_opt(xs: &[Option<f64>]) -> (f64, f64, usize) {
+    let mut sum = 0.0_f64;
+    let mut count = 0usize;
+    for v in xs.iter().flatten() {
+        if v.is_finite() {
+            sum += *v;
+            count += 1;
+        }
+    }
+    if count < 2 {
+        let m = if count == 1 && sum.is_finite() { sum } else { 0.0 };
+        return (m, 0.0, count);
+    }
+    let m = sum / (count as f64);
+    if !m.is_finite() {
+        return (0.0, 0.0, 0);
+    }
+    let mut ss = 0.0_f64;
+    for v in xs.iter().flatten() {
+        if v.is_finite() {
+            let d = *v - m;
+            ss += d * d;
+        }
+    }
+    let var = ss / ((count - 1) as f64);
+    let std = if var.is_finite() && var > 0.0 {
+        var.sqrt()
+    } else {
+        0.0
+    };
+    (m, std, count)
+}
+
+fn standardize_opt_slice(xs: &[Option<f64>], mean: f64, std: f64) -> Vec<f64> {
+    let inv = 1.0 / std;
+    xs.iter()
+        .map(|opt| match opt {
+            Some(x) if x.is_finite() => {
+                let z = (*x - mean) * inv;
+                if z.is_finite() { z } else { 0.0 }
+            }
+            // Missing optional feature: impute neutral Train mean (`z = 0.0`), never raw `0.0`.
+            _ => 0.0,
+        })
+        .collect()
 }
 
 fn mean_only(xs: &[f64]) -> f64 {
@@ -2785,16 +3085,6 @@ fn mean_and_std(xs: &[f64]) -> (f64, f64) {
         0.0
     };
     (m, std)
-}
-
-fn standardize_slice(xs: &[f64], mean: f64, std: f64) -> Vec<f64> {
-    let inv = 1.0 / std;
-    xs.iter()
-        .map(|&x| {
-            let z = (x - mean) * inv;
-            if z.is_finite() { z } else { 0.0 }
-        })
-        .collect()
 }
 
 /// Two-pass centered Pearson correlation in `[-1.0, 1.0]`.
@@ -3048,6 +3338,199 @@ fn newey_west_mean_tstat(series: &[f64], lags: usize) -> f64 {
     if t.is_finite() { t } else { 0.0 }
 }
 
+/// Standard normal cumulative distribution function `Phi(z)` using Abramowitz & Stegun 7.1.26
+/// (max absolute error `< 1.5e-7`, strictly monotonic in `[0.0, 1.0]`, NaN-free).
+#[inline]
+pub fn normal_cdf(z: f64) -> f64 {
+    if !z.is_finite() {
+        return if z.is_sign_positive() { 1.0 } else { 0.0 };
+    }
+    let x = z / std::f64::consts::SQRT_2;
+    let abs_x = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * abs_x);
+    let poly = t
+        * (0.254_829_592
+            + t * (-0.284_496_736
+                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
+    let erfc_pos = poly * (-abs_x * abs_x).exp();
+    let cdf = if x >= 0.0 {
+        1.0 - 0.5 * erfc_pos
+    } else {
+        0.5 * erfc_pos
+    };
+    cdf.clamp(0.0, 1.0)
+}
+
+/// Inverse standard normal CDF `Phi^-1(p)` via Peter Acklam's rational approximation
+/// (max relative error `< 1.15e-9` across `(0, 1)`). Returns `None` outside `(0, 1)`.
+pub fn normal_inv_cdf(p: f64) -> Option<f64> {
+    if !p.is_finite() || p <= 0.0 || p >= 1.0 {
+        return None;
+    }
+    const A: [f64; 6] = [
+        -3.969_683_028_665_376e1,
+        2.209_460_984_245_205e2,
+        -2.759_285_104_469_687e2,
+        1.383_577_518_672_69e2,
+        -3.066_479_806_614_716e1,
+        2.506_628_277_459_239e0,
+    ];
+    const B: [f64; 5] = [
+        -5.447_609_879_822_406e1,
+        1.615_858_368_580_409e2,
+        -1.556_989_798_598_866e2,
+        6.680_131_188_771_972e1,
+        -1.328_068_155_288_572e1,
+    ];
+    const C: [f64; 6] = [
+        -7.784_894_002_430_293e-3,
+        -3.223_964_580_411_365e-1,
+        -2.400_758_277_161_838e0,
+        -2.549_732_539_343_734e0,
+        4.374_664_141_464_968e0,
+        2.938_163_982_698_783e0,
+    ];
+    const D: [f64; 4] = [
+        7.784_695_709_041_462e-3,
+        3.224_671_290_700_398e-1,
+        2.445_134_137_142_996e0,
+        3.754_408_661_907_416e0,
+    ];
+    const P_LOW: f64 = 0.024_25;
+    const P_HIGH: f64 = 1.0 - P_LOW;
+
+    let z = if p < P_LOW {
+        let q = (-2.0 * p.ln()).sqrt();
+        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
+            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
+    } else if p <= P_HIGH {
+        let q = p - 0.5;
+        let r = q * q;
+        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q
+            / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
+    } else {
+        let q = (-2.0 * (1.0 - p).ln()).sqrt();
+        -(((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
+            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
+    };
+    z.is_finite().then_some(z)
+}
+
+/// Computes Bailey & López de Prado (2014) Probabilistic Sharpe Ratio (`PSR(0)`) and
+/// Deflated Sharpe Ratio (`DSR`) from an OOS return series and trial count `ledger_trials >= 1`.
+///
+/// Fails closed (returns `None`, never `NaN`) when `ledger_trials == 0`, `returns.len() < 3`,
+/// any return is non-finite, sample variance is degenerate (`<= 1e-24`), or the skewness/kurtosis
+/// variance adjustment `1 - skew * SR + ((kurtosis - 1)/4) * SR^2` is non-positive.
+pub fn compute_deflated_sharpe(
+    returns: &[f64],
+    ledger_trials: u64,
+) -> Option<DeflatedSharpeStats> {
+    let n = returns.len();
+    if ledger_trials == 0 || n < 3 {
+        return None;
+    }
+    let mut sum = 0.0_f64;
+    for &r in returns {
+        if !r.is_finite() {
+            return None;
+        }
+        sum += r;
+    }
+    let n_f = n as f64;
+    let mean = sum / n_f;
+    if !mean.is_finite() {
+        return None;
+    }
+
+    let mut m2_sum = 0.0_f64;
+    let mut m3_sum = 0.0_f64;
+    let mut m4_sum = 0.0_f64;
+    for &r in returns {
+        let d = r - mean;
+        let d2 = d * d;
+        m2_sum += d2;
+        m3_sum += d2 * d;
+        m4_sum += d2 * d2;
+    }
+
+    let sample_var = m2_sum / ((n - 1) as f64);
+    if !sample_var.is_finite() || sample_var <= 1e-24 {
+        return None;
+    }
+    let sample_std = sample_var.sqrt();
+    if !sample_std.is_finite() || sample_std <= 1e-12 {
+        return None;
+    }
+    let observed_sharpe = mean / sample_std;
+    if !observed_sharpe.is_finite() {
+        return None;
+    }
+
+    let pop_m2 = m2_sum / n_f;
+    if !pop_m2.is_finite() || pop_m2 <= 1e-24 {
+        return None;
+    }
+    let skew = (m3_sum / n_f) / pop_m2.powf(1.5);
+    let kurtosis = (m4_sum / n_f) / (pop_m2 * pop_m2);
+    if !skew.is_finite() || !kurtosis.is_finite() {
+        return None;
+    }
+
+    // Bailey & López de Prado (2014) Eq. 2 denominator:
+    //   sigma^2(SR_hat) = (1 - gamma_3 * SR_hat + ((gamma_4 - 1) / 4) * SR_hat^2) / (T - 1)
+    let sr_var_num = 1.0 - skew * observed_sharpe
+        + 0.25 * (kurtosis - 1.0) * observed_sharpe * observed_sharpe;
+    if !sr_var_num.is_finite() || sr_var_num <= 1e-18 {
+        return None;
+    }
+    let sr_std = (sr_var_num / ((n - 1) as f64)).sqrt();
+    if !sr_std.is_finite() || sr_std <= 1e-18 {
+        return None;
+    }
+
+    let psr_z = observed_sharpe / sr_std;
+    if !psr_z.is_finite() {
+        return None;
+    }
+    let psr_prob = normal_cdf(psr_z);
+
+    // Bailey & López de Prado (2014) Eq. 8 expected max Sharpe across N independent zero-skill trials:
+    //   SR_0 = sqrt(V[SR_n]) * ((1 - gamma) * Phi^-1(1 - 1/N) + gamma * Phi^-1(1 - 1/(N*e)))
+    // Under H0: SR = 0 over T observations, asymptotic cross-trial std is 1 / sqrt(T - 1).
+    let benchmark_sharpe = if ledger_trials <= 1 {
+        0.0
+    } else {
+        let euler_gamma = std::f64::consts::EULER_GAMMA;
+        let nf = ledger_trials as f64;
+        let z1 = normal_inv_cdf(1.0 - 1.0 / nf)?;
+        let z2 = normal_inv_cdf(1.0 - 1.0 / (nf * std::f64::consts::E))?;
+        let e_max_z = (1.0 - euler_gamma) * z1 + euler_gamma * z2;
+        if !e_max_z.is_finite() {
+            return None;
+        }
+        e_max_z / ((n - 1) as f64).sqrt()
+    };
+
+    let dsr_zscore = (observed_sharpe - benchmark_sharpe) / sr_std;
+    if !dsr_zscore.is_finite() {
+        return None;
+    }
+    let deflated_sharpe = normal_cdf(dsr_zscore);
+
+    Some(DeflatedSharpeStats {
+        n_obs: n,
+        ledger_trials,
+        observed_sharpe,
+        benchmark_sharpe,
+        skew,
+        kurtosis,
+        psr_prob,
+        deflated_sharpe,
+        dsr_zscore,
+    })
+}
+
 fn compute_edge(
     zero_intercept_sig: &[f64],
     y: &[f64],
@@ -3055,10 +3538,12 @@ fn compute_edge(
     test_mean_spread_bps: f64,
     maker_fee_bps: f64,
     taker_fee_bps: f64,
+    ledger_trials: u64,
 ) -> EdgeEstimate {
     let n = zero_intercept_sig.len().min(y.len());
     let taker_cost_bps = test_mean_spread_bps + 2.0 * taker_fee_bps;
     let mut gross_pnl = Vec::with_capacity(n);
+    let mut active_gross_pnl = Vec::with_capacity(n);
     let mut taker_net_pnl = Vec::with_capacity(n);
     let mut sum = 0.0_f64;
     let mut active = 0usize;
@@ -3071,6 +3556,7 @@ fn compute_edge(
                 sum += g;
                 active += 1;
                 gross_pnl.push(g);
+                active_gross_pnl.push(g);
                 taker_net_pnl.push(g - taker_cost_bps);
             } else {
                 gross_pnl.push(0.0);
@@ -3098,6 +3584,7 @@ fn compute_edge(
     } else {
         0.0
     };
+    let dsr = compute_deflated_sharpe(&active_gross_pnl, ledger_trials);
 
     EdgeEstimate {
         gross_edge_bps: gross,
@@ -3106,6 +3593,7 @@ fn compute_edge(
         maker_upper_bound_bps: gross - 2.0 * maker_fee_bps,
         taker_net_edge_bps: gross - test_mean_spread_bps - 2.0 * taker_fee_bps,
         taker_net_nw_tstat,
+        dsr,
     }
 }
 
@@ -3334,6 +3822,7 @@ fn build_ensemble_result(
     test_mean_spread_bps: f64,
     maker_fee_bps: f64,
     taker_fee_bps: f64,
+    ledger_trials: u64,
     best_single_test_ic: f64,
 ) -> EnsembleResult {
     // H3: Strictly zero-intercept signal (`w · z`, intercept = 0.0) for hit rate, edge, and PnL
@@ -3360,6 +3849,7 @@ fn build_ensemble_result(
         test_mean_spread_bps,
         maker_fee_bps,
         taker_fee_bps,
+        ledger_trials,
     );
 
     let mut feature_weights: Vec<FeatureWeight> = subset
@@ -3552,6 +4042,7 @@ fn run_greedy_orthogonal(
         test_mean_spread_bps,
         maker_fee_bps,
         taker_fee_bps,
+        config.ledger_trials,
         best_single_test_ic,
     );
 

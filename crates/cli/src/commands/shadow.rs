@@ -15,12 +15,13 @@ use mm_metrics::{MarkoutConfig, MarkoutEngine, MarkoutReport};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use mm_replay::{
     InstrumentSpec, MAX_SHADOW_FILLS, SHADOW_CAPTURE_FORMAT_VERSION, ShadowCapture,
-    ShadowSessionManifest, build_strategy, is_cancel_intent, write_shadow_capture,
+    ShadowSessionManifest, StrategyBuildConfig, build_strategy_with_config, is_cancel_intent,
+    write_shadow_capture,
 };
 use mm_risk::{HardRiskGuard, RiskLimits};
 use parking_lot::Mutex;
 
-use crate::commands::replay::{InstrumentArgs, StrategyArg};
+use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
 use crate::common::{
     PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
@@ -44,6 +45,11 @@ pub struct ShadowArgs {
     /// Strategy to drive live shadow orders.
     #[arg(long, value_enum, default_value_t = StrategyArg::LeadLagMaker)]
     pub strategy: StrategyArg,
+
+    /// Path to a `SignalModelArtifact` JSON exported by `mm signal-mine --model-out`
+    /// (required for `stacked-signal-maker` / `stacked-signal-taker`).
+    #[arg(long)]
+    pub model: Option<PathBuf>,
 
     /// Independent WS connections raced per venue (`1..=4`).
     #[arg(long, default_value_t = 2)]
@@ -220,8 +226,23 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
     );
     guarded.register_instrument(target_venue, symbol_id);
 
-    let mut strategy = build_strategy(args.strategy.as_str(), target_venue, symbol_id, instrument)
-        .context("failed to initialize shadow strategy")?;
+    let signal_model = load_validated_signal_model(
+        args.strategy,
+        args.model.as_deref(),
+        target_venue,
+        &canonical_symbol,
+    )?;
+
+    let mut strategy = build_strategy_with_config(
+        args.strategy.as_str(),
+        target_venue,
+        symbol_id,
+        StrategyBuildConfig {
+            instrument,
+            signal_model,
+        },
+    )
+    .context("failed to initialize shadow strategy")?;
     // Engine sorts + dedups horizons; telemetry needs the 1s/10s/60s markouts.
     let mut markout_cfg = MarkoutConfig::default();
     markout_cfg
@@ -586,12 +607,18 @@ pub async fn run(args: ShadowArgs) -> Result<()> {
                 "shadow capture is incomplete and will be rejected by calibration"
             );
         } else {
+            let model_hint = args
+                .model
+                .as_ref()
+                .map(|p| format!(" --model {}", p.display()))
+                .unwrap_or_default();
             println!(
-                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3} --tick-size {4} --lot-size {5} --min-notional {6}",
+                "Calibrate with: mm replay --input {0} --calibrate-shadow {0} --venue {1} --symbol {2} --strategy {3}{4} --tick-size {5} --lot-size {6} --min-notional {7}",
                 dir.display(),
                 target_venue.as_str(),
                 canonical_symbol,
                 args.strategy.as_str(),
+                model_hint,
                 args.instrument.tick_size,
                 args.instrument.lot_size,
                 args.instrument.min_notional,

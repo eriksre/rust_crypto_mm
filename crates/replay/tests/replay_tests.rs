@@ -2632,3 +2632,214 @@ fn taker_blocks_entries_on_structural_funding_basis_decoupling() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// 11. End-to-end offline stacked-signal seam: SignalMiner -> SignalModelArtifact -> Replay
+// ---------------------------------------------------------------------------
+
+#[test]
+fn end_to_end_signal_mine_to_artifact_to_sim_exchange_replay_is_deterministic_and_fail_closed() {
+    use mm_pricing::{
+        ExportProvenanceContext, SignalMiner, SignalMinerConfig, SignalModelArtifact,
+        SignalModelError,
+    };
+    use mm_replay::{InstrumentConfig, StrategyBuildConfig, StrategyKind, build_strategy_with_config};
+
+    let sym = SymbolId(0);
+    let target = VenueId::GateFutures;
+    let leader = VenueId::BinanceFutures;
+
+    // Build a deterministic 90s multi-venue tape where BinanceFutures leads GateFutures by 250ms
+    // plus active aggressive trade prints so both maker & taker strategies get fills.
+    let base_wall_ns: i64 = 1_796_800_000_000_000_000;
+    let step_ns: i64 = 250 * MS as i64;
+    let steps: usize = 360;
+    let mut tape: Vec<NormalizedEvent> = Vec::with_capacity(steps * 4);
+    let mut leader_mids: Vec<f64> = Vec::with_capacity(steps);
+    let mut mid = 100.0_f64;
+    for i in 0..steps {
+        let delta_bps: f64 = match i % 16 {
+            0..=3 => 3.0,
+            4..=7 => -2.5,
+            8..=11 => 3.5,
+            _ => -3.0,
+        };
+        mid *= 1.0 + delta_bps * 1e-4;
+        leader_mids.push(mid);
+    }
+
+    for (seq, i) in (1u64..).zip(0..steps) {
+        let wall_ns = base_wall_ns + (i as i64) * step_ns;
+        let mono_ns = 10_000 * MS + (i as u64) * (step_ns as u64);
+        let l_mid = leader_mids[i];
+        let g_mid = if i >= 1 { leader_mids[i - 1] } else { leader_mids[0] };
+        let obi_shift: f64 = if l_mid > g_mid { 6.0 } else { -6.0 };
+
+        // Leader BBO
+        tape.push(NormalizedEvent {
+            venue: leader,
+            symbol: sym,
+            seq,
+            timings: EventTimings::from_wire(mono_ns, wall_ns, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(l_mid - 0.005),
+                bid_qty: qty(20.0),
+                ask_px: px(l_mid + 0.005),
+                ask_qty: qty(20.0),
+            },
+        });
+        // Target BBO (lagged by 1 step = 250ms, 4 bps wide)
+        tape.push(NormalizedEvent {
+            venue: target,
+            symbol: sym,
+            seq,
+            timings: EventTimings::from_wire(mono_ns + 2 * MS, wall_ns + 2 * MS as i64, 0),
+            payload: MarketEvent::Bbo {
+                bid_px: px(g_mid - 0.02),
+                bid_qty: qty((12.0 + obi_shift).max(1.0)),
+                ask_px: px(g_mid + 0.02),
+                ask_qty: qty((12.0 - obi_shift).max(1.0)),
+            },
+        });
+        // Target crossing trades on both sides so resting PostOnly quotes get realistic fills
+        let trade_side = if i % 2 == 0 { Side::Bid } else { Side::Ask };
+        let trade_px = if trade_side == Side::Bid {
+            g_mid + 0.06
+        } else {
+            g_mid - 0.06
+        };
+        tape.push(NormalizedEvent {
+            venue: target,
+            symbol: sym,
+            seq: seq + 10_000,
+            timings: EventTimings::from_wire(mono_ns + 10 * MS, wall_ns + 10 * MS as i64, 0),
+            payload: MarketEvent::Trade {
+                price: px(trade_px),
+                qty: qty(5.0),
+                aggressor_side: trade_side,
+                trade_id: seq,
+            },
+        });
+    }
+
+    // 1. Train SignalMiner strictly on Train/Val of the first half (zero lookahead into eval slice).
+    let train_cut = tape.len() / 2;
+    let mut miner_cfg = SignalMinerConfig::new(target, sym);
+    miner_cfg.sample_ms = 250;
+    miner_cfg.horizons_ms = vec![250, 500];
+    miner_cfg.embargo_ms = Some(1_000);
+    miner_cfg.ledger_trials = 5;
+    let mut miner = SignalMiner::new(miner_cfg).expect("valid miner cfg");
+    for ev in &tape[..train_cut] {
+        miner.on_event(ev);
+    }
+    let mut mine_report = miner.finalize().expect("signal-mine report");
+    mine_report.symbol_name = Some("BTC-USDT".to_string());
+    assert!(mine_report.verdict.deflated_sharpe.is_some());
+
+    // 2. Write SignalModelArtifact JSON to disk and reload it.
+    let tmp_dir = std::env::temp_dir().join(format!("mm_stacked_e2e_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
+    let model_path = tmp_dir.join("model.json");
+    let artifact = SignalModelArtifact::from_report(
+        &mine_report,
+        ExportProvenanceContext {
+            git_sha: Some("e2etest".to_string()),
+            dataset_index_sha256: Some("e2edigest".to_string()),
+            regime_gates: None,
+        },
+    )
+    .expect("build artifact");
+    artifact.write_json_file(&model_path).expect("write artifact JSON");
+    let loaded = SignalModelArtifact::from_json_file(&model_path).expect("reload artifact JSON");
+    assert_eq!(artifact.schema_version, loaded.schema_version);
+    assert_eq!(artifact.target_venue, loaded.target_venue);
+    assert_eq!(artifact.symbol, loaded.symbol);
+    assert_eq!(artifact.primary_horizon_ms, loaded.primary_horizon_ms);
+    assert_eq!(artifact.features.len(), loaded.features.len());
+    for (a, b) in artifact.features.iter().zip(loaded.features.iter()) {
+        assert_eq!(a.name, b.name);
+        assert!((a.mean - b.mean).abs() < 1e-12);
+        assert!((a.std - b.std).abs() < 1e-12);
+        assert!((a.weight - b.weight).abs() < 1e-12);
+    }
+
+    // 3. Fail-closed checks on StrategyFactory seam:
+    assert!(matches!(
+        StrategyFactory::build_strategy("stacked-signal-maker", target, sym, InstrumentSpec::default()),
+        Err(ReplayError::ModelRequired(_))
+    ));
+    assert!(matches!(
+        StrategyFactory::build_strategy("stacked-signal-taker", target, sym, InstrumentSpec::default()),
+        Err(ReplayError::ModelRequired(_))
+    ));
+    assert!(matches!(
+        build_strategy_with_config(
+            "stacked-signal-maker",
+            VenueId::BybitLinear,
+            sym,
+            StrategyBuildConfig {
+                instrument: InstrumentSpec::default(),
+                signal_model: Some(loaded.clone()),
+            }
+        ),
+        Err(ReplayError::SignalModel(SignalModelError::VenueMismatch { .. }))
+    ));
+
+    // 4. Replay on the strictly out-of-sample second half of the tape and verify deterministic
+    //    fills, reports, and instrument compliance!
+    let spec = InstrumentSpec {
+        tick_e8: px(0.01),
+        lot_e8: qty(0.01),
+        min_notional_e8: px(5.0),
+    };
+    let replay_cfg = ReplayConfig {
+        target_venue: target,
+        latency: LatencyModel::fixed(5 * MS, 5 * MS),
+        instruments: InstrumentConfig::uniform(spec),
+        ..ReplayConfig::default()
+    };
+    let engine = ReplayEngine::try_new(replay_cfg).expect("replay engine");
+
+    let run_once = |kind: StrategyKind| {
+        let mut strat = StrategyFactory::build_strategy_from_kind(
+            kind,
+            target,
+            sym,
+            StrategyBuildConfig {
+                instrument: spec,
+                signal_model: Some(loaded.clone()),
+            },
+        )
+        .expect("build stacked strategy");
+        engine
+            .run_events(&tape[train_cut..], strat.as_mut())
+            .expect("replay stacked strategy")
+    };
+
+    let rep_maker_1 = run_once(StrategyKind::StackedSignalMaker);
+    let rep_maker_2 = run_once(StrategyKind::StackedSignalMaker);
+    assert_eq!(rep_maker_1.strategy_name, "stacked-signal-maker");
+    assert_eq!(
+        rep_maker_1, rep_maker_2,
+        "stacked-signal-maker replay must be bit-for-bit deterministic"
+    );
+    assert!(
+        !rep_maker_1.fills.is_empty(),
+        "stacked-signal-maker should produce fills on OOS tape, intents={}",
+        rep_maker_1.stats.intents_emitted
+    );
+    assert_eq!(rep_maker_1.stats.sim.orders_rejected_instrument, 0);
+
+    let rep_taker_1 = run_once(StrategyKind::StackedSignalTaker);
+    let rep_taker_2 = run_once(StrategyKind::StackedSignalTaker);
+    assert_eq!(rep_taker_1.strategy_name, "stacked-signal-taker");
+    assert_eq!(
+        rep_taker_1, rep_taker_2,
+        "stacked-signal-taker replay must be bit-for-bit deterministic"
+    );
+    assert_eq!(rep_taker_1.stats.sim.orders_rejected_instrument, 0);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+
