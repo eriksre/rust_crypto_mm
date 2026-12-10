@@ -1,11 +1,15 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use mm_core::{SymbolId, VenueId};
 use mm_pricing::signal_miner::DEFAULT_MAX_QUOTE_STALENESS_MS;
-use mm_pricing::{SignalMiner, SignalMinerConfig};
+use mm_pricing::{
+    ExportProvenanceContext, SignalMiner, SignalMinerConfig, SignalModelArtifact,
+};
 use mm_recorder::{ArchiveHeader, SegmentDirReader, TickReader};
+use sha2::{Digest, Sha256};
 
 use crate::common::{canonicalize_symbol_arg, find_symbol_in_header};
 
@@ -58,6 +62,16 @@ pub struct SignalMineArgs {
     /// Optional upper bound on materialized sample rows (defaults to 500,000).
     #[arg(long)]
     pub max_samples: Option<usize>,
+
+    /// Cumulative number of strategy/signal trials evaluated across the research ledger (`>= 1`)
+    /// used to compute Bailey & López de Prado Deflated Sharpe Ratio (`deflated_sharpe`).
+    #[arg(long, default_value_t = 1)]
+    pub ledger_trials: u64,
+
+    /// Optional output path to export the trained `SignalModelArtifact` JSON
+    /// (fitted strictly on Train/Val, never Test) for `mm replay --model` / `mm shadow --model`.
+    #[arg(long)]
+    pub model_out: Option<PathBuf>,
 
     /// Emit machine-readable JSON instead of formatted summary tables.
     #[arg(long)]
@@ -123,6 +137,10 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
         );
     };
 
+    if args.ledger_trials == 0 {
+        bail!("--ledger-trials must be >= 1, got 0");
+    }
+
     let mut cfg = SignalMinerConfig::new(target_venue, target_sym_id);
     cfg.sample_ms = args.sample_ms;
     cfg.horizons_ms = horizons_ms;
@@ -130,11 +148,14 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
     cfg.val_frac = args.val_frac;
     cfg.embargo_ms = args.embargo_ms;
     cfg.max_quote_staleness_ms = args.max_quote_staleness_ms;
+    cfg.ledger_trials = args.ledger_trials;
     cfg.maker_fee_bps = args.maker_fee_bps;
     cfg.taker_fee_bps = args.taker_fee_bps;
     if let Some(cap) = args.max_samples {
         cfg.max_samples = cap;
     }
+
+    let dataset_index_sha256 = compute_dataset_index_sha256(&ordered_segments);
 
     let mut miner = SignalMiner::new(cfg).context("invalid signal-mine configuration")?;
 
@@ -170,6 +191,19 @@ pub fn run(args: SignalMineArgs) -> Result<()> {
     report.symbol_name = Some(canonical_symbol);
 
     emit_diagnostic_warnings(&report);
+
+    if let Some(model_path) = &args.model_out {
+        let ctx = ExportProvenanceContext {
+            git_sha: detect_git_sha(),
+            dataset_index_sha256,
+            regime_gates: None,
+        };
+        let artifact = SignalModelArtifact::from_report(&report, ctx)
+            .context("failed to build SignalModelArtifact from signal-mine report")?;
+        artifact
+            .write_json_file(model_path)
+            .with_context(|| format!("failed to write SignalModelArtifact to {}", model_path.display()))?;
+    }
 
     if let Some(out_path) = &args.out {
         if let Some(parent) = out_path.parent()
@@ -290,6 +324,44 @@ fn parse_horizons_csv(raw: &str) -> Result<Vec<u64>> {
         bail!("--horizons-ms must contain at least one positive integer");
     }
     Ok(out)
+}
+
+fn compute_dataset_index_sha256(
+    ordered_segments: &[(PathBuf, ArchiveHeader, Option<SymbolId>)],
+) -> Option<String> {
+    if ordered_segments.is_empty() {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    for (seg_path, header, _) in ordered_segments {
+        let name = seg_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let file_len = std::fs::metadata(seg_path).map(|m| m.len()).unwrap_or(0);
+        hasher.update(name.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(file_len.to_le_bytes());
+        hasher.update(header.created_wall_ns.to_le_bytes());
+        hasher.update((header.symbols.len() as u64).to_le_bytes());
+        for sym in &header.symbols {
+            hasher.update(sym.as_bytes());
+            hasher.update(b"\0");
+        }
+    }
+    Some(hex::encode(hasher.finalize()))
+}
+
+fn detect_git_sha() -> Option<String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let sha = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (!sha.is_empty()).then_some(sha)
 }
 
 fn resolve_segments(input: &Path) -> Result<Vec<PathBuf>> {

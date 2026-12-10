@@ -131,8 +131,14 @@ pub enum ReplayError {
     WalkForward(#[from] WalkForwardError),
     #[error("invalid replay configuration: {0}")]
     InvalidConfig(String),
-    #[error("unknown strategy '{0}' (available: lead-lag-maker, lead-lag-taker, mean-reversion-fade)")]
+    #[error(
+        "unknown strategy '{0}' (available: lead-lag-maker, lead-lag-taker, mean-reversion-fade, stacked-signal-maker, stacked-signal-taker)"
+    )]
     UnknownStrategy(String),
+    #[error("strategy '{0}' requires a SignalModelArtifact (--model <PATH>)")]
+    ModelRequired(String),
+    #[error("signal model error: {0}")]
+    SignalModel(#[from] mm_pricing::SignalModelError),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }

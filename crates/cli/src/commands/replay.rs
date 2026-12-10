@@ -1,12 +1,13 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use mm_core::{VenueId, parse_fixed_e8};
+use mm_pricing::SignalModelArtifact;
 use mm_replay::{
     CalibrationReport, CalibrationSide, FillModel, InstrumentConfig, InstrumentOverride,
-    InstrumentSpec, LatencyModel, ReplayConfig, ReplayEngine, ReplayReport, build_strategy,
-    calibrate_path, read_shadow_capture,
+    InstrumentSpec, LatencyModel, ReplayConfig, ReplayEngine, ReplayReport, StrategyBuildConfig,
+    StrategyKind, build_strategy_with_config, calibrate_path, read_shadow_capture,
 };
 use mm_risk::RiskLimits;
 use serde::Serialize;
@@ -21,14 +22,71 @@ pub enum StrategyArg {
     LeadLagTaker,
     #[value(name = "mean-reversion-fade")]
     MeanReversionFade,
+    #[value(name = "stacked-signal-maker")]
+    StackedSignalMaker,
+    #[value(name = "stacked-signal-taker")]
+    StackedSignalTaker,
 }
 
 impl StrategyArg {
-    pub const fn as_str(self) -> &'static str {
+    pub const fn to_kind(self) -> StrategyKind {
         match self {
-            Self::LeadLagMaker => "lead-lag-maker",
-            Self::LeadLagTaker => "lead-lag-taker",
-            Self::MeanReversionFade => "mean-reversion-fade",
+            Self::LeadLagMaker => StrategyKind::LeadLagMaker,
+            Self::LeadLagTaker => StrategyKind::LeadLagTaker,
+            Self::MeanReversionFade => StrategyKind::MeanReversionFade,
+            Self::StackedSignalMaker => StrategyKind::StackedSignalMaker,
+            Self::StackedSignalTaker => StrategyKind::StackedSignalTaker,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        self.to_kind().as_str()
+    }
+
+    pub const fn requires_model(self) -> bool {
+        self.to_kind().requires_model()
+    }
+}
+
+/// Fail-closed loader for `--model <PATH>` shared by `mm replay`, `mm shadow`, and `mm trade`.
+pub fn load_validated_signal_model(
+    strategy: StrategyArg,
+    model_path: Option<&Path>,
+    target_venue: VenueId,
+    canonical_symbol: &str,
+) -> Result<Option<SignalModelArtifact>> {
+    match (strategy.requires_model(), model_path) {
+        (true, None) => bail!(
+            "strategy '{}' requires --model <PATH> pointing to a SignalModelArtifact JSON",
+            strategy.as_str()
+        ),
+        (false, Some(path)) => bail!(
+            "--model {} is only valid for model-backed strategies (stacked-signal-maker, stacked-signal-taker), not '{}'",
+            path.display(),
+            strategy.as_str()
+        ),
+        (false, None) => Ok(None),
+        (true, Some(path)) => {
+            let artifact = SignalModelArtifact::from_json_file(path).with_context(|| {
+                format!("failed to load SignalModelArtifact from {}", path.display())
+            })?;
+            if artifact.target_venue != target_venue {
+                bail!(
+                    "model {} targets venue '{}', but CLI requested '{}'",
+                    path.display(),
+                    artifact.target_venue.as_str(),
+                    target_venue.as_str()
+                );
+            }
+            if !artifact.symbol.eq_ignore_ascii_case(canonical_symbol) {
+                bail!(
+                    "model {} targets symbol '{}', but CLI requested '{}'",
+                    path.display(),
+                    artifact.symbol,
+                    canonical_symbol
+                );
+            }
+            Ok(Some(artifact))
         }
     }
 }
@@ -95,9 +153,14 @@ pub struct ReplayArgs {
     #[arg(long)]
     pub symbol: String,
 
-    /// Baseline strategy to replay.
+    /// Baseline or stacked-signal strategy to replay.
     #[arg(long, value_enum)]
     pub strategy: StrategyArg,
+
+    /// Path to a `SignalModelArtifact` JSON exported by `mm signal-mine --model-out`
+    /// (required for `stacked-signal-maker` / `stacked-signal-taker`).
+    #[arg(long)]
+    pub model: Option<PathBuf>,
 
     /// Passive maker fill model (`pessimistic` default or `touch` upper bound).
     #[arg(long, value_enum, default_value_t = FillModelArg::Pessimistic)]
@@ -155,6 +218,12 @@ pub fn run(args: ReplayArgs) -> Result<()> {
 
     let instrument = args.instrument.to_spec()?;
     let strat_name = args.strategy.as_str();
+    let signal_model = load_validated_signal_model(
+        args.strategy,
+        args.model.as_deref(),
+        target_venue,
+        &canonical_symbol,
+    )?;
 
     // Load and validate the shadow capture before any replay work, so a mismatched or
     // incomplete capture fails fast.
@@ -194,14 +263,20 @@ pub fn run(args: ReplayArgs) -> Result<()> {
 
     let engine = ReplayEngine::try_new(cfg).context("invalid replay configuration")?;
 
+    let strat_cfg = StrategyBuildConfig {
+        instrument,
+        signal_model,
+    };
+
     // Validate strategy creation up front before streaming the archive.
-    let mut strategy = build_strategy(strat_name, target_venue, symbol_id, instrument)
-        .context("failed to initialize replay strategy")?;
+    let mut strategy =
+        build_strategy_with_config(strat_name, target_venue, symbol_id, strat_cfg.clone())
+            .context("failed to initialize replay strategy")?;
 
     if args.stress {
         let suite = engine
             .run_stress_suite_path(&args.input, || {
-                build_strategy(strat_name, target_venue, symbol_id, instrument)
+                build_strategy_with_config(strat_name, target_venue, symbol_id, strat_cfg.clone())
                     .expect("strategy validated before stress suite")
             })
             .with_context(|| format!("stress replay failed on {}", args.input.display()))?;
