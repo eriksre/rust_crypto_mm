@@ -53,7 +53,7 @@ use mm_execution::{
     LighterSigner, PaperGateway, RiskGuardedGateway, resolve_signer_library_path,
     symbol_to_gate_contract,
 };
-use mm_ingest::{MultiConnRacer, RaceStatsSnapshot, RacerConfig, RacerHandle};
+use mm_ingest::{ExtraStreams, MultiConnRacer, RaceStatsSnapshot, RacerConfig, RacerHandle};
 use mm_metrics::{LatencySnapshot, LatencySummary, MarkoutConfig, MarkoutEngine};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
 use mm_replay::{StrategyBuildConfig, build_strategy_with_config, is_cancel_intent};
@@ -70,9 +70,10 @@ use tracing::{debug, error, info, warn};
 
 use crate::RiskHaltExit;
 use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
+use crate::commands::shadow::resolve_model_extra_streams;
 use crate::common::{
-    PinWsArgs, ShutdownSignal, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues,
-    validate_conns,
+    PinWsArgs, ShutdownSignal, adapters_for_venues_with, build_symbol_registry, fmt_e8,
+    resolve_venues, validate_conns,
 };
 use crate::observability::{self, LiveTelemetry, StatusOutput, TelemetryArgs, TelemetryPlan};
 
@@ -2166,6 +2167,7 @@ struct FeedPlan {
     registry: Arc<SymbolRegistry>,
     canonical_symbols: Vec<String>,
     venues: Vec<VenueId>,
+    extra_streams: ExtraStreams,
     racer_cfg: RacerConfig,
 }
 
@@ -2202,6 +2204,21 @@ pub async fn run(args: TradeArgs, status: StatusOutput) -> Result<()> {
         plan.venue,
         &symbol_name,
     )?;
+    let extra_streams = resolve_model_extra_streams(plan.venue, signal_model.as_ref())?;
+    if extra_streams.funding {
+        match status {
+            StatusOutput::Text => println!(
+                "Note: auto-enabling live funding/mark stream for funding-dependent signal model on '{}'",
+                plan.venue.as_str()
+            ),
+            StatusOutput::Structured => tracing::info!(
+                target: OPERATOR_TARGET,
+                event = "model_funding_stream_enabled",
+                venue = plan.venue.as_str(),
+                "auto-enabling live funding/mark stream for funding-dependent signal model"
+            ),
+        }
+    }
     let strategy = build_strategy_with_config(
         args.strategy.as_str(),
         plan.venue,
@@ -2216,6 +2233,7 @@ pub async fn run(args: TradeArgs, status: StatusOutput) -> Result<()> {
         registry,
         canonical_symbols,
         venues,
+        extra_streams,
         racer_cfg: RacerConfig {
             conns_per_venue: args.conns,
             pinned_ws_addrs: args.pin_ws.pinned_ws_addrs()?,
@@ -2319,7 +2337,7 @@ async fn trade<V: CanaryVenue>(
         .map(|dir| TickTape::start(dir, &feeds.registry))
         .transpose()?;
     let canary = start_canary(venue, plan, symbol, clock, &timings).await?;
-    let adapters = adapters_for_venues(&feeds.venues)?;
+    let adapters = adapters_for_venues_with(&feeds.venues, feeds.extra_streams)?;
     let racer = MultiConnRacer::new(
         feeds.racer_cfg,
         clock,

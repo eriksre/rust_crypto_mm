@@ -146,11 +146,6 @@ pub fn resolve_venues_and_adapters(
     Ok((venues, adapters))
 }
 
-/// Builds [`VenueAdapter`] instances (BBO + trades only) for an explicit slice of [`VenueId`]s.
-pub fn adapters_for_venues(venues: &[VenueId]) -> Result<AdapterList> {
-    adapters_for_venues_with(venues, ExtraStreams::NONE)
-}
-
 /// Builds [`VenueAdapter`] instances that also subscribe the opt-in `extra` streams.
 pub fn adapters_for_venues_with(venues: &[VenueId], extra: ExtraStreams) -> Result<AdapterList> {
     let mut adapters = Vec::with_capacity(venues.len());

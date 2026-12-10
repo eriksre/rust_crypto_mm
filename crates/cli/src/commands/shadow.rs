@@ -196,10 +196,10 @@ fn venue_supports_funding_stream(venue: VenueId) -> bool {
     )
 }
 
-/// Resolves opt-in [`ExtraStreams`] required by a loaded [`SignalModelArtifact`] for `mm shadow`,
-/// automatically subscribing to funding when needed or failing closed if `target_venue` lacks a
-/// live `MarkFunding` stream.
-fn resolve_shadow_extra_streams(
+/// Resolves opt-in [`ExtraStreams`] required by a loaded [`SignalModelArtifact`], automatically
+/// subscribing to funding when needed or failing closed if `target_venue` lacks a live
+/// `MarkFunding` stream.
+pub(crate) fn resolve_model_extra_streams(
     target_venue: VenueId,
     signal_model: Option<&SignalModelArtifact>,
 ) -> Result<ExtraStreams> {
@@ -243,12 +243,20 @@ pub async fn run(args: ShadowArgs, status: StatusOutput) -> Result<()> {
         target_venue,
         &canonical_symbol,
     )?;
-    let extra_streams = resolve_shadow_extra_streams(target_venue, signal_model.as_ref())?;
+    let extra_streams = resolve_model_extra_streams(target_venue, signal_model.as_ref())?;
     if extra_streams.funding {
-        println!(
-            "Note: auto-enabling live funding/mark stream for funding-dependent signal model on '{}'",
-            target_venue.as_str()
-        );
+        match status {
+            StatusOutput::Text => println!(
+                "Note: auto-enabling live funding/mark stream for funding-dependent signal model on '{}'",
+                target_venue.as_str()
+            ),
+            StatusOutput::Structured => tracing::info!(
+                target: OPERATOR_TARGET,
+                event = "model_funding_stream_enabled",
+                venue = target_venue.as_str(),
+                "auto-enabling live funding/mark stream for funding-dependent signal model"
+            ),
+        }
     }
 
     let mut venues = resolve_venues(&args.venues)?;
@@ -815,24 +823,24 @@ mod tests {
         // Non-funding model leaves ExtraStreams::NONE.
         let plain = model_with_funding(VenueId::GateFutures, false);
         assert_eq!(
-            resolve_shadow_extra_streams(VenueId::GateFutures, Some(&plain)).unwrap(),
+            resolve_model_extra_streams(VenueId::GateFutures, Some(&plain)).unwrap(),
             ExtraStreams::NONE
         );
         assert_eq!(
-            resolve_shadow_extra_streams(VenueId::Paradex, None).unwrap(),
+            resolve_model_extra_streams(VenueId::Paradex, None).unwrap(),
             ExtraStreams::NONE
         );
 
         // Funding-dependent model on supported venue auto-enables `funding: true`.
         let gate_funding = model_with_funding(VenueId::GateFutures, true);
         let extra =
-            resolve_shadow_extra_streams(VenueId::GateFutures, Some(&gate_funding)).unwrap();
+            resolve_model_extra_streams(VenueId::GateFutures, Some(&gate_funding)).unwrap();
         assert!(extra.funding);
         assert!(!extra.liquidations);
 
         // Funding-dependent model on unsupported venue MUST fail closed!
         let paradex_funding = model_with_funding(VenueId::Paradex, true);
-        let err = resolve_shadow_extra_streams(VenueId::Paradex, Some(&paradex_funding))
+        let err = resolve_model_extra_streams(VenueId::Paradex, Some(&paradex_funding))
             .expect_err("unsupported funding venue must fail closed");
         assert!(
             err.to_string().contains("MarkFunding"),
