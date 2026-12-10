@@ -294,9 +294,8 @@ install -m 0755 /repo/tune_linux.sh /opt/mm/scripts/tune_linux.sh
 run systemd-analyze verify /repo/systemd/*.service
 check "systemd 255 accepts every directive (no warnings)" '[[ $RC -eq 0 && -z "$OUT" ]]'
 [[ -z "$OUT" ]] || printf '%s\n' "$OUT"
-# The hot-path promises (no per-syscall/per-packet filters on mm-engine and mm-recorder, halt exit,
-# watchdog, credentials) are checked without Docker in tests/test_systemd_units.sh.
-check "mm-r2-shipper does take the seccomp-backed restrictions" 'grep -qx "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" /repo/systemd/mm-r2-shipper.service'
+# The unit-file promises (per-syscall/per-packet filters, the shipper's address-family filter, halt
+# exit, watchdog, credentials) are checked without Docker in tests/test_systemd_units.sh.
 
 echo "--- ${FAILS} failure(s)"
 [[ "$FAILS" -eq 0 ]]

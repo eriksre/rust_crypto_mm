@@ -56,8 +56,6 @@ description: Use when editing rust_crypto_mm shell scripts under scripts/, AWS h
 - Secret env files stay root-only; a unit gets them through `EnvironmentFile=`, and only the units
   that need them declare it.
 - `infra/aws/tests/test_systemd_units.sh` checks these on the unit files; extend it with the unit.
-- No new cloud box except a temporary test box torn down right after, or live trading with Eriks's
-  sign-off (AGENTS.md).
 
 ## Proving it
 

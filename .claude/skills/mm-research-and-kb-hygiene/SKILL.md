@@ -8,9 +8,8 @@ description: Use when researching or verifying a rust_crypto_mm venue, strategy,
 ## Before building on a finding
 
 - Read the raw payload. Check where a field actually sits on a live sample (top level or nested):
-  a lookup that returns null at the wrong path is not evidence that a restriction is absent. For
-  example, reading deBridge's `allowedTakerDst` under the wrong key made 99% exclusive order flow
-  look open (`R-009`).
+  a lookup that returns null at the wrong path is not evidence that a restriction is absent (for
+  example `R-009`, where 99% exclusive order flow looked open).
 - Confirm against an independent source, such as an on-chain receipt or log, the venue's own API,
   or a second live sample, before the finding moves money or design.
 - Check eligibility first: the venue's terms must allow an Australian resident with AU passport KYC

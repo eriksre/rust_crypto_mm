@@ -36,6 +36,7 @@ import datetime as dt
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -232,12 +233,21 @@ ERROR_HEAD_RE = re.compile(r"^(?:[\w.]*(?:error|exception)\b|fatal\b|panic|threa
                            re.IGNORECASE)
 WEAK_ERROR_HEAD_RE = re.compile(r"^fail", re.IGNORECASE)
 CC_EXIT_RE = re.compile(r"Exit code (\d+)")
-AGY_EXIT_RE = re.compile(r"^Command exited with code (\d+)\.\s*$", re.MULTILINE)
+AGY_EXIT_RE = re.compile(r"Command exited with code (\d+)\.\s*")
+# Lines Antigravity puts above a tool's own result; a command's exit line comes right after them.
+AGY_HEADER_RE = re.compile(r"(?:Created At:|Completed At:|The tool's output was truncated|Here is a preview)")
 AGY_OUTPUT_RE = re.compile(r"^Command output:[ \t]*\n", re.MULTILINE)
-SHELL_SPLIT_RE = re.compile(r"&&|\|\||[;|\n]")
-ENV_ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\S*")
-SHELL_WRAPPERS = {"sudo", "env", "time", "nice", "nohup", "command", "exec", "timeout", "xargs"}
-SHELL_NOT_PROGRAMS = {"cd", "pushd", "popd", "set", "export", "true", "then", "do", "done", "fi", "else"}
+SHELL_OPERATORS = {";", "|", "||", "&", "&&", "|&", ";;", "(", ")"}
+REDIRECT_RE = re.compile(r"\d*[<>]&\d*-?|&>>?")  # 2>&1, >&2, &>file: not command separators
+HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^[ \t]*\2[ \t]*$", re.DOTALL | re.MULTILINE)
+ENV_ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
+# Wrappers that run the next word as the program, with their flags that take a value.
+SHELL_WRAPPERS = {"sudo": {"-u", "-g", "-C"}, "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "nohup": set(),
+                  "command": set(), "exec": set(), "time": set(), "xargs": {"-I", "-n", "-P", "-L", "-d", "-E", "-s"},
+                  "timeout": {"-s", "-k", "--signal", "--kill-after"}}
+SHELL_PREFIX_KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
+SHELL_NOT_PROGRAMS = {"cd", "pushd", "popd", "set", "export", "local", "declare", "true", ":", "fi", "done",
+                      "esac", "}", "for", "case", "select", "function"}
 
 
 def _error_results(node: Any) -> Iterable[Dict[str, Any]]:
@@ -259,18 +269,48 @@ def _text_of(content: Any) -> str:
     return ""
 
 
+def _shell_segments(command: str) -> List[List[str]]:
+    """Words of each simple command, split on unquoted operators (shlex; whitespace if quotes are
+    unbalanced). Newlines separate commands; inside quotes they stay part of the word."""
+    text = HEREDOC_RE.sub(lambda m: m.group(3), command)  # a heredoc body is input, not commands
+    text = REDIRECT_RE.sub(" ", text).replace("\n", " ; ")
+    try:
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=";|&()")
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        tokens = text.split()
+    segments, current = [], []
+    for token in tokens:
+        if token in SHELL_OPERATORS:
+            segments.append(current)
+            current = []
+        else:
+            current.append(token)
+    return [seg for seg in segments + [current] if seg]
+
+
 def command_programs(command: str) -> str:
-    """The programs a shell command line runs, in order, e.g. `cd x && grep -c a f | wc -l` ->
-    `grep+wc`. A label for grouping output that carries no words; not a shell parser."""
+    """The programs a shell command line runs, in order, e.g. `cd x && grep -c "a|b" f | wc -l` ->
+    `grep+wc`. A label for grouping output that carries no words; not a full shell parser."""
     programs: List[str] = []
-    for segment in SHELL_SPLIT_RE.split(command):
-        words = segment.strip().strip("()").split()
-        while words and (words[0] in SHELL_WRAPPERS or ENV_ASSIGN_RE.fullmatch(words[0])
-                         or re.fullmatch(r"-\S*|\d+[smh]?", words[0])):
-            words = words[1:]
-        if not words:
+    for words in _shell_segments(command):
+        i = 0
+        while i < len(words):
+            word = words[i]
+            if word in SHELL_PREFIX_KEYWORDS or ENV_ASSIGN_RE.fullmatch(word):
+                i += 1
+            elif word in SHELL_WRAPPERS:
+                takes_value, i = SHELL_WRAPPERS[word], i + 1
+                while i < len(words) and words[i].startswith("-"):
+                    i += 2 if words[i] in takes_value else 1
+                if word == "timeout" and i < len(words) and re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", words[i]):
+                    i += 1
+            else:
+                break
+        if i == len(words):
             continue
-        program = words[0].strip("'\"{}()`").rsplit("/", 1)[-1]
+        program = words[i].rsplit("/", 1)[-1]
         if program and program not in SHELL_NOT_PROGRAMS and program not in programs:
             programs.append(program)
     return "+".join(programs[:4]) or "?"
@@ -334,7 +374,7 @@ def _tool_label(name: Any, args: Any) -> Optional[str]:
     if not isinstance(name, str):
         return None
     if isinstance(args, dict):
-        command = _json_arg(args.get("command") or args.get("CommandLine"))
+        command = args.get("command") or _json_arg(args.get("CommandLine"))
         if isinstance(command, str) and command.strip():
             # Shell commands are labelled by their programs alone, so Claude Code's Bash and
             # Antigravity's run_command failing the same way share one group.
@@ -362,7 +402,23 @@ def _items(record: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
         yield from (c for c in content if isinstance(c, dict))
 
 
-def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int]
+def _agy_exit_code(content: str) -> Optional[str]:
+    """The exit code of a command step: the line right after Antigravity's own header lines. A
+    `Command exited ...` line further down is output (a log or file being read), not this step."""
+    for line in content.splitlines():
+        if not line.strip() or AGY_HEADER_RE.match(line):
+            continue
+        exited = AGY_EXIT_RE.fullmatch(line)
+        return exited.group(1) if exited else None
+    return None
+
+
+def _agy_output(content: str) -> str:
+    parts = AGY_OUTPUT_RE.split(content, maxsplit=1)
+    return parts[1] if len(parts) == 2 else ""
+
+
+def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int], since: dt.datetime, mtime: dt.datetime
                 ) -> Iterable[Tuple[Dict[str, Any], str, Optional[str], Optional[str]]]:
     """Antigravity steps: a PLANNER_RESPONSE's tool_calls are answered, in order, by the GENERIC
     model steps before the next planner or user step. Labels are assigned only when the counts agree."""
@@ -379,7 +435,8 @@ def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int]
         kind = record.get("type")
         if kind in ("PLANNER_RESPONSE", "USER_INPUT"):
             close_block()
-            block_calls = list(record.get("tool_calls") or []) if kind == "PLANNER_RESPONSE" else []
+            calls = record.get("tool_calls") if kind == "PLANNER_RESPONSE" else None
+            block_calls = calls if isinstance(calls, list) else []
             block_steps = []
         elif kind == "GENERIC" and record.get("source") == "MODEL":
             block_steps.append(idx)
@@ -388,18 +445,18 @@ def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int]
     for idx, record in enumerate(records):
         kind, status = record.get("type"), record.get("status")
         if kind == "ERROR_MESSAGE":  # the model provider's API failing, not the agent's mistake
-            stats["provider_errors"] += 1
+            if (parse_ts(record.get("created_at")) or mtime) >= since:
+                stats["provider_errors"] += 1
             continue
         if kind != "GENERIC" or record.get("source") != "MODEL":
             continue
         content = record.get("content") if isinstance(record.get("content"), str) else ""
+        exit_code = _agy_exit_code(content)
         if status in ("ERROR", "INVALID"):
-            yield record, str(record.get("error") or content), None, labels.get(idx)
-            continue
-        exited = AGY_EXIT_RE.search(content)
-        if exited and exited.group(1) != "0":
-            output = AGY_OUTPUT_RE.split(content, maxsplit=1)
-            yield record, output[1] if len(output) == 2 else "", exited.group(1), labels.get(idx)
+            text = record.get("error") or (_agy_output(content) if exit_code else content)
+            yield record, str(text), exit_code, labels.get(idx)
+        elif exit_code not in (None, "0"):
+            yield record, _agy_output(content), exit_code, labels.get(idx)
 
 
 def transcript_files(root: Path, stats: Dict[str, int]) -> List[Path]:
@@ -434,7 +491,8 @@ def log_clusters(dirs: List[Path], since: dt.datetime, session_filter: Optional[
     for root in dirs:
         if not root.is_dir():
             raise InputError(f"--logs-dir {root} is not a directory")
-        for path in transcript_files(root, stats):
+        # Resolved, so a relative dir inside .system_generated/ is still seen as one.
+        for path in transcript_files(root.resolve(), stats):
             mtime = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc)
             if mtime < since:  # transcripts only grow, so nothing in this one is newer than its mtime
                 stats["files_before_window"] += 1
@@ -456,7 +514,7 @@ def log_clusters(dirs: List[Path], since: dt.datetime, session_filter: Optional[
                 if isinstance(record, dict):
                     records.append(record)
             antigravity = any("step_index" in r and "source" in r for r in records[:5])
-            errors = _agy_errors(records, stats) if antigravity else _claude_errors(records)
+            errors = _agy_errors(records, stats, since, mtime) if antigravity else _claude_errors(records)
             for record, text, exit_code, label in errors:
                 ts = parse_ts(record.get("created_at" if antigravity else "timestamp")) or mtime
                 if ts < since:
@@ -492,11 +550,10 @@ TOPIC_STOPWORDS = {
     "before", "after", "about", "than", "them", "they", "their", "there", "here", "your", "our",
     "can", "under", "end", "type", "value", "zero", "missing", "negative", "live",
     "rust", "crypto", "mm", "repo", "workspace", "project", "skill", "agent", "code", "file", "crate",
-    "crates", "crat", "src", "lib", "mod", "main", "rs", "test", "tests", "fixture", "fixtures", "util",
-    "utils", "tool", "tooling", "command",
-    "add", "change", "chang", "edit", "writ", "write", "read", "review", "fix", "run", "build", "make",
-    "keep", "call", "check", "look", "find", "comput", "consum", "propos", "more", "better",
-    "anything", "something", "thing",
+    "src", "lib", "mod", "main", "rs", "test", "fixture", "util", "tool", "tooling", "command",
+    "add", "change", "edit", "write", "read", "review", "fix", "run", "build", "make", "keep", "call",
+    "check", "look", "find", "compute", "consume", "propose", "more", "better", "anything",
+    "something", "thing",
 }
 STEM_SUFFIXES = ("ations", "ation", "ings", "ing", "ions", "ion", "ers", "er", "ors", "or", "ies", "es",
                  "ed", "s")
@@ -511,13 +568,16 @@ def stem(word: str) -> str:
     return word[:-1] if word.endswith("e") and len(word) > 3 else word
 
 
+TOPIC_STOP_STEMS = {stem(word) for word in TOPIC_STOPWORDS}
+
+
 def topic_words(text: str) -> Dict[str, str]:
     """stem -> first word seen, for words that name a topic (camelCase and snake_case split)."""
     text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
     words: Dict[str, str] = {}
     for word in re.findall(r"[A-Za-z][A-Za-z0-9]*", text):
         key = stem(word)
-        if len(key) >= 3 and key not in TOPIC_STOPWORDS and word.lower() not in TOPIC_STOPWORDS:
+        if len(key) >= 3 and key not in TOPIC_STOP_STEMS:
             words.setdefault(key, word.lower())
     return words
 
@@ -533,8 +593,8 @@ def skill_descriptions(repo: Path) -> Dict[str, Dict[str, str]]:
         description = next((m.group(1) for m in (re.match(r"description:\s*(.*)$", ln)
                                                   for ln in front.group(1).splitlines()) if m), "")
         description = description.strip().strip("\"'")
-        if not description:
-            raise InputError(f"{skill_md}: frontmatter has no one-line description")
+        if not description or description[0] in ">|":
+            raise InputError(f"{skill_md}: frontmatter needs a one-line description (no YAML block scalar)")
         skills[skill_md.parent.name] = topic_words(description)
     return skills
 

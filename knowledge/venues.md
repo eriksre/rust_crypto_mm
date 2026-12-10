@@ -30,7 +30,7 @@
 | **Paradex** | **`0.0`** *(Retail)* / `0.5` *(Pro)* | **`0.0`** *(Retail)* / `2.0` *(Pro API)* | `0.0` / RPI | `2.0` | REST rate limit headers observed live: `x-ratelimit-limit: 20` per `1s` window | `[ASSUMPTION]` fees; `[MEASURED]` WS RL header |
 | **Backpack** | `2.0` | `5.0` | `0.0` / rebates | `1.8` | Direct Tokyo EC2 WS; BP staking / VIP tiers lower fees | `[ASSUMPTION]` (public docs) |
 | **Aevo** | `3.5` | `6.5` | staking / cashback | staking / cashback | REST `api.aevo.xyz` spikes `35–523 ms` and `429`s; WS `ws.aevo.xyz` pings `3.7–3.8 ms` from Tokyo | `[ASSUMPTION]` (official perps fee page) |
-| **Extended (ex-x10)** | **`0.0`** (every market, Tier 0) | `3.5` crypto / `1.5` RWA perp / `5.5` spot | — | — | ALB rejects WS upgrades without `User-Agent` (`M-014`); `VenueId::fees` still carries an older third-party `2.5` taker | `[ASSUMPTION]` (official fee page, Wave 2A) |
+| **Extended (ex-x10)** | **`0.0`** (every market, Tier 0) | `3.5` crypto / `1.5` RWA perp / `5.5` spot | — | — | ALB rejects WS upgrades without `User-Agent` (`M-014`); `VenueId::default_retail_fees` still carries an older third-party `2.5` taker | `[ASSUMPTION]` (official fee page, Wave 2A) |
 
 ---
 
@@ -44,7 +44,7 @@
 
 ### Lighter (`mainnet.zklighter.elliot.ai`)
 - `[MEASURED]` Sequencer is AWS Tokyo: public WS ping `6.4–6.5 ms`, REST `sendTx` `~11 ms`; `mm.lighter.xyz` is a Tokyo ALB (`0.37 ms` TCP) that answers `403` (allowlisted market makers only) (`M-021`).
-- `[MEASURED]` 21 live perps have `market_id > 255` (`NET 14793`, `SOXS 14073`), so ids are `u16` (`M-020`). Active tails (`NET`, `SOXS`) trade; others (`AZTEC`) can sit for 15 min without a print.
+- `[MEASURED]` 21 live perps have `market_id > 255` (`NET 14793`, `SOXS 14073`), so ids are `u16` (`M-023`). Active tails (`NET`, `SOXS`) trade; others (`AZTEC`) can sit for 15 min without a print.
 - `[MEASURED]` **Strict `sendtx` order-spam quota:** Repo git commit `dabeda5` and `config/lighter_mvp.yaml` (`suppress_lighter_sendtx_quota_logs`) document that Lighter rejects high-frequency quote spamming; strategies must throttle re-quotes (200 ms – multi-second cadence) or use directional / fade triggers rather than 10ms cancel/replace loops.
 - `[MEASURED]` Native Go FFI signer shared libraries (`libs/lighter/signer-amd64.so`, `libs/lighter/signer-arm64.so`, `libs/lighter/signer-arm64.dylib`) are already in-repo, enabling Graviton3 (`c7g`) deployment.
 - `[MEASURED]` Numeric `market_id` required (`ETH=0, BTC=1, SOL=2` via `GET /api/v1/orderBooks`); subscribe uses slash (`order_book/1`), server frames use colon (`order_book:1`); initial snapshots are ~105–148 KB; `last_updated_at` is in **microseconds**.
@@ -84,7 +84,7 @@
 
 ### Bybit Linear (`stream.bybit.com`, `stream.bytick.com`, `api.bybit.com`)
 - `[MEASURED]` Market data is Tokyo: `stream.bytick.com` mirrors `stream.bybit.com` byte-for-byte via another CDN (`M-015`) and won `91.5%` of Tokyo WS races; `/v5/trade` WS pings `2.80 ms` vs `5.36 ms` (`M-021`).
-- `[MEASURED]` **Authenticated order entry is Singapore:** with an API-key header, create/cancel/amend/DCP take `76.6–87.1 ms` from Tokyo, and `fix.bybit.com` resolves to `ap-southeast-1` (`R-018`). Plan Bybit execution from a Singapore node or a verified fast trade WS.
+- `[MEASURED]` **Authenticated order entry is Singapore:** with an API-key header, create/cancel/amend/DCP take `76.6–85.7 ms` from Tokyo, and `fix.bybit.com` resolves to `ap-southeast-1` (`R-018`). Plan Bybit execution from a Singapore node or a verified fast trade WS.
 - `[MEASURED]` `orderbook.1` (linear) is snapshot-only: `0` deltas in 105,511 frames (`M-015`).
 
 ### Hyperliquid (`api-ui.hyperliquid.xyz/ws`, raced with `api.hyperliquid.xyz`)

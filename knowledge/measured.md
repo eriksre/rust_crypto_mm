@@ -329,7 +329,7 @@
   - Read-only `eth_call` / `eth_getLogs` / `eth_getCode` over 350,000 HyperEVM blocks via `rpc.purroofgroup.com` (`research/defi/scripts/wave2/`, raw `research/defi/raw/wave2/verify_01_hyperevm_monad_liqs.json`).
   - `forge test -vv --fork-url https://rpc.purroofgroup.com` on `contracts/FlashLiquidator.sol` against live HyperEVM state ([`docs/defi_runbook.md`](../docs/defi_runbook.md) §3.5, §5.3).
 - **Dataset / Vantage:** HyperEVM mainnet (chain `999`) and Monad (`143`) public RPCs from Sydney; forked latest HyperEVM block.
-- **Sample Size (N):** 17 HyperLend + 19 Morpho `Liquidate` events (97.2 h); 13 fork tests; 60-day Morpho `>$500` forensics in the runbook (36 bots).
+- **Sample Size (N):** 17 HyperLend `LiquidationCall` + 19 Morpho `Liquidate` events (97.2 h); 13 fork tests; 60-day Morpho `>$500` forensics in the runbook (36 bots).
 - **Finding:**
   - Contested, not empty: 7 HyperLend executor contracts in 4 days; 60d Morpho `>$500` liquidations had 36 unique bots, top-1 share 11.1%, HHI 0.049.
   - Gas is cheap on real tickets: winners paid 0.44%–6.70% of the bonus on the 6 liquidations `>$500` (16–240 gwei), but 71%–102% of the bonus on two `<$150` dust fills. Every winning HyperLend tx used 512k–1.64M gas (HyperEVM small block caps at 2M).
@@ -340,7 +340,7 @@
   - Fork tx gas: Morpho 3-hop 668k–710k, capped 686k, HyperLend 621k (re-run 2026-12-10); startup discovery found 34 hot/warm borrowers.
 - **Implication:** Keep the `>$500` dust floor and the gas cap tied to expected profit; size HyperLend net of the 10% protocol fee; repay Morpho inside its callback; decode Algebra Integral only; scan logs via `rpc.purroofgroup.com` in chunks. Edge is execution speed plus a clean unwind, not an empty field (`H-012`).
 
-### M-018: Hyperliquid HIP-3 Cross-DEX Shadow (27 Pairs): Taker-Taker Basis Dead at Tier-0, Funding Carry Survives; AU Access Is HTTP 200 With Zero KYC
+### M-018: Hyperliquid HIP-3 Cross-DEX Shadow (27 Pairs): Taker Basis Needs the Growth-Mode Fee, Funding Carry Survives a 5× Higher Fee; AU Access Is HTTP 200 With Zero KYC
 - **Status:** `MEASURED`
 - **Date (UTC):** 2026-12-09 (23:04Z–23:28Z capture; Wave 2A fee census 15:02Z)
 - **Git SHA:** `53c94fb` (Track 1 capture), `86eb1e9` (Wave 2A census)
@@ -348,13 +348,13 @@
 - **Dataset / Vantage:** Sydney AU (`cloudflare trace loc=AU, colo=SYD`); raw `research/defi/shadow_eval/raw/hip3_shadow_snaps.jsonl`, `research/cex/raw/wave2/primary_docs_and_fees.json`.
 - **Sample Size (N):** 85 snapshots over 24.5 min (63 clean), 27 qualifying pairs of 40 overlaps (31–65 snapshots each); 223 assets in the fee census.
 - **Finding:**
-  - Tier-0 `userFees` is `4.5 bps` taker / `1.5 bps` maker. At that fee (`18 bps` taker-taker round trip) taker-taker basis was profitable on 0% of snapshots on 26/27 pairs (1.6% on `MU`).
-  - Funding carry on 100%-persistence pairs (`ANT/ANTH` 50.5%, `EWY` 25.6%, `NBIS` 24.6%, `NVDA` 22.7%, `MU` 21.7% 24h APR) breaks even on fees in 1.3–3.3 days.
-  - At the documented `growthMode` rate (`0.9 / 0.3 bps`, unverified, `A-009`), taker-taker crosses clear fees on 26%–59% of snapshots on liquid `io` books, and conditioned edge keeps 50%–61% after +15–60 s. Thin `para` books refresh BBO on only 22%–30% of 13 s snapshots.
-  - 11 overlaps fail a `<= 50 bps` oracle-parity or `growthMode` gate (for example `xyz:ANT` vs `io:ANTH` is a 17.6× price-scale mismatch).
+  - Tier-0 core `userFees` is `4.5 bps` taker / `1.5 bps` maker. The shadow eval's "Scenario A" charged these unscaled core rates (`18 bps` taker-taker round trip); that is a stress case, not a HIP-3 rate: by the fee formula below, the 27 growth-mode pairs pay `0.9 / 0.3 bps` and a pair without growth mode `9.0 / 3.0 bps` (`36 bps` round trip).
+  - At `18 bps`, taker-taker basis was profitable on 0% of snapshots on 26/27 pairs (1.6% on `MU`), while funding carry on the 100%-persistence pairs (`ANT/ANTH` 50.5%, `EWY` 25.6%, `NBIS` 24.6%, `NVDA` 22.7%, `MU` 21.7% 24h APR) broke even in 1.3–3.0 days (`CRCL`, 92% persistence, 3.3 days).
+  - At the documented growth-mode rate (`0.9 / 0.3 bps`, unverified, `A-009`), taker-taker crosses clear fees on 25%–59% of snapshots on `MU`, `EWY`, `NBIS`, `NVDA` and `SNDK`, but on 0% of `io:DRAM` and 12.5% of `io:AAPL` snapshots; conditioned edge keeps 50%–61% after +15–60 s. Thin `para` books refresh BBO on only 22%–30% of 13 s snapshots.
+  - Of 40 overlaps, 11 fail a `<= 50 bps` oracle-parity or `growthMode` gate at startup (for example `xyz:ANT` vs `io:ANTH` is a 17.6× price-scale mismatch) and 2 (`RDDT`, `SKHX`) never reached `<= 15 bps` parity, leaving 27.
   - Fee formula from Hyperliquid's `feeRates()` source: `deployerFeeScale = 1.0` doubles base rates, `growthMode` multiplies by `0.1`. 191/223 assets are `growthMode = "enabled"`; 32 (including `xyz:GOLD`, `xyz:MSTR`, `para:DRV`) are not and pay `3.0 / 9.0 bps`.
   - `api.hyperliquid.xyz/info`, `app.hyperliquid.xyz` and `trade.xyz` return `HTTP 200` from an AU IP; core and the `xyz`/`io`/`para` DEXs need no KYC and expose no allowlist. Australia is not named in either restricted-territory list (ASIC licensing caveat in `docs/defi_runbook.md` §5.1).
-- **Implication:** Run `hip3_cross_dex` as funding carry at measured fees; enable active taker basis only after a `$10` live fill proves the growth-mode rate. Gate every pair on per-asset `growthMode`, `deployerFeeScale <= 1.0` and oracle parity (`H-011`).
+- **Implication:** Funding carry clears even the `18 bps` stress fee; active taker basis needs the growth-mode rate, so enable it only after a `$10` live fill proves that rate. A pair that loses growth mode pays `36 bps` round trip and roughly doubles carry break-even. Gate every pair on per-asset `growthMode`, `deployerFeeScale <= 1.0` and oracle parity (`H-011`).
 
 ### M-019: deBridge DLN EVM Orders Are 99.07% Exclusive (`allowedTakerDst`); Permissionless Flow Is ~1.9 Orders/Day
 - **Status:** `MEASURED`
@@ -377,13 +377,13 @@
 - **Dataset / Vantage:** Tokyo `apne1-az4` (read-only, `taskset -c 2`) and Sydney AU.
 - **Sample Size (N):** Lighter 4 snapshots / 30 s × 6 symbols; GRVT 7 snapshots / 60 s × 4 symbols + 8 REST and 10 WS pings per host; Extended 4 snapshots / 30 s × 4 symbols; CoinJar / IR / BTC Markets 10 snapshots / 90 s.
 - **Finding:**
-  - Lighter: `NET` (15.5 bps spread, 19.8 prints/min, 12.5 distinct makers) and `SOXS` (18.1 bps, 7.2 prints/min) trade; `AZTEC` printed nothing for 885 s. The live catalog has 21 perps with `market_id > 255` (`NET 14793`, `SOXS 14073`).
-  - GRVT: all hosts sit behind Cloudflare `NRT`; warm WS ping p50 5.20 ms and `/full/v1/book` p50 11.85 ms from Tokyo, so the backend is Tokyo, not Singapore. Tier-1 maker is `-0.0001%` (`-0.01 bps`). 0–1 prints per 60 s on `BERA`/`ATOM`/`ASTS`/`BX`.
-  - Extended: Tokyo direct (0.39 ms TCP), `0 bps` maker; but `XTENSPOT`, `XTEN`, `STRK` and `FTNT` printed 0–1 times per 30 s (`FTNT` last trade 5.9 h earlier) and `XTEN` is hedgeable only on Gate spot.
-  - CoinJar: `0.00% / 0.001%` on `USDCAUD`/`USDTAUD` with 11.8 prints/min and `$115k` top-5 depth on `USDCAUD`; `XRPAUD` sat at 114.6 bps spread with 0.17 prints/min.
+  - Lighter: `NET` (15.5 bps spread, 19.8 prints/min, 12.5 distinct makers) and `SOXS` (18.1 bps, 7.2 prints/min) trade; `AZTEC` printed nothing for 885 s. Both have `market_id > 255` (`NET 14793`, `SOXS 14073`; count in `M-023`).
+  - GRVT: all hosts sit behind Cloudflare `NRT`; warm WS ping p50 5.20 ms and `/full/v1/book` p50 11.85 ms from Tokyo, so the backend is Tokyo, not Singapore. Its fee page lists the Tier-1 maker at `-0.0001%` (`-0.01 bps`; documented, not yet seen on a fill, `A-003`). 0–1 prints per 60 s on `BERA`/`ATOM`/`ASTS`/`BX`.
+  - Extended: Tokyo direct (0.39 ms TCP), `0 bps` maker per its fee page (documented, `A-003`); but `XTENSPOT`, `XTEN`, `STRK` and `FTNT` printed 0–1 times per 30 s (`FTNT` last trade 5.9 h earlier) and `XTEN` is hedgeable only on Gate spot.
+  - CoinJar: fee page lists `0.00% / 0.001%` on `USDCAUD`/`USDTAUD` (documented, `A-003`); measured flow is 11.8 prints/min and `$115k` top-5 depth on `USDCAUD`; `XRPAUD` sat at 114.6 bps spread with 0.17 prints/min.
 - **Implication:** Long-tail means active tails with prints, not quoted spreads: require `>= 5` prints/min and real flow before building (`H-014`, `H-015`). GRVT and Extended stay conditional; `R-015`, `R-016` record the mirages.
 
-### M-021: Squad 2 Execution Surfaces from Tokyo: Bybit Auth Routes to Singapore, Gate `fx-api@52.69.217.12` Is Sub-Millisecond, Batch Beats Single on Paradex/HTX/OKX
+### M-021: Squad 2 Unsigned Execution Surfaces from Tokyo: Bybit Auth Routes to Singapore, Gate `fx-api@52.69.217.12` Is Sub-Millisecond, Batch Requests Answer Faster on Paradex/HTX/OKX
 - **Status:** `MEASURED`
 - **Date (UTC):** 2026-12-09 (11:51Z–14:38Z)
 - **Git SHA:** `53ce853`
@@ -391,9 +391,9 @@
 - **Dataset / Vantage:** Tokyo `c7a.xlarge` `apne1-az4`, unprivileged `mm-probe` on core 2, PTP locked; unsigned or dummy-key requests only.
 - **Sample Size (N):** 55+ order/cancel/amend/batch surfaces; Bybit dummy-key routing N=15; Gate 3-IP N=12; WS races 374–12,925 contested events per venue.
 - **Finding:**
-  - Bybit: `POST /v5/order/create` without a key answers in 5.6–7.9 ms (Tokyo edge); with a dummy `X-BAPI-API-KEY`, create/cancel/amend/DCP take 76.6–87.1 ms (Tokyo→Singapore), and `fix.bybit.com` resolves to `ap-southeast-1`. `stream.bytick.com` won 91.5% of WS races and pings `/v5/trade` in 2.80 ms vs 5.36 ms.
-  - Gate: `fx-api.gateio.ws` pinned to `52.69.217.12` gives 0.224 ms TCP and 0.671 ms single / 0.675 ms batch POST, 5.7× faster than its cross-AZ IPs.
-  - Batch vs single: Paradex batch 4.24 ms vs single 4.88 ms on a 500 req/s order bucket; HTX batch 9.34 ms vs single 21.70 ms p50 (different gateway validation paths); OKX batch 15.07 ms vs single 21.38 ms, private WS 7.65 ms p50.
+  - Bybit: `POST /v5/order/create` without a key answers in 5.6–7.9 ms (Tokyo edge); with a dummy `X-BAPI-API-KEY`, create/cancel/amend/DCP take 76.6–85.7 ms (Tokyo→Singapore; `create-batch` `404`s at 87.1 ms), and `fix.bybit.com` resolves to `ap-southeast-1`. `stream.bytick.com` won 91.5% of WS races and pings `/v5/trade` in 2.80 ms vs 5.36 ms.
+  - Gate: `fx-api.gateio.ws` pinned to `52.69.217.12` gives 0.224 ms TCP and 0.671 ms single / 0.675 ms batch warm POST (N=1 each; the cold first POST took 4.28 ms), 4.3–5.7× faster than its cross-AZ IPs (2.87–3.88 ms).
+  - Unsigned batch vs single: Paradex batch 4.24 ms vs single 4.88 ms on a 500 req/s order bucket; HTX batch rejects at auth in 9.34 ms vs single at payload validation in 21.70 ms p50 (different gateway paths, not a proven authenticated speedup); OKX batch 15.07 ms vs single 21.38 ms (min), private WS 7.65 ms p50.
   - Binance Futures single `POST`/`PUT /fapi/v1/order` report `x-mbx-used-weight-1m: -1` (no IP weight); `batchOrders` +5, `countdownCancelAll` +10. WS-API 0.76 ms vs REST 1.55 ms.
   - `mm.lighter.xyz` resolves to a Tokyo ALB (`54.250.225.12`, 0.37 ms TCP) and answers `403` (allowlist); `api-aws.huobi.pro` answers `404` on every linear-swap path.
   - Same-IP WS shard lottery holds on all 5 venues (OKX 400×, Bybit 1,424:0 wins on one IP; Gate sockets stall 2.0–3.1 s p95).
@@ -403,9 +403,9 @@
 - **Status:** `MEASURED`
 - **Date (UTC):** 2026-12-09 (14:27Z–14:31Z)
 - **Git SHA:** `53ce853` (report; probes ran at `6ab045c`)
-- **Command / Probe:** `research/cex/scripts/squad4/probe_krw_jpy.py`, `probe_listings_and_tradfi.py`, `probe_followups_4b.py`; raw `research/cex/raw/squad4/track1_krw_jpy.json`, `track4_listings_and_tradfi.json`, `track4b_followups.json`.
+- **Command / Probe:** `research/cex/scripts/squad4/probe_krw_jpy.py`, `probe_deribit_options.py`, `probe_listings_and_tradfi.py`, `probe_followups_4b.py`; raw `research/cex/raw/squad4/track1_krw_jpy.json`, `track3_deribit_options.json`, `track4_listings_and_tradfi.json`, `track4b_followups.json`.
 - **Dataset / Vantage:** Sydney AU (stdlib RFC 6455 client); Tokyo latencies from existing Tokyo probe files.
-- **Sample Size (N):** 1,325 KRW/JPY WS frames over 5 sockets (10–12 s each); 6 Pyth feeds; 5 Swissquote polls per pair; 156 Yahoo protobuf frames.
+- **Sample Size (N):** 1,325 KRW/JPY WS frames over 5 sockets (10–12 s each); 14 Deribit REST calls + 226 WS frames over 9 public channels (15 s); 6 Pyth feeds; 5 Swissquote polls per pair; 156 Yahoo protobuf frames.
 - **Finding:**
   - Upbit lists 306 KRW markets (258 = 84.3% overlap with our AU-tradable perps) and Bithumb v1 488 (380 = 77.9%); both stream ~40 Hz unauthenticated. Bithumb v1 sends `trade` stamps in ms and `orderbook` stamps in µs on the same socket; Upbit answers `429` to burst WS connects.
   - Deribit DVOL (`deribit_volatility_index.*`, 1 Hz), option mark prices and `ticker.*.100ms` work unauthenticated on the existing `DeribitAdapter` socket.
@@ -417,12 +417,12 @@
 - **Status:** `MEASURED`
 - **Date (UTC):** 2026-12-10
 - **Git SHA:** `e570583`, `2e9a0b5`, `26322bd` (Stage 3A); `8799817`, `bc6e660`, `cee146c` (Stage 3B)
-- **Command / Probe:** `cargo test` for the touched crates; `scripts/tests/test_loop_harness.sh`; `scripts/tests/run_tests.sh` (as reported in the commit bodies).
+- **Command / Probe:** Stage 3A: the behavior described in the commit bodies of `e570583` and `2e9a0b5` (they record no test counts). Stage 3B: `scripts/tests/test_loop_harness.sh` and `scripts/tests/run_tests.sh` as reported in `bc6e660`.
 - **Dataset / Vantage:** Local Mac; offline doubles only. No live order was placed.
-- **Sample Size (N):** Loop harness 89 checks; script suite 74 checks (at `bc6e660`).
+- **Sample Size (N):** Stage 3B: loop harness 89 checks, script suite 74 checks (at `bc6e660`; the harness count grows with later changes). Stage 3A: not recorded.
 - **Finding:**
   - `mm trade` (Lighter or Gate) refuses live unless both `--i-accept-live-trading` and `MM_LIVE_TRADING_APPROVED=1` are set and `--max-loss-usd` is within `$30..=$40`; a halted experiment exits 42 before any credential loads; startup cancels resting orders, refuses an open venue position and checks venue equity against the latch.
   - Client order ids are per run (`startup_unix_ms << 20` + local id), so a restart cannot collide with ids a venue still reports; ambiguous submit errors keep the order and retry `cancel_all` until confirmed.
-  - Lighter can sign takers with a separate API key so a 140 ms taker never queues ahead of 0 ms cancels; `market_id` widened to `u16` for the 21 perps above 255.
+  - Lighter can sign takers with a separate API key so a 140 ms taker never queues ahead of 0 ms cancels; `market_id` widened to `u16` because the live catalog has 21 perps above 255 (`NET 14793`, `SOXS 14073`).
   - Loop harness: context gate, Track A post-commit holdout, Track B hygiene and the mistake triage pass all 89 behavioral checks.
 - **Implication:** The canary path exists but has not run live; it still needs Eriks's sign-off and the per-venue fee check (`A-003`).

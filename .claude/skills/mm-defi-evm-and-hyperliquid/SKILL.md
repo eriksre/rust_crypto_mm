@@ -27,8 +27,10 @@ halts, unknown outcomes). This skill adds what is specific to chains, contracts 
 
 ## Reads, finality and nonces
 
-- Pin every read behind one decision to one block: the head a quorum of providers agrees on, never
-  the fastest single responder. Cross-chain actions wait for `safe` or `finalized` on the source.
+- Pin every read behind one decision to one block. An atomic transaction that reverts on stale
+  state (a liquidation with a min-profit check) may act on the fastest raced head; a decision that
+  holds inventory or moves funds reads at a head a quorum of providers agrees on, and cross-chain
+  actions wait for `safe` or `finalized` on the source chain.
 - After an unknown submit outcome, read the account's on-chain nonce (latest and pending) and the
   receipt before rolling back a local nonce or releasing the intent; reuse a nonce only when the
   chain shows it unused.
@@ -38,10 +40,9 @@ halts, unknown outcomes). This skill adds what is specific to chains, contracts 
 
 ## Hyperliquid and HIP-3
 
-- `resting` is not filled. Inventory moves only on a fill, by its `totalSz` (a partial fill books
-  the filled size), and an unfilled IOC remainder releases its reservation.
-- Every order carries a `cloid`; a timeout or cut-off reply is reconciled through `orderStatus` by
-  `cloid`, never booked as a reject.
+- `resting` is not filled: the filled amount is the `totalSz` of a `filled` status, and an unfilled
+  IOC remainder releases its reservation.
+- Every order carries a `cloid`, so an unknown outcome is resolved through `orderStatus` by `cloid`.
 - Round size to the asset's `szDecimals` and price to 5 significant figures within the decimal cap,
   conservatively; refuse an asset whose `szDecimals` is unknown.
 - Mainnet signs the phantom agent with source `a`, testnet with `b`; host and tag always match.

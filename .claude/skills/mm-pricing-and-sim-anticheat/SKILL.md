@@ -40,8 +40,8 @@ The simulator never fills what the live market would not:
 
 When a tick reader, segment format, event variant or report field changes, update every workspace
 consumer in the same change (`lead-lag`, `signal-mine`, `zoom`, `profile`, `inspect`, `export`,
-`replay`, `shadow` and the scripts that read their JSON). Find them with `rg`, not memory: one
-consumer left on the old reader silently analyzes partial data.
+`replay`, `shadow`; scripts reading their JSON follow mm-infra-scripts-and-worker-sync). Find them
+with `rg`, not memory: one consumer left on the old reader silently analyzes partial data.
 
 ## Proving it
 

@@ -23,7 +23,7 @@ Venue-specific reference facts live in [`venues.md`](venues.md), where **every c
    - Out-of-sample (walk-forward or strict time-split) evaluation with realistic fee + latency + queue-position/slippage modeling, AND
    - Reported sample size `N`, mean, standard error / bootstrap 95% CI, and sensitivity across sub-periods/symbols.
 2. **Never Delete `REFUTED` Entries:** If an agent thinks market structure has genuinely changed (e.g., an exchange dropped fees to 0 bps or launched a new matching engine), it may open a **new `HYPOTHESIS`** referencing the old `REFUTED` ID and explaining *specifically what structural variable changed*. The original `REFUTED` record stays intact.
-3. **Fail-Fast Falsification:** Every `ASSUMPTION` with High impact should be converted into a `MEASURED` fact or moved to `REFUTED` as soon as the AWS `ap-northeast-1` node is live.
+3. **Fail-Fast Falsification:** Every `ASSUMPTION` with High impact should be converted into a `MEASURED` fact or moved to `REFUTED` as soon as it can be measured. A measured assumption keeps its `A-XXX` entry as a pointer (other files cite the ID): its Status stays `` `ASSUMPTION` `` (`mm kb validate` requires the file's token) followed by `(**Resolved → MEASURED:** M-XXX, …)`, plus a `Resolution` field. `mm kb status` still counts these as assumptions; read the Status line for what is open.
 4. **No Secret Leakage:** Never paste API keys, private keys, account balances, or order IDs containing credentials into `knowledge/`.
 5. **One Fact, One Owner:** Protocol wire formats live in [`docs/venue_ws_specs.md`](../docs/venue_ws_specs.md); AWS hardware/kernel configs live in [`docs/aws_linux_topology.md`](../docs/aws_linux_topology.md). `knowledge/` links to them rather than duplicating wire specs.
 

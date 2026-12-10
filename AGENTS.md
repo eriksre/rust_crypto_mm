@@ -55,8 +55,8 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Same-AZ Tokyo colo:** `ap-northeast-1a` (`apne1-az4`) is 0.20–0.36 ms TCP to Binance Spot/Futures (`M-010`).
 - **Same-IP WS LB lottery:** Two sockets on identical `fstream.binance.com` IP had 27.9% vs 0.7% win rate (`M-011`); `RacerConfig::shard_churn` redraws the loser.
 - **Gate.io alternate hosts:** `fx-api.gateio.ws` (0.65 ms) beats `api.gateio.ws` (14.34 ms) 22× (`M-011`); `ws.gateio.ws` is legacy RPC, no futures (`M-015`).
-- **HTX & Bybit alternates:** `api-aws.huobi.pro` beats `api.hbdm.com` 2.7× (`M-011`); `stream.bytick.com` mirrors `stream.bybit.com` byte-for-byte via another CDN (`M-015`).
-- **Tokyo APAC origins:** Paradex (3.95 ms WS), Bybit (5.9 ms), Hyperliquid (5.3 ms WS), Lighter (14.4 ms WS) are Tokyo/APAC (`M-010`, `M-011`).
+- **HTX & Bybit alternates:** `api-aws.huobi.pro` is spot-only, `404`s linear swaps (`R-019`); `stream.bytick.com` mirrors `stream.bybit.com` (`M-015`).
+- **Tokyo APAC origins:** Paradex (3.95 ms WS), Bybit market data (5.9 ms), Hyperliquid (5.3 ms WS), Lighter (14.4 ms WS) are Tokyo/APAC (`M-010`, `M-011`).
 - **Binance Futures WS split:** Book/BBO lives on `/public/stream`; `aggTrade`/`markPrice` silently drop unless on `/market/stream` (`M-002`).
 - **OKX & Paradex wire quirks:** Use OKX port `443` (`8443` retiring, `M-003`); Paradex `/v1` mandates SBE `?sbeSchemaId=1&sbeSchemaVersion=3` (`M-004`).
 - **AWS ENA tuning order:** `ethtool -G` resets ENA queues and re-enables `Adaptive RX`; always run `-G` → `-C` → IRQ pinning (`M-010`).
@@ -71,11 +71,11 @@ libs/lighter/ Native Lighter signer shared libraries (.so / .dylib)
 - **Ethereal is dead:** all hosts 503; successor Meridian `ws.meridian.xyz` is Tokyo, not yet wired (`R-008`).
 - **dYdX `426` from Tokyo:** Cloudflare NRT demands `permessage-deflate`; adapters opt in via `requires_permessage_deflate` (`M-015`).
 - **Hyperliquid hosts:** `api-ui` wins 70% of WS races vs `api`; `api2` pings spike to 209 ms (`M-016`).
-- **HyperEVM RPC & Algebra:** pools are Algebra Integral (6-word `globalState`); official RPC throttles `eth_getLogs` (`-32005`) (`docs/defi_runbook.md` §5.3).
-- **HyperEVM liquidations:** HyperLend takes `10%` of the bonus; Morpho repays exactly inside `onMorphoLiquidate`, no buffer (`docs/defi_runbook.md` §5.3).
+- **HyperEVM RPC & Algebra:** pools are Algebra Integral (6-word `globalState`); official RPC throttles `eth_getLogs` (`-32005`) (`M-017`).
+- **HyperEVM liquidations:** HyperLend takes `10%` of the bonus; Morpho repays exactly inside `onMorphoLiquidate`, no buffer (`M-017`).
 - **deBridge DLN is exclusive:** `99.07%` of orders set an exclusive `allowedTakerDst`; permissionless filling earns `$0–$15/mo` (`M-019`, `R-009`).
-- **Bybit auth routes to Singapore:** keyed order/cancel calls take 77–87 ms from Tokyo; market data stays Tokyo (`R-018`).
-- **HIP-3 fees & access:** Tier-0 taker basis dead; growth-mode fee unverified; AU HTTP 200, no KYC (`M-018`, `A-009`).
+- **Bybit auth is Singapore:** keyed order calls take 77–86 ms from Tokyo (`R-018`).
+- **HIP-3:** taker basis needs the unverified growth-mode fee; AU HTTP 200, no KYC (`M-018`, `A-009`).
 - **Fee pages in percent:** GRVT `-0.0001%` is `-0.01 bps`; convert before modelling (`R-016`).
 
 ## Operator & Trading Constraints (Hard Rules)

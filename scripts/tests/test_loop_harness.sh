@@ -587,6 +587,8 @@ touch -t 202001010000 "$TR/logs/b/s0_old.jsonl"
 cc_bash "$recent" t1 "cd /repo && grep -c TODO src/a.rs" $'Exit code 1\n0' >> "$TR/logs/a/s1.jsonl"
 cc_bash "$recent" t2 "grep -c FIXME src/b.rs" $'Exit code 1\n0' >> "$TR/logs/b/s2.jsonl"
 cc_bash "$recent" t3 "python3 count.py" $'Exit code 1\n42' >> "$TR/logs/b/s2.jsonl"
+# A pipe or semicolon inside quotes is part of an argument, not a second program.
+cc_bash "$recent" t4 'grep -cE "foo|bar; baz" src/d.rs' $'Exit code 1\n0' > "$TR/logs/a/s3.jsonl"
 tool_error "$recent" $'Exit code 1\n7' >> "$TR/logs/a/s1.jsonl"
 # The key is the line that names the failure, not progress printed before it or a source line a
 # SyntaxError echoes.
@@ -616,6 +618,7 @@ agy_result() { # agy_result <ts> <status> <content> [error]
      + (if $err == "" then {} else {error: $err} end)'
 }
 A1="$(agy_dir sess-1)" A2="$(agy_dir sess-2)" A3="$(agy_dir other-project)"
+agy_read_log=$'Created At: x\nCompleted At: y\nContents of steps/12/output.txt:\nCommand exited with code 1.\n\nCommand output:\nerror: from an old log being read\n'
 {
   agy_user "$recent" "work in rust_crypto_mm"
   agy_plan "$recent" run_command "scripts/sync.sh --sinc"
@@ -626,6 +629,12 @@ A1="$(agy_dir sess-1)" A2="$(agy_dir sess-2)" A3="$(agy_dir other-project)"
   agy_result "$recent" INVALID 'Error invalid tool call: unknown tool' 'unknown tool: "delegate_task"'
   jq -nc --arg ts "$recent" '{step_index: 9, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", created_at: $ts,
     error: "API error (attempt 1): stream reading error"}'
+  # A provider error from before the window, in a session still being written: not counted.
+  jq -nc '{step_index: 10, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", created_at: "2020-01-01T00:00:00Z",
+    error: "API error (attempt 1): old"}'
+  # A file being read that contains an exit line is output, not this step failing.
+  agy_plan "$recent" read_file -
+  agy_result "$recent" DONE "$agy_read_log"
 } > "$A1/transcript.jsonl"
 # Antigravity writes the same steps again to transcript_full.jsonl and byte-split chunks/: one
 # session, read once.
@@ -637,6 +646,14 @@ mkdir -p "$A1/chunks/transcript" && head -c 300 "$A1/transcript.jsonl" > "$A1/ch
   agy_result "$recent" INVALID 'Error invalid tool call: unknown tool' 'unknown tool: "delegate_task"'
   agy_plan "$recent" run_command "grep -c TODO src/c.rs"
   agy_result "$recent" DONE $'Created At: x\nCommand exited with code 1.\n\nCommand output:\n0\n'
+  agy_plan "$recent" read_file -
+  agy_result "$recent" DONE "$agy_read_log"
+  # Two tool calls answered by one step: which call failed is unknown, so the wordless output is
+  # counted, not labelled with a guess.
+  jq -nc --arg ts "$recent" '{step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: $ts,
+    tool_calls: [{name: "run_command", args: {CommandLine: ("wc -l a" | tojson)}},
+                 {name: "run_command", args: {CommandLine: ("grep -c b c" | tojson)}}]}'
+  agy_result "$recent" DONE $'Created At: x\nCommand exited with code 1.\n\nCommand output:\n3\n'
 } > "$A2/transcript.jsonl"
 # Another project's session in the same brain dir: --session-filter leaves it unread.
 {
@@ -645,11 +662,11 @@ mkdir -p "$A1/chunks/transcript" && head -c 300 "$A1/transcript.jsonl" > "$A1/ch
   agy_result "$recent" INVALID 'Error invalid tool call: unknown tool' 'unknown tool: "delegate_task"'
 } > "$A3/transcript.jsonl"
 
-skills_tree() { (cd "$TR/.claude" && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort | shasum -a 256); }
+sha256_lines() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+skills_tree() { (cd "$TR/.claude" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do sha256_lines "$f"; done | sha256_lines); }
 skills_before="$(skills_tree)"
 triage() { python3 "$TR/../repo/scripts/loop/triage_mistakes.py" --repo "$TR" "$@" > "$T/t.out" 2> "$T/t.err"; }
 triage --json --logs-dir "$TR/logs" --session-filter rust_crypto_mm && rc=0 || rc=$?
-keys() { jq -c '[.recurring[] | [.source, .key, .occurrences, .route]] | sort' "$T/t.out"; }
 check "triage: exits 0 and reports only groups with >= 2 independent occurrences" \
   test "$rc:$(jq '[.recurring[] | select(.occurrences < 2)] | length' "$T/t.out")" = "0:0"
 check "triage: review fixes cluster by code area; docs and one-off areas are not clusters" \
@@ -674,22 +691,22 @@ check "triage: repeated refuted runs route to research (kill rule), not to code 
 # shellcheck disable=SC2016  # literal backticks in the expected keys
 check "triage: one tool error clusters across Claude Code and Antigravity sessions despite paths, line numbers and progress output before it; different tracebacks do not" \
   test "$(jq -c '[.recurring[] | select(.source == "logs") | [.key, .occurrences]] | sort' "$T/t.out")" = \
-    '[["$ grep: exit 1 with no text output",3],["SyntaxError: unexpected character after line continuation character",2],["delegate_task: unknown tool: \"delegate_task\"",2],["error: unknown flag --sinc at …/sync.sh line N",3],["error[EN]: cannot find value `x` in this scope",2],["thread '\''tests::fills'\'' panicked at …/sim.rs:N:N: assertion failed: fills == N",2]]'
+    '[["$ grep: exit 1 with no text output",4],["SyntaxError: unexpected character after line continuation character",2],["delegate_task: unknown tool: \"delegate_task\"",2],["error: unknown flag --sinc at …/sync.sh line N",3],["error[EN]: cannot find value `x` in this scope",2],["thread '\''tests::fills'\'' panicked at …/sim.rs:N:N: assertion failed: fills == N",2]]'
 check "triage: output that is only a number never forms its own group (was: unrelated outputs collapsed into one group 'N')" \
   test "$(jq '[.recurring[] | select(.source == "logs") | .key | select(test("[A-Za-z]") | not)] | length' "$T/t.out")" -eq 0
 check "triage: wordless output groups by the failing program, from Claude Code Bash and Antigravity run_command alike" \
   test "$(jq -c '[.recurring[] | select(.key == "$ grep: exit 1 with no text output") | .evidence[].session] | sort' "$T/t.out")" = \
-    '["s1.jsonl","s2.jsonl","sess-2 (antigravity)"]'
+    '["s1.jsonl","s2.jsonl","s3.jsonl","sess-2 (antigravity)"]'
 check "triage: errors with no words and no known command are counted, not clustered; provider API errors are only counted" \
-  test "$(jq -c '.sources.logs | [.errors, .errors_without_output, .provider_errors]' "$T/t.out")" = '[21,2,1]'
-check "triage: an Antigravity command that exited 0 is not an error, whatever its output says" \
-  test "$(jq '[.recurring[] | select(.key | test("passed"))] | length' "$T/t.out")" -eq 0
+  test "$(jq -c '.sources.logs | [.errors, .errors_without_output, .provider_errors]' "$T/t.out")" = '[23,3,1]'
+check "triage: an Antigravity command that exited 0, or a file read that contains an exit line, is not an error" \
+  test "$(jq '[.recurring[] | select(.key | test("passed|old log"))] | length' "$T/t.out")" -eq 0
 check "triage: one session per transcript (transcript_full.jsonl and chunks/ skipped), other projects filtered, stale transcripts unread" \
-  test "$(jq -c '.sources.logs | [.files, .duplicate_transcripts_skipped, .files_filtered_out, .files_before_window]' "$T/t.out")" = '[4,2,1,1]'
+  test "$(jq -c '.sources.logs | [.files, .duplicate_transcripts_skipped, .files_filtered_out, .files_before_window]' "$T/t.out")" = '[5,2,1,1]'
 triage --json --logs-dir "$TR/logs" && rc=0 || rc=$?
 check "triage: without --session-filter every project's sessions count" \
   test "$(jq -c '[.recurring[] | select(.key == "delegate_task: unknown tool: \"delegate_task\"") | .occurrences][0]' "$T/t.out")" = 3
-triage --json --logs-dir "$TR/logs" --session-filter rust_crypto_mm --min-occurrences 4 && rc=0 || rc=$?
+triage --json --logs-dir "$TR/logs" --session-filter rust_crypto_mm --min-occurrences 5 && rc=0 || rc=$?
 check "triage: --min-occurrences raises the recurrence bar" test "$(jq '.recurring | length' "$T/t.out")" -eq 0
 triage --logs-dir "$TR/logs" && rc=0 || rc=$?
 check "triage: the markdown brief separates mechanical fixes, judgment rules and research actions, and names covering skills" \
@@ -699,6 +716,16 @@ triage --out "$TR/.claude/skills/demo/triage.md" && rc=0 || rc=$?
 check "triage: --out inside .claude/skills is refused" \
   bash -c "[[ $rc -eq 2 && ! -e '$TR/.claude/skills/demo/triage.md' ]] && grep -q 'skills change only by reviewed edits' '$T/t.err'"
 check "triage: no run changed any skill file" test "$(skills_tree)" = "$skills_before"
+(cd "$A1" && python3 "$TR/../repo/scripts/loop/triage_mistakes.py" --repo "$TR" --json --logs-dir . > "$T/t.out" 2> "$T/t.err") \
+  && rc=0 || rc=$?
+check "triage: a relative --logs-dir inside an Antigravity session still reads one transcript" \
+  test "$rc:$(jq -c '.sources.logs | [.files, .duplicate_transcripts_skipped]' "$T/t.out")" = '0:[1,2]'
+mkdir -p "$TR/.claude/skills/demo-block"
+printf '%s\n' '---' 'name: demo-block' 'description: >' '  Use when wrapping a description.' '---' > "$TR/.claude/skills/demo-block/SKILL.md"
+triage --json && rc=0 || rc=$?
+check "triage: a skill whose description is a YAML block scalar fails loudly instead of matching nothing" \
+  bash -c "[[ $rc -eq 1 ]] && grep -q 'needs a one-line description' '$T/t.err'"
+rm "$TR/.claude/skills/demo-block/SKILL.md" && rmdir "$TR/.claude/skills/demo-block"
 
 # ================================================================================================
 # Project skills: valid frontmatter, short, and mirrored for Codex/Antigravity via .agents/skills

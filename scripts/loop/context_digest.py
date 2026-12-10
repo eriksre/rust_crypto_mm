@@ -484,7 +484,7 @@ def _render(d: Dict[str, Any], compact: bool) -> str:
                        f"{e['venue'] or '-'}/{e['symbol'] or '-'} {hyps} ds {(e['dataset'] or '-')[:8]}")
 
     out.append(f"## Refuted ({len(d['refuted'])}): never re-test without a new H-XXX")
-    title_len = 16 if compact else 30
+    title_len = 0 if compact else 30  # compact keeps every ID; the titles are in knowledge/refuted.md
     out.append("; ".join(r["id"] + (f" {short(r['title'], title_len)}" if title_len else "")
                          for r in d["refuted"]) or "none")
     out.append(f"## Active hypotheses ({len(d['hypotheses_active'])}): " + (" ".join(d["hypotheses_active"]) or "none"))
@@ -494,7 +494,13 @@ def _render(d: Dict[str, Any], compact: bool) -> str:
 
     tree = d["idea_tree"]
     out.append(f"## Idea tree: {len(tree['active_leaves'])} active leaves, {len(tree['inactive_leaves'])} inactive")
-    if tree["inactive_leaves"]:
+    if tree["inactive_leaves"] and compact:
+        # Grouped by status, each leaf by its last segment; the full ids are in idea_tree.yaml.
+        by_status: Dict[str, List[str]] = {}
+        for leaf, status in tree["inactive_leaves"].items():
+            by_status.setdefault(status, []).append(leaf.rsplit(".", 1)[-1])
+        out += [f"- {status}: {' '.join(leaves)}" for status, leaves in by_status.items()]
+    elif tree["inactive_leaves"]:
         out.append("- inactive: " + ", ".join(f"{k} ({v})" for k, v in tree["inactive_leaves"].items()))
     groups: Dict[str, List[str]] = {}
     for leaf in tree["active_leaves"]:

@@ -17,8 +17,8 @@ scripts/loop/track_a_cycle.sh --leaf lead_lag_microstructure.multi_leader_to_lon
   --hypothesis H-001 --input recordings/r2/ticks/mm-tokyo-1 --venue lighter --symbol ZETA-USDT \
   --require-post-commit
 scripts/loop/track_b_hygiene.sh --bench m009                  # baseline saved with --save-baseline m009
-logs=(); for d in ~/.claude/projects/*rust-crypto-mm*; do logs+=(--logs-dir "$d"); done  # incl. T3 worktrees
-for d in ~/.t3/userdata/providers/antigravity/*/antigravity-acp/brain; do logs+=(--logs-dir "$d"); done
+logs=(); for d in ~/.claude/projects/*rust-crypto-mm*; do [[ -d "$d" ]] && logs+=(--logs-dir "$d"); done  # incl. T3 worktrees
+for d in ~/.t3/userdata/providers/antigravity/*/antigravity-acp/brain; do [[ -d "$d" ]] && logs+=(--logs-dir "$d"); done
 python3 scripts/loop/triage_mistakes.py --since-days 4 --session-filter rust_crypto_mm "${logs[@]}"
 ```
 

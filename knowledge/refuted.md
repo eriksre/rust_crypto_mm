@@ -146,7 +146,7 @@
 - **Status:** `REFUTED`
 - **Original Claim:** `hermes.pyth.network` serves free unauthenticated price updates for equities, metals and FX to anchor HIP-3/Lighter RWA perps.
 - **Date Refuted:** `2026-12-09` (`M-022`, `research/cex/squad4_external_feeds_signal_stacking.md` §2, `git 53ce853`)
-- **Evidence:** `/v2/price_feeds` returns `200`, but `latest` and SSE `stream` returned `HTTP 401 unauthorized` for all 6 feeds tested (`BTC/USD`, `XAU/USD`, `XAG/USD`, `EUR/USD`, `NVDA/USD`, `WTI1M/USD`) (`research/cex/raw/squad4/track4b_followups.json`).
+- **Evidence:** `/v2/price_feeds` returns `200`, but `latest` and SSE `stream` returned `HTTP 401 unauthorized` for all 6 feeds tested (`BTC/USD`, `XAU/USD`, `XAG/USD`, `EUR/USD`, `NVDA/USD`, `WTI1M/USD`) (`research/cex/raw/squad4/track4_listings_and_tradfi.json`, `track4b_followups.json`).
 - **Why It Failed:** Hermes price data is now auth-gated.
 - **What Replaced It:** Binance TradFi perps (`XAUUSDT`, `NVDAUSDT`, `CLUSDT`) plus Swissquote ECN BBO; Pyth only through an authenticated key or on-chain reads.
 
@@ -154,9 +154,9 @@
 - **Status:** `REFUTED`
 - **Original Claim:** Bybit's API origin is in Tokyo (`M-010`: `api.bybit.com` 5.9 ms warm), so a Tokyo host places and cancels Bybit orders in ~6 ms.
 - **Date Refuted:** `2026-12-09` (`M-021`, `research/cex/squad2_endpoints_exec_asymmetries.md` §2, `git 53ce853`)
-- **Evidence:** Without an API key, `POST /v5/order/create` answers in 5.6–7.9 ms; with a dummy `X-BAPI-API-KEY`, create/cancel/amend/DCP take 76.6–87.1 ms on both `api.bybit.com` and `api.bytick.com`; `fix.bybit.com` resolves to AWS `ap-southeast-1`.
+- **Evidence:** Without an API key, `POST /v5/order/create` answers in 5.6–7.9 ms; with a dummy `X-BAPI-API-KEY`, create/cancel/amend/DCP take 76.6–85.7 ms on both `api.bybit.com` and `api.bytick.com` (`create-batch` `404`s at 87.1 ms); `fix.bybit.com` resolves to AWS `ap-southeast-1`.
 - **Why It Failed:** The Tokyo edge answers unauthenticated requests; authenticated ones travel to Singapore.
-- **What Replaced It:** Bybit execution needs a Singapore node (temporary, torn down after the test) or a verified fast authenticated trade WS; Tokyo keeps Bybit market data (`stream.bytick.com`).
+- **What Replaced It:** Measure Bybit execution from a temporary Singapore test box (torn down right after), then run live from a Singapore host only with Eriks's sign-off, or verify a fast authenticated trade WS from Tokyo. Tokyo keeps Bybit market data (`stream.bytick.com`).
 
 ### R-019: HTX `api-aws.huobi.pro` for Linear Swaps
 - **Status:** `REFUTED`

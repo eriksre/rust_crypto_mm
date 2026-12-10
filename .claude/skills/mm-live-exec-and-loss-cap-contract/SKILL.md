@@ -37,9 +37,9 @@ Live orders need Eriks's explicit sign-off and run under a $30–$40 per-experim
 
 ## Order identity and unknown outcomes
 
-- Client order ids are unique across restarts, not only within a run (for example offset by the
-  run's start time), so an order or fill a venue replays after a restart can never match a new
-  order. Reports for ids this run never sent are counted, not routed to the strategy.
+- Client order ids are unique and increasing across restarts, not only within a run (for example
+  offset by the run's start time), so an order or fill a venue replays after a restart can never
+  match a new order. Reports for ids this run never sent are counted, not routed to the strategy.
 - Validate client order ids (range, uniqueness within a batch) before spending nonces or rate
   tokens.
 - A submit that times out, loses its connection or gets a 5xx has an unknown outcome, not a

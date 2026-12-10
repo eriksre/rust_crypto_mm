@@ -240,7 +240,7 @@ Venue trading keys never need typing on the host: `infra/aws/sync_trading_secret
 ## Tests
 
 ```bash
-bash -n infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh
+for f in infra/aws/*.sh infra/aws/lib/*.sh infra/aws/remote/*.sh; do bash -n "$f" || echo "syntax: $f"; done  # bash -n checks only its first file
 terraform -chdir=infra/aws validate
 infra/aws/tests/test_provision_host.sh     # fake terraform/aws; no AWS or Docker needed
 infra/aws/tests/test_ship_r2.sh            # fake aws (R2 as a local directory); no AWS or Docker needed
@@ -258,7 +258,9 @@ infra/aws/tests/test_remote_install.sh     # needs Docker
 - the real IMDS fence (each account refused, root not, stale rules removed, no duplicates);
 - install and rollback copy, unchanged re-deploys, the bash guard when run as `sh`, a binary that cannot execute, a SHA-256 mismatch, a crash-looping service, `--retune`, and a host without R2 credentials;
 - `--patch` (core 0 / nice 19 / idle I/O, list-only needrestart, reboot marker, failure without completion marker);
-- `systemd-analyze verify` with no warnings, and no per-syscall or per-packet filters on the engine or recorder.
+- `systemd-analyze verify` with no warnings.
+
+`tests/test_systemd_units.sh` reads the unit files directly (no Docker or systemd) and checks the promises they make: no per-syscall or per-packet filter and no W^X denial on `mm-engine` or `mm-recorder`, the shipper's address-family filter, `RestartPreventExitStatus=` holding `mm_risk::RISK_HALT_EXIT_CODE`, no `WatchdogSec=` or `Type=notify` while `mm` sends no heartbeats, trading credentials loaded only by `mm-engine`, and every env file under `/etc/mm`. Each check also runs against a copy with that promise broken.
 
 ## Teardown
 
