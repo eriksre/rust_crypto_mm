@@ -56,7 +56,7 @@ use mm_execution::{
 use mm_ingest::{MultiConnRacer, RaceStatsSnapshot, RacerConfig, RacerHandle};
 use mm_metrics::{LatencySnapshot, LatencySummary, MarkoutConfig, MarkoutEngine};
 use mm_recorder::{AsyncTickRecorder, RecorderConfig};
-use mm_replay::{build_strategy, is_cancel_intent};
+use mm_replay::{StrategyBuildConfig, build_strategy_with_config, is_cancel_intent};
 use mm_risk::{
     ExperimentLatchConfig, ExperimentLatchError, ExperimentLatchStatus, ExperimentRiskLatch,
     ExperimentRiskState, HardRiskGuard, MAX_EXPERIMENT_LOSS_CAP_E8, MIN_EXPERIMENT_LOSS_CAP_E8,
@@ -69,7 +69,7 @@ use tokio::task::JoinHandle;
 use tracing::{debug, error, info, warn};
 
 use crate::RiskHaltExit;
-use crate::commands::replay::{InstrumentArgs, StrategyArg};
+use crate::commands::replay::{InstrumentArgs, StrategyArg, load_validated_signal_model};
 use crate::common::{
     PinWsArgs, adapters_for_venues, build_symbol_registry, fmt_e8, resolve_venues, shutdown_signal,
     validate_conns,
@@ -118,6 +118,11 @@ pub struct TradeArgs {
     /// Strategy generating the orders.
     #[arg(long, value_enum, default_value_t = StrategyArg::LeadLagMaker)]
     pub strategy: StrategyArg,
+
+    /// Path to a `SignalModelArtifact` JSON exported by `mm signal-mine --model-out`
+    /// (required for `stacked-signal-maker` / `stacked-signal-taker`, refused otherwise).
+    #[arg(long)]
+    pub model: Option<PathBuf>,
 
     /// Operator-signed experiment id (`[A-Za-z0-9._-]`, max 96 bytes). Names the loss-cap state
     /// file; a halted experiment can only trade again under a new id.
@@ -2118,8 +2123,23 @@ pub async fn run(args: TradeArgs, status: StatusOutput) -> Result<()> {
     if !venues.contains(&plan.venue) {
         venues.push(plan.venue);
     }
-    let strategy = build_strategy(args.strategy.as_str(), plan.venue, symbol, instrument)
-        .context("failed to build the strategy")?;
+    // The model must target exactly this venue and symbol; checked before any credential load.
+    let signal_model = load_validated_signal_model(
+        args.strategy,
+        args.model.as_deref(),
+        plan.venue,
+        &symbol_name,
+    )?;
+    let strategy = build_strategy_with_config(
+        args.strategy.as_str(),
+        plan.venue,
+        symbol,
+        StrategyBuildConfig {
+            instrument,
+            signal_model,
+        },
+    )
+    .context("failed to build the strategy")?;
     let feeds = FeedPlan {
         registry,
         canonical_symbols,

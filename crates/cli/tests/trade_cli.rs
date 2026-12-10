@@ -5,13 +5,20 @@
 //! - a loss cap outside `$30..=$40`, or a risk config looser than the cap, is rejected;
 //! - an experiment whose loss-cap latch already HALTED exits `42` (systemd's no-restart status)
 //!   before any credential is loaded, live or `--dry-run`;
-//! - a live Lighter symbol must quote USDC or USDT, refused before any credential is read.
+//! - a live Lighter symbol must quote USDC or USDT, refused before any credential is read;
+//! - `--model` must be a readable `SignalModelArtifact` for exactly the traded venue and symbol,
+//!   present for the stacked-signal strategies and absent for every other, checked before any
+//!   credential is read.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mm_core::SCALE;
+use mm_core::{SCALE, VenueId};
+use mm_pricing::{
+    EnsembleKind, ModelFeatureSpec, ModelProvenance, SIGNAL_MODEL_SCHEMA_VERSION,
+    SignalModelArtifact,
+};
 use mm_risk::{ExperimentLatchConfig, ExperimentRiskLatch, RISK_HALT_EXIT_CODE};
 
 /// Venue credentials, approvals and telemetry settings that must not leak in from the
@@ -276,4 +283,113 @@ fn misconfigured_telemetry_is_refused_before_any_credential_or_state() {
         "telemetry must be validated before credentials: {err}"
     );
     assert!(dir.state_files().is_empty(), "{:?}", dir.state_files());
+}
+
+/// Writes a minimal valid `SignalModelArtifact` for `venue` / `symbol` into `dir`.
+fn write_model(dir: &TempDir, name: &str, venue: VenueId, symbol: &str) -> PathBuf {
+    let artifact = SignalModelArtifact {
+        schema_version: SIGNAL_MODEL_SCHEMA_VERSION,
+        target_venue: venue,
+        symbol: symbol.to_string(),
+        primary_horizon_ms: 500,
+        sample_ms: 250,
+        ensemble_kind: EnsembleKind::Ridge,
+        chosen_lambda: 0.5,
+        intercept: 0.0,
+        include_intercept_in_signal: false,
+        features: vec![ModelFeatureSpec {
+            name: "obi_l1".to_string(),
+            mean: 0.0,
+            std: 0.5,
+            weight: 1.0,
+        }],
+        regime_gates: None,
+        provenance: ModelProvenance {
+            git_sha: None,
+            dataset_index_sha256: None,
+            oos_ic: None,
+            deflated_sharpe: None,
+            psr_prob: None,
+            ledger_trials: 1,
+            train_samples: 500,
+            val_samples: 250,
+            test_samples: 250,
+        },
+    };
+    let path = dir.0.join(name);
+    artifact.write_json_file(&path).unwrap();
+    path
+}
+
+#[test]
+fn stacked_signal_strategies_take_a_validated_model_before_any_credential() {
+    let dir = TempDir::new("model");
+    let lighter = write_model(&dir, "lighter.json", VenueId::Lighter, "NET-USDC");
+    let gate = write_model(&dir, "gate.json", VenueId::GateFutures, "NET-USDC");
+    let btc = write_model(&dir, "btc.json", VenueId::Lighter, "BTC-USDC");
+    let garbage = dir.0.join("garbage.json");
+    std::fs::write(&garbage, "{not a model").unwrap();
+    let (lighter, gate, btc, garbage) = (
+        lighter.to_str().unwrap(),
+        gate.to_str().unwrap(),
+        btc.to_str().unwrap(),
+        garbage.to_str().unwrap(),
+    );
+
+    // Live sign-off is complete and no Lighter credentials exist, so the model check must fail
+    // first.
+    let cases: [(&[&str], &str); 6] = [
+        (&["--strategy", "stacked-signal-maker"], "requires --model"),
+        (&["--strategy", "stacked-signal-taker"], "requires --model"),
+        (
+            &["--strategy", "lead-lag-maker", "--model", lighter],
+            "only valid for model-backed strategies",
+        ),
+        (
+            &["--strategy", "stacked-signal-maker", "--model", gate],
+            "targets venue 'gate-futures'",
+        ),
+        (
+            &["--strategy", "stacked-signal-taker", "--model", btc],
+            "targets symbol 'BTC-USDC'",
+        ),
+        (
+            &["--strategy", "stacked-signal-maker", "--model", garbage],
+            "failed to load SignalModelArtifact",
+        ),
+    ];
+    for (flags, expect) in cases {
+        let args = [&["--i-accept-live-trading"], flags].concat();
+        let out = mm_trade(&dir, &args, Some("1"));
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}: {err}");
+        assert!(err.contains(expect), "{flags:?}: {err}");
+        assert!(
+            !err.contains("--lighter-account-index"),
+            "{flags:?}: the model must be checked before credentials: {err}"
+        );
+    }
+
+    // A matching model builds either stacked strategy; the start then stops at credentials.
+    for strategy in ["stacked-signal-maker", "stacked-signal-taker"] {
+        let out = mm_trade(
+            &dir,
+            &[
+                "--i-accept-live-trading",
+                "--strategy",
+                strategy,
+                "--model",
+                lighter,
+            ],
+            Some("1"),
+        );
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{strategy}: {err}");
+        assert!(err.contains("--lighter-account-index"), "{strategy}: {err}");
+    }
+    // Only the model files: no experiment state was written.
+    assert_eq!(
+        dir.state_files(),
+        vec!["btc.json", "garbage.json", "gate.json", "lighter.json"]
+    );
 }
