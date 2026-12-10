@@ -44,8 +44,8 @@ A review fix is a commit whose subject matches `--commit-pattern`. Each code-are
 project skills whose frontmatter description shares a topic word with the area (its path, crate
 description, `lib.rs` docs and touched file names), with the shared words, so a skill covers code by
 saying so where agents decide to load it. Tool errors come from Claude Code transcripts and from
-Antigravity/T3 `transcript.jsonl` files (pass the `brain/` directory); output that is only numbers is
-grouped by the failing command's programs, never by the number. Its route is a suggestion:
+Antigravity/T3 `transcript.jsonl` files (pass the `brain/` directory with `--session-filter`); output
+with no words (a bare number, or nothing) is counted but never grouped. Its route is a suggestion:
 read the evidence, then fix mechanically (code, test, lint, script) or add one general rule to a
 project skill in `.claude/skills/<name>/SKILL.md` with a matching `.agents/skills/<name>` symlink.
 

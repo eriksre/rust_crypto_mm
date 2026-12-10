@@ -490,7 +490,8 @@ def _render(d: Dict[str, Any], compact: bool) -> str:
     out.append(f"## Active hypotheses ({len(d['hypotheses_active'])}): " + (" ".join(d["hypotheses_active"]) or "none"))
 
     out.append("## Git")
-    out += [f"- {c['sha']} {c['date'][5:]} {short(c['subject'], 48 if compact else 72)}" for c in d["git_log"]]
+    git_log = d["git_log"][:5] if compact else d["git_log"]
+    out += [f"- {c['sha']} {c['date'][5:]} {short(c['subject'], 48 if compact else 72)}" for c in git_log]
 
     tree = d["idea_tree"]
     out.append(f"## Idea tree: {len(tree['active_leaves'])} active leaves, {len(tree['inactive_leaves'])} inactive")

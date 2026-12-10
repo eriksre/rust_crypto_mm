@@ -38,7 +38,8 @@ if [[ ! "$HALT_EXIT" =~ ^[0-9]+$ ]]; then
 fi
 directives() { # directives <unit file>: active Key=value lines as systemd reads them
   # Comments and blank lines dropped; surrounding whitespace and spaces around "=" removed.
-  grep -Ev '^[[:space:]]*([#;]|$)' "$1" | sed -E 's/^[[:space:]]+//; s/^([A-Za-z0-9_]+)[[:space:]]*=[[:space:]]*/\1=/' || true
+  grep -Ev '^[[:space:]]*([#;]|$)' "$1" \
+    | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^([A-Za-z0-9_]+)[[:space:]]*=[[:space:]]*/\1=/' || true
 }
 
 violations() { # violations <units dir>: one line per broken promise; nothing when all hold
@@ -54,9 +55,11 @@ violations() { # violations <units dir>: one line per broken promise; nothing wh
     grep -qx 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX' <<<"$(directives "${dir}/mm-r2-shipper.service")" \
       || echo "mm-r2-shipper.service: lost RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"
   fi
-  got="$(directives "${dir}/mm-engine.service" | sed -nE 's/^RestartPreventExitStatus=//p' | tr '\n' ' ')"
-  [[ " ${got} " == *" ${HALT_EXIT} "* ]] \
-    || echo "mm-engine.service: RestartPreventExitStatus='${got% }' does not hold halt exit ${HALT_EXIT}"
+  if [[ -f "${dir}/mm-engine.service" ]]; then
+    got="$(directives "${dir}/mm-engine.service" | sed -nE 's/^RestartPreventExitStatus=//p' | tr '\n' ' ')"
+    [[ " ${got} " == *" ${HALT_EXIT} "* ]] \
+      || echo "mm-engine.service: RestartPreventExitStatus='${got% }' does not hold halt exit ${HALT_EXIT}"
+  fi
   for file in "${dir}"/*.service; do
     name="$(basename "$file")"
     if grep -qE '^(WatchdogSec=|Type=notify)' <<<"$(directives "$file")"; then
@@ -108,6 +111,9 @@ check "W^X denial on mm-recorder is caught" \
   caught "mm-recorder.service: per-event filter MemoryDenyWriteExecute=" "$(planted wx mm-recorder.service 'MemoryDenyWriteExecute=yes')"
 check "a per-packet IP filter on mm-engine is caught" \
   caught "mm-engine.service: per-event filter IPAddressDeny=" "$(planted ipdeny mm-engine.service 'IPAddressDeny=any')"
+trailing="$(planted trailing mm-r2-shipper.service '-RestrictAddressFamilies')"
+printf 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX   \n' >> "${trailing}/mm-r2-shipper.service"
+check "trailing whitespace on a kept directive is not a violation (systemd ignores it)" test -z "$(violations "$trailing")"
 check "an indented filter with spaces around = is caught (systemd accepts both)" \
   caught "mm-engine.service: per-event filter SystemCallFilter=" "$(planted spaced mm-engine.service '  SystemCallFilter = @system-service')"
 check "a missing hot-path unit is caught, not skipped" \

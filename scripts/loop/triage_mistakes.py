@@ -13,8 +13,8 @@ recur in at least --min-occurrences independent units (distinct commits, runs or
            - Claude Code JSONL (`<session>.jsonl`): tool results flagged is_error
            - Antigravity / T3 (`<session>/.system_generated/logs/transcript.jsonl`): steps with
              status ERROR or INVALID, and commands that exited non-zero
-           grouped by the first output line that says something (not a bare number); output with
-           no words is grouped by the failing command's programs when the transcript names them
+           grouped by the first output line that names the failure; output with no words (a bare
+           number, or nothing) is counted but never grouped
 
 Each group gets a suggested route the reviewer confirms by reading the evidence:
   mechanical  fix it in code, a test, a lint or a script (review fixes that landed without a test
@@ -36,7 +36,6 @@ import datetime as dt
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -237,17 +236,6 @@ AGY_EXIT_RE = re.compile(r"Command exited with code (\d+)\.\s*")
 # Lines Antigravity puts above a tool's own result; a command's exit line comes right after them.
 AGY_HEADER_RE = re.compile(r"(?:Created At:|Completed At:|The tool's output was truncated|Here is a preview)")
 AGY_OUTPUT_RE = re.compile(r"^Command output:[ \t]*\n", re.MULTILINE)
-SHELL_OPERATORS = {";", "|", "||", "&", "&&", "|&", ";;", "(", ")"}
-REDIRECT_RE = re.compile(r"\d*[<>]&\d*-?|&>>?")  # 2>&1, >&2, &>file: not command separators
-HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^[ \t]*\2[ \t]*$", re.DOTALL | re.MULTILINE)
-ENV_ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
-# Wrappers that run the next word as the program, with their flags that take a value.
-SHELL_WRAPPERS = {"sudo": {"-u", "-g", "-C"}, "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "nohup": set(),
-                  "command": set(), "exec": set(), "time": set(), "xargs": {"-I", "-n", "-P", "-L", "-d", "-E", "-s"},
-                  "timeout": {"-s", "-k", "--signal", "--kill-after"}}
-SHELL_PREFIX_KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
-SHELL_NOT_PROGRAMS = {"cd", "pushd", "popd", "set", "export", "local", "declare", "true", ":", "fi", "done",
-                      "esac", "}", "for", "case", "select", "function"}
 
 
 def _error_results(node: Any) -> Iterable[Dict[str, Any]]:
@@ -269,69 +257,19 @@ def _text_of(content: Any) -> str:
     return ""
 
 
-def _shell_segments(command: str) -> List[List[str]]:
-    """Words of each simple command, split on unquoted operators (shlex; whitespace if quotes are
-    unbalanced). Newlines separate commands; inside quotes they stay part of the word."""
-    text = HEREDOC_RE.sub(lambda m: m.group(3), command)  # a heredoc body is input, not commands
-    text = REDIRECT_RE.sub(" ", text).replace("\n", " ; ")
-    try:
-        lexer = shlex.shlex(text, posix=True, punctuation_chars=";|&()")
-        lexer.whitespace_split = True
-        tokens = list(lexer)
-    except ValueError:
-        tokens = text.split()
-    segments, current = [], []
-    for token in tokens:
-        if token in SHELL_OPERATORS:
-            segments.append(current)
-            current = []
-        else:
-            current.append(token)
-    return [seg for seg in segments + [current] if seg]
-
-
-def command_programs(command: str) -> str:
-    """The programs a shell command line runs, in order, e.g. `cd x && grep -c "a|b" f | wc -l` ->
-    `grep+wc`. A label for grouping output that carries no words; not a full shell parser."""
-    programs: List[str] = []
-    for words in _shell_segments(command):
-        i = 0
-        while i < len(words):
-            word = words[i]
-            if word in SHELL_PREFIX_KEYWORDS or ENV_ASSIGN_RE.fullmatch(word):
-                i += 1
-            elif word in SHELL_WRAPPERS:
-                takes_value, i = SHELL_WRAPPERS[word], i + 1
-                while i < len(words) and words[i].startswith("-"):
-                    i += 2 if words[i] in takes_value else 1
-                if word == "timeout" and i < len(words) and re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", words[i]):
-                    i += 1
-            else:
-                break
-        if i == len(words):
-            continue
-        program = words[i].rsplit("/", 1)[-1]
-        if program and program not in SHELL_NOT_PROGRAMS and program not in programs:
-            programs.append(program)
-    return "+".join(programs[:4]) or "?"
-
-
-def error_signature(text: str, exit_code: Optional[str] = None, tool: Optional[str] = None) -> Optional[str]:
-    """Normalized key for one failed tool result.
+def error_signature(text: str, tool: Optional[str] = None) -> Optional[str]:
+    """Normalized key for one failed tool result, or None when the output names nothing.
 
     The key is the first output line that names a failure (a Python traceback's last line), else the
     first line holding a word, with paths, hex ids and numbers normalized. Errors from a non-shell
     tool are prefixed with the tool (`read_file: file does not exist`); shell output is not, so the
     same compiler error groups whichever command line printed it. Output without any word, such as
-    `grep -c` printing `0`, cannot say what failed: it is keyed by the failing command's programs
-    when known, else None (counted, not grouped), so unrelated numeric outputs never share a key.
+    `grep -c` printing `0` or `rg` finding nothing, says nothing about what failed: it is counted,
+    never grouped, so unrelated numeric outputs never share a key.
     """
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if lines:
-        header = CC_EXIT_RE.fullmatch(lines[0])
-        if header:
-            exit_code = exit_code or header.group(1)
-            lines = lines[1:]
+    if lines and CC_EXIT_RE.fullmatch(lines[0]):
+        lines = lines[1:]
     if lines and lines[0].startswith("Traceback (most recent call last)"):
         worded = [lines[-1]] if WORD_RE.search(lines[-1]) else []
     else:
@@ -341,9 +279,7 @@ def error_signature(text: str, exit_code: Optional[str] = None, tool: Optional[s
         if failing:
             worded = worded[failing[0]:]
     if not worded:
-        if tool is None:
-            return None
-        return short(f"{tool}: exit {exit_code or '?'} with no text output", 140)
+        return None
     head = worded[0]
     # A heading such as "invalid arguments:" names its detail on the next line that is not a heading.
     if head.endswith(":"):
@@ -355,35 +291,23 @@ def error_signature(text: str, exit_code: Optional[str] = None, tool: Optional[s
     sig = re.sub(r"(?:~|\.{1,2}|[\w.@+-]+)?(?:/[\w.@+-]+)+", lambda m: "…/" + m.group(0).rsplit("/", 1)[-1], sig)
     sig = re.sub(r"\b[0-9a-f]{7,}\b", "<hex>", sig)
     sig = re.sub(r"\d+", "N", sig)
-    if tool is not None and not tool.startswith("$ "):
+    if tool is not None:
         sig = f"{tool}: {sig}"
     return short(sig, 140)
 
 
-def _json_arg(value: Any) -> Any:
-    """Antigravity tool-call args hold JSON-encoded strings (`"\"git log\""`)."""
-    if isinstance(value, str) and value.startswith('"'):
-        try:
-            return json.loads(value)
-        except json.JSONDecodeError:
-            return value
-    return value
-
-
 def _tool_label(name: Any, args: Any) -> Optional[str]:
+    """The tool name that prefixes a non-shell tool's error; None for a shell command, whose output
+    names the failing program itself (so Bash and run_command failing alike share one group)."""
     if not isinstance(name, str):
         return None
-    if isinstance(args, dict):
-        command = args.get("command") or _json_arg(args.get("CommandLine"))
-        if isinstance(command, str) and command.strip():
-            # Shell commands are labelled by their programs alone, so Claude Code's Bash and
-            # Antigravity's run_command failing the same way share one group.
-            return f"$ {command_programs(command)}"
+    if isinstance(args, dict) and (args.get("command") or args.get("CommandLine")):
+        return None
     return name
 
 
-def _claude_errors(records: List[Dict[str, Any]]) -> Iterable[Tuple[Dict[str, Any], str, Optional[str], Optional[str]]]:
-    """(record, text, exit code, command label) per tool result flagged is_error."""
+def _claude_errors(records: List[Dict[str, Any]]) -> Iterable[Tuple[Dict[str, Any], str, Optional[str]]]:
+    """(record, text, tool label) per tool result flagged is_error."""
     tools: Dict[str, str] = {}
     for record in records:
         for item in _items(record):
@@ -392,7 +316,7 @@ def _claude_errors(records: List[Dict[str, Any]]) -> Iterable[Tuple[Dict[str, An
                 if label:
                     tools[item["id"]] = label
         for result in _error_results(record):
-            yield record, _text_of(result.get("content")), None, tools.get(str(result.get("tool_use_id")))
+            yield record, _text_of(result.get("content")), tools.get(str(result.get("tool_use_id")))
 
 
 def _items(record: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
@@ -419,7 +343,7 @@ def _agy_output(content: str) -> str:
 
 
 def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int], since: dt.datetime, mtime: dt.datetime
-                ) -> Iterable[Tuple[Dict[str, Any], str, Optional[str], Optional[str]]]:
+                ) -> Iterable[Tuple[Dict[str, Any], str, Optional[str]]]:
     """Antigravity steps: a PLANNER_RESPONSE's tool_calls are answered, in order, by the GENERIC
     model steps before the next planner or user step. Labels are assigned only when the counts agree."""
     labels: Dict[int, Optional[str]] = {}
@@ -454,9 +378,9 @@ def _agy_errors(records: List[Dict[str, Any]], stats: Dict[str, int], since: dt.
         exit_code = _agy_exit_code(content)
         if status in ("ERROR", "INVALID"):
             text = record.get("error") or (_agy_output(content) if exit_code else content)
-            yield record, str(text), exit_code, labels.get(idx)
+            yield record, str(text), labels.get(idx)
         elif exit_code not in (None, "0"):
-            yield record, _agy_output(content), exit_code, labels.get(idx)
+            yield record, _agy_output(content), labels.get(idx)
 
 
 def transcript_files(root: Path, stats: Dict[str, int]) -> List[Path]:
@@ -515,12 +439,12 @@ def log_clusters(dirs: List[Path], since: dt.datetime, session_filter: Optional[
                     records.append(record)
             antigravity = any("step_index" in r and "source" in r for r in records[:5])
             errors = _agy_errors(records, stats, since, mtime) if antigravity else _claude_errors(records)
-            for record, text, exit_code, label in errors:
+            for record, text, label in errors:
                 ts = parse_ts(record.get("created_at" if antigravity else "timestamp")) or mtime
                 if ts < since:
                     continue
                 stats["errors"] += 1
-                sig = error_signature(text, exit_code, label)
+                sig = error_signature(text, label)
                 if sig is None:
                     stats["errors_without_output"] += 1
                     continue
@@ -530,9 +454,8 @@ def log_clusters(dirs: List[Path], since: dt.datetime, session_filter: Optional[
                            "doc that leads agents into it", "evidence": [], "_sessions": set()})
                 if str(path) not in group["_sessions"]:
                     group["_sessions"].add(str(path))
-                    first = short(text, 160) or f"(no output; {label or 'unknown tool'})"
                     group["evidence"].append({"session": session_label(path),
-                                              "ts_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"), "first_line": first})
+                                              "ts_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"), "first_line": short(text, 160)})
     clusters = []
     for group in groups.values():
         group["occurrences"] = len(group.pop("_sessions"))
@@ -551,7 +474,7 @@ TOPIC_STOPWORDS = {
     "can", "under", "end", "type", "value", "zero", "missing", "negative", "live",
     "rust", "crypto", "mm", "repo", "workspace", "project", "skill", "agent", "code", "file", "crate",
     "src", "lib", "mod", "main", "rs", "test", "fixture", "util", "tool", "tooling", "command",
-    "add", "change", "edit", "write", "read", "review", "fix", "run", "build", "make", "keep", "call",
+    "add", "change", "edit", "write", "read", "review", "fix", "run", "build", "keep", "call",
     "check", "look", "find", "compute", "consume", "propose", "more", "better", "anything",
     "something", "thing",
 }
@@ -592,9 +515,10 @@ def skill_descriptions(repo: Path) -> Dict[str, Dict[str, str]]:
             raise InputError(f"{skill_md}: no YAML frontmatter")
         description = next((m.group(1) for m in (re.match(r"description:\s*(.*)$", ln)
                                                   for ln in front.group(1).splitlines()) if m), "")
-        description = description.strip().strip("\"'")
+        description = description.strip()
         if not description or description[0] in ">|":
             raise InputError(f"{skill_md}: frontmatter needs a one-line description (no YAML block scalar)")
+        description = description.strip("\"'")
         skills[skill_md.parent.name] = topic_words(description)
     return skills
 

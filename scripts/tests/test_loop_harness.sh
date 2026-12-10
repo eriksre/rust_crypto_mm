@@ -582,12 +582,11 @@ tool_error "$recent" $'Traceback (most recent call last):\n  File "b.py", line 9
 tool_error "$recent" $'Exit code 2\nerror: unknown flag --sinc at /old/scripts/sync.sh line 1' > "$TR/logs/b/s0_old.jsonl"
 touch -t 202001010000 "$TR/logs/b/s0_old.jsonl"
 # Output that is only a number says nothing about what failed (grep -c with no match prints 0 and
-# exits 1). It is grouped by the failing program, never into one "N" group across unrelated
-# commands; with no tool call naming the command it is counted, not grouped.
+# exits 1): it is counted, never grouped, so unrelated commands never share one "N" group.
 cc_bash "$recent" t1 "cd /repo && grep -c TODO src/a.rs" $'Exit code 1\n0' >> "$TR/logs/a/s1.jsonl"
 cc_bash "$recent" t2 "grep -c FIXME src/b.rs" $'Exit code 1\n0' >> "$TR/logs/b/s2.jsonl"
 cc_bash "$recent" t3 "python3 count.py" $'Exit code 1\n42' >> "$TR/logs/b/s2.jsonl"
-# A pipe or semicolon inside quotes is part of an argument, not a second program.
+# The same wordless failure in a third session is still only counted.
 cc_bash "$recent" t4 'grep -cE "foo|bar; baz" src/d.rs' $'Exit code 1\n0' > "$TR/logs/a/s3.jsonl"
 tool_error "$recent" $'Exit code 1\n7' >> "$TR/logs/a/s1.jsonl"
 # The key is the line that names the failure, not progress printed before it or a source line a
@@ -619,6 +618,11 @@ agy_result() { # agy_result <ts> <status> <content> [error]
 }
 A1="$(agy_dir sess-1)" A2="$(agy_dir sess-2)" A3="$(agy_dir other-project)"
 agy_read_log=$'Created At: x\nCompleted At: y\nContents of steps/12/output.txt:\nCommand exited with code 1.\n\nCommand output:\nerror: from an old log being read\n'
+agy_two_calls_one_result() { # two tool calls answered by one step: which tool failed is unknown
+  jq -nc --arg ts "$recent" '{step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: $ts,
+    tool_calls: [{name: "read_file", args: {}}, {name: "edit_file", args: {}}]}'
+  agy_result "$recent" ERROR 'Encountered error in step execution' 'target content not found'
+}
 {
   agy_user "$recent" "work in rust_crypto_mm"
   agy_plan "$recent" run_command "scripts/sync.sh --sinc"
@@ -635,6 +639,9 @@ agy_read_log=$'Created At: x\nCompleted At: y\nContents of steps/12/output.txt:\
   # A file being read that contains an exit line is output, not this step failing.
   agy_plan "$recent" read_file -
   agy_result "$recent" DONE "$agy_read_log"
+  agy_plan "$recent" read_file -
+  agy_result "$recent" ERROR 'Encountered error in step execution: file does not exist' 'file does not exist'
+  agy_two_calls_one_result
 } > "$A1/transcript.jsonl"
 # Antigravity writes the same steps again to transcript_full.jsonl and byte-split chunks/: one
 # session, read once.
@@ -648,12 +655,9 @@ mkdir -p "$A1/chunks/transcript" && head -c 300 "$A1/transcript.jsonl" > "$A1/ch
   agy_result "$recent" DONE $'Created At: x\nCommand exited with code 1.\n\nCommand output:\n0\n'
   agy_plan "$recent" read_file -
   agy_result "$recent" DONE "$agy_read_log"
-  # Two tool calls answered by one step: which call failed is unknown, so the wordless output is
-  # counted, not labelled with a guess.
-  jq -nc --arg ts "$recent" '{step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: $ts,
-    tool_calls: [{name: "run_command", args: {CommandLine: ("wc -l a" | tojson)}},
-                 {name: "run_command", args: {CommandLine: ("grep -c b c" | tojson)}}]}'
-  agy_result "$recent" DONE $'Created At: x\nCommand exited with code 1.\n\nCommand output:\n3\n'
+  agy_plan "$recent" read_file -
+  agy_result "$recent" ERROR 'Encountered error in step execution: file does not exist' 'file does not exist'
+  agy_two_calls_one_result
 } > "$A2/transcript.jsonl"
 # Another project's session in the same brain dir: --session-filter leaves it unread.
 {
@@ -691,14 +695,14 @@ check "triage: repeated refuted runs route to research (kill rule), not to code 
 # shellcheck disable=SC2016  # literal backticks in the expected keys
 check "triage: one tool error clusters across Claude Code and Antigravity sessions despite paths, line numbers and progress output before it; different tracebacks do not" \
   test "$(jq -c '[.recurring[] | select(.source == "logs") | [.key, .occurrences]] | sort' "$T/t.out")" = \
-    '[["$ grep: exit 1 with no text output",4],["SyntaxError: unexpected character after line continuation character",2],["delegate_task: unknown tool: \"delegate_task\"",2],["error: unknown flag --sinc at …/sync.sh line N",3],["error[EN]: cannot find value `x` in this scope",2],["thread '\''tests::fills'\'' panicked at …/sim.rs:N:N: assertion failed: fills == N",2]]'
+    '[["SyntaxError: unexpected character after line continuation character",2],["delegate_task: unknown tool: \"delegate_task\"",2],["error: unknown flag --sinc at …/sync.sh line N",3],["error[EN]: cannot find value `x` in this scope",2],["read_file: file does not exist",2],["target content not found",2],["thread '\''tests::fills'\'' panicked at …/sim.rs:N:N: assertion failed: fills == N",2]]'
 check "triage: output that is only a number never forms its own group (was: unrelated outputs collapsed into one group 'N')" \
   test "$(jq '[.recurring[] | select(.source == "logs") | .key | select(test("[A-Za-z]") | not)] | length' "$T/t.out")" -eq 0
-check "triage: wordless output groups by the failing program, from Claude Code Bash and Antigravity run_command alike" \
-  test "$(jq -c '[.recurring[] | select(.key == "$ grep: exit 1 with no text output") | .evidence[].session] | sort' "$T/t.out")" = \
-    '["s1.jsonl","s2.jsonl","s3.jsonl","sess-2 (antigravity)"]'
-check "triage: errors with no words and no known command are counted, not clustered; provider API errors are only counted" \
-  test "$(jq -c '.sources.logs | [.errors, .errors_without_output, .provider_errors]' "$T/t.out")" = '[23,3,1]'
+check "triage: a non-shell tool's error carries the tool it answered; when calls and results do not line up, no tool is guessed" \
+  test "$(jq -c '[.recurring[] | select(.key | test("file does not exist|target content")) | [.key, (.evidence | map(.session) | sort)]] | sort' "$T/t.out")" = \
+    '[["read_file: file does not exist",["sess-1 (antigravity)","sess-2 (antigravity)"]],["target content not found",["sess-1 (antigravity)","sess-2 (antigravity)"]]]'
+check "triage: errors whose output has no words are counted, never clustered; provider API errors are only counted" \
+  test "$(jq -c '.sources.logs | [.errors, .errors_without_output, .provider_errors]' "$T/t.out")" = '[26,7,1]'
 check "triage: an Antigravity command that exited 0, or a file read that contains an exit line, is not an error" \
   test "$(jq '[.recurring[] | select(.key | test("passed|old log"))] | length' "$T/t.out")" -eq 0
 check "triage: one session per transcript (transcript_full.jsonl and chunks/ skipped), other projects filtered, stale transcripts unread" \
